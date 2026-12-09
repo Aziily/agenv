@@ -1,0 +1,25 @@
+# Secrets & local env (NEVER commit!)
+.env
+.env.local
+.env.*.local
+
+# Isolated local harness / test runtime
+.harness/
+.agenv-home/
+.claude-config/
+.agy-home/
+
+# Python / uv
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+dist/
+build/
+
+# Temporary run artifacts
+/tmp/
+*.log

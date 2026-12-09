@@ -1,0 +1,29 @@
+# `agenv` Development Rules (Claude Code)
+
+Refer to `../SPEC.md` (canonical architecture and milestone specification) for full design details.
+
+## Hard Invariants & Execution Rules
+
+1. **Zero Global Pollution**:
+   - All tests MUST set `AGENV_HOME` to `tmp_path` and `CLAUDE_CONFIG_DIR` to a temporary directory.
+   - Never hardcode writes to `~/.claude/`, `~/.gemini/`, or `~/.config/` unless the user explicitly passes `--scope global`.
+   - Use workspace-local launchers (`../bin/claude-local`, `../bin/agy-local`) during development and verification.
+
+2. **Secret Safety**:
+   - NEVER print, log, snapshot, or commit `DEEPSEEK_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY`, or any `sk-*` token in logs, `state.json`, `BOOT.md`, tests, or git commits.
+   - Always pass logs and diagnostic payloads through `agenv.redaction.redact_secrets` / `SecretRedactingFilter`.
+   - Keep credentials strictly in `.env.local` (gitignored, mode `0600`).
+
+3. **Test-First & Low-Cost Discipline**:
+   - Run zero-API-cost unit and contract tests first (`uv run pytest -m "not live_llm"`).
+   - Mark any DeepSeek live E2E test with `@pytest.mark.live_llm`, default to `deepseek-flash`, and enforce strict `--max-turns` and timeout limits (default `180s`).
+
+4. **High-Fidelity Upstream Alignment (No Shortcuts)**:
+   - When wrapping `NVlabs/nanolize` or `DAGroup-PKU/ResearchBoost-Agent`, NEVER remove or bypass `bwrap` isolation, role firewalls, read-only Frozen Judge mounts, or SHA-256 tamper verification.
+   - Surface missing system dependencies or sandbox errors explicitly; never silently downgrade to an unsafe mode.
+
+5. **Code Style & Tooling**:
+   - Python 3.11+, managed with `uv`.
+   - Core schemas: `pydantic` v2.
+   - CLI: `typer` (all core commands MUST support `--json` output for main-agent consumption).
+   - Testing & linting: `pytest` and `ruff`.
