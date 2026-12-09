@@ -1,0 +1,608 @@
+"""5-stage run lifecycle state machine: PREPARED -> RUNNING -> VERIFYING -> DONE -> CLEANED."""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import signal
+import subprocess
+import time
+import uuid
+from collections.abc import Callable, Sequence
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Literal
+
+from pydantic import ValidationError
+
+from agenv.errors import AgenvError, RunStateError
+from agenv.fidelity import build_freeze_manifest, run_verify_command, verify_freeze_manifest
+from agenv.paths import (
+    ensure_agenv_layout,
+    get_envs_dir,
+    get_runs_dir,
+    sanitize_json_value,
+    write_redacted_json,
+)
+from agenv.redaction import redact_secrets
+from agenv.sandbox import run_in_sandbox
+from agenv.schema import (
+    FreezeManifest,
+    HarnessName,
+    Recipe,
+    RunState,
+    RunStatus,
+    VerifyResult,
+    load_recipe,
+)
+from agenv.workspace import capture_git_diff, cleanup_workspace, prepare_workspace
+
+
+def _dedup_preserve(items: Sequence[str]) -> list[str]:
+    result: list[str] = []
+    seen: set[str] = set()
+    for item in items:
+        if item and item not in seen:
+            seen.add(item)
+            result.append(item)
+    return result
+
+
+def _generate_run_id(agent_name: str) -> str:
+    stamp = datetime.now(UTC).strftime("%Y%m%d%H%M%S")
+    suffix = uuid.uuid4().hex[:8]
+    return f"{agent_name}-{stamp}-{suffix}"
+
+
+def _run_dir_for(run_id: str, agenv_home: Path | None = None) -> Path:
+    return get_runs_dir(agenv_home) / run_id
+
+
+def load_run_state(run_id: str, agenv_home: Path | None = None) -> RunState:
+    """Load persisted RunState from $AGENV_HOME/runs/<run_id>/state.json."""
+    state_path = _run_dir_for(run_id, agenv_home) / "state.json"
+    if not state_path.is_file():
+        raise RunStateError(f"Run state not found for run_id={run_id!r} ({state_path})")
+    try:
+        raw = json.loads(state_path.read_text(encoding="utf-8"))
+        return RunState.model_validate(raw)
+    except (OSError, json.JSONDecodeError, ValidationError) as exc:
+        raise RunStateError(f"Failed to load run state {state_path}: {exc}") from exc
+
+
+def save_run_state(state: RunState, agenv_home: Path | None = None) -> Path:
+    """Persist RunState atomically with secret redaction."""
+    state.updated_at = datetime.now(UTC).isoformat()
+    state_path = _run_dir_for(state.run_id, agenv_home) / "state.json"
+    write_redacted_json(state_path, state.model_dump(mode="json"))
+    return state_path
+
+
+def append_audit_log(state: RunState, entry: dict[str, Any]) -> None:
+    """Append a secret-redacted JSONL record to the run's audit log."""
+    audit_path = Path(state.audit_log_path)
+    audit_path.parent.mkdir(parents=True, exist_ok=True)
+    record = dict(entry)
+    record.setdefault("timestamp", datetime.now(UTC).isoformat())
+    sanitized = sanitize_json_value(record)
+    line = json.dumps(sanitized, ensure_ascii=False, sort_keys=True) + "\n"
+    with audit_path.open("a", encoding="utf-8") as fh:
+        fh.write(line)
+
+
+def create_run(
+    recipe: Recipe,
+    recipe_path: Path,
+    target_repo: Path,
+    *,
+    agenv_home: Path | None = None,
+    run_id: str | None = None,
+    harness: list[HarnessName] | None = None,
+    model_profile: str = "default",
+    mode: Literal["static", "bootloader"] = "static",
+    phase: int = 1,
+) -> RunState:
+    """Create a new isolated run, prepare its workspace and initial freeze manifest."""
+    ensure_agenv_layout(agenv_home)
+    resolved_run_id = run_id or _generate_run_id(recipe.agent.name)
+    run_dir = _run_dir_for(resolved_run_id, agenv_home)
+    if (run_dir / "state.json").exists():
+        raise RunStateError(f"Run already exists: {resolved_run_id!r}")
+
+    run_dir.mkdir(parents=True, exist_ok=True)
+    workspace_dir, worktree_branch = prepare_workspace(
+        target_repo=target_repo,
+        run_dir=run_dir,
+        mode=recipe.isolation.workspace_mode,
+        run_id=resolved_run_id,
+    )
+
+    frozen_manifest_path: str | None = None
+    if recipe.fidelity.hash_protected_globs or recipe.isolation.readonly_paths:
+        manifest = build_freeze_manifest(
+            workspace_dir,
+            globs=recipe.fidelity.hash_protected_globs,
+            protected_dirs=recipe.isolation.readonly_paths,
+        )
+        manifest_file = run_dir / "freeze_manifest.json"
+        write_redacted_json(manifest_file, manifest.model_dump(mode="json"))
+        frozen_manifest_path = str(manifest_file)
+
+    audit_log_path = str(run_dir / "audit.jsonl")
+    state = RunState(
+        run_id=resolved_run_id,
+        agent_name=recipe.agent.name,
+        recipe_path=str(recipe_path.expanduser().resolve()),
+        status=RunStatus.PREPARED,
+        harness=list(harness) if harness else [],
+        model_profile=model_profile,
+        mode=mode,
+        target_repo=str(target_repo.expanduser().resolve()),
+        workspace_dir=str(workspace_dir),
+        workspace_mode=recipe.isolation.workspace_mode,
+        worktree_branch=worktree_branch,
+        sandbox=recipe.isolation.sandbox,
+        readonly_paths=list(recipe.isolation.readonly_paths),
+        hidden_paths=list(recipe.isolation.hidden_paths),
+        extra_expose_paths=list(recipe.isolation.extra_expose_paths),
+        frozen_manifest_path=frozen_manifest_path,
+        audit_log_path=audit_log_path,
+        active_phase=phase,
+    )
+    save_run_state(state, agenv_home=agenv_home)
+    append_audit_log(
+        state,
+        {
+            "event": "run_created",
+            "run_id": state.run_id,
+            "agent_name": state.agent_name,
+            "workspace_mode": state.workspace_mode,
+            "sandbox": state.sandbox,
+            "phase": phase,
+        },
+    )
+    return state
+
+
+def _build_exec_env(
+    state: RunState,
+    agenv_home: Path | None,
+    extra_env: dict[str, str] | None = None,
+) -> tuple[dict[str, str], Path | None]:
+    env = os.environ.copy()
+    env["AGENV_RUN_ID"] = state.run_id
+    env["AGENV_WORKSPACE"] = state.workspace_dir
+
+    env_dir = get_envs_dir(agenv_home) / state.agent_name
+    shims_dir = env_dir / "shims"
+    exposed_env_dir: Path | None = None
+    if env_dir.is_dir():
+        exposed_env_dir = env_dir.resolve()
+        if shims_dir.is_dir():
+            current_path = env.get("PATH", "")
+            env["PATH"] = (
+                f"{shims_dir}{os.pathsep}{current_path}" if current_path else str(shims_dir)
+            )
+
+    if extra_env:
+        env.update(extra_env)
+
+    return env, exposed_env_dir
+
+
+def exec_in_run(
+    run_id: str,
+    command: list[str],
+    *,
+    agenv_home: Path | None = None,
+    role_id: str | None = None,
+    timeout_s: float = 180.0,
+    extra_env: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Execute a command inside the run's sandbox and record redacted audit logs."""
+    state = load_run_state(run_id, agenv_home=agenv_home)
+    if state.status == RunStatus.CLEANED:
+        raise RunStateError(f"Cannot execute command in cleaned run {run_id!r}")
+
+    recipe, _ = load_recipe(state.recipe_path)
+
+    readonly_paths = list(state.readonly_paths)
+    hidden_paths = list(state.hidden_paths)
+    if role_id is not None:
+        role = next((r for r in recipe.roles if r.id == role_id), None)
+        if role is None:
+            raise RunStateError(
+                f"Role {role_id!r} not found in recipe {state.agent_name!r}"
+            )
+        readonly_paths = _dedup_preserve([*readonly_paths, *role.readonly_paths])
+        hidden_paths = _dedup_preserve([*hidden_paths, *role.hidden_paths])
+        if role.readonly:
+            readonly_paths = _dedup_preserve([".", *readonly_paths])
+
+    if state.status == RunStatus.PREPARED:
+        state.status = RunStatus.RUNNING
+        save_run_state(state, agenv_home=agenv_home)
+
+    env, exposed_env_dir = _build_exec_env(state, agenv_home, extra_env=extra_env)
+    extra_expose = list(state.extra_expose_paths)
+    if exposed_env_dir is not None and str(exposed_env_dir) not in extra_expose:
+        extra_expose.append(str(exposed_env_dir))
+
+    started = time.monotonic()
+    proc = run_in_sandbox(
+        command,
+        workspace_dir=Path(state.workspace_dir),
+        sandbox=state.sandbox,
+        readonly_paths=readonly_paths,
+        hidden_paths=hidden_paths,
+        extra_expose_paths=extra_expose,
+        gpu_passthrough=recipe.isolation.gpu_passthrough,
+        env=env,
+        timeout_s=timeout_s,
+    )
+    duration_s = round(time.monotonic() - started, 4)
+
+    result: dict[str, Any] = {
+        "run_id": state.run_id,
+        "role_id": role_id,
+        "command": [redact_secrets(part) for part in command],
+        "sandbox": state.sandbox,
+        "returncode": proc.returncode,
+        "duration_s": duration_s,
+        "stdout": redact_secrets(proc.stdout),
+        "stderr": redact_secrets(proc.stderr),
+    }
+    append_audit_log(state, {"event": "exec", **result})
+    return result
+
+
+def freeze_run(
+    run_id: str,
+    *,
+    agenv_home: Path | None = None,
+    extra_protect: Sequence[str] = (),
+    extra_hide: Sequence[str] = (),
+) -> FreezeManifest:
+    """Update protected/hidden paths on a run and snapshot SHA-256 freeze_manifest.json."""
+    state = load_run_state(run_id, agenv_home=agenv_home)
+    if state.status == RunStatus.CLEANED:
+        raise RunStateError(f"Cannot freeze cleaned run {run_id!r}")
+
+    recipe, _ = load_recipe(state.recipe_path)
+    state.readonly_paths = _dedup_preserve([*state.readonly_paths, *extra_protect])
+    state.hidden_paths = _dedup_preserve([*state.hidden_paths, *extra_hide])
+
+    workspace_dir = Path(state.workspace_dir)
+    manifest = build_freeze_manifest(
+        workspace_dir,
+        globs=recipe.fidelity.hash_protected_globs,
+        protected_dirs=state.readonly_paths,
+    )
+
+    run_dir = _run_dir_for(run_id, agenv_home)
+    manifest_file = run_dir / "freeze_manifest.json"
+    write_redacted_json(manifest_file, manifest.model_dump(mode="json"))
+
+    state.frozen_manifest_path = str(manifest_file)
+    save_run_state(state, agenv_home=agenv_home)
+    append_audit_log(
+        state,
+        {
+            "event": "freeze",
+            "run_id": state.run_id,
+            "frozen_manifest_path": state.frozen_manifest_path,
+            "protected_file_count": len(manifest.files),
+            "readonly_paths": state.readonly_paths,
+            "hidden_paths": state.hidden_paths,
+        },
+    )
+    return manifest
+
+
+def verify_run(
+    run_id: str,
+    *,
+    agenv_home: Path | None = None,
+    pre_verify_hook: Callable[[RunState, Path], None] | None = None,
+) -> VerifyResult:
+    """Independently verify freeze manifest integrity and run recipe verify_command."""
+    state = load_run_state(run_id, agenv_home=agenv_home)
+    if state.status == RunStatus.CLEANED:
+        raise RunStateError(f"Cannot verify cleaned run {run_id!r}")
+
+    recipe, _ = load_recipe(state.recipe_path)
+    state.status = RunStatus.VERIFYING
+    save_run_state(state, agenv_home=agenv_home)
+
+    run_dir = _run_dir_for(run_id, agenv_home)
+    workspace_dir = Path(state.workspace_dir)
+    report_path = run_dir / "report.json"
+
+    # 1. Check SHA-256 freeze manifest FIRST before executing any verify command.
+    if state.frozen_manifest_path:
+        manifest_path = Path(state.frozen_manifest_path)
+        if not manifest_path.is_file():
+            result = VerifyResult(
+                run_id=run_id,
+                ok=False,
+                status="FAIL_ERROR",
+                verify_command=recipe.fidelity.verify_command,
+                details={"error": f"Freeze manifest missing: {manifest_path}"},
+            )
+            write_redacted_json(report_path, result.model_dump(mode="json"))
+            state.status = RunStatus.FAILED
+            state.report_path = str(report_path)
+            save_run_state(state, agenv_home=agenv_home)
+            append_audit_log(
+                state,
+                {"event": "verify", "status": result.status, "details": result.details},
+            )
+            return result
+
+        manifest = FreezeManifest.model_validate(
+            json.loads(manifest_path.read_text(encoding="utf-8"))
+        )
+        ok, tampered, missing, unexpected = verify_freeze_manifest(workspace_dir, manifest)
+        if not ok:
+            diff_path = capture_git_diff(workspace_dir, run_dir / "diff.patch")
+            result = VerifyResult(
+                run_id=run_id,
+                ok=False,
+                status="FAIL_TAMPERED",
+                tampered_files=tampered,
+                missing_files=missing,
+                unexpected_files=unexpected,
+                verify_command=recipe.fidelity.verify_command,
+                diff_path=str(diff_path) if diff_path else None,
+            )
+            write_redacted_json(report_path, result.model_dump(mode="json"))
+            state.status = RunStatus.FAILED
+            state.report_path = str(report_path)
+            save_run_state(state, agenv_home=agenv_home)
+            append_audit_log(
+                state,
+                {
+                    "event": "verify",
+                    "status": "FAIL_TAMPERED",
+                    "tampered_files": tampered,
+                    "missing_files": missing,
+                    "unexpected_files": unexpected,
+                },
+            )
+            return result
+
+    # 2. Optional pre-verify hook (e.g., creating final-evaluation marker outside sandbox).
+    if pre_verify_hook is not None:
+        pre_verify_hook(state, workspace_dir)
+
+    # 3. Execute recipe verify_command independently outside any subagent.
+    verify_cmd = recipe.fidelity.verify_command.strip()
+    verify_env, _ = _build_exec_env(state, agenv_home)
+    verify_env.setdefault("PYTHONDONTWRITEBYTECODE", "1")
+
+    verify_returncode: int | None = 0
+    verify_stdout = ""
+    verify_stderr = ""
+    details: dict[str, Any] = {}
+    status: Literal["PASS", "FAIL_TAMPERED", "FAIL_VERIFY_CMD", "FAIL_ERROR"] = "PASS"
+    cmd_ok = True
+
+    if verify_cmd:
+        try:
+            proc = run_verify_command(verify_cmd, workspace_dir, env=verify_env)
+            verify_returncode = proc.returncode
+            verify_stdout = redact_secrets(proc.stdout)
+            verify_stderr = redact_secrets(proc.stderr)
+            cmd_ok = proc.returncode == 0
+            status = "PASS" if cmd_ok else "FAIL_VERIFY_CMD"
+        except (subprocess.TimeoutExpired, OSError) as exc:
+            cmd_ok = False
+            verify_returncode = None
+            status = "FAIL_ERROR"
+            details["error"] = redact_secrets(str(exc))
+
+    diff_path = capture_git_diff(workspace_dir, run_dir / "diff.patch")
+    result = VerifyResult(
+        run_id=run_id,
+        ok=cmd_ok,
+        status=status,
+        verify_command=recipe.fidelity.verify_command,
+        verify_returncode=verify_returncode,
+        verify_stdout=verify_stdout,
+        verify_stderr=verify_stderr,
+        diff_path=str(diff_path) if diff_path else None,
+        details=details,
+    )
+    write_redacted_json(report_path, result.model_dump(mode="json"))
+
+    state.status = RunStatus.COMPLETED if cmd_ok else RunStatus.FAILED
+    state.report_path = str(report_path)
+    save_run_state(state, agenv_home=agenv_home)
+    append_audit_log(
+        state,
+        {
+            "event": "verify",
+            "status": status,
+            "ok": cmd_ok,
+            "verify_returncode": verify_returncode,
+            "diff_path": result.diff_path,
+        },
+    )
+    return result
+
+
+def _is_pid_alive(pid: int) -> bool:
+    try:
+        reaped, _ = os.waitpid(pid, os.WNOHANG)
+        if reaped == pid:
+            return False
+    except ChildProcessError:
+        pass
+    except ProcessLookupError:
+        return False
+
+    proc_stat = Path(f"/proc/{pid}/stat")
+    if proc_stat.is_file():
+        try:
+            content = proc_stat.read_text(encoding="utf-8", errors="ignore")
+            rparen = content.rfind(")")
+            if rparen != -1:
+                state_char = content[rparen + 2 : rparen + 3]
+                if state_char == "Z":
+                    with contextlib.suppress(ChildProcessError, ProcessLookupError):
+                        os.waitpid(pid, os.WNOHANG)
+                    return False
+        except OSError:
+            pass
+
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def _terminate_pid(pid: int, grace_s: float = 2.0) -> bool:
+    if pid <= 0 or pid == os.getpid():
+        return False
+    if not _is_pid_alive(pid):
+        return False
+
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return False
+
+    deadline = time.monotonic() + grace_s
+    while time.monotonic() < deadline:
+        if not _is_pid_alive(pid):
+            return True
+        time.sleep(0.05)
+
+    try:
+        os.kill(pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        return True
+
+    kill_deadline = time.monotonic() + 1.0
+    while time.monotonic() < kill_deadline:
+        if not _is_pid_alive(pid):
+            break
+        time.sleep(0.05)
+    return True
+
+
+def _prune_empty_harness_parents(file_path: Path, target_repo: Path) -> None:
+    """Prune empty parent harness directories inside target_repo (never host global dirs)."""
+    resolved_target = target_repo.expanduser().resolve()
+    home = Path.home().resolve()
+    forbidden_roots = {home / ".claude", home / ".gemini", home / ".config", resolved_target}
+
+    current = file_path.parent
+    while True:
+        try:
+            resolved_current = current.resolve()
+        except OSError:
+            break
+        if resolved_current in forbidden_roots:
+            break
+        try:
+            rel = resolved_current.relative_to(resolved_target)
+        except ValueError:
+            break
+        if not rel.parts or rel.parts[0] not in {".claude", ".agents"}:
+            break
+        if not resolved_current.is_dir():
+            break
+        if any(resolved_current.iterdir()):
+            break
+        try:
+            resolved_current.rmdir()
+        except OSError:
+            break
+        current = resolved_current.parent
+
+
+def finish_run(
+    run_id: str,
+    *,
+    agenv_home: Path | None = None,
+    cleanup: bool = True,
+) -> dict[str, Any]:
+    """Terminate tracked background processes, run cleanup_command, and remove temporary state."""
+    state = load_run_state(run_id, agenv_home=agenv_home)
+
+    recipe: Recipe | None = None
+    try:
+        recipe, _ = load_recipe(state.recipe_path)
+    except AgenvError:
+        recipe = None
+
+    killed_pids: list[int] = []
+    for pid in list(state.background_pids):
+        if _terminate_pid(pid):
+            killed_pids.append(pid)
+
+    cleanup_command_rc: int | None = None
+    if recipe is not None and recipe.fidelity.cleanup_command.strip():
+        cleanup_env, _ = _build_exec_env(state, agenv_home)
+        ws_path = Path(state.workspace_dir)
+        target_path = Path(state.target_repo)
+        cwd = ws_path if ws_path.is_dir() else (target_path if target_path.is_dir() else Path.cwd())
+        try:
+            proc = subprocess.run(
+                ["/bin/sh", "-c", recipe.fidelity.cleanup_command],
+                cwd=str(cwd),
+                env=cleanup_env,
+                capture_output=True,
+                text=True,
+                timeout=30.0,
+                check=False,
+            )
+            cleanup_command_rc = proc.returncode
+        except (subprocess.TimeoutExpired, OSError):
+            cleanup_command_rc = -1
+
+    removed_files: list[str] = []
+    target_repo = Path(state.target_repo)
+    if cleanup:
+        for raw_path in _dedup_preserve([*state.generated_files, *state.mcp_configs]):
+            file_path = Path(raw_path).expanduser()
+            if file_path.is_file() or file_path.is_symlink():
+                try:
+                    file_path.unlink()
+                    removed_files.append(str(file_path))
+                    _prune_empty_harness_parents(file_path, target_repo)
+                except OSError:
+                    pass
+
+    workspace_cleaned = False
+    if cleanup:
+        cleanup_workspace(
+            target_repo=target_repo,
+            workspace_dir=Path(state.workspace_dir),
+            mode=state.workspace_mode,
+            worktree_branch=state.worktree_branch,
+        )
+        workspace_cleaned = True
+
+    state.background_pids = []
+    state.status = RunStatus.CLEANED
+    save_run_state(state, agenv_home=agenv_home)
+
+    summary: dict[str, Any] = {
+        "run_id": state.run_id,
+        "status": state.status.value,
+        "cleanup": cleanup,
+        "killed_pids": killed_pids,
+        "cleanup_command_rc": cleanup_command_rc,
+        "removed_files": removed_files,
+        "workspace_cleaned": workspace_cleaned,
+    }
+    append_audit_log(state, {"event": "finish", **summary})
+    return summary

@@ -1,0 +1,195 @@
+"""SHA-pinned upstream source cache under $AGENV_HOME/store/."""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+import uuid
+from pathlib import Path
+
+from agenv.errors import AgenvError, MissingDependencyError, RecipeValidationError
+from agenv.paths import ensure_agenv_layout, get_cache_dir, get_store_dir
+from agenv.redaction import redact_secrets
+from agenv.schema import SHA40_RE, Recipe
+
+_SAFE_REF_RE = re.compile(r"[^A-Za-z0-9._-]+")
+_REMOTE_PREFIXES = ("http://", "https://", "git@", "ssh://", "file://")
+
+
+def is_sha40(ref: str) -> bool:
+    """Return True if ref is a full 40-character hexadecimal Git commit SHA."""
+    return bool(SHA40_RE.match(ref.strip()))
+
+
+def _ref_slug(upstream_ref: str) -> str:
+    ref = upstream_ref.strip()
+    if not ref:
+        return "head"
+    if is_sha40(ref):
+        return ref[:12].lower()
+    cleaned = _SAFE_REF_RE.sub("_", ref).strip("._-")
+    return (cleaned[:12] or "head").lower()
+
+
+def store_dir_for(recipe: Recipe, agenv_home: Path | None = None) -> Path:
+    """Compute the deterministic cache directory for a recipe's upstream source."""
+    return get_store_dir(agenv_home) / f"{recipe.agent.name}-{_ref_slug(recipe.agent.upstream_ref)}"
+
+
+def _isolated_git_env(agenv_home: Path | None = None) -> dict[str, str]:
+    """Build a git subprocess environment that never touches ~/.gitconfig or host config."""
+    cache_dir = get_cache_dir(agenv_home)
+    xdg_config = cache_dir / "xdg-config"
+    xdg_config.mkdir(parents=True, exist_ok=True)
+    env = os.environ.copy()
+    env["GIT_CONFIG_GLOBAL"] = os.devnull
+    env["GIT_CONFIG_NOSYSTEM"] = "1"
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    env["XDG_CONFIG_HOME"] = str(xdg_config)
+    env["XDG_CACHE_HOME"] = str(cache_dir)
+    return env
+
+
+def _run_git(
+    args: list[str],
+    *,
+    cwd: Path | None = None,
+    env: dict[str, str],
+) -> subprocess.CompletedProcess[str]:
+    git_bin = shutil.which("git")
+    if not git_bin:
+        raise MissingDependencyError("Missing required system binary: git")
+    return subprocess.run(
+        [git_bin, *args],
+        cwd=cwd,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def verify_head_sha(
+    repo_dir: Path,
+    expected_ref: str,
+    *,
+    env: dict[str, str],
+) -> str:
+    """Verify git rev-parse HEAD matches expected_ref when expected_ref is a 40-char SHA."""
+    proc = _run_git(["rev-parse", "HEAD"], cwd=repo_dir, env=env)
+    if proc.returncode != 0:
+        detail = redact_secrets((proc.stderr or proc.stdout).strip())
+        raise RecipeValidationError(f"Failed to resolve HEAD in {repo_dir}: {detail}")
+
+    head_sha = proc.stdout.strip()
+    ref = expected_ref.strip()
+    if is_sha40(ref) and head_sha.lower() != ref.lower():
+        raise RecipeValidationError(
+            f"Upstream commit SHA mismatch in {repo_dir}: "
+            f"expected {ref.lower()}, got {head_sha.lower()}"
+        )
+    return head_sha
+
+
+def _checkout_ref(
+    repo_dir: Path,
+    upstream_ref: str,
+    source_label: str,
+    *,
+    env: dict[str, str],
+) -> None:
+    """Checkout exact upstream_ref (fetching explicitly if not yet present locally)."""
+    checkout = _run_git(["checkout", "--detach", "--force", upstream_ref], cwd=repo_dir, env=env)
+    if checkout.returncode == 0:
+        return
+
+    fetch = _run_git(["fetch", "--depth=1", "origin", upstream_ref], cwd=repo_dir, env=env)
+    if fetch.returncode != 0:
+        fetch = _run_git(["fetch", "origin", upstream_ref], cwd=repo_dir, env=env)
+    if fetch.returncode == 0:
+        checkout_fetched = _run_git(
+            ["checkout", "--detach", "--force", "FETCH_HEAD"],
+            cwd=repo_dir,
+            env=env,
+        )
+        if checkout_fetched.returncode == 0:
+            return
+        detail = redact_secrets((checkout_fetched.stderr or checkout_fetched.stdout).strip())
+    else:
+        detail = redact_secrets(
+            (checkout.stderr or fetch.stderr or checkout.stdout or fetch.stdout).strip()
+        )
+
+    raise RecipeValidationError(
+        f"Failed to checkout upstream_ref {upstream_ref!r} from "
+        f"{redact_secrets(source_label)}: {detail}"
+    )
+
+
+def fetch_upstream(recipe: Recipe, agenv_home: Path | None = None) -> Path | None:
+    """Clone or reuse a SHA-verified upstream repo in $AGENV_HOME/store/<name>-<ref12>/.
+
+    Returns None when recipe.agent.upstream_repo is empty.
+    Never modifies ~/.gitconfig or other host directories.
+    """
+    upstream_repo = recipe.agent.upstream_repo.strip()
+    if not upstream_repo:
+        return None
+
+    upstream_ref = recipe.agent.upstream_ref.strip()
+    ensure_agenv_layout(agenv_home)
+    store_root = get_store_dir(agenv_home)
+    target_dir = store_dir_for(recipe, agenv_home=agenv_home)
+    env = _isolated_git_env(agenv_home)
+
+    # Reuse existing cached checkout for SHA-pinned refs without needing the upstream source.
+    if target_dir.is_dir() and (target_dir / ".git").exists():
+        if not upstream_ref:
+            return target_dir
+        if is_sha40(upstream_ref):
+            verify_head_sha(target_dir, upstream_ref, env=env)
+            return target_dir
+
+    if upstream_repo.startswith(_REMOTE_PREFIXES):
+        clone_source = upstream_repo
+    else:
+        local_path = Path(upstream_repo).expanduser().resolve()
+        if not local_path.exists():
+            raise AgenvError(f"Local upstream repository does not exist: {local_path}")
+        clone_source = str(local_path)
+
+    # Refresh existing non-SHA cached checkout (branch/tag).
+    if target_dir.is_dir() and (target_dir / ".git").exists():
+        _checkout_ref(target_dir, upstream_ref, clone_source, env=env)
+        verify_head_sha(target_dir, upstream_ref, env=env)
+        return target_dir
+
+    staging_dir = store_root / f".{target_dir.name}.tmp-{uuid.uuid4().hex[:8]}"
+    try:
+        clone_args = ["clone"]
+        if upstream_ref:
+            clone_args.append("--no-checkout")
+        clone_args.extend([clone_source, str(staging_dir)])
+
+        clone_proc = _run_git(clone_args, env=env)
+        if clone_proc.returncode != 0:
+            detail = redact_secrets((clone_proc.stderr or clone_proc.stdout).strip())
+            raise AgenvError(
+                f"Failed to clone upstream repository {redact_secrets(clone_source)}: {detail}"
+            )
+
+        if upstream_ref:
+            _checkout_ref(staging_dir, upstream_ref, clone_source, env=env)
+
+        verify_head_sha(staging_dir, upstream_ref, env=env)
+
+        if target_dir.exists():
+            shutil.rmtree(target_dir)
+        staging_dir.rename(target_dir)
+        return target_dir
+    except Exception:
+        if staging_dir.exists():
+            shutil.rmtree(staging_dir, ignore_errors=True)
+        raise
