@@ -30,6 +30,7 @@ from agenv.runner import (
     verify_run,
 )
 from agenv.schema import HarnessName, load_recipe
+from agenv.wrap import wrap_repository
 
 app = typer.Typer(
     name="agenv",
@@ -575,3 +576,44 @@ def finish_cmd(
         _emit_json({"ok": True, **summary})
     else:
         typer.echo(f"Finished run {run_id} (status={summary['status']})")
+
+
+@app.command("wrap")
+def wrap_cmd(
+    repo: str = typer.Argument(..., help="GitHub repository URL or local git repository path."),
+    out: Annotated[
+        Path | None,
+        typer.Option("--out", help="Output recipe directory (defaults to recipes/<name>)."),
+    ] = None,
+    name: str | None = typer.Option(None, "--name", help="Optional override for agent name."),
+    smoke_validate: bool = typer.Option(
+        True,
+        "--smoke-validate/--no-smoke-validate",
+        help="Validate generated agenv.toml and dry-render Claude/agy adapters.",
+    ),
+    dry_run: bool = typer.Option(
+        False, "--dry-run", help="Inspect and validate without writing recipe files."
+    ),
+    json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON output."),
+) -> None:
+    """Inspect a GitHub/local agent repo and scaffold a validated Schema v1 agenv.toml draft."""
+    try:
+        summary = wrap_repository(
+            repo,
+            out_dir=out,
+            name_override=name,
+            smoke_validate=smoke_validate,
+            dry_run=dry_run,
+        )
+    except AgenvError as exc:
+        _handle_error(exc, json_output=json_output)
+        return
+
+    if json_output:
+        _emit_json(summary)
+    else:
+        typer.echo(
+            f"Wrapped {summary['agent_name']} ({summary['integration_mode']}, "
+            f"sha={summary['upstream_ref'][:12]}, smoke_validated={summary['smoke_validated']})"
+        )
+
