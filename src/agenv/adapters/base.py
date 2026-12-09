@@ -211,6 +211,7 @@ def build_mcp_server_entries(
     """Render redacted MCP server entries with path placeholder and shim resolution."""
     run_dir = resolve_run_dir(run_state)
     variables = {
+        "agenv_home": str(run_dir.parent.parent),
         "workspace_dir": run_state.workspace_dir,
         "target_repo": run_state.target_repo,
         "run_id": run_state.run_id,

@@ -1,0 +1,57 @@
+schema_version = "1.0"
+
+[agent]
+name = "nanolize"
+version = "1.0.0"
+description = "High-fidelity NVlabs/nanolize codebase simplification and capability-scoped rewrite engine (4-role firewall + bwrap confinement via MCP)."
+upstream_repo = "https://github.com/NVlabs/nanolize"
+upstream_ref = "7924214e0b423096f5aa33aa61e98450fb0cdc4a"
+integration_mode = "mcp_orchestrated"
+
+[runtime]
+python = ">=3.11"
+system_bins = ["git", "bwrap"]
+install_steps = [
+  "uv venv .venv --python 3.12",
+  "uv pip install --python .venv/bin/python {store_dir}",
+]
+shims = ["nanolize"]
+env_passthrough = [
+  "DEEPSEEK_API_KEY",
+  "ANTHROPIC_BASE_URL",
+  "ANTHROPIC_AUTH_TOKEN",
+  "ANTHROPIC_MODEL",
+  "ANTHROPIC_DEFAULT_OPUS_MODEL",
+  "ANTHROPIC_DEFAULT_SONNET_MODEL",
+  "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+  "CLAUDE_CODE_SUBAGENT_MODEL",
+  "OPENAI_API_KEY",
+  "OPENAI_BASE_URL",
+]
+
+[isolation]
+workspace_mode = "git-worktree"
+sandbox = "bwrap"
+gpu_passthrough = false
+
+[fidelity]
+cleanup_command = "nanolize stop --all"
+preserve_roles = true
+
+[harness]
+capabilities = ["file_read", "file_write", "shell_exec", "search", "mcp"]
+isolate_parent_context = true
+model_tier = "balanced"
+max_turns = 40
+
+[[mcp]]
+name = "nanolize"
+command = "nanolize"
+args = ["serve"]
+env = { XDG_CACHE_HOME = "{agenv_home}/cache", CODEX_HOME = "{run_dir}/codex-home" }
+
+[[roles]]
+id = "orchestrator"
+description = "Orchestrate NVlabs/nanolize MCP workflow while preserving upstream's 4-role Author/Test Designer firewall, bwrap confinement, and branch isolation."
+prompt_source = "local://prompts/orchestrator.md"
+allowed_tools = ["file_read", "file_write", "shell_exec", "search", "mcp"]
