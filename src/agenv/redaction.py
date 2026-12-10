@@ -13,6 +13,7 @@ SECRET_ENV_VARS: tuple[str, ...] = (
     "ANTHROPIC_API_KEY",
     "OPENAI_API_KEY",
     "GEMINI_API_KEY",
+    "GOOGLE_API_KEY",
 )
 
 _TOKEN_PATTERNS: tuple[re.Pattern[str], ...] = (

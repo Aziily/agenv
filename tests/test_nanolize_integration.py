@@ -628,6 +628,14 @@ def test_verify_nanolize_job_passing_and_failing_cases(tmp_path: Path) -> None:
     assert res_no_fw["ok"] is False
     assert res_no_fw["firewall_verified"] is False
 
+    # 4b. Untracked .claude/ from `agenv init --bootloader` must NOT falsely flag dirty repo
+    claude_runner = repo / ".claude" / "agents" / "agenv-runner.md"
+    claude_runner.parent.mkdir(parents=True, exist_ok=True)
+    claude_runner.write_text("# runner\n", encoding="utf-8")
+    res_with_init = verify_nanolize_job(state_root, "job-pass", original_repo=repo)
+    assert res_with_init["ok"] is True
+    assert res_with_init["original_repo_clean"] is True
+
     # 5. Dirty original repo must be flagged
     (repo / "untracked.txt").write_text("dirty\n", encoding="utf-8")
     res_dirty = verify_nanolize_job(state_root, "job-pass", original_repo=repo)

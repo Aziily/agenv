@@ -27,9 +27,10 @@ from agenv.integrations.researchboost import (
     freeze_rba_phase1,
     verify_rba_accept_gate,
 )
-from agenv.paths import get_envs_dir, get_runs_dir
+from agenv.paths import get_envs_dir, get_runs_dir, write_redacted_json
 from agenv.redaction import redact_secrets
 from agenv.runner import (
+    append_audit_log,
     create_run,
     exec_in_run,
     finish_run,
@@ -38,7 +39,7 @@ from agenv.runner import (
     save_run_state,
     verify_run,
 )
-from agenv.schema import HarnessName, load_recipe, parse_agent_ref
+from agenv.schema import HarnessName, RunStatus, load_recipe, parse_agent_ref
 from agenv.wrap import wrap_repository
 
 app = typer.Typer(
@@ -501,9 +502,7 @@ def _mount_impl(
         _emit_json(payload)
     else:
         label = f"{state.agent_name}::{role_id}" if role_id else state.agent_name
-        typer.echo(
-            f"Prepared {label} (run_id={state.run_id}) -> workspace={state.workspace_dir}"
-        )
+        typer.echo(f"Prepared {label} (run_id={state.run_id}) -> workspace={state.workspace_dir}")
 
 
 @app.command("mount")
@@ -681,6 +680,8 @@ def verify_cmd(
         # 2. Nanolize deterministic job verification dispatch
         nanolize_receipt = run_dir / "nanolize_job.json"
         if state.agent_name == "nanolize" and nanolize_receipt.is_file():
+            if state.status == RunStatus.CLEANED:
+                raise RunStateError(f"Cannot verify cleaned run {run_id!r}")
             receipt_doc = json.loads(nanolize_receipt.read_text(encoding="utf-8"))
             job_id = str(receipt_doc.get("job_id", "")).strip()
             state_root_str = str(receipt_doc.get("state_root", "")).strip()
@@ -695,6 +696,22 @@ def verify_cmd(
                     "status": "PASS" if nano_verdict["ok"] else "FAIL_VERIFY_CMD",
                     **nano_verdict,
                 }
+                report_path = run_dir / "report.json"
+                write_redacted_json(report_path, nano_payload)
+                state.status = RunStatus.COMPLETED if nano_verdict["ok"] else RunStatus.FAILED
+                state.report_path = str(report_path)
+                save_run_state(state)
+                append_audit_log(
+                    state,
+                    {
+                        "event": "nanolize_verify",
+                        "run_id": run_id,
+                        "job_id": job_id,
+                        "ok": nano_verdict["ok"],
+                        "status": nano_payload["status"],
+                        "reduction_pct": nano_verdict.get("reduction_pct"),
+                    },
+                )
                 if json_output:
                     _emit_json(nano_payload)
                 else:
@@ -800,4 +817,3 @@ def wrap_cmd(
             f"Wrapped {summary['agent_name']} ({summary['integration_mode']}, "
             f"sha={summary['upstream_ref'][:12]}, smoke_validated={summary['smoke_validated']})"
         )
-

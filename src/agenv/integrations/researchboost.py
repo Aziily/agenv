@@ -324,11 +324,59 @@ def _build_rba_gate_env(
     shims_dir = get_envs_dir(agenv_home) / state.agent_name / "shims"
     if shims_dir.is_dir():
         current_path = env.get("PATH", "")
-        env["PATH"] = (
-            f"{shims_dir}{os.pathsep}{current_path}" if current_path else str(shims_dir)
-        )
+        env["PATH"] = f"{shims_dir}{os.pathsep}{current_path}" if current_path else str(shims_dir)
 
     return env
+
+
+def _evaluate_rba_check_json(
+    check_data: Any,
+    returncode: int,
+    min_speedup: float,
+) -> tuple[list[str], float | None]:
+    """Enforce upstream accept.py verdict rules on parsed check.json."""
+    problems: list[str] = []
+    if returncode != 0:
+        problems.append(f"bench.py check --final exited with returncode {returncode}")
+
+    check_status = check_data.get("status") if isinstance(check_data, dict) else None
+    if check_status != "PASS":
+        problems.append(f"check status is {check_status!r}, expected 'PASS'")
+
+    if not isinstance(check_data, dict):
+        problems.append("check.json root must be a JSON object")
+        return problems, None
+
+    if (
+        check_data.get("final") is not True
+        or bool(check_data.get("quick"))
+        or bool(check_data.get("n1"))
+        or bool(check_data.get("skip_timing"))
+    ):
+        flags = ", ".join(
+            f"{k}={check_data.get(k)!r}" for k in ("final", "quick", "n1", "skip_timing")
+        )
+        problems.append(f"not a full check --final ({flags})")
+
+    perf = check_data.get("performance")
+    perf_dict = perf if isinstance(perf, dict) else {}
+    raw_speedup = perf_dict.get("speedup", perf_dict.get("measured_speedup"))
+    if isinstance(raw_speedup, bool) or not isinstance(raw_speedup, (int, float)):
+        speedup: float | None = None
+        problems.append(
+            f"speedup {raw_speedup!r} is missing or non-numeric (minimum {min_speedup})"
+        )
+    else:
+        speedup = float(raw_speedup)
+        if speedup < min_speedup:
+            problems.append(f"speedup {speedup} is below minimum {min_speedup}")
+
+    corr = check_data.get("correctness")
+    corr_dict = corr if isinstance(corr, dict) else {}
+    if corr_dict.get("passed") is not True:
+        problems.append(f"correctness.passed is {corr_dict.get('passed')!r}, expected True")
+
+    return problems, speedup
 
 
 def verify_rba_accept_gate(
@@ -342,13 +390,12 @@ def verify_rba_accept_gate(
     """Run the deterministic ResearchBoost Accept Gate (upstream ``judge.sh`` + ``accept.py``).
 
     Sequence:
-    1. Pre-check ``rba_judge_manifest.json`` against ``workspace_dir``; abort with
-       ``FAIL_TAMPERED`` immediately if any file was modified, deleted, or added.
+    1. Pre-check ``rba_judge_manifest.json`` against ``workspace_dir`` (``FAIL_TAMPERED``).
     2. Parse ``ws/FINAL.json`` (``tree``, optional ``config``).
-    3. Create transient ``ws/task/final-evaluation`` marker on the host outside ``bwrap``.
+    3. Create host-side transient ``ws/task/final-evaluation`` marker outside ``bwrap``.
     4. Run ``bench/bench.py check --final`` inside ``bwrap`` with ``RBA_RO_DIRS`` ro-bound.
-    5. Remove ``ws/task/final-evaluation`` in a ``finally`` block.
-    6. Post-check ``rba_judge_manifest.json`` against ``workspace_dir``; fail if tampered.
+    5. Always remove ``ws/task/final-evaluation`` in ``finally``.
+    6. Post-check ``rba_judge_manifest.json`` against ``workspace_dir``.
     7. Parse ``<out_dir>/check.json`` and enforce ``accept.py`` verdict rules.
     8. Persist redacted ``report.json``, transition run status, and append to ``audit.jsonl``.
     """
@@ -367,6 +414,10 @@ def verify_rba_accept_gate(
     def _finalize(verdict: dict[str, Any]) -> dict[str, Any]:
         verdict.setdefault("run_id", run_id)
         verdict.setdefault("verified_at", datetime.now(UTC).isoformat())
+        verdict.setdefault("tampered_files", [])
+        verdict.setdefault("missing_files", [])
+        verdict.setdefault("unexpected_files", [])
+        verdict.setdefault("min_speedup", min_speedup)
         diff_path = capture_git_diff(ws, run_dir / "diff.patch")
         verdict["diff_path"] = str(diff_path) if diff_path else None
         write_redacted_json(report_path, verdict)
@@ -384,14 +435,19 @@ def verify_rba_accept_gate(
                 "stage": verdict.get("stage"),
                 "speedup": verdict.get("speedup"),
                 "min_speedup": min_speedup,
-                "tampered_files": verdict.get("tampered_files", []),
-                "missing_files": verdict.get("missing_files", []),
-                "unexpected_files": verdict.get("unexpected_files", []),
+                "tampered_files": verdict["tampered_files"],
+                "missing_files": verdict["missing_files"],
+                "unexpected_files": verdict["unexpected_files"],
                 "problems": verdict.get("problems", []),
-                "diff_path": verdict.get("diff_path"),
+                "diff_path": verdict["diff_path"],
             },
         )
         return verdict
+
+    def _fail(status: str, stage: str, problems: list[str], **extra: Any) -> dict[str, Any]:
+        return _finalize(
+            {"ok": False, "status": status, "stage": stage, "problems": problems, **extra}
+        )
 
     # 1. Load & pre-check Frozen Judge SHA-256 manifest BEFORE executing bench.py.
     raw_manifest_path = state.metadata.get("rba_judge_manifest_path")
@@ -399,97 +455,40 @@ def verify_rba_accept_gate(
         Path(raw_manifest_path) if raw_manifest_path else (run_dir / "rba_judge_manifest.json")
     )
     if not manifest_path.is_file():
-        return _finalize(
-            {
-                "ok": False,
-                "status": "FAIL_ERROR",
-                "stage": "pre_check",
-                "tampered_files": [],
-                "missing_files": [],
-                "unexpected_files": [],
-                "problems": [f"RBA judge manifest missing: {manifest_path}"],
-                "min_speedup": min_speedup,
-            }
-        )
-
+        return _fail("FAIL_ERROR", "pre_check", [f"RBA judge manifest missing: {manifest_path}"])
     try:
         expected_manifest = _load_expected_rba_manifest(manifest_path)
     except (OSError, json.JSONDecodeError, AgenvError) as exc:
-        return _finalize(
-            {
-                "ok": False,
-                "status": "FAIL_ERROR",
-                "stage": "pre_check",
-                "tampered_files": [],
-                "missing_files": [],
-                "unexpected_files": [],
-                "problems": [f"Failed to load RBA judge manifest: {exc}"],
-                "min_speedup": min_speedup,
-            }
-        )
+        return _fail("FAIL_ERROR", "pre_check", [f"Failed to load RBA judge manifest: {exc}"])
 
     pre_ok, tampered, missing, unexpected = verify_rba_judge_manifest(ws, expected_manifest)
     if not pre_ok:
-        changed_summary = sorted({*tampered, *missing, *unexpected})
-        return _finalize(
-            {
-                "ok": False,
-                "status": "FAIL_TAMPERED",
-                "stage": "pre_check",
-                "tampered_files": tampered,
-                "missing_files": missing,
-                "unexpected_files": unexpected,
-                "problems": [
-                    f"Frozen Judge tampered before final check: {', '.join(changed_summary[:10])}"
-                ],
-                "min_speedup": min_speedup,
-            }
+        changed = sorted({*tampered, *missing, *unexpected})
+        return _fail(
+            "FAIL_TAMPERED",
+            "pre_check",
+            [f"Frozen Judge tampered before final check: {', '.join(changed[:10])}"],
+            tampered_files=tampered,
+            missing_files=missing,
+            unexpected_files=unexpected,
         )
 
     # 2. Read ws/FINAL.json (`tree`, optional `config`).
     final_json_path = ws / "FINAL.json"
     if not final_json_path.is_file():
-        return _finalize(
-            {
-                "ok": False,
-                "status": "FAIL_VERIFY_CMD",
-                "stage": "final_json",
-                "tampered_files": [],
-                "missing_files": [],
-                "unexpected_files": [],
-                "problems": [f"Missing FINAL.json in workspace: {final_json_path}"],
-                "min_speedup": min_speedup,
-            }
+        return _fail(
+            "FAIL_VERIFY_CMD", "final_json", [f"Missing FINAL.json in workspace: {final_json_path}"]
         )
-
     try:
         final_doc = json.loads(final_json_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
-        return _finalize(
-            {
-                "ok": False,
-                "status": "FAIL_VERIFY_CMD",
-                "stage": "final_json",
-                "tampered_files": [],
-                "missing_files": [],
-                "unexpected_files": [],
-                "problems": [f"Invalid FINAL.json: {exc}"],
-                "min_speedup": min_speedup,
-            }
-        )
+        return _fail("FAIL_VERIFY_CMD", "final_json", [f"Invalid FINAL.json: {exc}"])
 
     if not isinstance(final_doc, dict) or not str(final_doc.get("tree") or "").strip():
-        return _finalize(
-            {
-                "ok": False,
-                "status": "FAIL_VERIFY_CMD",
-                "stage": "final_json",
-                "tampered_files": [],
-                "missing_files": [],
-                "unexpected_files": [],
-                "problems": ["FINAL.json must be a JSON object with a non-empty 'tree' field"],
-                "min_speedup": min_speedup,
-            }
+        return _fail(
+            "FAIL_VERIFY_CMD",
+            "final_json",
+            ["FINAL.json must be a JSON object with a non-empty 'tree' field"],
         )
 
     tree = str(final_doc["tree"]).strip()
@@ -498,19 +497,12 @@ def verify_rba_accept_gate(
 
     bench_script = ws / "bench" / "bench.py"
     if not bench_script.is_file():
-        return _finalize(
-            {
-                "ok": False,
-                "status": "FAIL_ERROR",
-                "stage": "bench_missing",
-                "tampered_files": [],
-                "missing_files": [],
-                "unexpected_files": [],
-                "problems": [f"Frozen bench entrypoint missing: {bench_script}"],
-                "min_speedup": min_speedup,
-                "tree": tree,
-                "config": config,
-            }
+        return _fail(
+            "FAIL_ERROR",
+            "bench_missing",
+            [f"Frozen bench entrypoint missing: {bench_script}"],
+            tree=tree,
+            config=config,
         )
 
     # 3-5. Prepare output dir, create transient host marker, run sandboxed --final, remove marker.
@@ -524,7 +516,7 @@ def verify_rba_accept_gate(
     latest_link.symlink_to(out_rel.name)
 
     resolved_python = _resolve_rba_python(state, agenv_home, python_bin)
-    cmd: list[str] = [
+    cmd = [
         str(resolved_python),
         "bench/bench.py",
         "check",
@@ -577,166 +569,68 @@ def verify_rba_accept_gate(
             ):
                 marker_path.parent.rmdir()
     except SandboxError as exc:
-        return _finalize(
-            {
-                "ok": False,
-                "status": "FAIL_ERROR",
-                "stage": "sandbox_exec",
-                "tampered_files": [],
-                "missing_files": [],
-                "unexpected_files": [],
-                "problems": [redact_secrets(str(exc))],
-                "min_speedup": min_speedup,
-                "tree": tree,
-                "config": config,
-                "out_dir": str(out_abs),
-            }
+        return _fail(
+            "FAIL_ERROR",
+            "sandbox_exec",
+            [redact_secrets(str(exc))],
+            tree=tree,
+            config=config,
+            out_dir=str(out_abs),
         )
+
+    exec_ctx: dict[str, Any] = {
+        "tree": tree,
+        "config": config,
+        "out_dir": str(out_abs),
+        "returncode": proc.returncode,
+        "stdout": redact_secrets(proc.stdout),
+        "stderr": redact_secrets(proc.stderr),
+    }
 
     # 6. Post-check Frozen Judge SHA-256 manifest AFTER removing transient marker.
     post_ok, post_tampered, post_missing, post_unexpected = verify_rba_judge_manifest(
         ws, expected_manifest
     )
     if not post_ok:
-        changed_summary = sorted({*post_tampered, *post_missing, *post_unexpected})
-        return _finalize(
-            {
-                "ok": False,
-                "status": "FAIL_TAMPERED",
-                "stage": "post_check",
-                "tampered_files": post_tampered,
-                "missing_files": post_missing,
-                "unexpected_files": post_unexpected,
-                "problems": [
-                    f"Frozen Judge tampered during final check: {', '.join(changed_summary[:10])}"
-                ],
-                "min_speedup": min_speedup,
-                "tree": tree,
-                "config": config,
-                "out_dir": str(out_abs),
-                "returncode": proc.returncode,
-                "stdout": redact_secrets(proc.stdout),
-                "stderr": redact_secrets(proc.stderr),
-            }
+        changed = sorted({*post_tampered, *post_missing, *post_unexpected})
+        return _fail(
+            "FAIL_TAMPERED",
+            "post_check",
+            [f"Frozen Judge tampered during final check: {', '.join(changed[:10])}"],
+            tampered_files=post_tampered,
+            missing_files=post_missing,
+            unexpected_files=post_unexpected,
+            **exec_ctx,
         )
 
     # 7. Parse <out_dir>/check.json and enforce accept.py rules.
     check_json_path = out_abs / "check.json"
+    exec_ctx["check_json_path"] = str(check_json_path)
     if not check_json_path.is_file():
-        return _finalize(
-            {
-                "ok": False,
-                "status": "FAIL_VERIFY_CMD",
-                "stage": "accept",
-                "tampered_files": [],
-                "missing_files": [],
-                "unexpected_files": [],
-                "problems": [
-                    f"Final check did not produce {check_json_path} "
-                    f"(returncode={proc.returncode})"
-                ],
-                "min_speedup": min_speedup,
-                "tree": tree,
-                "config": config,
-                "out_dir": str(out_abs),
-                "check_json_path": str(check_json_path),
-                "returncode": proc.returncode,
-                "stdout": redact_secrets(proc.stdout),
-                "stderr": redact_secrets(proc.stderr),
-            }
+        return _fail(
+            "FAIL_VERIFY_CMD",
+            "accept",
+            [f"Final check did not produce {check_json_path} (returncode={proc.returncode})"],
+            **exec_ctx,
         )
-
     try:
         check_data = json.loads(check_json_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
-        return _finalize(
-            {
-                "ok": False,
-                "status": "FAIL_VERIFY_CMD",
-                "stage": "accept",
-                "tampered_files": [],
-                "missing_files": [],
-                "unexpected_files": [],
-                "problems": [f"Failed to parse check.json: {exc}"],
-                "min_speedup": min_speedup,
-                "tree": tree,
-                "config": config,
-                "out_dir": str(out_abs),
-                "check_json_path": str(check_json_path),
-                "returncode": proc.returncode,
-                "stdout": redact_secrets(proc.stdout),
-                "stderr": redact_secrets(proc.stderr),
-            }
+        return _fail(
+            "FAIL_VERIFY_CMD", "accept", [f"Failed to parse check.json: {exc}"], **exec_ctx
         )
 
-    problems: list[str] = []
-    if proc.returncode != 0:
-        problems.append(f"bench.py check --final exited with returncode {proc.returncode}")
-
-    check_status = check_data.get("status") if isinstance(check_data, dict) else None
-    if check_status != "PASS":
-        problems.append(f"check status is {check_status!r}, expected 'PASS'")
-
-    if not isinstance(check_data, dict):
-        problems.append("check.json root must be a JSON object")
-        speedup: float | None = None
-    else:
-        if (
-            check_data.get("final") is not True
-            or bool(check_data.get("quick"))
-            or bool(check_data.get("n1"))
-            or bool(check_data.get("skip_timing"))
-        ):
-            flags = ", ".join(
-                f"{k}={check_data.get(k)!r}"
-                for k in ("final", "quick", "n1", "skip_timing")
-            )
-            problems.append(f"not a full check --final ({flags})")
-
-        perf = check_data.get("performance")
-        perf_dict = perf if isinstance(perf, dict) else {}
-        raw_speedup = perf_dict.get("speedup", perf_dict.get("measured_speedup"))
-        if (
-            isinstance(raw_speedup, bool)
-            or not isinstance(raw_speedup, (int, float))
-        ):
-            speedup = None
-            problems.append(
-                f"speedup {raw_speedup!r} is missing or non-numeric (minimum {min_speedup})"
-            )
-        else:
-            speedup = float(raw_speedup)
-            if speedup < min_speedup:
-                problems.append(f"speedup {speedup} is below minimum {min_speedup}")
-
-        corr = check_data.get("correctness")
-        corr_dict = corr if isinstance(corr, dict) else {}
-        if corr_dict.get("passed") is not True:
-            problems.append(
-                f"correctness.passed is {corr_dict.get('passed')!r}, expected True"
-            )
-
+    problems, speedup = _evaluate_rba_check_json(check_data, proc.returncode, min_speedup)
     ok = not problems
-    final_status = "PASS" if ok else "FAIL_VERIFY_CMD"
     return _finalize(
         {
             "ok": ok,
-            "status": final_status,
+            "status": "PASS" if ok else "FAIL_VERIFY_CMD",
             "stage": "accept",
-            "tampered_files": [],
-            "missing_files": [],
-            "unexpected_files": [],
             "problems": problems,
-            "min_speedup": min_speedup,
             "speedup": speedup,
-            "tree": tree,
-            "config": config,
-            "out_dir": str(out_abs),
-            "check_json_path": str(check_json_path),
             "check": check_data,
-            "returncode": proc.returncode,
-            "stdout": redact_secrets(proc.stdout),
-            "stderr": redact_secrets(proc.stderr),
+            **exec_ctx,
         }
     )
 

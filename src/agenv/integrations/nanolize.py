@@ -64,13 +64,7 @@ _DEEPSEEK_TEST_DEFAULTS: dict[str, str] = {
     "CLAUDE_CODE_SUBAGENT_MODEL": "deepseek-flash",
 }
 
-_SHIM_MODE = (
-    stat.S_IRWXU
-    | stat.S_IRGRP
-    | stat.S_IXGRP
-    | stat.S_IROTH
-    | stat.S_IXOTH
-)
+_SHIM_MODE = stat.S_IRWXU | stat.S_IRGRP | stat.S_IXGRP | stat.S_IROTH | stat.S_IXOTH
 
 _RUNNER_ENV_SHIM_BODY = """import json
 import os
@@ -353,8 +347,8 @@ def prepare_nanolize_run_assets(
     resolved_state_root = (state_root or (run_dir / "nanolize-state")).expanduser().resolve()
     resolved_working_root = (working_root or (run_dir / "nanolize-work")).expanduser().resolve()
     resolved_test_env_dir = (
-        test_env_dir or (resolved_working_root / "test-env")
-    ).expanduser().resolve()
+        (test_env_dir or (resolved_working_root / "test-env")).expanduser().resolve()
+    )
     record_dir = resolved_working_root / "model-calls"
 
     resolved_state_root.mkdir(parents=True, exist_ok=True)
@@ -362,11 +356,7 @@ def prepare_nanolize_run_assets(
     record_dir.mkdir(parents=True, exist_ok=True)
 
     venv_dir = Path(env_meta.venv_dir).expanduser().resolve() if env_meta.venv_dir else None
-    venv_python = (
-        venv_dir / "bin" / "python"
-        if venv_dir is not None
-        else Path(sys.executable)
-    )
+    venv_python = venv_dir / "bin" / "python" if venv_dir is not None else Path(sys.executable)
     shim_path = install_runner_env_shim(
         Path(env_meta.env_dir),
         python_bin=venv_python if venv_python.is_file() else None,
@@ -599,9 +589,7 @@ def _read_jsonrpc_response(
             continue
         chunk = os.read(fd, 65536)
         if not chunk:
-            raise EOFError(
-                f"MCP server closed stdout before replying to JSON-RPC id={expected_id}"
-            )
+            raise EOFError(f"MCP server closed stdout before replying to JSON-RPC id={expected_id}")
         buf.extend(chunk)
 
 
@@ -736,61 +724,67 @@ def _load_json_dict(path: Path) -> tuple[dict[str, Any] | None, str | None]:
     return data, None
 
 
+def _first_int(*candidates: Any) -> int | None:
+    for val in candidates:
+        if isinstance(val, int) and not isinstance(val, bool):
+            return val
+    return None
+
+
 def _extract_token_counts(
     verification: Mapping[str, Any],
     baseline: Mapping[str, Any],
     state_doc: Mapping[str, Any] | None,
 ) -> tuple[int | None, int | None, float | None]:
-    original_tokens: int | None = None
-    delivered_tokens: int | None = None
+    actual_size = (
+        verification.get("actual_size")
+        if isinstance(verification.get("actual_size"), Mapping)
+        else {}
+    )
+    size_obj = verification.get("size") if isinstance(verification.get("size"), Mapping) else {}
+    base_sm = (
+        baseline.get("size_measurement")
+        if isinstance(baseline.get("size_measurement"), Mapping)
+        else {}
+    )
+    res_block = (
+        state_doc.get("result")
+        if (state_doc and isinstance(state_doc.get("result"), Mapping))
+        else {}
+    )
+    res_size = res_block.get("size") if isinstance(res_block.get("size"), Mapping) else {}
 
-    actual_size = verification.get("actual_size")
-    if isinstance(actual_size, Mapping):
-        if isinstance(actual_size.get("baseline_tokens"), int):
-            original_tokens = actual_size["baseline_tokens"]
-        if isinstance(actual_size.get("total_tokens"), int):
-            delivered_tokens = actual_size["total_tokens"]
-        elif isinstance(actual_size.get("comparison_tokens"), int):
-            delivered_tokens = actual_size["comparison_tokens"]
-
-    size_obj = verification.get("size")
-    if isinstance(size_obj, Mapping):
-        if original_tokens is None and isinstance(size_obj.get("baseline_tokens"), int):
-            original_tokens = size_obj["baseline_tokens"]
-        if original_tokens is None and isinstance(size_obj.get("original_tokens"), int):
-            original_tokens = size_obj["original_tokens"]
-        if delivered_tokens is None and isinstance(size_obj.get("total_tokens"), int):
-            delivered_tokens = size_obj["total_tokens"]
-        if delivered_tokens is None and isinstance(size_obj.get("delivered_tokens"), int):
-            delivered_tokens = size_obj["delivered_tokens"]
-
-    if original_tokens is None and isinstance(verification.get("original_tokens"), int):
-        original_tokens = verification["original_tokens"]
-    if delivered_tokens is None and isinstance(verification.get("delivered_tokens"), int):
-        delivered_tokens = verification["delivered_tokens"]
-
-    if original_tokens is None:
-        if isinstance(baseline.get("original_tokens"), int):
-            original_tokens = baseline["original_tokens"]
-        elif isinstance(baseline.get("size_measurement"), Mapping):
-            sm_total = baseline["size_measurement"].get("total_tokens")
-            if isinstance(sm_total, int):
-                original_tokens = sm_total
-
-    if state_doc is not None and isinstance(state_doc.get("result"), Mapping):
-        res_size = state_doc["result"].get("size")
-        if isinstance(res_size, Mapping):
-            if original_tokens is None and isinstance(res_size.get("baseline_tokens"), int):
-                original_tokens = res_size["baseline_tokens"]
-            if delivered_tokens is None and isinstance(res_size.get("total_tokens"), int):
-                delivered_tokens = res_size["total_tokens"]
-
+    original_tokens = _first_int(
+        actual_size.get("baseline_tokens"),
+        size_obj.get("baseline_tokens"),
+        size_obj.get("original_tokens"),
+        verification.get("original_tokens"),
+        baseline.get("original_tokens"),
+        base_sm.get("total_tokens"),
+        res_size.get("baseline_tokens"),
+    )
+    delivered_tokens = _first_int(
+        actual_size.get("total_tokens"),
+        actual_size.get("comparison_tokens"),
+        size_obj.get("total_tokens"),
+        size_obj.get("delivered_tokens"),
+        verification.get("delivered_tokens"),
+        res_size.get("total_tokens"),
+    )
     reduction_pct: float | None = None
     if original_tokens is not None and delivered_tokens is not None and original_tokens > 0:
-        reduction_pct = round(
-            ((original_tokens - delivered_tokens) / original_tokens) * 100.0, 2
-        )
+        reduction_pct = round(((original_tokens - delivered_tokens) / original_tokens) * 100.0, 2)
     return original_tokens, delivered_tokens, reduction_pct
+
+
+def _is_agenv_untracked_harness_line(porcelain_line: str) -> bool:
+    """Return True iff a git status --porcelain line is an untracked agenv harness entry."""
+    if not porcelain_line.startswith("?? "):
+        return False
+    rel = porcelain_line[3:].strip().strip('"')
+    return rel in {".claude", ".claude/", ".agents", ".agents/", ".mcp.json"} or rel.startswith(
+        (".claude/", ".agents/")
+    )
 
 
 def _collect_sandbox_values(
@@ -999,11 +993,9 @@ def verify_nanolize_job(
     )
     firewall_verified = author_uses_upstream and len(firewall_roles) >= 1
     if not firewall_verified:
-        errors.append(
-            "config.json does not prove upstream nanolize.runners.* firewall roles"
-        )
+        errors.append("config.json does not prove upstream nanolize.runners.* firewall roles")
 
-    # 5. Optional original repository cleanliness check.
+    # 5. Optional original repository cleanliness check (ignoring untracked agenv init entries).
     original_repo_clean: bool | None = None
     if original_repo is not None:
         repo_path = Path(original_repo).expanduser().resolve()
@@ -1019,10 +1011,14 @@ def verify_nanolize_job(
             original_repo_clean = False
             errors.append(f"git status failed in {repo_path}: {proc.stderr.strip()}")
         else:
-            dirty = proc.stdout.strip()
-            original_repo_clean = dirty == ""
+            dirty_lines = [
+                line
+                for line in proc.stdout.splitlines()
+                if line.strip() and not _is_agenv_untracked_harness_line(line)
+            ]
+            original_repo_clean = not dirty_lines
             if not original_repo_clean:
-                errors.append(f"Original repository is dirty:\n{dirty}")
+                errors.append("Original repository is dirty:\n" + "\n".join(dirty_lines))
 
     ok = (
         checks_passed
@@ -1068,11 +1064,7 @@ def cleanup_nanolize_run(env_meta: EnvMetadata, run_state: RunState) -> dict[str
 
     if nanolize_bin is not None:
         env = _isolated_nanolize_env(env_meta, run_state)
-        cwd = (
-            run_state.workspace_dir
-            if Path(run_state.workspace_dir).is_dir()
-            else str(run_dir)
-        )
+        cwd = run_state.workspace_dir if Path(run_state.workspace_dir).is_dir() else str(run_dir)
         try:
             proc = subprocess.run(
                 [str(nanolize_bin), "stop", "--all"],
@@ -1219,4 +1211,3 @@ def provision_nanolize_cli_run(
         "discovery_receipt_path": str(run_dir / "nanolize_discovery.json"),
         "job_receipt_path": str(run_dir / "nanolize_job.json"),
     }
-

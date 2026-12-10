@@ -14,6 +14,7 @@ from agenv.adapters.base import (
     dedupe_preserve_order,
     effective_roles,
     format_agent_name,
+    merge_mcp_json_config,
     render_yaml_frontmatter,
     resolve_model,
     resolve_run_dir,
@@ -74,45 +75,12 @@ def merge_agy_mcp_config(
     run_dir: Path,
     mcp_servers: dict[str, dict[str, Any]],
 ) -> tuple[Path, dict[str, Any], bool]:
-    """Merge scoped MCP entries into <target_root>/.agents/mcp_config.json safely.
-
-    Pre-existing user servers are preserved and a restore manifest is written to
-    ``run_dir / "agy_mcp_restore.json"`` so cleanup never destroys pre-existing user config.
-    """
-    mcp_config_path = target_root / ".agents" / "mcp_config.json"
-    existed = mcp_config_path.exists()
-    existing_doc: dict[str, Any] = {}
-    if existed:
-        try:
-            loaded = json.loads(mcp_config_path.read_text(encoding="utf-8"))
-            if isinstance(loaded, dict):
-                existing_doc = loaded
-        except json.JSONDecodeError:
-            existing_doc = {}
-
-    existing_servers = dict(existing_doc.get("mcpServers", {}))
-    previous_servers: dict[str, Any] = {}
-    added_servers: list[str] = []
-
-    for name, cfg in mcp_servers.items():
-        if name in existing_servers:
-            previous_servers[name] = existing_servers[name]
-        else:
-            added_servers.append(name)
-        existing_servers[name] = cfg
-
-    merged_doc = dict(existing_doc)
-    merged_doc["mcpServers"] = existing_servers
-    write_redacted_json(mcp_config_path, merged_doc)
-
-    manifest: dict[str, Any] = {
-        "config_path": str(mcp_config_path),
-        "existed": existed,
-        "added_servers": added_servers,
-        "previous_servers": previous_servers,
-    }
-    write_redacted_json(run_dir / "agy_mcp_restore.json", manifest)
-    return mcp_config_path, manifest, not existed
+    """Merge scoped MCP entries into <target_root>/.agents/mcp_config.json safely."""
+    return merge_mcp_json_config(
+        target_root / ".agents" / "mcp_config.json",
+        run_dir / "agy_mcp_restore.json",
+        mcp_servers,
+    )
 
 
 def restore_agy_mcp_config(manifest_or_path: dict[str, Any] | Path) -> bool:

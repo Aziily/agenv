@@ -241,6 +241,48 @@ def build_mcp_server_entries(
     return sanitize_json_value(servers)
 
 
+def merge_mcp_json_config(
+    config_path: Path,
+    restore_manifest_path: Path,
+    mcp_servers: dict[str, dict[str, Any]],
+) -> tuple[Path, dict[str, Any], bool]:
+    """Merge scoped MCP servers into a JSON config file without clobbering existing entries."""
+    from agenv.paths import write_redacted_json
+
+    existed = config_path.exists()
+    existing_doc: dict[str, Any] = {}
+    if existed:
+        try:
+            loaded = json.loads(config_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                existing_doc = loaded
+        except json.JSONDecodeError:
+            existing_doc = {}
+
+    existing_servers = dict(existing_doc.get("mcpServers", {}))
+    previous_servers: dict[str, Any] = {}
+    added_servers: list[str] = []
+    for name, cfg in mcp_servers.items():
+        if name in existing_servers:
+            previous_servers[name] = existing_servers[name]
+        else:
+            added_servers.append(name)
+        existing_servers[name] = cfg
+
+    merged_doc = dict(existing_doc)
+    merged_doc["mcpServers"] = existing_servers
+    write_redacted_json(config_path, merged_doc)
+
+    manifest: dict[str, Any] = {
+        "config_path": str(config_path),
+        "existed": existed,
+        "added_servers": added_servers,
+        "previous_servers": previous_servers,
+    }
+    write_redacted_json(restore_manifest_path, manifest)
+    return config_path, manifest, not existed
+
+
 _NUMERIC_YAML_RE = re.compile(r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$")
 
 

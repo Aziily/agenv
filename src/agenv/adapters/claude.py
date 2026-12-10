@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +13,7 @@ from agenv.adapters.base import (
     dedupe_preserve_order,
     effective_roles,
     format_agent_name,
+    merge_mcp_json_config,
     render_yaml_frontmatter,
     resolve_model,
     resolve_run_dir,
@@ -46,47 +46,6 @@ def map_claude_tools(
             for server_name in mcp_server_names:
                 mapped.append(f"mcp__{server_name}__*")
     return dedupe_preserve_order(mapped)
-
-
-def _merge_project_mcp_json(
-    target_root: Path,
-    run_dir: Path,
-    mcp_servers: dict[str, dict[str, Any]],
-) -> tuple[Path, dict[str, Any], bool]:
-    """Merge scoped MCP servers into <target_root>/.mcp.json without clobbering user entries."""
-    project_mcp_path = target_root / ".mcp.json"
-    existed = project_mcp_path.exists()
-    existing_doc: dict[str, Any] = {}
-    if existed:
-        try:
-            loaded = json.loads(project_mcp_path.read_text(encoding="utf-8"))
-            if isinstance(loaded, dict):
-                existing_doc = loaded
-        except json.JSONDecodeError:
-            existing_doc = {}
-
-    existing_servers = dict(existing_doc.get("mcpServers", {}))
-    previous_servers: dict[str, Any] = {}
-    added_servers: list[str] = []
-    for name, cfg in mcp_servers.items():
-        if name in existing_servers:
-            previous_servers[name] = existing_servers[name]
-        else:
-            added_servers.append(name)
-        existing_servers[name] = cfg
-
-    merged_doc = dict(existing_doc)
-    merged_doc["mcpServers"] = existing_servers
-    write_redacted_json(project_mcp_path, merged_doc)
-
-    manifest: dict[str, Any] = {
-        "config_path": str(project_mcp_path),
-        "existed": existed,
-        "added_servers": added_servers,
-        "previous_servers": previous_servers,
-    }
-    write_redacted_json(run_dir / "claude_mcp_restore.json", manifest)
-    return project_mcp_path, manifest, not existed
 
 
 class ClaudeCodeAdapter(HarnessAdapter):
@@ -130,9 +89,9 @@ class ClaudeCodeAdapter(HarnessAdapter):
                 self.write_project_mcp if write_project_mcp is None else write_project_mcp
             )
             if emit_project_mcp:
-                proj_path, manifest, created_new = _merge_project_mcp_json(
-                    target_root,
-                    run_dir,
+                proj_path, manifest, created_new = merge_mcp_json_config(
+                    target_root / ".mcp.json",
+                    run_dir / "claude_mcp_restore.json",
                     mcp_servers,
                 )
                 artifacts.mcp_restore_manifests[str(proj_path)] = manifest

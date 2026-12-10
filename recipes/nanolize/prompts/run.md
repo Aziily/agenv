@@ -21,21 +21,21 @@ You are executing Phase 2 (`nanolize::run`) of an `NVlabs/nanolize` run.
      --controller-policy "<controller_policy_json>" --check-validation "<check_validation_json>" \
      --timeout 360 --allow-execution --json
    ```
-4. Start unattended review (`scope=all`, `local-only`, `no-runner-trial` since step 3 already verified runners):
+4. Start unattended review (`local-only`, `no-runner-trial` since step 3 already verified runners; use `<scope>` from `<discovery_receipt_path>`, defaulting to `all`):
    ```bash
    "<nanolize_bin>" review "<worktree_path>" --capabilities "<manifest_path>" \
-     --state-root "<state_root>" --scope all --unattended --local-only --allow-execution \
+     --state-root "<state_root>" --scope "<scope>" --unattended --local-only --allow-execution \
      --strategy controller --runner "<runner_json>" \
      --controller-policy "<controller_policy_json>" \
      --check-validation "<check_validation_json>" \
-     --job-timeout 300 --runner-timeout 150 \
+     --job-timeout 600 --runner-timeout 240 \
      --max-behavior-repairs 2 --max-optimization-attempts 0 --no-runner-trial --json
    ```
    Capture `review_id` and `submit_code`.
 5. Submit the review:
    ```bash
    "<nanolize_bin>" review-submit "<review_id>" --state-root "<state_root>" \
-     --scope all --submit-code "<submit_code>" --allow-execution --json
+     --scope "<scope>" --submit-code "<submit_code>" --allow-execution --json
    ```
    Capture `job_id`.
 6. Poll `job-status` every 5 seconds until `status` is terminal (`succeeded`, `completed_with_gaps`, `delivered_with_failures`, `failed`, `cancelled`, `paused`):

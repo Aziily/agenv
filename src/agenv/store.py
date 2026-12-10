@@ -38,21 +38,25 @@ def store_dir_for(recipe: Recipe, agenv_home: Path | None = None) -> Path:
     return get_store_dir(agenv_home) / f"{recipe.agent.name}-{_ref_slug(recipe.agent.upstream_ref)}"
 
 
-def _isolated_git_env(agenv_home: Path | None = None) -> dict[str, str]:
+def isolated_git_env(agenv_home: Path | None = None) -> dict[str, str]:
     """Build a git subprocess environment that never touches ~/.gitconfig or host config."""
     cache_dir = get_cache_dir(agenv_home)
     xdg_config = cache_dir / "xdg-config"
     xdg_config.mkdir(parents=True, exist_ok=True)
     env = os.environ.copy()
-    env["GIT_CONFIG_GLOBAL"] = os.devnull
-    env["GIT_CONFIG_NOSYSTEM"] = "1"
-    env["GIT_TERMINAL_PROMPT"] = "0"
-    env["XDG_CONFIG_HOME"] = str(xdg_config)
-    env["XDG_CACHE_HOME"] = str(cache_dir)
+    env.update(
+        {
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_TERMINAL_PROMPT": "0",
+            "XDG_CONFIG_HOME": str(xdg_config),
+            "XDG_CACHE_HOME": str(cache_dir),
+        }
+    )
     return env
 
 
-def _run_git(
+def run_git(
     args: list[str],
     *,
     cwd: Path | None = None,
@@ -69,6 +73,10 @@ def _run_git(
         text=True,
         check=False,
     )
+
+
+_isolated_git_env = isolated_git_env
+_run_git = run_git
 
 
 def verify_head_sha(
