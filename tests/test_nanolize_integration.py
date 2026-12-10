@@ -150,11 +150,13 @@ def test_nanolize_recipe_schema_and_sha() -> None:
         "CODEX_HOME": "{run_dir}/codex-home",
     }
 
-    assert len(recipe.roles) == 1
-    role = recipe.roles[0]
+    assert set(recipe.role_ids()) == {"orchestrator", "discover", "run", "verify"}
+    role = recipe.get_role("orchestrator")
     assert role.id == "orchestrator"
     assert role.prompt_source == "local://prompts/orchestrator.md"
     assert role.allowed_tools == ["file_read", "file_write", "shell_exec", "search", "mcp"]
+    for role_prompt in ("discover.md", "run.md", "verify.md"):
+        assert (recipe_path.parent / "prompts" / role_prompt).is_file()
 
     prompt_file = recipe_path.parent / "prompts" / "orchestrator.md"
     prompt_text = prompt_file.read_text(encoding="utf-8")

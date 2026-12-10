@@ -17,8 +17,17 @@ from agenv.adapters import get_adapter
 from agenv.adapters.agy import restore_agy_mcp_config
 from agenv.bootloader import init_harness, render_boot_md
 from agenv.env_manager import create_env, inspect_env, list_envs, remove_env
-from agenv.errors import AgenvError
-from agenv.paths import get_envs_dir
+from agenv.errors import AgenvError, RunStateError
+from agenv.integrations.nanolize import (
+    cleanup_nanolize_run,
+    provision_nanolize_cli_run,
+    verify_nanolize_job,
+)
+from agenv.integrations.researchboost import (
+    freeze_rba_phase1,
+    verify_rba_accept_gate,
+)
+from agenv.paths import get_envs_dir, get_runs_dir
 from agenv.redaction import redact_secrets
 from agenv.runner import (
     create_run,
@@ -29,7 +38,7 @@ from agenv.runner import (
     save_run_state,
     verify_run,
 )
-from agenv.schema import HarnessName, load_recipe
+from agenv.schema import HarnessName, load_recipe, parse_agent_ref
 from agenv.wrap import wrap_repository
 
 app = typer.Typer(
@@ -307,6 +316,58 @@ def init_cmd(
         typer.echo(f"Initialized agenv entry files under {target.resolve()}")
 
 
+@app.command("roles")
+def roles_cmd(
+    recipe: str = typer.Argument(..., help="Recipe name or path to agenv.toml."),
+    json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON output."),
+) -> None:
+    """List hierarchical <pkg>::<role> sub-roles, phases, skills, and recommended dispatch order."""
+    pkg_ref, _ = parse_agent_ref(recipe)
+    try:
+        loaded, recipe_path = load_recipe(pkg_ref)
+    except AgenvError as exc:
+        _handle_error(exc, json_output=json_output)
+        return
+
+    sorted_roles = sorted(loaded.roles, key=lambda r: (r.phase, r.id))
+    entries = [
+        {
+            "ref": f"{loaded.agent.name}::{role.id}",
+            "role_id": role.id,
+            "phase": role.phase,
+            "readonly": role.readonly,
+            "description": role.description,
+            "allowed_tools": list(role.allowed_tools),
+            "readonly_paths": list(role.readonly_paths),
+            "hidden_paths": list(role.hidden_paths),
+            "skill_sources": list(role.skill_sources),
+        }
+        for role in sorted_roles
+    ]
+    payload = {
+        "ok": True,
+        "agent_name": loaded.agent.name,
+        "integration_mode": loaded.agent.integration_mode,
+        "recipe_path": str(recipe_path),
+        "roles": entries,
+    }
+    if json_output:
+        _emit_json(payload)
+    else:
+        typer.echo(f"{loaded.agent.name} ({loaded.agent.integration_mode}):")
+        for item in entries:
+            typer.echo(f"  [phase {item['phase']}] {item['ref']}: {item['description']}")
+
+
+def _existing_run_state(run_id: str | None) -> Any | None:
+    if not run_id:
+        return None
+    state_file = get_runs_dir() / run_id / "state.json"
+    if not state_file.is_file():
+        return None
+    return load_run_state(run_id)
+
+
 def _mount_impl(
     recipe_ref: str,
     *,
@@ -322,23 +383,54 @@ def _mount_impl(
     target_root = target.resolve()
 
     try:
-        recipe, recipe_path = load_recipe(recipe_ref)
+        pkg_ref, role_id = parse_agent_ref(recipe_ref)
+        recipe, recipe_path = load_recipe(pkg_ref)
         store_dir, shims_dir = _resolve_env_paths(recipe.agent.name)
 
-        state = create_run(
-            recipe,
-            recipe_path,
-            target_root,
-            run_id=run_id,
-            harness=harnesses,
-            model_profile=model_profile,
-            mode=mode,
-            phase=phase or 1,
-        )
+        selected_role = recipe.get_role(role_id) if role_id is not None else None
+        effective_phase = selected_role.phase if selected_role is not None else (phase or 1)
 
-        generated_files: list[str] = []
-        mcp_configs: list[str] = []
-        restore_manifests: list[dict[str, Any]] = []
+        existing_state = _existing_run_state(run_id)
+        if existing_state is not None:
+            if existing_state.agent_name != recipe.agent.name:
+                raise RunStateError(
+                    f"Run {run_id!r} belongs to agent {existing_state.agent_name!r}, "
+                    f"not {recipe.agent.name!r}"
+                )
+            state = existing_state
+            state.active_phase = effective_phase
+            if model_profile != "default":
+                state.model_profile = model_profile
+        else:
+            state = create_run(
+                recipe,
+                recipe_path,
+                target_root,
+                run_id=run_id,
+                harness=harnesses,
+                model_profile=model_profile,
+                mode=mode,
+                phase=effective_phase,
+            )
+
+        # Auto-provision nanolize CLI/runner assets once per run when env is installed.
+        if (
+            recipe.agent.name == "nanolize"
+            and "provisioned_assets" not in state.metadata
+            and (get_envs_dir() / "nanolize" / "env.json").is_file()
+        ):
+            env_meta = inspect_env("nanolize")
+            state.metadata["provisioned_assets"] = provision_nanolize_cli_run(
+                state,
+                env_meta,
+                model_profile=state.model_profile,
+            )
+
+        generated_files: list[str] = list(state.generated_files)
+        mcp_configs: list[str] = list(state.mcp_configs)
+        restore_manifests: list[dict[str, Any]] = list(
+            state.metadata.get("mcp_restore_manifests", [])
+        )
         agent_names: list[str] = []
 
         if mode == "bootloader":
@@ -348,24 +440,34 @@ def _mount_impl(
                 recipe_dir=recipe_path.parent,
                 store_dir=store_dir,
                 shims_dir=shims_dir,
-                phase=phase,
+                phase=phase if role_id is None else None,
+                role_id=role_id,
             )
             state.boot_doc_path = str(boot_path)
+            if role_id is not None:
+                state.metadata["active_role"] = role_id
             agent_names.append("agenv-runner")
         else:
+            mount_recipe = recipe
+            if selected_role is not None:
+                mount_recipe = recipe.model_copy(update={"roles": [selected_role]})
             for h in harnesses:
                 adapter = get_adapter(h)
                 artifacts = adapter.mount(
-                    recipe,
+                    mount_recipe,
                     state,
                     target_root,
                     recipe_path.parent,
                     store_dir=store_dir,
                     shims_dir=shims_dir,
-                    phase=phase,
+                    phase=phase if role_id is None else None,
                 )
-                generated_files.extend(str(p) for p in artifacts.generated_files)
-                mcp_configs.extend(str(p) for p in artifacts.mcp_configs)
+                for p in artifacts.generated_files:
+                    if str(p) not in generated_files:
+                        generated_files.append(str(p))
+                for p in artifacts.mcp_configs:
+                    if str(p) not in mcp_configs:
+                        mcp_configs.append(str(p))
                 restore_manifests.extend(artifacts.mcp_restore_manifests.values())
                 agent_names.extend(artifacts.agent_names)
 
@@ -383,6 +485,8 @@ def _mount_impl(
         "run_id": state.run_id,
         "status": state.status.value,
         "agent_name": state.agent_name,
+        "role": role_id,
+        "active_phase": state.active_phase,
         "mode": state.mode,
         "workspace_dir": state.workspace_dir,
         "worktree_branch": state.worktree_branch,
@@ -391,18 +495,20 @@ def _mount_impl(
         "generated_files": state.generated_files,
         "mcp_configs": state.mcp_configs,
         "frozen_manifest_path": state.frozen_manifest_path,
+        "provisioned_assets": state.metadata.get("provisioned_assets"),
     }
     if json_output:
         _emit_json(payload)
     else:
+        label = f"{state.agent_name}::{role_id}" if role_id else state.agent_name
         typer.echo(
-            f"Mounted {state.agent_name} (run_id={state.run_id}) -> workspace={state.workspace_dir}"
+            f"Prepared {label} (run_id={state.run_id}) -> workspace={state.workspace_dir}"
         )
 
 
 @app.command("mount")
 def mount_cmd(
-    recipe: str = typer.Argument(..., help="Recipe name or path to agenv.toml."),
+    recipe: str = typer.Argument(..., help="Recipe name (<pkg> or <pkg>::<role>) or agenv.toml."),
     target: Annotated[
         Path, typer.Option("--target", help="Target business repository path.")
     ] = Path("."),
@@ -413,7 +519,9 @@ def mount_cmd(
     mode: Literal["static", "bootloader"] = typer.Option(
         "static", "--mode", help="Mount mode: static (native subagent files) or bootloader."
     ),
-    run_id: str | None = typer.Option(None, "--run-id", help="Optional explicit run_id."),
+    run_id: str | None = typer.Option(
+        None, "--run-id", help="Optional explicit or existing run_id."
+    ),
     phase: int | None = typer.Option(None, "--phase", help="Optional role phase filter."),
     json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON output."),
 ) -> None:
@@ -432,7 +540,7 @@ def mount_cmd(
 
 @app.command("prepare")
 def prepare_cmd(
-    recipe: str = typer.Argument(..., help="Recipe name or path to agenv.toml."),
+    recipe: str = typer.Argument(..., help="Recipe name (<pkg> or <pkg>::<role>) or agenv.toml."),
     target: Annotated[
         Path, typer.Option("--target", help="Target business repository path.")
     ] = Path("."),
@@ -440,11 +548,13 @@ def prepare_cmd(
     model_profile: str = typer.Option(
         "default", "--model-profile", help="Model mapping profile (default | deepseek-test)."
     ),
-    run_id: str | None = typer.Option(None, "--run-id", help="Optional explicit run_id."),
+    run_id: str | None = typer.Option(
+        None, "--run-id", help="Optional explicit or existing run_id to attach a new phase/role."
+    ),
     phase: int | None = typer.Option(None, "--phase", help="Optional role phase filter."),
     json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON output."),
 ) -> None:
-    """Prepare isolated workspace and render BOOT.md for zero-restart agenv-runner Bootloader."""
+    """Prepare isolated workspace and render BOOT*.md for zero-restart agenv-runner Bootloader."""
     _mount_impl(
         recipe,
         target=target,
@@ -511,6 +621,26 @@ def freeze_cmd(
 ) -> None:
     """Freeze protected files (SHA-256 manifest) and update readonly/hidden boundaries."""
     try:
+        state = load_run_state(run_id)
+        ws = Path(state.workspace_dir)
+        use_rba_freeze = (
+            state.agent_name == "researchboost"
+            and (ws / "bench").is_dir()
+            and (ws / "numerics").is_dir()
+            and (ws / "task").is_dir()
+        )
+        if use_rba_freeze:
+            hide_dirs = list(hide) if hide else ["formulation", "prep"]
+            rba_summary = freeze_rba_phase1(run_id, hide_dirs=hide_dirs)
+            if json_output:
+                _emit_json({"ok": True, **rba_summary})
+            else:
+                typer.echo(
+                    f"Froze ResearchBoost judge ({rba_summary['protected_file_count']} files) "
+                    f"for run {run_id}"
+                )
+            return
+
         manifest = freeze_run(run_id, extra_protect=protect or [], extra_hide=hide or [])
     except AgenvError as exc:
         _handle_error(exc, json_output=json_output)
@@ -524,10 +654,58 @@ def freeze_cmd(
 @app.command("verify")
 def verify_cmd(
     run_id: str = typer.Argument(..., help="Run ID to verify."),
+    min_speedup: float = typer.Option(
+        1.10, "--min-speedup", help="Minimum speedup threshold for ResearchBoost accept gate."
+    ),
     json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON output."),
 ) -> None:
-    """Run independent SHA-256 anti-tamper checks and deterministic verify_command."""
+    """Run independent SHA-256 anti-tamper checks and deterministic recipe verification."""
     try:
+        state = load_run_state(run_id)
+        run_dir = get_runs_dir() / run_id
+
+        # 1. ResearchBoost deterministic 4-gate Accept Gate dispatch
+        if state.agent_name == "researchboost" and state.metadata.get("rba_judge_manifest_path"):
+            rba_verdict = verify_rba_accept_gate(run_id, min_speedup=min_speedup)
+            if json_output:
+                _emit_json(rba_verdict)
+            else:
+                typer.echo(
+                    f"Verify {run_id} (researchboost): {rba_verdict['status']} "
+                    f"(ok={rba_verdict['ok']})"
+                )
+            if not rba_verdict["ok"]:
+                raise typer.Exit(code=5 if rba_verdict["status"] == "FAIL_TAMPERED" else 1)
+            return
+
+        # 2. Nanolize deterministic job verification dispatch
+        nanolize_receipt = run_dir / "nanolize_job.json"
+        if state.agent_name == "nanolize" and nanolize_receipt.is_file():
+            receipt_doc = json.loads(nanolize_receipt.read_text(encoding="utf-8"))
+            job_id = str(receipt_doc.get("job_id", "")).strip()
+            state_root_str = str(receipt_doc.get("state_root", "")).strip()
+            if job_id and state_root_str:
+                nano_verdict = verify_nanolize_job(
+                    Path(state_root_str),
+                    job_id,
+                    original_repo=Path(state.target_repo),
+                )
+                nano_payload = {
+                    "run_id": run_id,
+                    "status": "PASS" if nano_verdict["ok"] else "FAIL_VERIFY_CMD",
+                    **nano_verdict,
+                }
+                if json_output:
+                    _emit_json(nano_payload)
+                else:
+                    typer.echo(
+                        f"Verify {run_id} (nanolize): {nano_payload['status']} "
+                        f"(ok={nano_verdict['ok']})"
+                    )
+                if not nano_verdict["ok"]:
+                    raise typer.Exit(code=1)
+                return
+
         result = verify_run(run_id)
     except AgenvError as exc:
         _handle_error(exc, json_output=json_output)
@@ -560,6 +738,12 @@ def finish_cmd(
     try:
         if cleanup:
             state = load_run_state(run_id)
+            if (
+                state.agent_name == "nanolize"
+                and (get_envs_dir() / "nanolize" / "env.json").is_file()
+            ):
+                cleanup_nanolize_run(inspect_env("nanolize"), state)
+
             restore_manifests = list(state.metadata.get("mcp_restore_manifests", []))
             for entry in restore_manifests:
                 if isinstance(entry, dict):

@@ -1102,3 +1102,121 @@ def cleanup_nanolize_run(env_meta: EnvMetadata, run_state: RunState) -> dict[str
         "stop_stdout": stop_stdout,
         "stop_stderr": stop_stderr,
     }
+
+
+def _ensure_isolated_test_env(test_env_dir: Path, agenv_home: Path) -> Path:
+    """Create a clean uv venv for nanolize checks (with pytest, never target package)."""
+    test_python = test_env_dir / "bin" / "python"
+    if test_python.is_file():
+        return test_python
+
+    uv_bin = shutil.which("uv")
+    cache_dir = agenv_home / "cache" / "uv"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    env = os.environ.copy()
+    env["UV_CACHE_DIR"] = str(cache_dir)
+    env["XDG_CACHE_HOME"] = str(agenv_home / "cache")
+
+    if uv_bin:
+        subprocess.run(
+            [uv_bin, "venv", str(test_env_dir), "--python", sys.executable],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60.0,
+            check=True,
+        )
+        # Best-effort pytest install for repos using pytest checks; stdlib unittest always works.
+        subprocess.run(
+            [uv_bin, "pip", "install", "--python", str(test_python), "pytest"],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=120.0,
+            check=False,
+        )
+    else:
+        subprocess.run(
+            [sys.executable, "-m", "venv", str(test_env_dir)],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60.0,
+            check=True,
+        )
+    return test_python
+
+
+def provision_nanolize_cli_run(
+    run_state: RunState,
+    env_meta: EnvMetadata,
+    *,
+    model_profile: str = "deepseek-test",
+    source_env: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
+    """Provision all non-secret CLI/runner config files needed by nanolize::<role> subagents."""
+    run_dir = _resolve_run_dir(run_state)
+    agenv_home = run_dir.parent.parent
+    state_root = (run_dir / "nanolize-state").resolve()
+    working_root = (run_dir / "nanolize-work").resolve()
+    notes_dir = (working_root / "notes").resolve()
+    test_env_dir = (working_root / "test-env").resolve()
+    codex_home = (run_dir / "codex-home").resolve()
+    xdg_cache_home = (agenv_home / "cache").resolve()
+
+    notes_dir.mkdir(parents=True, exist_ok=True)
+    codex_home.mkdir(parents=True, exist_ok=True)
+    xdg_cache_home.mkdir(parents=True, exist_ok=True)
+
+    test_python = _ensure_isolated_test_env(test_env_dir, agenv_home)
+    assets = prepare_nanolize_run_assets(
+        run_state,
+        env_meta,
+        model_profile=model_profile,
+        state_root=state_root,
+        working_root=working_root,
+        test_env_dir=test_env_dir,
+        source_env=source_env,
+    )
+
+    runner_json = notes_dir / "runner.json"
+    write_redacted_json(runner_json, assets["runner_argv"])
+
+    controller_policy = dict(assets["controller_policy"])
+    controller_policy.setdefault("run_timeout", 360.0)
+    controller_policy_json = notes_dir / "controller-policy.json"
+    write_redacted_json(controller_policy_json, controller_policy)
+
+    check_validation = dict(assets["check_validation"])
+    check_validation.setdefault("designer_seconds", 120.0)
+    check_validation["test_template"] = {
+        "argv": [
+            str(test_python),
+            "-B",
+            "-m",
+            "pytest",
+            "{test_file}",
+            "--junitxml={junit_path}",
+        ],
+        "env": {},
+    }
+    check_validation_json = notes_dir / "check-validation.json"
+    write_redacted_json(check_validation_json, check_validation)
+
+    nanolize_bin = _find_nanolize_bin(env_meta)
+    return {
+        "nanolize_bin": str(nanolize_bin) if nanolize_bin else "nanolize",
+        "state_root": str(state_root),
+        "working_root": str(working_root),
+        "notes_dir": str(notes_dir),
+        "test_python": str(test_python),
+        "settings_path": str(assets["settings_path"]),
+        "runner_json": str(runner_json),
+        "controller_policy_json": str(controller_policy_json),
+        "check_validation_json": str(check_validation_json),
+        "xdg_cache_home": str(xdg_cache_home),
+        "codex_home": str(codex_home),
+        "discovery_receipt_path": str(run_dir / "nanolize_discovery.json"),
+        "job_receipt_path": str(run_dir / "nanolize_job.json"),
+    }
+

@@ -52,6 +52,29 @@ env = { XDG_CACHE_HOME = "{agenv_home}/cache", CODEX_HOME = "{run_dir}/codex-hom
 
 [[roles]]
 id = "orchestrator"
+phase = 1
 description = "Orchestrate NVlabs/nanolize MCP workflow while preserving upstream's 4-role Author/Test Designer firewall, bwrap confinement, and branch isolation."
 prompt_source = "local://prompts/orchestrator.md"
 allowed_tools = ["file_read", "file_write", "shell_exec", "search", "mcp"]
+
+[[roles]]
+id = "discover"
+phase = 1
+description = "Stage 01 Discovery: open nanolize input branch, validate capabilities.json and test checks, and record worktree/manifest paths for nanolize::run."
+prompt_source = "local://prompts/discover.md"
+allowed_tools = ["file_read", "file_write", "shell_exec", "search", "mcp"]
+
+[[roles]]
+id = "run"
+phase = 2
+description = "Stage 02-05 Unattended Execution: run nanolize doctor, runner-trial, unattended review+submit, and poll job-status until terminal while preserving upstream 4-role bwrap firewall."
+prompt_source = "local://prompts/run.md"
+allowed_tools = ["file_read", "file_write", "shell_exec", "search", "mcp"]
+
+[[roles]]
+id = "verify"
+phase = 3
+readonly = true
+description = "Stage 06 Verification & Audit: inspect job artifacts, token reduction, retained checks, and branch isolation without mutating target_repo."
+prompt_source = "local://prompts/verify.md"
+allowed_tools = ["file_read", "shell_exec", "search"]

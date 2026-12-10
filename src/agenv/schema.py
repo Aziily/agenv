@@ -175,6 +175,18 @@ class Recipe(BaseModel):
             seen.add(role.id)
         return self
 
+    def role_ids(self) -> list[str]:
+        return [role.id for role in self.roles]
+
+    def get_role(self, role_id: str) -> RoleSpec:
+        for role in self.roles:
+            if role.id == role_id:
+                return role
+        available = ", ".join(self.role_ids()) or "none"
+        raise RecipeValidationError(
+            f"Unknown role {role_id!r} for agent {self.agent.name!r} (available: {available})"
+        )
+
 
 class EnvMetadata(BaseModel):
     """Persisted metadata for an installed environment under $AGENV_HOME/envs/<name>/env.json."""
@@ -248,6 +260,25 @@ class RunState(BaseModel):
     updated_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
     active_phase: int = 1
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+def parse_agent_ref(ref: str | Path) -> tuple[str, str | None]:
+    """Parse '<pkg>::<role>' into (pkg_ref, role_id), or (ref, None) if unscoped."""
+    raw = str(ref)
+    if "::" not in raw:
+        return raw, None
+    pkg_part, role_part = raw.rsplit("::", 1)
+    pkg_clean = pkg_part.strip()
+    role_clean = role_part.strip()
+    if not pkg_clean or not role_clean:
+        raise RecipeValidationError(
+            f"Invalid hierarchical agent ref {raw!r}: expected '<pkg>::<role>'"
+        )
+    if not NAME_RE.match(role_clean):
+        raise RecipeValidationError(
+            f"Invalid role segment {role_clean!r} in {raw!r}: must match {NAME_RE.pattern}"
+        )
+    return pkg_clean, role_clean
 
 
 def resolve_recipe_path(name_or_path: str | Path, recipes_dir: Path | None = None) -> Path:

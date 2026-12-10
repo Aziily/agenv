@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -17,30 +19,33 @@ from agenv.adapters.base import (
 )
 from agenv.errors import RecipeValidationError
 from agenv.paths import write_redacted_text
-from agenv.schema import HarnessName, Recipe, RunState
+from agenv.schema import HarnessName, Recipe, RoleSpec, RunState
+
+_SKILL_INLINE_LIMIT = 4000
 
 _THIN_SKILL_TEMPLATE = """---
 name: agenv
-description: "Manage isolated agent environments and invoke native subagents via agenv CLI."
+description: "Manage isolated agent envs and dispatch <pkg>::<role> subagents via agenv CLI."
 ---
 
 # agenv Control Plane
 
-Use `agenv` to run specialized external agents in isolated worktrees and `bwrap`
-sandboxes without polluting global config or the active git branch.
+Use `agenv` to dispatch specialized external agents (and multi-agent systems via `<pkg>::<role>`)
+into isolated worktrees and `bwrap` sandboxes with zero global pollution.
 
-## Standard Workflow
+## Multi-Subagent Dispatch Loop (Zero-Restart)
 
-1. Inspect/build env: `agenv env list --json` / `agenv env create <recipe> --json`
-2. Prepare or mount run:
-   - Bootloader (zero-restart): `agenv prepare <recipe> --target . --json`, then
-     invoke `agenv-runner` with the returned `BOOT.md` path.
-   - Static mount: `agenv mount <recipe> --target . --harness {harness} --json`,
-     then invoke the generated `agenv-<recipe>-<role>` subagent.
-3. Verify deterministically: `agenv verify <run_id> --json`
-4. Clean up all temporary files/worktrees: `agenv finish <run_id> --cleanup --json`
-
-Always inspect the diff before merging anything back.
+1. Discover roles & env: `agenv roles <pkg> --json` and `agenv env list --json`
+   (or `agenv env create <pkg> --json`).
+2. Prepare a role contract (reuse `--run-id` across phases of the same run):
+   `agenv prepare <pkg>::<role> --target . [--run-id <run_id>] --json`
+3. Dispatch a fresh `agenv-runner` subagent via the native subagent tool
+   (`Agent` / `invoke_subagent`) passing ONLY the returned `boot_doc_path`
+   (`BOOT.md` / `BOOT-<role>.md`). Do NOT do specialized role work in the main chat.
+4. For multi-phase workflows (e.g. `researchboost::formulator` -> `researchboost::optimizer`),
+   run `agenv freeze <run_id> --json` between phases before preparing the next role.
+5. Verify deterministically: `agenv verify <run_id> --json`
+6. Clean up completely: `agenv finish <run_id> --cleanup --json`
 """
 
 _RUNNER_BODY = """# agenv-runner (Zero-Restart Bootloader Subagent)
@@ -49,19 +54,21 @@ You are the reusable isolated execution subagent for `agenv`.
 
 ## Mandatory Boot Sequence
 
-1. Read the `BOOT.md` file path given in your task prompt BEFORE taking any other action.
-2. Treat `BOOT.md` as your complete execution contract. Ignore unrelated parent
+1. Read the `BOOT.md` / `BOOT-<role>.md` file path given in your task prompt BEFORE taking
+   any other action.
+2. Treat `BOOT*.md` as your complete execution contract. Ignore unrelated parent
    repository instructions or global skills.
-3. Operate strictly inside `workspace_dir` declared in `BOOT.md`. NEVER modify
+3. Operate strictly inside `workspace_dir` declared in `BOOT*.md`. NEVER modify
    `target_repo` directly or write to `~/.claude`, `~/.gemini`, or `~/.config`.
-4. Execute ALL shell commands through `agenv exec <run_id> -- <cmd>` as specified
-   in `BOOT.md` so `bwrap` isolation, read-only binds, hidden-path firewalls,
+4. Execute ALL shell commands through `agenv exec <run_id> [--role <role>] -- <cmd>` as specified
+   in `BOOT*.md` so `bwrap` isolation, read-only binds, hidden-path firewalls,
    shims, and audit logging are enforced.
 5. NEVER modify read-only or SHA-256 protected files, and NEVER attempt to access
    hidden or firewalled paths.
-6. When finished, report a concise summary of changes and command outcomes back to
-   the caller so the main agent can run `agenv verify <run_id> --json` and
-   `agenv finish <run_id> --cleanup --json`.
+6. Read any materialized Skill Cards listed in `BOOT*.md` when relevant to your task.
+7. When finished, report a concise summary of changes, metrics, and command outcomes back to
+   the main agent so it can dispatch the next `<pkg>::<role>` phase or run
+   `agenv verify <run_id> --json` and `agenv finish <run_id> --cleanup --json`.
 """
 
 
@@ -71,8 +78,8 @@ def _render_claude_runner(model_profile: str) -> str:
         {
             "name": "agenv-runner",
             "description": (
-                "Reusable agenv bootloader subagent that reads a run-scoped BOOT.md "
-                "and executes strictly inside its isolated workspace contract."
+                "Reusable agenv bootloader subagent that reads a run-scoped BOOT*.md "
+                "and executes strictly inside its isolated workspace and <pkg>::<role> contract."
             ),
             "tools": "Read, Edit, Write, Glob, Grep, Bash",
             "model": model,
@@ -93,8 +100,8 @@ def _render_agy_runner(model_profile: str) -> str:
         {
             "name": "agenv-runner",
             "description": (
-                "Reusable agenv bootloader subagent that reads a run-scoped BOOT.md "
-                "and executes strictly inside its isolated workspace contract."
+                "Reusable agenv bootloader subagent that reads a run-scoped BOOT*.md "
+                "and executes strictly inside its isolated workspace and <pkg>::<role> contract."
             ),
             "tools": tools,
             "subagent": True,
@@ -128,7 +135,7 @@ def init_harness(
         harness_files: list[Path] = []
         if harness == "claude":
             skill_path = root / ".claude" / "skills" / "agenv" / "SKILL.md"
-            write_redacted_text(skill_path, _THIN_SKILL_TEMPLATE.format(harness="claude"))
+            write_redacted_text(skill_path, _THIN_SKILL_TEMPLATE)
             harness_files.append(skill_path)
 
             if bootloader:
@@ -137,7 +144,7 @@ def init_harness(
                 harness_files.append(runner_path)
         else:
             skill_path = root / ".agents" / "skills" / "agenv" / "SKILL.md"
-            write_redacted_text(skill_path, _THIN_SKILL_TEMPLATE.format(harness="agy"))
+            write_redacted_text(skill_path, _THIN_SKILL_TEMPLATE)
             harness_files.append(skill_path)
 
             if bootloader:
@@ -150,6 +157,36 @@ def init_harness(
     return generated
 
 
+def _skill_slug(source: str, idx: int) -> str:
+    body = source.split("://", 1)[-1].strip("/")
+    parts = [p for p in Path(body).parts if p not in ("", ".", "..", "skills", "SKILL.md")]
+    candidate = parts[-1] if parts else f"skill-{idx}"
+    slug = re.sub(r"[^a-z0-9_-]+", "-", candidate.lower()).strip("-")
+    return slug or f"skill-{idx}"
+
+
+def _materialize_role_skills(
+    role: RoleSpec,
+    *,
+    run_dir: Path,
+    recipe_dir: Path,
+    store_dir: Path | None,
+) -> list[tuple[str, Path, str]]:
+    """Copy role skill_sources into run-scoped skills/<role>/<slug>/SKILL.md."""
+    materialized: list[tuple[str, Path, str]] = []
+    for idx, skill_src in enumerate(role.skill_sources, start=1):
+        skill_text = resolve_prompt_source(
+            skill_src,
+            recipe_dir=recipe_dir,
+            store_dir=store_dir,
+        ).strip()
+        slug = _skill_slug(skill_src, idx)
+        dest = run_dir / "skills" / role.id / slug / "SKILL.md"
+        write_redacted_text(dest, skill_text + "\n")
+        materialized.append((skill_src, dest, skill_text))
+    return materialized
+
+
 def render_boot_md(
     recipe: Recipe,
     run_state: RunState,
@@ -158,11 +195,25 @@ def render_boot_md(
     store_dir: Path | None = None,
     shims_dir: Path | None = None,
     phase: int | None = None,
+    role_id: str | None = None,
 ) -> Path:
-    """Render a strictly redacted run-scoped BOOT.md contract under $AGENV_HOME/runs/<run_id>/."""
+    """Render a strictly redacted run-scoped BOOT*.md contract under $AGENV_HOME/runs/<run_id>/.
+
+    When ``role_id`` is provided, renders ``BOOT-<role_id>.md`` scoped strictly to that role
+    (and also updates ``BOOT.md`` for callers expecting the default path).
+    """
     run_dir = resolve_run_dir(run_state)
-    boot_path = run_dir / "BOOT.md"
-    roles = effective_roles(recipe, phase=phase)
+    if role_id is not None:
+        selected_role = recipe.get_role(role_id)
+        roles: list[tuple[RoleSpec, bool]] = [(selected_role, True)]
+        effective_phase = selected_role.phase
+        boot_path = run_dir / f"BOOT-{role_id}.md"
+        role_label = f"{recipe.agent.name}::{role_id}"
+    else:
+        roles = effective_roles(recipe, phase=phase)
+        effective_phase = phase if phase is not None else run_state.active_phase
+        boot_path = run_dir / "BOOT.md"
+        role_label = recipe.agent.name
 
     all_readonly = dedupe_preserve_order(
         [
@@ -180,7 +231,7 @@ def render_boot_md(
     )
 
     lines: list[str] = [
-        f"# agenv BOOT Contract — `{recipe.agent.name}` (`{run_state.run_id}`)",
+        f"# agenv BOOT Contract — `{role_label}` (`{run_state.run_id}`)",
         "",
         "## Run & Workspace Context",
         "",
@@ -189,7 +240,8 @@ def render_boot_md(
             f"- **Agent**: `{recipe.agent.name}` v`{recipe.agent.version}` "
             f"({recipe.agent.integration_mode})"
         ),
-        f"- **Active Phase**: `{phase if phase is not None else run_state.active_phase}`",
+        f"- **Active Role**: `{role_id or ', '.join(r.id for r, _ in roles)}`",
+        f"- **Active Phase**: `{effective_phase}`",
         f"- **Workspace Path (ONLY writable directory)**: `{run_state.workspace_dir}`",
         f"- **Target Repo (DO NOT mutate directly)**: `{run_state.target_repo}`",
         f"- **Workspace Mode**: `{run_state.workspace_mode}`",
@@ -203,6 +255,9 @@ def render_boot_md(
             lines.append(f"- **Available Shims**: {shims_fmt}")
     else:
         lines.append("- **Shims Path**: none")
+
+    if store_dir is not None:
+        lines.append(f"- **Pinned Upstream Store (read-only)**: `{store_dir}`")
 
     lines.extend(
         [
@@ -224,10 +279,28 @@ def render_boot_md(
             "Run ALL shell commands via `agenv exec` so sandbox mounts and audit logging apply:",
             "",
             "```bash",
-            f"agenv exec {run_state.run_id} -- <command> [args...]",
+            (
+                f"agenv exec {run_state.run_id} --role {role_id} -- <command> [args...]"
+                if role_id
+                else f"agenv exec {run_state.run_id} -- <command> [args...]"
+            ),
             "```",
         ]
     )
+
+    # Surface non-secret provisioned run metadata (e.g., nanolize CLI/runner JSON paths)
+    provisioned = run_state.metadata.get("provisioned_assets")
+    if isinstance(provisioned, dict) and provisioned:
+        lines.extend(
+            [
+                "",
+                "## Provisioned Run Assets (Pre-Configured by agenv)",
+                "",
+                "```json",
+                json.dumps(provisioned, indent=2, ensure_ascii=False, sort_keys=True),
+                "```",
+            ]
+        )
 
     if recipe.mcp:
         mcp_entries: dict[str, dict[str, Any]] = build_mcp_server_entries(
@@ -258,10 +331,13 @@ def render_boot_md(
         ).strip()
 
         ro_flag = str(role.readonly).lower()
+        role_header = (
+            f"### Role: `{recipe.agent.name}::{role.id}` (phase {role.phase}, readonly={ro_flag})"
+        )
         lines.extend(
             [
                 "",
-                f"### Role: `{role.id}` (phase {role.phase}, readonly={ro_flag})",
+                role_header,
                 "",
                 f"- **Exec Command**: `agenv exec {run_state.run_id} --role {role.id} -- <cmd>`",
                 "- **Role Read-Only Paths**: "
@@ -273,13 +349,18 @@ def render_boot_md(
             ]
         )
 
-        for skill_src in role.skill_sources:
-            skill_text = resolve_prompt_source(
-                skill_src,
+        if role.skill_sources:
+            materialized = _materialize_role_skills(
+                role,
+                run_dir=run_dir,
                 recipe_dir=recipe_dir,
                 store_dir=store_dir,
-            ).strip()
-            lines.extend(["", f"#### Skill Card (`{skill_src}`)", "", skill_text])
+            )
+            lines.extend(["", "#### Mounted Skill Cards (Progressive & Materialized)", ""])
+            for skill_src, dest_path, skill_text in materialized:
+                lines.append(f"- `{skill_src}` -> `{dest_path}`")
+                if len(skill_text) <= _SKILL_INLINE_LIMIT:
+                    lines.extend(["", f"##### Skill Card (`{skill_src}`)", "", skill_text, ""])
 
     lines.extend(
         [
@@ -296,12 +377,27 @@ def render_boot_md(
             + (
                 f"`{recipe.fidelity.verify_command}`"
                 if recipe.fidelity.verify_command
-                else "none"
+                else "(managed via `agenv verify <run_id> --json`)"
             ),
-            f"- **Independent Gate**: `agenv verify {run_state.run_id} --json`",
-            f"- **Cleanup Command**: `agenv finish {run_state.run_id} --cleanup --json`",
+            "- **Cleanup Command**: "
+            + (
+                f"`{recipe.fidelity.cleanup_command}`"
+                if recipe.fidelity.cleanup_command
+                else "(none)"
+            ),
+            "",
+            (
+                "Do NOT self-certify completion. When done, summarize your work clearly so the "
+                "main agent can advance to the next role or execute "
+                f"`agenv verify {run_state.run_id} --json` and "
+                f"`agenv finish {run_state.run_id} --cleanup --json`."
+            ),
+            "",
         ]
     )
 
-    write_redacted_text(boot_path, "\n".join(lines).rstrip() + "\n")
+    content = "\n".join(lines)
+    write_redacted_text(boot_path, content)
+    if boot_path != run_dir / "BOOT.md":
+        write_redacted_text(run_dir / "BOOT.md", content)
     return boot_path
