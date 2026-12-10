@@ -13,6 +13,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from agenv.errors import RecipeValidationError
+from agenv.paths import get_agenv_home
 
 SHA40_RE = re.compile(r"^[0-9a-fA-F]{40}$")
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
@@ -30,6 +31,7 @@ WorkspaceMode = Literal["git-worktree", "ro-snapshot", "dedicated-dir"]
 SandboxMode = Literal["none", "bwrap", "docker"]
 ModelTier = Literal["fast", "balanced", "strong"]
 HarnessName = Literal["claude", "agy", "codex", "dsh"]
+RecipeTier = Literal["verified_live", "install_tested", "experimental"]
 
 
 class RunStatus(StrEnum):
@@ -83,6 +85,7 @@ class LineageSpec(BaseModel):
     kind: str = "general"
     source: str = "local"
     branch: str = "main"
+    tier: RecipeTier = "experimental"
     parent: str = ""
     parent_upstream_ref: str = ""
     overlay_notes: str = ""
@@ -486,21 +489,36 @@ def _read_recipe_coord_tuple(toml_path: Path) -> tuple[str, str, str, str] | Non
     return (kind, source, agent_name, branch)
 
 
-def resolve_recipe_path(name_or_path: str | Path, recipes_dir: Path | None = None) -> Path:
-    """Resolve a recipe name, 4-part coordinate, derivative slug, or file/dir path to agenv.toml."""
-    candidate = Path(name_or_path)
-    if candidate.is_file():
-        return candidate.resolve()
-    if candidate.is_dir() and (candidate / "agenv.toml").is_file():
-        return (candidate / "agenv.toml").resolve()
+def get_bundled_recipes_dir() -> Path:
+    """Return the wheel-bundled recipes directory (agenv/_bundled_recipes)."""
+    return Path(__file__).resolve().parent / "_bundled_recipes"
 
+
+def get_recipe_search_roots(
+    recipes_dir: Path | None = None,
+    *,
+    agenv_home: Path | None = None,
+) -> list[Path]:
+    """Return deduplicated recipe search roots in priority order.
+
+    Search order:
+      1. Explicit ``recipes_dir`` if passed
+      2. User-writable ``$AGENV_HOME/recipes``
+      3. Repo-local ``<repo>/recipes``
+      4. ``Path.cwd() / "recipes"``
+      5. Wheel-bundled ``agenv/_bundled_recipes``
+    """
+    parents = Path(__file__).resolve().parents
+    repo_recipes = (parents[2] / "recipes") if len(parents) > 2 else None
+    candidates: list[Path | None] = [
+        recipes_dir,
+        get_agenv_home(agenv_home) / "recipes",
+        repo_recipes,
+        Path.cwd() / "recipes",
+        get_bundled_recipes_dir(),
+    ]
     search_roots: list[Path] = []
     seen_roots: set[Path] = set()
-    candidates = [
-        recipes_dir,
-        Path(__file__).resolve().parents[2] / "recipes",
-        Path.cwd() / "recipes",
-    ]
     for root in candidates:
         if root is None:
             continue
@@ -508,6 +526,23 @@ def resolve_recipe_path(name_or_path: str | Path, recipes_dir: Path | None = Non
         if resolved_root not in seen_roots:
             seen_roots.add(resolved_root)
             search_roots.append(resolved_root)
+    return search_roots
+
+
+def resolve_recipe_path(
+    name_or_path: str | Path,
+    recipes_dir: Path | None = None,
+    *,
+    agenv_home: Path | None = None,
+) -> Path:
+    """Resolve a recipe name, 4-part coordinate, derivative slug, or file/dir path to agenv.toml."""
+    candidate = Path(name_or_path)
+    if candidate.is_file():
+        return candidate.resolve()
+    if candidate.is_dir() and (candidate / "agenv.toml").is_file():
+        return (candidate / "agenv.toml").resolve()
+
+    search_roots = get_recipe_search_roots(recipes_dir=recipes_dir, agenv_home=agenv_home)
 
     raw = str(name_or_path)
     coord: AgentCoord | None = None
@@ -542,9 +577,18 @@ def resolve_recipe_path(name_or_path: str | Path, recipes_dir: Path | None = Non
     raise RecipeValidationError(f"Recipe not found: {name_or_path!r}")
 
 
-def load_recipe(name_or_path: str | Path, recipes_dir: Path | None = None) -> tuple[Recipe, Path]:
+def load_recipe(
+    name_or_path: str | Path,
+    recipes_dir: Path | None = None,
+    *,
+    agenv_home: Path | None = None,
+) -> tuple[Recipe, Path]:
     """Load and validate an agenv.toml file against Schema v1 (1.0 / 1.1)."""
-    toml_path = resolve_recipe_path(name_or_path, recipes_dir=recipes_dir)
+    toml_path = resolve_recipe_path(
+        name_or_path,
+        recipes_dir=recipes_dir,
+        agenv_home=agenv_home,
+    )
     try:
         raw = tomllib.loads(toml_path.read_text(encoding="utf-8"))
     except (OSError, tomllib.TOMLDecodeError) as exc:

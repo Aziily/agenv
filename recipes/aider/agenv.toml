@@ -12,6 +12,7 @@ integration_mode = "hybrid"
 kind = "refactor"
 source = "aider-ai"
 branch = "main"
+tier = "experimental"
 
 [runtime]
 python = ">=3.10,<3.15"

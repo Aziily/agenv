@@ -12,6 +12,7 @@ integration_mode = "mcp_orchestrated"
 kind = "web"
 source = "browser-use"
 branch = "main"
+tier = "experimental"
 
 [runtime]
 python = ">=3.11,<4.0"

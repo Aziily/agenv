@@ -12,6 +12,7 @@ integration_mode = "hybrid"
 kind = "evolve"
 source = "codelion"
 branch = "main"
+tier = "verified_live"
 
 [runtime]
 python = ">=3.10"
@@ -36,7 +37,7 @@ gpu_passthrough = false
 
 [fidelity]
 hash_protected_globs = ["evaluator.py", "bench/**", "evaluator/**"]
-verify_command = "python -c \"import evaluator; print(evaluator.evaluate('best_program.py'))\""
+verify_command = "python3 -c \"import os, sys, evaluator; target = 'best_program.py' if os.path.exists('best_program.py') else 'solver.py'; res = evaluator.evaluate(target); print(res); ok = res.get('passed', True) if isinstance(res, dict) else bool(res); sys.exit(0 if ok else 1)\""
 cleanup_command = ""
 preserve_roles = true
 

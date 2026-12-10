@@ -16,6 +16,7 @@ from typing import Any, Literal
 
 from pydantic import ValidationError
 
+from agenv.adapters.base import dedupe_preserve_order as _dedup_preserve
 from agenv.errors import AgenvError, RunStateError
 from agenv.fidelity import build_freeze_manifest, run_verify_command, verify_freeze_manifest
 from agenv.paths import (
@@ -74,16 +75,6 @@ _SAFE_BASELINE_ENV_VARS: frozenset[str] = frozenset(
         "no_proxy",
     }
 )
-
-
-def _dedup_preserve(items: Sequence[str]) -> list[str]:
-    result: list[str] = []
-    seen: set[str] = set()
-    for item in items:
-        if item and item not in seen:
-            seen.add(item)
-            result.append(item)
-    return result
 
 
 def _generate_run_id(agent_name: str) -> str:
@@ -632,7 +623,14 @@ def _prune_empty_harness_parents(file_path: Path, target_repo: Path) -> None:
     """Prune empty parent harness directories inside target_repo (never host global dirs)."""
     resolved_target = target_repo.expanduser().resolve()
     home = Path.home().resolve()
-    forbidden_roots = {home / ".claude", home / ".gemini", home / ".config", resolved_target}
+    forbidden_roots = {
+        home / ".claude",
+        home / ".gemini",
+        home / ".codex",
+        home / ".dsh",
+        home / ".config",
+        resolved_target,
+    }
 
     current = file_path.parent
     while True:

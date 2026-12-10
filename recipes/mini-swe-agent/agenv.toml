@@ -12,6 +12,7 @@ integration_mode = "hybrid"
 kind = "swe"
 source = "swe-agent"
 branch = "main"
+tier = "verified_live"
 
 [runtime]
 python = ">=3.10"
@@ -30,6 +31,9 @@ env_passthrough = [
   "ANTHROPIC_AUTH_TOKEN",
   "MSWEA_MODEL_NAME",
   "MSWEA_COST_TRACKING",
+  "MSWEA_GLOBAL_CONFIG_DIR",
+  "MSWEA_CONFIGURED",
+  "MSWEA_SILENT_STARTUP",
 ]
 
 [isolation]

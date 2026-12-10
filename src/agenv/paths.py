@@ -92,7 +92,8 @@ def sanitize_json_value(value: Any) -> Any:
     return value
 
 
-def _atomic_write_text(path: Path, text: str) -> None:
+def atomic_write_text(path: Path, text: str) -> None:
+    """Atomically write UTF-8 text via a same-directory temp file and replace."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = path.parent / f".{path.name}.tmp-{os.getpid()}-{uuid.uuid4().hex[:8]}"
     try:
@@ -105,13 +106,16 @@ def _atomic_write_text(path: Path, text: str) -> None:
         raise
 
 
+_atomic_write_text = atomic_write_text
+
+
 def write_redacted_json(path: Path, data: Any) -> None:
     """Atomically write JSON after applying secret redaction."""
     sanitized = sanitize_json_value(data)
     payload = json.dumps(sanitized, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
-    _atomic_write_text(path, payload)
+    atomic_write_text(path, payload)
 
 
 def write_redacted_text(path: Path, content: str) -> None:
     """Atomically write text file after applying secret redaction."""
-    _atomic_write_text(path, redact_secrets(content))
+    atomic_write_text(path, redact_secrets(content))

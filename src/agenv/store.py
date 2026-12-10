@@ -42,7 +42,6 @@ def isolated_git_env(agenv_home: Path | None = None) -> dict[str, str]:
     """Build a git subprocess environment that never touches ~/.gitconfig or host config."""
     cache_dir = get_cache_dir(agenv_home)
     xdg_config = cache_dir / "xdg-config"
-    xdg_config.mkdir(parents=True, exist_ok=True)
     env = os.environ.copy()
     env.update(
         {

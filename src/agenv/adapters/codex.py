@@ -19,7 +19,6 @@ Schema verified against upstream `openai/codex` (codex-rs):
 from __future__ import annotations
 
 import json
-import os
 import re
 import tomllib
 from pathlib import Path
@@ -39,7 +38,7 @@ from agenv.adapters.base import (
     resolve_run_dir,
 )
 from agenv.errors import RecipeValidationError
-from agenv.paths import write_redacted_json, write_redacted_text
+from agenv.paths import atomic_write_text, write_redacted_json, write_redacted_text
 from agenv.schema import Capability, HarnessName, ModelTier, Recipe, RoleSpec, RunState
 
 CODEX_MAX_SKILL_NAME_LEN = 64
@@ -458,10 +457,7 @@ def _extract_toml_mcp_sections(
 
 def _atomic_write_raw_text(path: Path, content: str) -> None:
     """Write raw text atomically without redacting pre-existing user TOML secrets."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    tmp_path.write_text(content, encoding="utf-8")
-    tmp_path.replace(path)
+    atomic_write_text(path, content)
 
 
 def merge_codex_mcp_config(

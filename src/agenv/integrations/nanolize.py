@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any
 
 from agenv.errors import AgenvError
-from agenv.paths import write_redacted_json, write_redacted_text
+from agenv.paths import atomic_write_text, write_redacted_json, write_redacted_text
 from agenv.redaction import redact_secrets
 from agenv.schema import EnvMetadata, RunState
 from agenv.store import isolated_git_env
@@ -350,10 +350,7 @@ def install_runner_env_shim(env_dir: Path, python_bin: Path | None = None) -> Pa
     shebang = _choose_shebang(python_bin, resolved_env_dir)
     script = f"{shebang}\n{_RUNNER_ENV_SHIM_BODY}"
 
-    tmp_path = shim_path.with_suffix(".tmp")
-    tmp_path.write_text(script, encoding="utf-8")
-    tmp_path.chmod(_SHIM_MODE)
-    tmp_path.replace(shim_path)
+    atomic_write_text(shim_path, script)
     shim_path.chmod(_SHIM_MODE)
     return shim_path
 
@@ -843,9 +840,17 @@ def _is_agenv_untracked_harness_line(porcelain_line: str) -> bool:
     if not porcelain_line.startswith("?? "):
         return False
     rel = porcelain_line[3:].strip().strip('"')
-    return rel in {".claude", ".claude/", ".agents", ".agents/", ".mcp.json"} or rel.startswith(
-        (".claude/", ".agents/")
-    )
+    return rel in {
+        ".claude",
+        ".claude/",
+        ".agents",
+        ".agents/",
+        ".codex",
+        ".codex/",
+        ".dsh",
+        ".dsh/",
+        ".mcp.json",
+    } or rel.startswith((".claude/", ".agents/", ".codex/", ".dsh/"))
 
 
 def _collect_sandbox_values(

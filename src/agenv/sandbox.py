@@ -1,8 +1,9 @@
-"""Bubblewrap (bwrap) and sandbox execution wrapper with strict fail-closed isolation."""
+"""Bubblewrap (bwrap) and Docker sandbox execution wrappers with strict fail-closed isolation."""
 
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 from collections.abc import Sequence
@@ -12,6 +13,10 @@ from agenv.errors import SandboxError
 from agenv.schema import SandboxMode
 
 _FORBIDDEN_EXPOSE_PATHS: frozenset[Path] = frozenset({Path("/"), Path("/tmp")})
+_HOST_HARNESS_DIRS: tuple[str, ...] = (".claude", ".gemini", ".codex", ".dsh")
+_FORBIDDEN_SECRET_FILENAMES: frozenset[str] = frozenset({"runner-env.json"})
+_ENV_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+DEFAULT_DOCKER_IMAGE = "python:3.12-slim"
 
 
 def _resolve_workspace_relative(workspace_dir: Path, raw_path: str | Path) -> Path:
@@ -39,10 +44,6 @@ def _dedup_sorted_by_depth(paths: Sequence[Path]) -> list[Path]:
     return unique
 
 
-_HOST_HARNESS_DIRS: tuple[str, ...] = (".claude", ".gemini", ".codex", ".dsh")
-_FORBIDDEN_SECRET_FILENAMES: frozenset[str] = frozenset({"runner-env.json"})
-
-
 def _safe_resolve(path: Path) -> Path:
     try:
         return path.resolve()
@@ -63,27 +64,16 @@ def _gpu_device_paths() -> list[Path]:
     return devices
 
 
-def build_bwrap_command(
-    command: list[str],
+def _resolve_and_validate_sandbox_paths(
     *,
     workspace_dir: Path,
     readonly_paths: Sequence[str],
     hidden_paths: Sequence[str],
-    extra_expose_paths: Sequence[str] = (),
-    gpu_passthrough: bool = False,
-    extra_rw_paths: Sequence[Path] = (),
-) -> list[str]:
-    """Construct a strict bubblewrap command with ro/hidden overlays and zero silent fallback."""
-    if not command:
-        raise SandboxError("Cannot build bwrap command: command is empty.")
-
-    bwrap_bin = shutil.which("bwrap")
-    if not bwrap_bin:
-        raise SandboxError(
-            "Required sandbox binary 'bwrap' (bubblewrap) not found on PATH. "
-            "Refusing to silently degrade to unsandboxed execution."
-        )
-
+    extra_expose_paths: Sequence[str],
+    extra_rw_paths: Sequence[Path],
+    sandbox_label: str,
+) -> tuple[Path, list[Path], list[Path], list[Path], list[Path]]:
+    """Validate and resolve workspace, readonly, hidden, expose, and extra-rw paths."""
     ws = workspace_dir.expanduser().resolve()
     if not ws.is_dir():
         raise SandboxError(f"Sandbox workspace directory does not exist: {ws}")
@@ -112,7 +102,7 @@ def build_bwrap_command(
         ep_real = _safe_resolve(ep) if (ep.exists() or ep.is_symlink()) else ep
         if ep in _FORBIDDEN_EXPOSE_PATHS or ep_real in _FORBIDDEN_EXPOSE_PATHS:
             raise SandboxError(
-                f"Refusing to expose {raw_ep!r} in bwrap sandbox: "
+                f"Refusing to expose {raw_ep!r} in {sandbox_label} sandbox: "
                 "'/' and '/tmp' cannot be exposed directly."
             )
         if (
@@ -120,7 +110,7 @@ def build_bwrap_command(
             or ep_real.name in _FORBIDDEN_SECRET_FILENAMES
         ):
             raise SandboxError(
-                f"Refusing to expose secret file {raw_ep!r} in bwrap sandbox."
+                f"Refusing to expose secret file {raw_ep!r} in {sandbox_label} sandbox."
             )
         for hp, hp_real in hidden_real_pairs:
             if (
@@ -130,12 +120,12 @@ def build_bwrap_command(
                 or _is_same_or_parent(ep_real, hp_real)
             ):
                 raise SandboxError(
-                    f"Refusing to expose {raw_ep!r} in bwrap sandbox: "
+                    f"Refusing to expose {raw_ep!r} in {sandbox_label} sandbox: "
                     f"it is equal to or a parent of hidden path {hp}."
                 )
         if _is_same_or_parent(ep, ws) or _is_same_or_parent(ep_real, ws):
             raise SandboxError(
-                f"Refusing to expose {raw_ep!r} in bwrap sandbox: "
+                f"Refusing to expose {raw_ep!r} in {sandbox_label} sandbox: "
                 f"it is equal to or a parent of workspace {ws}."
             )
         resolved_expose.append(ep)
@@ -146,21 +136,66 @@ def build_bwrap_command(
         rw = Path(raw_rw).expanduser().resolve()
         if rw in _FORBIDDEN_EXPOSE_PATHS:
             raise SandboxError(
-                f"Refusing to bind {raw_rw!r} read-write in bwrap sandbox: "
+                f"Refusing to bind {raw_rw!r} read-write in {sandbox_label} sandbox: "
                 "'/' and '/tmp' cannot be bound read-write."
             )
         if rw.name in _FORBIDDEN_SECRET_FILENAMES:
             raise SandboxError(
-                f"Refusing to bind secret file {raw_rw!r} read-write in bwrap sandbox."
+                f"Refusing to bind secret file {raw_rw!r} read-write in {sandbox_label} sandbox."
             )
         for hp, hp_real in hidden_real_pairs:
             if _is_same_or_parent(rw, hp) or _is_same_or_parent(rw, hp_real):
                 raise SandboxError(
-                    f"Refusing to bind {raw_rw!r} read-write in bwrap sandbox: "
+                    f"Refusing to bind {raw_rw!r} read-write in {sandbox_label} sandbox: "
                     f"it is equal to or a parent of hidden path {hp}."
                 )
         resolved_extra_rw.append(rw)
     resolved_extra_rw = _dedup_sorted_by_depth(resolved_extra_rw)
+
+    return ws, resolved_readonly, resolved_hidden, resolved_expose, resolved_extra_rw
+
+
+def _validate_docker_mount_path(path: Path) -> str:
+    raw = str(path)
+    if ":" in raw or "\n" in raw or "\x00" in raw:
+        raise SandboxError(
+            f"Refusing to mount unsafe path {raw!r} in docker sandbox: "
+            "path contains ':', newline, or NUL."
+        )
+    return raw
+
+
+def build_bwrap_command(
+    command: list[str],
+    *,
+    workspace_dir: Path,
+    readonly_paths: Sequence[str],
+    hidden_paths: Sequence[str],
+    extra_expose_paths: Sequence[str] = (),
+    gpu_passthrough: bool = False,
+    extra_rw_paths: Sequence[Path] = (),
+) -> list[str]:
+    """Construct a strict bubblewrap command with ro/hidden overlays and zero silent fallback."""
+    if not command:
+        raise SandboxError("Cannot build bwrap command: command is empty.")
+
+    bwrap_bin = shutil.which("bwrap")
+    if not bwrap_bin:
+        raise SandboxError(
+            "Required sandbox binary 'bwrap' (bubblewrap) not found on PATH. "
+            "Refusing to silently degrade to unsandboxed execution."
+        )
+
+    ws, resolved_readonly, resolved_hidden, resolved_expose, resolved_extra_rw = (
+        _resolve_and_validate_sandbox_paths(
+            workspace_dir=workspace_dir,
+            readonly_paths=readonly_paths,
+            hidden_paths=hidden_paths,
+            extra_expose_paths=extra_expose_paths,
+            extra_rw_paths=extra_rw_paths,
+            sandbox_label="bwrap",
+        )
+    )
 
     bwrap_cmd: list[str] = [
         bwrap_bin,
@@ -253,6 +288,155 @@ def build_bwrap_command(
     return bwrap_cmd
 
 
+def build_docker_command(
+    command: list[str],
+    *,
+    workspace_dir: Path,
+    readonly_paths: Sequence[str],
+    hidden_paths: Sequence[str],
+    extra_expose_paths: Sequence[str] = (),
+    gpu_passthrough: bool = False,
+    extra_rw_paths: Sequence[Path] = (),
+    image: str = DEFAULT_DOCKER_IMAGE,
+) -> list[str]:
+    """Construct a strict fail-closed Docker sandbox command with ro/hidden overlays."""
+    if not command:
+        raise SandboxError("Cannot build Docker command: command is empty.")
+
+    image_clean = image.strip()
+    if (
+        not image_clean
+        or image_clean.startswith("-")
+        or any(ch.isspace() for ch in image_clean)
+    ):
+        raise SandboxError(f"Invalid Docker sandbox image name: {image!r}")
+
+    docker_bin = shutil.which("docker")
+    if not docker_bin:
+        raise SandboxError(
+            "Required Docker sandbox binary 'docker' not found on PATH. "
+            "Refusing to silently degrade to unsandboxed execution."
+        )
+
+    ws, resolved_readonly, resolved_hidden, resolved_expose, resolved_extra_rw = (
+        _resolve_and_validate_sandbox_paths(
+            workspace_dir=workspace_dir,
+            readonly_paths=readonly_paths,
+            hidden_paths=hidden_paths,
+            extra_expose_paths=extra_expose_paths,
+            extra_rw_paths=extra_rw_paths,
+            sandbox_label="docker",
+        )
+    )
+
+    ws_str = _validate_docker_mount_path(ws)
+    docker_cmd: list[str] = [
+        docker_bin,
+        "run",
+        "--rm",
+        "--init",
+        "--read-only",
+        "--tmpfs",
+        "/tmp",
+    ]
+
+    if gpu_passthrough:
+        docker_cmd.extend(["--gpus", "all"])
+
+    # Expose extra read-only paths BEFORE mounting workspace read-write.
+    for expose_path in resolved_expose:
+        if expose_path.exists():
+            ep_str = _validate_docker_mount_path(expose_path)
+            docker_cmd.extend(["-v", f"{ep_str}:{ep_str}:ro"])
+
+    # Mount workspace read-write and set container working directory.
+    docker_cmd.extend(["-v", f"{ws_str}:{ws_str}:rw", "-w", ws_str])
+
+    for rw_path in resolved_extra_rw:
+        if rw_path.exists():
+            rw_str = _validate_docker_mount_path(rw_path)
+            docker_cmd.extend(["-v", f"{rw_str}:{rw_str}:rw"])
+
+    # Overlay read-only paths after workspace/extra rw mounts.
+    for ro_path in resolved_readonly:
+        if ro_path.is_symlink():
+            if ro_path.exists():
+                target_real = _safe_resolve(ro_path)
+                ro_str = _validate_docker_mount_path(target_real)
+                docker_cmd.extend(["-v", f"{ro_str}:{ro_str}:ro"])
+        elif ro_path.exists():
+            ro_str = _validate_docker_mount_path(ro_path)
+            docker_cmd.extend(["-v", f"{ro_str}:{ro_str}:ro"])
+
+    # Overlay hidden paths LAST for targets within mounted roots (host paths outside
+    # mounted volumes are already isolated by the container mount namespace).
+    mounted_roots = [ws, *resolved_extra_rw, *resolved_expose]
+    mounted_hidden: set[Path] = set()
+    for hidden_path in resolved_hidden:
+        target = _safe_resolve(hidden_path) if hidden_path.is_symlink() else hidden_path
+        if not hidden_path.exists() or target in mounted_hidden:
+            continue
+        if not any(
+            _is_same_or_parent(root, hidden_path) or _is_same_or_parent(root, target)
+            for root in mounted_roots
+        ):
+            continue
+        target_str = _validate_docker_mount_path(target)
+        if target.is_dir():
+            docker_cmd.extend(["--tmpfs", target_str])
+            mounted_hidden.add(target)
+        elif target.is_file():
+            docker_cmd.extend(["-v", f"/dev/null:{target_str}:ro"])
+            mounted_hidden.add(target)
+
+    docker_cmd.extend([image_clean, *command])
+    return docker_cmd
+
+
+def _ensure_docker_ready(docker_bin: str, image: str) -> None:
+    """Fail closed if the Docker daemon is unreachable or the sandbox image is absent locally."""
+    try:
+        daemon_probe = subprocess.run(
+            [docker_bin, "info", "--format", "{{.ServerVersion}}"],
+            capture_output=True,
+            text=True,
+            timeout=10.0,
+            check=False,
+        )
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        raise SandboxError(
+            "Docker daemon is not reachable (refusing to silently degrade to unsandboxed "
+            f"execution): {exc}"
+        ) from exc
+
+    if daemon_probe.returncode != 0:
+        detail = (daemon_probe.stderr or daemon_probe.stdout).strip()
+        raise SandboxError(
+            "Docker daemon is not reachable (refusing to silently degrade to unsandboxed "
+            f"execution): {detail}"
+        )
+
+    try:
+        image_probe = subprocess.run(
+            [docker_bin, "image", "inspect", image],
+            capture_output=True,
+            text=True,
+            timeout=10.0,
+            check=False,
+        )
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        raise SandboxError(
+            f"Docker sandbox failed to inspect local image {image!r}: {exc}"
+        ) from exc
+
+    if image_probe.returncode != 0:
+        raise SandboxError(
+            f"Docker sandbox image {image!r} is not available locally. "
+            f"Pull it first (e.g. `docker pull {image}`) before running; "
+            "refusing to silently degrade to unsandboxed execution."
+        )
+
+
 def run_in_sandbox(
     command: list[str],
     *,
@@ -265,6 +449,7 @@ def run_in_sandbox(
     extra_rw_paths: Sequence[Path] = (),
     env: dict[str, str] | None = None,
     timeout_s: float = 180.0,
+    docker_image: str = DEFAULT_DOCKER_IMAGE,
 ) -> subprocess.CompletedProcess[str]:
     """Execute a command inside the configured sandbox mode (fail-closed on errors)."""
     if not command:
@@ -287,15 +472,30 @@ def run_in_sandbox(
     elif sandbox == "none":
         exec_cmd = list(command)
     elif sandbox == "docker":
-        raise SandboxError(
-            "Docker sandbox mode is not supported in agenv v0.1. "
-            "Use 'bwrap' for isolation or explicitly configure 'none'."
+        exec_cmd = build_docker_command(
+            command,
+            workspace_dir=ws,
+            readonly_paths=readonly_paths,
+            hidden_paths=hidden_paths,
+            extra_expose_paths=extra_expose_paths,
+            gpu_passthrough=gpu_passthrough,
+            extra_rw_paths=extra_rw_paths,
+            image=docker_image,
         )
+        _ensure_docker_ready(exec_cmd[0], docker_image.strip())
+        if env:
+            # Pass only env var names via `-e KEY` so secret values never appear in argv.
+            image_idx = len(exec_cmd) - len(command) - 1
+            env_flags: list[str] = []
+            for key in sorted(env):
+                if _ENV_KEY_RE.match(key):
+                    env_flags.extend(["-e", key])
+            exec_cmd = [*exec_cmd[:image_idx], *env_flags, *exec_cmd[image_idx:]]
     else:
         raise SandboxError(f"Unsupported sandbox mode: {sandbox!r}")
 
     try:
-        return subprocess.run(
+        proc = subprocess.run(
             exec_cmd,
             cwd=str(ws),
             env=env,
@@ -308,3 +508,11 @@ def run_in_sandbox(
         raise SandboxError(f"Sandboxed command timed out after {timeout_s}s.") from exc
     except OSError as exc:
         raise SandboxError(f"Failed to execute sandboxed command: {exc}") from exc
+
+    if sandbox == "docker" and proc.returncode == 125:
+        detail = (proc.stderr or proc.stdout).strip()
+        raise SandboxError(
+            f"Docker sandbox failed to launch container (exit 125): {detail}"
+        )
+
+    return proc

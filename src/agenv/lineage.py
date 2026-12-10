@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 from pathlib import Path
@@ -11,13 +12,16 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from agenv.errors import RecipeValidationError
+from agenv.paths import atomic_write_text, get_agenv_home
 from agenv.schema import (
     NAME_RE,
     AgentMeta,
     LineageSpec,
     Recipe,
+    RecipeTier,
     RoleSpec,
     _iter_recipe_toml_paths,
+    get_recipe_search_roots,
     load_recipe,
     parse_agent_coord,
 )
@@ -28,13 +32,14 @@ _TOML_BARE_KEY_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
 class RegistryEntry(BaseModel):
-    """Canonical metadata row for a recipe discovered in recipes/ or recipes/derivatives/."""
+    """Canonical metadata row for a recipe discovered across recipe search roots."""
 
     coord: str
     kind: str
     source: str
     agent_name: str
     branch: str
+    tier: RecipeTier = "experimental"
     version: str
     description: str
     integration_mode: str
@@ -113,6 +118,25 @@ def default_recipes_dir(recipes_dir: Path | None = None) -> Path:
     return (Path(__file__).resolve().parents[2] / "recipes").resolve()
 
 
+def _is_writable_dir(path: Path) -> bool:
+    """Return True if path is an existing writable directory (including derivatives/ if present)."""
+    try:
+        if not path.is_dir():
+            return False
+        if not os.access(path, os.W_OK | os.X_OK) or (path.stat().st_mode & 0o222) == 0:
+            return False
+        derivs = path / "derivatives"
+        if not derivs.exists():
+            return True
+        return (
+            derivs.is_dir()
+            and os.access(derivs, os.W_OK | os.X_OK)
+            and (derivs.stat().st_mode & 0o222) != 0
+        )
+    except OSError:
+        return False
+
+
 def _toml_key(key: str) -> str:
     return key if _TOML_BARE_KEY_RE.match(key) else json.dumps(key, ensure_ascii=False)
 
@@ -175,6 +199,7 @@ def render_recipe_toml(recipe: Recipe) -> str:
                 ("kind", recipe.lineage.kind),
                 ("source", recipe.lineage.source),
                 ("branch", recipe.lineage.branch),
+                ("tier", recipe.lineage.tier),
                 ("parent", recipe.lineage.parent),
                 ("parent_upstream_ref", recipe.lineage.parent_upstream_ref),
                 ("overlay_notes", recipe.lineage.overlay_notes),
@@ -269,6 +294,7 @@ def _entry_from_recipe(recipe: Recipe, toml_path: Path) -> RegistryEntry:
         source=recipe.lineage.source,
         agent_name=recipe.agent.name,
         branch=recipe.lineage.branch,
+        tier=recipe.lineage.tier,
         version=recipe.agent.version,
         description=recipe.agent.description,
         integration_mode=recipe.agent.integration_mode,
@@ -283,13 +309,36 @@ def _entry_from_recipe(recipe: Recipe, toml_path: Path) -> RegistryEntry:
     )
 
 
-def list_registry(recipes_dir: Path | None = None) -> list[RegistryEntry]:
-    """Scan recipes/ and recipes/derivatives/ and return canonical 4-level registry entries."""
-    root = default_recipes_dir(recipes_dir)
+def list_registry(
+    recipes_dir: Path | None = None,
+    *,
+    agenv_home: Path | None = None,
+) -> list[RegistryEntry]:
+    """Scan recipe search roots and return canonical 4-level registry entries.
+
+    When ``recipes_dir`` is explicitly provided, only that root is scanned.
+    Otherwise all default search roots (``$AGENV_HOME/recipes``, repo ``recipes/``,
+    ``Path.cwd() / "recipes"``, and wheel-bundled ``agenv/_bundled_recipes``)
+    are scanned in priority order and deduplicated by canonical coordinate so
+    higher-priority roots override lower-priority ones.
+    """
+    if recipes_dir is not None:
+        roots = [Path(recipes_dir).resolve()]
+    else:
+        roots = get_recipe_search_roots(recipes_dir=None, agenv_home=agenv_home)
+
     entries: list[RegistryEntry] = []
-    for toml_path in _iter_recipe_toml_paths(root):
-        recipe, resolved_path = load_recipe(toml_path)
-        entries.append(_entry_from_recipe(recipe, resolved_path))
+    seen_coords: set[str] = set()
+    for root in roots:
+        root_coords: set[str] = set()
+        for toml_path in _iter_recipe_toml_paths(root):
+            recipe, resolved_path = load_recipe(toml_path)
+            entry = _entry_from_recipe(recipe, resolved_path)
+            if entry.coord in seen_coords:
+                continue
+            entries.append(entry)
+            root_coords.add(entry.coord)
+        seen_coords.update(root_coords)
     entries.sort(key=lambda e: (e.is_derivative, e.coord, e.recipe_path))
     return entries
 
@@ -310,7 +359,12 @@ def _validate_role_on_entry(entry: RegistryEntry, role_id: str | None) -> Regist
     return entry
 
 
-def resolve_coord(ref: str | Path, recipes_dir: Path | None = None) -> RegistryEntry:
+def resolve_coord(
+    ref: str | Path,
+    recipes_dir: Path | None = None,
+    *,
+    agenv_home: Path | None = None,
+) -> RegistryEntry:
     """Resolve a 4-level coordinate, '<agent>--<branch>', '<agent>', or path to a RegistryEntry."""
     candidate = Path(ref)
     if candidate.is_file():
@@ -324,7 +378,7 @@ def resolve_coord(ref: str | Path, recipes_dir: Path | None = None) -> RegistryE
     if not raw:
         raise RecipeValidationError(f"Invalid empty agent reference: {ref!r}")
 
-    entries = list_registry(recipes_dir=recipes_dir)
+    entries = list_registry(recipes_dir=recipes_dir, agenv_home=agenv_home)
 
     if "::" in raw:
         pkg_ref, role_id, coord = parse_agent_coord(raw)
@@ -336,7 +390,7 @@ def resolve_coord(ref: str | Path, recipes_dir: Path | None = None) -> RegistryE
                 )
             return _validate_role_on_entry(_require_unique(exact, raw), role_id)
         # 2-part '<pkg>::<role>'
-        entry = resolve_coord(pkg_ref, recipes_dir=recipes_dir)
+        entry = resolve_coord(pkg_ref, recipes_dir=recipes_dir, agenv_home=agenv_home)
         return _validate_role_on_entry(entry, role_id)
 
     # 1-part lookup: directory slug -> <agent>--<branch> -> unique agent_name
@@ -440,6 +494,7 @@ def derive_recipe(
     verify_command: str | None = None,
     out_dir: Path | None = None,
     recipes_dir: Path | None = None,
+    agenv_home: Path | None = None,
 ) -> DeriveResult:
     """Create a derivative recipe dir inheriting parent invariants without copying upstream."""
     if not NAME_RE.match(branch):
@@ -455,7 +510,7 @@ def derive_recipe(
             f"Invalid derivative kind {kind!r}: must match {NAME_RE.pattern}"
         )
 
-    base_entry = resolve_coord(base_ref, recipes_dir=recipes_dir)
+    base_entry = resolve_coord(base_ref, recipes_dir=recipes_dir, agenv_home=agenv_home)
     base_path = Path(base_entry.recipe_path)
     base_recipe, _ = load_recipe(base_path)
 
@@ -469,9 +524,22 @@ def derive_recipe(
 
     if out_dir is not None:
         target_dir = Path(out_dir).resolve()
-    else:
-        root = default_recipes_dir(recipes_dir)
+    elif recipes_dir is not None:
+        root = Path(recipes_dir).resolve()
         target_dir = (root / "derivatives" / f"{base_recipe.agent.name}--{branch}").resolve()
+    else:
+        cwd_recipes = (Path.cwd() / "recipes").resolve()
+        if _is_writable_dir(cwd_recipes):
+            target_dir = (
+                cwd_recipes / "derivatives" / f"{base_recipe.agent.name}--{branch}"
+            ).resolve()
+        else:
+            target_dir = (
+                get_agenv_home(agenv_home)
+                / "recipes"
+                / "derivatives"
+                / f"{base_recipe.agent.name}--{branch}"
+            ).resolve()
 
     target_toml = target_dir / "agenv.toml"
     if target_toml.exists():
@@ -695,9 +763,11 @@ def _collect_descendants(
 def check_derivative_drift(
     ref: str | Path | None = None,
     recipes_dir: Path | None = None,
+    *,
+    agenv_home: Path | None = None,
 ) -> list[DriftEntry]:
     """Compare derivatives' parent_upstream_ref against their parent's current upstream_ref."""
-    entries = list_registry(recipes_dir=recipes_dir)
+    entries = list_registry(recipes_dir=recipes_dir, agenv_home=agenv_home)
     entry_by_path = {e.recipe_path: e for e in entries}
     parent_by_path: dict[str, RegistryEntry | None] = {}
     children_by_path: dict[str, list[str]] = {e.recipe_path: [] for e in entries}
@@ -712,7 +782,7 @@ def check_derivative_drift(
         targets = [e for e in entries if e.parent]
         return [_assess_drift(e, parent_by_path[e.recipe_path]) for e in targets]
 
-    focus = resolve_coord(ref, recipes_dir=recipes_dir)
+    focus = resolve_coord(ref, recipes_dir=recipes_dir, agenv_home=agenv_home)
     descendants = _collect_descendants(focus.recipe_path, children_by_path)
     if focus.parent:
         selected_paths = {focus.recipe_path, *descendants}
@@ -726,12 +796,92 @@ def check_derivative_drift(
     return [_assess_drift(e, parent_by_path[e.recipe_path]) for e in selected]
 
 
+def rebase_derivative(
+    ref: str | Path,
+    *,
+    recipes_dir: Path | None = None,
+    agenv_home: Path | None = None,
+) -> dict[str, Any]:
+    """Atomically rebase a derivative recipe onto its parent's current agent.upstream_ref.
+
+    Preserves overlay notes, tier, roles, prompts, isolation, fidelity, and MCP specs,
+    re-validates round-trip via ``load_recipe``, and returns a structured before/after SHA diff.
+    """
+    entry = resolve_coord(ref, recipes_dir=recipes_dir, agenv_home=agenv_home)
+    deriv_path = Path(entry.recipe_path).resolve()
+    deriv_recipe, _ = load_recipe(deriv_path)
+
+    if not deriv_recipe.lineage.parent:
+        raise RecipeValidationError(
+            f"Recipe {entry.coord!r} has no lineage.parent and cannot be rebased."
+        )
+
+    entries = list_registry(recipes_dir=recipes_dir, agenv_home=agenv_home)
+    parent_entry = _find_parent_entry(entry, entries)
+    if parent_entry is None:
+        raise RecipeValidationError(
+            f"Parent recipe {entry.parent!r} for derivative {entry.coord!r} not found in registry."
+        )
+
+    parent_path = Path(parent_entry.recipe_path).resolve()
+    parent_recipe, _ = load_recipe(parent_path)
+
+    before_upstream_ref = deriv_recipe.agent.upstream_ref
+    before_parent_upstream_ref = deriv_recipe.lineage.parent_upstream_ref
+    target_upstream_ref = parent_recipe.agent.upstream_ref
+    changed = (
+        before_upstream_ref != target_upstream_ref
+        or before_parent_upstream_ref != target_upstream_ref
+    )
+
+    if changed:
+        updated = deriv_recipe.model_copy(deep=True)
+        updated.agent.upstream_ref = target_upstream_ref
+        updated.lineage.parent_upstream_ref = target_upstream_ref
+        validated = Recipe.model_validate(updated.model_dump(mode="python"))
+        rendered = render_recipe_toml(validated)
+
+        original_text = deriv_path.read_text(encoding="utf-8")
+        atomic_write_text(deriv_path, rendered)
+        try:
+            reloaded, _ = load_recipe(deriv_path)
+        except Exception:
+            atomic_write_text(deriv_path, original_text)
+            raise
+    else:
+        reloaded, _ = load_recipe(deriv_path)
+
+    return {
+        "ok": True,
+        "coord": reloaded.canonical_coord(),
+        "parent_coord": parent_recipe.canonical_coord(),
+        "recipe_path": str(deriv_path),
+        "parent_recipe_path": str(parent_path),
+        "changed": changed,
+        "status": "in_sync",
+        "before": {
+            "upstream_ref": before_upstream_ref,
+            "parent_upstream_ref": before_parent_upstream_ref,
+        },
+        "after": {
+            "upstream_ref": reloaded.agent.upstream_ref,
+            "parent_upstream_ref": reloaded.lineage.parent_upstream_ref,
+        },
+        "before_upstream_ref": before_upstream_ref,
+        "after_upstream_ref": reloaded.agent.upstream_ref,
+        "before_parent_upstream_ref": before_parent_upstream_ref,
+        "after_parent_upstream_ref": reloaded.lineage.parent_upstream_ref,
+    }
+
+
 def get_lineage_tree(
     ref: str | Path | None = None,
     recipes_dir: Path | None = None,
+    *,
+    agenv_home: Path | None = None,
 ) -> LineageTree:
     """Build parent -> child ancestry graph with drift status (root/in_sync/drifted/orphaned)."""
-    entries = list_registry(recipes_dir=recipes_dir)
+    entries = list_registry(recipes_dir=recipes_dir, agenv_home=agenv_home)
     entry_by_path = {e.recipe_path: e for e in entries}
     parent_by_path: dict[str, RegistryEntry | None] = {}
     children_by_path: dict[str, list[str]] = {e.recipe_path: [] for e in entries}
@@ -747,7 +897,7 @@ def get_lineage_tree(
     focus_coord: str | None = None
     allowed_paths: set[str] | None = None
     if ref is not None:
-        focus = resolve_coord(ref, recipes_dir=recipes_dir)
+        focus = resolve_coord(ref, recipes_dir=recipes_dir, agenv_home=agenv_home)
         focus_coord = focus.coord
         allowed_paths = {focus.recipe_path}
         # Include ancestors up to root (cycle-safe)

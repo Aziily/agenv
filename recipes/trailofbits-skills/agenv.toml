@@ -12,6 +12,7 @@ integration_mode = "native_subagent"
 kind = "security"
 source = "trailofbits"
 branch = "main"
+tier = "verified_live"
 
 [runtime]
 python = ">=3.11"

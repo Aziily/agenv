@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 from abc import ABC, abstractmethod
 from collections.abc import Iterable
@@ -12,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from agenv.errors import RecipeValidationError
-from agenv.paths import get_runs_dir, sanitize_json_value
+from agenv.paths import atomic_write_text, get_runs_dir, sanitize_json_value
 from agenv.schema import (
     HarnessName,
     ModelTier,
@@ -67,10 +66,7 @@ def guard_not_home_target(target_root: Path) -> Path:
 
 def _atomic_write_json_raw(path: Path, payload: dict[str, Any]) -> None:
     """Write JSON atomically without mutating pre-existing user entries/secrets."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    tmp_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    tmp_path.replace(path)
+    atomic_write_text(path, json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
 
 
 @dataclass

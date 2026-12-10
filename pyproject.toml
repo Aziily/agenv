@@ -1,12 +1,43 @@
 [project]
 name = "agenv"
 version = "0.1.0"
-description = "Declarative agent environment manager and native subagent runtime adapter for Claude Code and Antigravity (agy)"
+description = "Declarative agent environment manager and isolated native subagent runtime for Claude Code (claude), Antigravity (agy), OpenAI Codex CLI (codex), and DeepSeek Harness (dsh)"
+readme = "README.md"
+license = { file = "LICENSE" }
 requires-python = ">=3.11"
+keywords = [
+    "agents",
+    "ai-agents",
+    "claude-code",
+    "antigravity",
+    "codex",
+    "deepseek",
+    "sandbox",
+    "bubblewrap",
+    "mcp",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Software Development :: Build Tools",
+    "Topic :: System :: Systems Administration",
+]
 dependencies = [
     "pydantic>=2.10,<3.0",
     "typer>=0.15,<1.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/agenv-dev/agenv"
+Repository = "https://github.com/agenv-dev/agenv"
+Issues = "https://github.com/agenv-dev/agenv/issues"
+Changelog = "https://github.com/agenv-dev/agenv/blob/master/CHANGELOG.md"
 
 [project.scripts]
 agenv = "agenv.cli:app"
@@ -23,6 +54,9 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/agenv"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"recipes" = "agenv/_bundled_recipes"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -16,6 +16,7 @@ from agenv import __version__
 from agenv.adapters import get_adapter
 from agenv.adapters.base import dedupe_preserve_order, restore_mcp_config
 from agenv.bootloader import init_harness, render_boot_md
+from agenv.bridges.responses_proxy import run_responses_bridge
 from agenv.env_manager import create_env, inspect_env, list_envs, remove_env
 from agenv.errors import AgenvError, RunStateError
 from agenv.integrations.nanolize import (
@@ -33,15 +34,17 @@ from agenv.lineage import (
     derive_recipe,
     get_lineage_tree,
     list_registry,
+    rebase_derivative,
 )
 from agenv.paths import (
+    get_agenv_home,
     get_envs_dir,
     run_dir_for,
     sanitize_json_value,
     validate_run_id,
     write_redacted_json,
 )
-from agenv.quickstart import ALL_HARNESSES, run_quickstart
+from agenv.quickstart import ALL_HARNESSES, detect_installed_harnesses, run_quickstart
 from agenv.redaction import redact_secrets
 from agenv.runner import (
     append_audit_log,
@@ -56,6 +59,8 @@ from agenv.runner import (
 from agenv.schema import HarnessName, RunStatus, load_recipe, parse_agent_coord
 from agenv.wrap import wrap_repository
 
+_VALID_RECIPE_TIERS: tuple[str, ...] = ("verified_live", "install_tested", "experimental")
+
 app = typer.Typer(
     name="agenv",
     help="Declarative agent environment manager & native subagent runtime adapter.",
@@ -66,7 +71,13 @@ env_app = typer.Typer(
     help="Manage isolated agent environments under $AGENV_HOME.",
     no_args_is_help=True,
 )
+bridge_app = typer.Typer(
+    name="bridge",
+    help="Run local loopback API compatibility bridges.",
+    no_args_is_help=True,
+)
 app.add_typer(env_app, name="env")
+app.add_typer(bridge_app, name="bridge")
 
 
 def _emit_json(payload: Any) -> None:
@@ -119,23 +130,8 @@ def _resolve_env_paths(agent_name: str) -> tuple[Path | None, Path | None]:
     return store_dir, shims_dir
 
 
-def _probe_binary(
-    name: str,
-    fallback_paths: tuple[Path, ...] = (),
-    *,
-    alt_names: tuple[str, ...] = (),
-) -> dict[str, object]:
+def _probe_binary(name: str) -> dict[str, object]:
     found = shutil.which(name)
-    if not found:
-        for alt in alt_names:
-            found = shutil.which(alt)
-            if found:
-                break
-    if not found:
-        for candidate in fallback_paths:
-            if candidate.is_file() and os.access(candidate, os.X_OK):
-                found = str(candidate)
-                break
     return {"available": found is not None, "path": found}
 
 
@@ -170,13 +166,15 @@ def doctor(
     json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON output."),
 ) -> None:
     """Verify host prerequisites and isolation invariants for agenv development."""
-    workspace_root = Path(__file__).resolve().parents[3]
+    parents = Path(__file__).resolve().parents
+    workspace_root = parents[3] if len(parents) > 3 else None
     home = Path.home()
+    harness_probes = detect_installed_harnesses(workspace_root=workspace_root)
 
     checks = {
         "agenv_version": __version__,
         "python_version": sys.version.split()[0],
-        "agenv_home": os.environ.get("AGENV_HOME", str(home / ".agenv")),
+        "agenv_home": str(get_agenv_home()),
         "claude_config_dir": os.environ.get("CLAUDE_CONFIG_DIR"),
         "binaries": {
             "git": _probe_binary("git"),
@@ -184,49 +182,13 @@ def doctor(
             "node": _probe_binary("node"),
             "bwrap": _probe_binary("bwrap"),
             "rg": _probe_binary("rg"),
-            "claude": _probe_binary(
-                "claude",
-                (
-                    home / "bin" / "claude-local",
-                    workspace_root / "bin" / "claude-local",
-                    workspace_root
-                    / ".harness"
-                    / "claude-code"
-                    / "node_modules"
-                    / ".bin"
-                    / "claude",
-                ),
-                alt_names=("claude-local",),
-            ),
-            "agy": _probe_binary(
-                "agy",
-                (
-                    home / "bin" / "agy-local",
-                    workspace_root / "bin" / "agy-local",
-                    workspace_root / ".harness" / "agy-bin" / "agy",
-                ),
-                alt_names=("agy-local",),
-            ),
-            "codex": _probe_binary(
-                "codex",
-                (
-                    home / "bin" / "codex-local",
-                    workspace_root / "bin" / "codex-local",
-                    home / ".harness" / "codex" / "node_modules" / ".bin" / "codex",
-                    workspace_root / ".harness" / "codex" / "node_modules" / ".bin" / "codex",
-                ),
-                alt_names=("codex-local",),
-            ),
-            "dsh": _probe_binary(
-                "dsh",
-                (
-                    home / "bin" / "dsh-local",
-                    workspace_root / "bin" / "dsh-local",
-                    home / ".harness" / "dsh" / "node_modules" / ".bin" / "dsh",
-                    workspace_root / ".harness" / "dsh" / "node_modules" / ".bin" / "dsh",
-                ),
-                alt_names=("dsh-local",),
-            ),
+            **{
+                h: {
+                    "available": harness_probes[h]["available"],
+                    "path": harness_probes[h]["binary"],
+                }
+                for h in ALL_HARNESSES
+            },
         },
         "bwrap_sandbox": _probe_bwrap_ro_isolation(),
         "global_pollution_guard": {
@@ -1077,6 +1039,11 @@ def wrap_cmd(
 def registry_cmd(
     kind: str | None = typer.Option(None, "--kind", help="Filter by lineage kind segment."),
     source: str | None = typer.Option(None, "--source", help="Filter by lineage source segment."),
+    tier: str | None = typer.Option(
+        None,
+        "--tier",
+        help="Filter by recipe maturity tier (verified_live | install_tested | experimental).",
+    ),
     recipes_dir: Annotated[
         Path | None,
         typer.Option("--recipes-dir", help="Optional override for recipes/ root directory."),
@@ -1084,6 +1051,16 @@ def registry_cmd(
     json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON output."),
 ) -> None:
     """List all base recipes and derivatives with canonical 4-level coordinates."""
+    tier_clean: str | None = None
+    if tier is not None:
+        tier_clean = tier.strip()
+        if tier_clean not in _VALID_RECIPE_TIERS:
+            allowed = ", ".join(_VALID_RECIPE_TIERS)
+            raise typer.BadParameter(
+                f"Unsupported tier {tier!r}; expected one of: {allowed}.",
+                param_hint="'--tier'",
+            )
+
     try:
         entries = list_registry(recipes_dir=recipes_dir)
     except AgenvError as exc:
@@ -1094,6 +1071,8 @@ def registry_cmd(
         entries = [e for e in entries if e.kind == kind.strip()]
     if source is not None:
         entries = [e for e in entries if e.source == source.strip()]
+    if tier_clean is not None:
+        entries = [e for e in entries if e.tier == tier_clean]
 
     payload = {
         "ok": True,
@@ -1109,7 +1088,9 @@ def registry_cmd(
         for entry in entries:
             tag = " [derivative]" if entry.is_derivative else ""
             roles = ",".join(entry.roles) or "worker"
-            typer.echo(f"{entry.coord}{tag}\t({entry.integration_mode}; roles={roles})")
+            typer.echo(
+                f"{entry.coord} [{entry.tier}]{tag}\t({entry.integration_mode}; roles={roles})"
+            )
 
 
 @app.command("derive")
@@ -1261,6 +1242,86 @@ def sync_check_cmd(
 
     if strict and not all_synced:
         raise typer.Exit(code=1)
+
+
+@app.command("rebase")
+def rebase_cmd(
+    ref: str = typer.Argument(
+        ...,
+        help="Derivative recipe name, slug, 4-level coordinate, or path to agenv.toml.",
+    ),
+    recipes_dir: Annotated[
+        Path | None,
+        typer.Option("--recipes-dir", help="Optional override for recipes/ root directory."),
+    ] = None,
+    json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON output."),
+) -> None:
+    """Atomically rebase a derivative recipe onto its parent's current upstream_ref SHA."""
+    try:
+        result = rebase_derivative(ref, recipes_dir=recipes_dir)
+    except AgenvError as exc:
+        _handle_error(exc, json_output=json_output)
+        return
+
+    if json_output:
+        _emit_json(result)
+    else:
+        before_ref = str(result.get("before_upstream_ref", ""))[:12] or "(none)"
+        after_ref = str(result.get("after_upstream_ref", ""))[:12] or "(none)"
+        if result.get("changed"):
+            typer.echo(
+                f"Rebased {result['coord']} onto {result['parent_coord']} "
+                f"({before_ref} -> {after_ref})"
+            )
+        else:
+            typer.echo(
+                f"{result['coord']} is already in sync with {result['parent_coord']} ({after_ref})"
+            )
+
+
+@bridge_app.command("responses")
+def bridge_responses_cmd(
+    upstream_base_url: str = typer.Option(
+        "https://api.deepseek.com",
+        "--upstream-base-url",
+        help="Upstream OpenAI Chat Completions base URL (e.g. https://api.deepseek.com).",
+    ),
+    host: str = typer.Option(
+        "127.0.0.1",
+        "--host",
+        help="Loopback bind host (127.0.0.1, localhost, or ::1).",
+    ),
+    port: int = typer.Option(
+        0,
+        "--port",
+        help="Loopback bind port (0 selects an ephemeral port).",
+    ),
+    model: str = typer.Option(
+        "deepseek-flash",
+        "--model",
+        help="Default upstream Chat Completions model name.",
+    ),
+    api_key_env: str = typer.Option(
+        "DEEPSEEK_API_KEY",
+        "--api-key-env",
+        help="Environment variable supplying fallback upstream API key if header is absent.",
+    ),
+) -> None:
+    """Start local OpenAI Responses API -> Chat Completions loopback bridge (for Codex CLI)."""
+    fallback_key = os.environ.get(api_key_env, "").strip() or None
+    try:
+        run_responses_bridge(
+            upstream_base_url=upstream_base_url,
+            api_key=fallback_key,
+            host=host,
+            port=port,
+            default_model=model,
+        )
+    except ValueError as exc:
+        typer.echo(f"[ERROR] {redact_secrets(str(exc))}", err=True)
+        raise typer.Exit(code=2) from exc
+    except AgenvError as exc:
+        _handle_error(exc, json_output=False)
 
 
 @app.command("quickstart")

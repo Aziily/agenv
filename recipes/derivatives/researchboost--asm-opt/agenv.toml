@@ -12,6 +12,7 @@ integration_mode = "multi_phase_subagent"
 kind = "optimize"
 source = "local"
 branch = "asm-opt"
+tier = "verified_live"
 parent = "optimize::dagroup-pku::researchboost::main"
 parent_upstream_ref = "f55512babed53dbe80f81c76eebcbf94b439b44a"
 overlay_notes = "Adapts ResearchBoost Phase 1/2 PyTorch training optimization into x86-64/ARM64 C + inline assembly (gcc/objdump/SIMD) kernel optimization while preserving Frozen Judge bwrap readonly/hidden anti-tamper invariants."
@@ -23,7 +24,7 @@ install_steps = [
   "uv venv .venv --python 3.12",
   "uv pip install --python .venv/bin/python numpy",
 ]
-shims = ["python"]
+shims = ["python", "python3"]
 env_passthrough = [
   "DEEPSEEK_API_KEY",
   "ANTHROPIC_BASE_URL",

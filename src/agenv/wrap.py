@@ -19,6 +19,7 @@ from agenv.adapters.claude import ClaudeCodeAdapter
 from agenv.adapters.codex import CodexAdapter
 from agenv.adapters.dsh import DshAdapter
 from agenv.errors import AgenvError, RecipeValidationError
+from agenv.lineage import render_recipe_toml
 from agenv.paths import (
     ensure_agenv_layout,
     get_cache_dir,
@@ -86,7 +87,6 @@ _MCP_CODE_RE = re.compile(
     r"(?:\bFastMCP\b|\bmcp\.server\b|@modelcontextprotocol/|\bmcpServers\b|"
     r"\bfrom\s+mcp\b|\bimport\s+mcp\b)"
 )
-_TOML_BARE_KEY_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 _NON_NAME_CHARS_RE = re.compile(r"[^a-z0-9_-]+")
 
 
@@ -506,136 +506,6 @@ def inspect_repo_source(repo_ref: str, *, agenv_home: Path | None = None) -> dic
     )
 
 
-def _toml_key(key: str) -> str:
-    return key if _TOML_BARE_KEY_RE.match(key) else json.dumps(key, ensure_ascii=False)
-
-
-def _toml_value(value: Any) -> str:
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, (int, float)):
-        return str(value)
-    if isinstance(value, str):
-        return json.dumps(value, ensure_ascii=False)
-    if isinstance(value, list):
-        if not value:
-            return "[]"
-        items = [_toml_value(v) for v in value]
-        inline = f"[{', '.join(items)}]"
-        return inline if len(inline) <= 88 else "[\n" + "".join(f"  {i},\n" for i in items) + "]"
-    if isinstance(value, dict):
-        if not value:
-            return "{}"
-        return (
-            "{ "
-            + ", ".join(f"{_toml_key(str(k))} = {_toml_value(v)}" for k, v in value.items())
-            + " }"
-        )
-    raise RecipeValidationError(f"Unsupported TOML value type: {type(value).__name__}")
-
-
-def _emit_section(lines: list[str], header: str, fields: list[tuple[str, Any]]) -> None:
-    lines.extend(["", header])
-    for key, val in fields:
-        if val is not None:
-            lines.append(f"{key} = {_toml_value(val)}")
-
-
-def _render_recipe_toml(recipe: Recipe) -> str:
-    """Serialize a validated Recipe into clean, round-trip-valid agenv.toml text."""
-    lines: list[str] = [f"schema_version = {_toml_value(recipe.schema_version)}"]
-    _emit_section(
-        lines,
-        "[agent]",
-        [
-            ("name", recipe.agent.name),
-            ("version", recipe.agent.version),
-            ("description", recipe.agent.description),
-            ("upstream_repo", recipe.agent.upstream_repo),
-            ("upstream_ref", recipe.agent.upstream_ref),
-            ("integration_mode", recipe.agent.integration_mode),
-        ],
-    )
-    _emit_section(
-        lines,
-        "[runtime]",
-        [
-            ("python", recipe.runtime.python),
-            ("node", recipe.runtime.node),
-            ("system_bins", recipe.runtime.system_bins),
-            ("install_steps", recipe.runtime.install_steps),
-            ("shims", recipe.runtime.shims),
-            ("env_passthrough", recipe.runtime.env_passthrough),
-        ],
-    )
-    _emit_section(
-        lines,
-        "[isolation]",
-        [
-            ("workspace_mode", recipe.isolation.workspace_mode),
-            ("sandbox", recipe.isolation.sandbox),
-            ("readonly_paths", recipe.isolation.readonly_paths),
-            ("hidden_paths", recipe.isolation.hidden_paths),
-            ("gpu_passthrough", recipe.isolation.gpu_passthrough),
-            ("extra_expose_paths", recipe.isolation.extra_expose_paths or None),
-        ],
-    )
-    _emit_section(
-        lines,
-        "[fidelity]",
-        [
-            ("hash_protected_globs", recipe.fidelity.hash_protected_globs),
-            ("verify_command", recipe.fidelity.verify_command),
-            ("cleanup_command", recipe.fidelity.cleanup_command),
-            ("preserve_roles", recipe.fidelity.preserve_roles),
-        ],
-    )
-    _emit_section(
-        lines,
-        "[harness]",
-        [
-            ("capabilities", recipe.harness.capabilities),
-            ("isolate_parent_context", recipe.harness.isolate_parent_context),
-            ("model_tier", recipe.harness.model_tier),
-            ("max_turns", recipe.harness.max_turns),
-        ],
-    )
-    for mcp_spec in recipe.mcp:
-        _emit_section(
-            lines,
-            "[[mcp]]",
-            [
-                ("name", mcp_spec.name),
-                ("command", mcp_spec.command),
-                ("args", mcp_spec.args),
-                ("env", mcp_spec.env or None),
-                (
-                    "startup_timeout_s",
-                    mcp_spec.startup_timeout_s if mcp_spec.startup_timeout_s != 15.0 else None,
-                ),
-            ],
-        )
-    for role in recipe.roles:
-        _emit_section(
-            lines,
-            "[[roles]]",
-            [
-                ("id", role.id),
-                ("phase", role.phase),
-                ("description", role.description),
-                ("prompt_source", role.prompt_source),
-                ("readonly", role.readonly),
-                ("readonly_paths", role.readonly_paths or None),
-                ("hidden_paths", role.hidden_paths or None),
-                ("allowed_tools", role.allowed_tools),
-                ("model_tier", role.model_tier),
-                ("max_turns", role.max_turns),
-                ("skill_sources", role.skill_sources or None),
-            ],
-        )
-    return "\n".join(lines).rstrip() + "\n"
-
-
 def _infer_integration_mode(info: dict[str, Any]) -> IntegrationMode:
     if (
         info.get("has_mcp")
@@ -992,7 +862,7 @@ def draft_recipe_from_inspection(
             "roles": roles,
         }
     )
-    toml_text = redact_secrets(_render_recipe_toml(recipe))
+    toml_text = redact_secrets(render_recipe_toml(recipe))
     try:
         Recipe.model_validate(tomllib.loads(toml_text))
     except Exception as exc:  # pragma: no cover - defensive round-trip check

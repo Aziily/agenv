@@ -12,6 +12,7 @@ integration_mode = "mcp_orchestrated"
 kind = "code-nav"
 source = "oraios"
 branch = "main"
+tier = "install_tested"
 
 [runtime]
 python = ">=3.11,<3.15"
@@ -51,6 +52,7 @@ args = [
   "start-mcp-server",
   "--context",
   "claude-code",
+  "--agent-interface=tools",
   "--project-from-cwd",
   "--enable-web-dashboard",
   "false",

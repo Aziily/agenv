@@ -27,6 +27,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from agenv.adapters.base import dedupe_preserve_order as _dedup_preserve
 from agenv.errors import AgenvError, RunStateError, SandboxError
 from agenv.fidelity import compute_sha256
 from agenv.paths import (
@@ -55,16 +56,6 @@ CLAWO_SERVE_TTL_MINUTES = "100000"
 
 _VALID_CLAWO_ENGINES: frozenset[str] = frozenset({"claude", "agy", "codex"})
 _TMP_ROOT = Path("/tmp")
-
-
-def _dedup_preserve(items: Sequence[str]) -> list[str]:
-    result: list[str] = []
-    seen: set[str] = set()
-    for item in items:
-        if item and item not in seen:
-            seen.add(item)
-            result.append(item)
-    return result
 
 
 def _is_same_or_parent(parent: Path, child: Path) -> bool:
@@ -269,6 +260,24 @@ def verify_rba_judge_manifest(
     unexpected.sort()
     ok = not (tampered or missing or unexpected)
     return ok, tampered, missing, unexpected
+
+
+def _check_rba_manifest_strict(
+    workspace_dir: Path,
+    expected: Mapping[str, str],
+) -> tuple[bool, list[str], list[str], list[str]]:
+    """Run verify_rba_judge_manifest plus zero-symlink enforcement across protected dirs."""
+    ok, tampered, missing, unexpected = verify_rba_judge_manifest(workspace_dir, expected)
+    strict_symlinks = _find_protected_symlinks(workspace_dir, allow_intra_protected=False)
+    for sym_rel in strict_symlinks:
+        if sym_rel in expected:
+            if sym_rel not in tampered:
+                tampered.append(sym_rel)
+        elif sym_rel not in unexpected:
+            unexpected.append(sym_rel)
+    tampered.sort()
+    unexpected.sort()
+    return (ok and not strict_symlinks), tampered, missing, unexpected
 
 
 def _load_expected_rba_manifest(manifest_path: Path) -> dict[str, str]:
@@ -601,17 +610,8 @@ def verify_rba_accept_gate(
     except (OSError, json.JSONDecodeError, AgenvError) as exc:
         return _fail("FAIL_ERROR", "pre_check", [f"Failed to load RBA judge manifest: {exc}"])
 
-    pre_ok, tampered, missing, unexpected = verify_rba_judge_manifest(ws, expected_manifest)
-    strict_pre_symlinks = _find_protected_symlinks(ws, allow_intra_protected=False)
-    for sym_rel in strict_pre_symlinks:
-        if sym_rel in expected_manifest:
-            if sym_rel not in tampered:
-                tampered.append(sym_rel)
-        elif sym_rel not in unexpected:
-            unexpected.append(sym_rel)
-    tampered.sort()
-    unexpected.sort()
-    if not pre_ok or strict_pre_symlinks:
+    pre_ok, tampered, missing, unexpected = _check_rba_manifest_strict(ws, expected_manifest)
+    if not pre_ok:
         changed = sorted({*tampered, *missing, *unexpected})
         return _fail(
             "FAIL_TAMPERED",
@@ -790,19 +790,10 @@ def verify_rba_accept_gate(
     }
 
     # 6. Post-check Frozen Judge SHA-256 manifest + zero symlinks AFTER removing transient marker.
-    post_ok, post_tampered, post_missing, post_unexpected = verify_rba_judge_manifest(
+    post_ok, post_tampered, post_missing, post_unexpected = _check_rba_manifest_strict(
         ws, expected_manifest
     )
-    strict_post_symlinks = _find_protected_symlinks(ws, allow_intra_protected=False)
-    for sym_rel in strict_post_symlinks:
-        if sym_rel in expected_manifest:
-            if sym_rel not in post_tampered:
-                post_tampered.append(sym_rel)
-        elif sym_rel not in post_unexpected:
-            post_unexpected.append(sym_rel)
-    post_tampered.sort()
-    post_unexpected.sort()
-    if not post_ok or strict_post_symlinks:
+    if not post_ok:
         changed = sorted({*post_tampered, *post_missing, *post_unexpected})
         return _fail(
             "FAIL_TAMPERED",

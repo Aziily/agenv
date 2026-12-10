@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-package:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install bubblewrap
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
+      - name: Install uv and Python ${{ matrix.python-version }}
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install dev dependencies
+        run: uv sync --dev
+
+      - name: Lint with ruff
+        run: uv run ruff check .
+
+      - name: Run offline pytest suite
+        run: uv run pytest -m "not live_llm" -q
+
+      - name: Build sdist and wheel
+        run: uv build
+
+      - name: Verify wheel install in isolated venv outside repository
+        run: |
+          WHEEL_PATH="$(ls -1 dist/agenv-*.whl | head -n 1)"
+          WHEEL_ABS="$(realpath "$WHEEL_PATH")"
+          TMP_ROOT="$(mktemp -d)"
+          trap 'rm -rf "$TMP_ROOT"' EXIT
+
+          cd /tmp
+          uv venv "$TMP_ROOT/venv" --python "${{ matrix.python-version }}"
+          uv pip install --python "$TMP_ROOT/venv/bin/python" "$WHEEL_ABS"
+
+          export AGENV_HOME="$TMP_ROOT/agenv-home"
+          "$TMP_ROOT/venv/bin/agenv" --help
+          "$TMP_ROOT/venv/bin/agenv" registry --json > "$TMP_ROOT/registry.json"
+          "$TMP_ROOT/venv/bin/python" -c '
+          import json, pathlib, sys
+          data = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          assert data["ok"] is True, data
+          assert data["count"] >= 14, data["count"]
+          assert all("tier" in r for r in data["recipes"])
+          assert all("_bundled_recipes" in r["recipe_path"] for r in data["recipes"])
+          ' "$TMP_ROOT/registry.json"
+
+          "$TMP_ROOT/venv/bin/agenv" derive smoke-refactor \
+            --branch ci-wheel-smoke \
+            --overlay-notes "CI isolated wheel derive smoke test" \
+            --json > "$TMP_ROOT/derive.json"
+          "$TMP_ROOT/venv/bin/python" -c '
+          import json, pathlib, sys
+          data = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          agenv_home = pathlib.Path(sys.argv[2]).resolve()
+          assert data["ok"] is True, data
+          recipe_path = pathlib.Path(data["recipe_path"]).resolve()
+          assert recipe_path.is_file()
+          assert recipe_path.is_relative_to(agenv_home / "recipes" / "derivatives")
+          ' "$TMP_ROOT/derive.json" "$AGENV_HOME"

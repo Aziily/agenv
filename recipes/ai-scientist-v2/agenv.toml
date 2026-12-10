@@ -12,6 +12,7 @@ integration_mode = "multi_phase_subagent"
 kind = "science"
 source = "sakanaai"
 branch = "main"
+tier = "experimental"
 
 [runtime]
 python = ">=3.11"

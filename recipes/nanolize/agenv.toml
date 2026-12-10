@@ -12,6 +12,7 @@ integration_mode = "mcp_orchestrated"
 kind = "simplify"
 source = "nvlabs"
 branch = "main"
+tier = "verified_live"
 
 [runtime]
 python = ">=3.11"

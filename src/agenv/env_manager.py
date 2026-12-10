@@ -369,7 +369,11 @@ def create_env(
     recipes_dir: Path | None = None,
 ) -> EnvMetadata:
     """Create an isolated environment from a recipe under $AGENV_HOME/envs/<name>/."""
-    recipe, recipe_path = load_recipe(recipe_ref, recipes_dir=recipes_dir)
+    recipe, recipe_path = load_recipe(
+        recipe_ref,
+        recipes_dir=recipes_dir,
+        agenv_home=agenv_home,
+    )
     check_system_bins(recipe.runtime.system_bins)
 
     # Validate shim names up front before doing filesystem work.

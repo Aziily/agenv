@@ -472,3 +472,205 @@ def test_emit_json_redacts_secrets_before_serialization_producing_valid_json(cap
     assert parsed["ok"] is True
     assert fake_tok not in captured
     assert "REDACTED" in captured
+
+
+def test_rebase_cli_clears_drift_and_sync_check_passes(tmp_path: Path) -> None:
+    recipes_root = tmp_path / "recipes"
+    base_dir = recipes_root / "opt-base"
+    base_dir.mkdir(parents=True)
+    base_toml = base_dir / "agenv.toml"
+    base_toml.write_text(
+        f"""\
+schema_version = "1.1"
+
+[agent]
+name = "opt-base"
+description = "Base optimization agent"
+upstream_repo = "https://github.com/example/opt-base"
+upstream_ref = "{RBA_SHA}"
+
+[lineage]
+kind = "optimize"
+source = "example"
+branch = "main"
+tier = "verified_live"
+
+[[roles]]
+id = "optimizer"
+prompt_source = "inline://Optimize kernels."
+""",
+        encoding="utf-8",
+    )
+
+    r_derive = runner.invoke(
+        app,
+        [
+            "derive",
+            "optimize::example::opt-base::main",
+            "--branch",
+            "avx2",
+            "--overlay-notes",
+            "AVX2 specialization",
+            "--recipes-dir",
+            str(recipes_root),
+            "--json",
+        ],
+    )
+    assert r_derive.exit_code == 0, r_derive.output
+    deriv_coord = json.loads(r_derive.output)["coord"]
+
+    # Bump parent SHA -> drift detected by sync-check --strict
+    base_toml.write_text(
+        base_toml.read_text(encoding="utf-8").replace(RBA_SHA, NEW_SHA),
+        encoding="utf-8",
+    )
+    r_drift = runner.invoke(
+        app, ["sync-check", "--strict", "--recipes-dir", str(recipes_root), "--json"]
+    )
+    assert r_drift.exit_code == 1
+    assert json.loads(r_drift.output)["drifted_count"] == 1
+
+    # Rebase via CLI -> JSON returns before/after SHA diff
+    r_rebase = runner.invoke(
+        app,
+        ["rebase", deriv_coord, "--recipes-dir", str(recipes_root), "--json"],
+    )
+    assert r_rebase.exit_code == 0, r_rebase.output
+    rb = json.loads(r_rebase.output)
+    assert rb["ok"] is True
+    assert rb["changed"] is True
+    assert rb["before_upstream_ref"] == RBA_SHA
+    assert rb["after_upstream_ref"] == NEW_SHA
+    assert rb["after_parent_upstream_ref"] == NEW_SHA
+
+    # Post-rebase sync-check --strict passes cleanly
+    r_clean = runner.invoke(
+        app, ["sync-check", "--strict", "--recipes-dir", str(recipes_root), "--json"]
+    )
+    assert r_clean.exit_code == 0, r_clean.output
+    clean_doc = json.loads(r_clean.output)
+    assert clean_doc["ok"] is True
+    assert clean_doc["drifted_count"] == 0
+    assert clean_doc["in_sync_count"] == 1
+
+    # Second rebase in human mode reports already in sync
+    r_noop = runner.invoke(
+        app, ["rebase", deriv_coord, "--recipes-dir", str(recipes_root)]
+    )
+    assert r_noop.exit_code == 0, r_noop.output
+    assert "already in sync" in r_noop.output
+
+    # Attempting to rebase a root recipe returns validation error cleanly
+    r_root_err = runner.invoke(
+        app,
+        [
+            "rebase",
+            "optimize::example::opt-base::main",
+            "--recipes-dir",
+            str(recipes_root),
+            "--json",
+        ],
+    )
+    assert r_root_err.exit_code == 2
+    assert json.loads(r_root_err.output)["ok"] is False
+
+
+def test_registry_tier_filter_and_human_display(tmp_path: Path) -> None:
+    recipes_root = tmp_path / "recipes"
+    for name, tier in (
+        ("alpha-live", "verified_live"),
+        ("beta-inst", "install_tested"),
+        ("gamma-exp", "experimental"),
+    ):
+        d = recipes_root / name
+        d.mkdir(parents=True)
+        (d / "agenv.toml").write_text(
+            f"""\
+schema_version = "1.1"
+
+[agent]
+name = "{name}"
+description = "Tier test {tier}"
+
+[lineage]
+kind = "demo"
+source = "local"
+branch = "main"
+tier = "{tier}"
+""",
+            encoding="utf-8",
+        )
+
+    r_live = runner.invoke(
+        app,
+        ["registry", "--tier", "verified_live", "--recipes-dir", str(recipes_root), "--json"],
+    )
+    assert r_live.exit_code == 0, r_live.output
+    live_doc = json.loads(r_live.output)
+    assert live_doc["count"] == 1
+    assert live_doc["recipes"][0]["agent_name"] == "alpha-live"
+    assert live_doc["recipes"][0]["tier"] == "verified_live"
+
+    r_human = runner.invoke(
+        app,
+        ["registry", "--tier", "install_tested", "--recipes-dir", str(recipes_root)],
+    )
+    assert r_human.exit_code == 0, r_human.output
+    assert "[install_tested]" in r_human.output
+    assert "beta-inst" in r_human.output
+    assert "alpha-live" not in r_human.output
+
+    r_bad = runner.invoke(
+        app,
+        ["registry", "--tier", "invalid_tier", "--recipes-dir", str(recipes_root)],
+    )
+    assert r_bad.exit_code == 2
+
+
+def test_bridge_responses_cli_help_and_dispatch(monkeypatch) -> None:
+    r_help = runner.invoke(app, ["bridge", "responses", "--help"])
+    assert r_help.exit_code == 0, r_help.output
+    for flag in ("--upstream-base-url", "--host", "--port", "--model"):
+        assert flag in r_help.output
+
+    captured: dict[str, object] = {}
+
+    def _fake_run_bridge(**kwargs: object) -> None:
+        captured.update(kwargs)
+
+    monkeypatch.setattr("agenv.cli.run_responses_bridge", _fake_run_bridge)
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-bridge-test-key-000")
+
+    r_run = runner.invoke(
+        app,
+        [
+            "bridge",
+            "responses",
+            "--upstream-base-url",
+            "https://api.deepseek.com",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            "18999",
+            "--model",
+            "deepseek-flash",
+        ],
+    )
+    assert r_run.exit_code == 0, r_run.output
+    assert captured == {
+        "upstream_base_url": "https://api.deepseek.com",
+        "api_key": "sk-bridge-test-key-000",
+        "host": "127.0.0.1",
+        "port": 18999,
+        "default_model": "deepseek-flash",
+    }
+
+    # Non-loopback bind rejection surfaces cleanly as exit code 2
+    def _reject_host(**kwargs: object) -> None:
+        raise ValueError("ResponsesToChatBridge only binds to loopback hosts")
+
+    monkeypatch.setattr("agenv.cli.run_responses_bridge", _reject_host)
+    r_bad = runner.invoke(app, ["bridge", "responses", "--host", "0.0.0.0"])
+    assert r_bad.exit_code == 2
+    assert "loopback" in r_bad.output
+

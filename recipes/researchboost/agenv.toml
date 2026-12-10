@@ -12,6 +12,7 @@ integration_mode = "multi_phase_subagent"
 kind = "optimize"
 source = "dagroup-pku"
 branch = "main"
+tier = "verified_live"
 
 [runtime]
 python = ">=3.11"

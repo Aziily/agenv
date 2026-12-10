@@ -12,6 +12,7 @@ integration_mode = "hybrid"
 kind = "review"
 source = "codium-ai"
 branch = "main"
+tier = "experimental"
 
 [runtime]
 python = ">=3.12"
