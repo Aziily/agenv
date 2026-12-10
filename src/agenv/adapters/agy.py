@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
@@ -14,13 +13,15 @@ from agenv.adapters.base import (
     dedupe_preserve_order,
     effective_roles,
     format_agent_name,
+    guard_not_home_target,
     merge_mcp_json_config,
     render_yaml_frontmatter,
     resolve_model,
     resolve_run_dir,
+    restore_json_mcp_config,
 )
 from agenv.errors import RecipeValidationError
-from agenv.paths import write_redacted_json, write_redacted_text
+from agenv.paths import write_redacted_text
 from agenv.schema import Capability, HarnessName, Recipe, RunState
 
 # Strictly verified legal Antigravity (agy) subagent tool names.
@@ -85,37 +86,7 @@ def merge_agy_mcp_config(
 
 def restore_agy_mcp_config(manifest_or_path: dict[str, Any] | Path) -> bool:
     """Restore or remove <target_root>/.agents/mcp_config.json using its restore manifest."""
-    if isinstance(manifest_or_path, Path):
-        if not manifest_or_path.is_file():
-            return False
-        manifest = json.loads(manifest_or_path.read_text(encoding="utf-8"))
-    else:
-        manifest = manifest_or_path
-
-    config_path = Path(manifest["config_path"])
-    existed = bool(manifest.get("existed", False))
-    if not existed:
-        if config_path.exists():
-            config_path.unlink()
-            return True
-        return False
-
-    if not config_path.is_file():
-        return False
-
-    current_doc = json.loads(config_path.read_text(encoding="utf-8"))
-    if not isinstance(current_doc, dict):
-        return False
-
-    servers = dict(current_doc.get("mcpServers", {}))
-    for name in manifest.get("added_servers", []):
-        servers.pop(name, None)
-    for name, prev_cfg in manifest.get("previous_servers", {}).items():
-        servers[name] = prev_cfg
-
-    current_doc["mcpServers"] = servers
-    write_redacted_json(config_path, current_doc)
-    return True
+    return restore_json_mcp_config(manifest_or_path)
 
 
 class AntigravityAdapter(HarnessAdapter):
@@ -133,6 +104,7 @@ class AntigravityAdapter(HarnessAdapter):
         shims_dir: Path | None = None,
         phase: int | None = None,
     ) -> MountArtifacts:
+        target_root = guard_not_home_target(target_root)
         artifacts = MountArtifacts()
         roles = effective_roles(recipe, phase=phase)
         run_dir = resolve_run_dir(run_state)

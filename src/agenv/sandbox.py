@@ -39,15 +39,27 @@ def _dedup_sorted_by_depth(paths: Sequence[Path]) -> list[Path]:
     return unique
 
 
+_HOST_HARNESS_DIRS: tuple[str, ...] = (".claude", ".gemini", ".codex", ".dsh")
+_FORBIDDEN_SECRET_FILENAMES: frozenset[str] = frozenset({"runner-env.json"})
+
+
+def _safe_resolve(path: Path) -> Path:
+    try:
+        return path.resolve()
+    except OSError:
+        return Path(os.path.normpath(str(path)))
+
+
 def _gpu_device_paths() -> list[Path]:
     devices: list[Path] = []
     dev_dir = Path("/dev")
     if dev_dir.is_dir():
         for entry in sorted(dev_dir.glob("nvidia*")):
             devices.append(entry)
-        dri_dir = dev_dir / "dri"
-        if dri_dir.exists():
-            devices.append(dri_dir)
+        for extra in ("dri", "kfd"):
+            extra_dev = dev_dir / extra
+            if extra_dev.exists():
+                devices.append(extra_dev)
     return devices
 
 
@@ -76,9 +88,18 @@ def build_bwrap_command(
     if not ws.is_dir():
         raise SandboxError(f"Sandbox workspace directory does not exist: {ws}")
 
-    resolved_hidden = _dedup_sorted_by_depth(
-        [_resolve_workspace_relative(ws, p) for p in hidden_paths if str(p).strip()]
-    )
+    hidden_candidates: list[Path] = [
+        _resolve_workspace_relative(ws, p) for p in hidden_paths if str(p).strip()
+    ]
+    # Always hide sibling run-scoped runner-env.json if present (never expose plaintext secrets).
+    sibling_runner_env = ws.parent / "runner-env.json"
+    if sibling_runner_env.exists() or sibling_runner_env.is_symlink():
+        hidden_candidates.append(sibling_runner_env)
+
+    resolved_hidden = _dedup_sorted_by_depth(hidden_candidates)
+    hidden_real_pairs: list[tuple[Path, Path]] = [
+        (hp, _safe_resolve(hp)) for hp in resolved_hidden
+    ]
     resolved_readonly = _dedup_sorted_by_depth(
         [_resolve_workspace_relative(ws, p) for p in readonly_paths if str(p).strip()]
     )
@@ -88,18 +109,35 @@ def build_bwrap_command(
         if not str(raw_ep).strip():
             continue
         ep = _resolve_workspace_relative(ws, raw_ep)
-        ep_real = ep.resolve() if ep.exists() else ep
+        ep_real = _safe_resolve(ep) if (ep.exists() or ep.is_symlink()) else ep
         if ep in _FORBIDDEN_EXPOSE_PATHS or ep_real in _FORBIDDEN_EXPOSE_PATHS:
             raise SandboxError(
                 f"Refusing to expose {raw_ep!r} in bwrap sandbox: "
                 "'/' and '/tmp' cannot be exposed directly."
             )
-        for hp in resolved_hidden:
-            if _is_same_or_parent(ep, hp) or _is_same_or_parent(ep_real, hp):
+        if (
+            ep.name in _FORBIDDEN_SECRET_FILENAMES
+            or ep_real.name in _FORBIDDEN_SECRET_FILENAMES
+        ):
+            raise SandboxError(
+                f"Refusing to expose secret file {raw_ep!r} in bwrap sandbox."
+            )
+        for hp, hp_real in hidden_real_pairs:
+            if (
+                _is_same_or_parent(ep, hp)
+                or _is_same_or_parent(ep_real, hp)
+                or _is_same_or_parent(ep, hp_real)
+                or _is_same_or_parent(ep_real, hp_real)
+            ):
                 raise SandboxError(
                     f"Refusing to expose {raw_ep!r} in bwrap sandbox: "
                     f"it is equal to or a parent of hidden path {hp}."
                 )
+        if _is_same_or_parent(ep, ws) or _is_same_or_parent(ep_real, ws):
+            raise SandboxError(
+                f"Refusing to expose {raw_ep!r} in bwrap sandbox: "
+                f"it is equal to or a parent of workspace {ws}."
+            )
         resolved_expose.append(ep)
     resolved_expose = _dedup_sorted_by_depth(resolved_expose)
 
@@ -111,6 +149,16 @@ def build_bwrap_command(
                 f"Refusing to bind {raw_rw!r} read-write in bwrap sandbox: "
                 "'/' and '/tmp' cannot be bound read-write."
             )
+        if rw.name in _FORBIDDEN_SECRET_FILENAMES:
+            raise SandboxError(
+                f"Refusing to bind secret file {raw_rw!r} read-write in bwrap sandbox."
+            )
+        for hp, hp_real in hidden_real_pairs:
+            if _is_same_or_parent(rw, hp) or _is_same_or_parent(rw, hp_real):
+                raise SandboxError(
+                    f"Refusing to bind {raw_rw!r} read-write in bwrap sandbox: "
+                    f"it is equal to or a parent of hidden path {hp}."
+                )
         resolved_extra_rw.append(rw)
     resolved_extra_rw = _dedup_sorted_by_depth(resolved_extra_rw)
 
@@ -135,6 +183,30 @@ def build_bwrap_command(
     else:
         bwrap_cmd.append("--unshare-pid")
 
+    # Hide host harness config directories (~/.claude, ~/.gemini, ~/.codex, ~/.dsh) if present
+    # and not overlapping with the workspace or explicitly mounted paths.
+    home_dir = Path.home().resolve()
+    protected_mount_targets = [ws, *resolved_extra_rw, *resolved_expose]
+    for dirname in _HOST_HARNESS_DIRS:
+        host_cfg = home_dir / dirname
+        if not (host_cfg.exists() or host_cfg.is_symlink()):
+            continue
+        if any(
+            _is_same_or_parent(host_cfg, t) or _is_same_or_parent(t, host_cfg)
+            for t in protected_mount_targets
+        ):
+            continue
+        if host_cfg.is_dir() and not host_cfg.is_symlink():
+            bwrap_cmd.extend(["--tmpfs", str(host_cfg)])
+        elif host_cfg.is_file() and not host_cfg.is_symlink():
+            bwrap_cmd.extend(["--ro-bind", "/dev/null", str(host_cfg)])
+
+    # Expose extra read-only paths BEFORE binding workspace read-write so ws is never
+    # downgraded to read-only.
+    for expose_path in resolved_expose:
+        if expose_path.exists():
+            bwrap_cmd.extend(["--ro-bind", str(expose_path), str(expose_path)])
+
     # Bind workspace read-write AFTER --tmpfs /tmp so workspaces under /tmp remain visible
     # and writable while all other /tmp paths stay hidden.
     bwrap_cmd.extend(["--bind", str(ws), str(ws)])
@@ -143,21 +215,39 @@ def build_bwrap_command(
         if rw_path.exists():
             bwrap_cmd.extend(["--bind", str(rw_path), str(rw_path)])
 
-    for expose_path in resolved_expose:
-        if expose_path.exists():
-            bwrap_cmd.extend(["--ro-bind", str(expose_path), str(expose_path)])
-
     # Overlay read-only paths inside workspace (or elsewhere) after rw binds.
+    # Skip dangling symlinks (bwrap --ro-bind fails on unresolved targets).
     for ro_path in resolved_readonly:
-        if ro_path.exists() or ro_path.is_symlink():
+        if ro_path.is_symlink():
+            if ro_path.exists():
+                target_real = _safe_resolve(ro_path)
+                bwrap_cmd.extend(["--ro-bind", str(target_real), str(target_real)])
+        elif ro_path.exists():
             bwrap_cmd.extend(["--ro-bind", str(ro_path), str(ro_path)])
 
     # Overlay hidden paths LAST so they are invisible even inside rw or ro directories.
+    # Handle symlinks safely: never pass a symlink-to-dir to `--ro-bind /dev/null` (ENOTDIR)
+    # and never pass a dangling symlink to bwrap.
+    mounted_hidden: set[Path] = set()
     for hidden_path in resolved_hidden:
-        if hidden_path.is_dir() and not hidden_path.is_symlink():
+        if hidden_path.is_symlink():
+            if not hidden_path.exists():
+                continue
+            target_real = _safe_resolve(hidden_path)
+            if target_real in mounted_hidden:
+                continue
+            if target_real.is_dir():
+                bwrap_cmd.extend(["--tmpfs", str(target_real)])
+                mounted_hidden.add(target_real)
+            elif target_real.is_file():
+                bwrap_cmd.extend(["--ro-bind", "/dev/null", str(target_real)])
+                mounted_hidden.add(target_real)
+        elif hidden_path.is_dir() and hidden_path not in mounted_hidden:
             bwrap_cmd.extend(["--tmpfs", str(hidden_path)])
-        elif hidden_path.is_file() or hidden_path.is_symlink():
+            mounted_hidden.add(hidden_path)
+        elif hidden_path.is_file() and hidden_path not in mounted_hidden:
             bwrap_cmd.extend(["--ro-bind", "/dev/null", str(hidden_path)])
+            mounted_hidden.add(hidden_path)
 
     bwrap_cmd.extend(["--chdir", str(ws), "--", *command])
     return bwrap_cmd

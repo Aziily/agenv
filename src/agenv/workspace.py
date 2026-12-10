@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shutil
 import stat
@@ -10,8 +11,10 @@ from collections.abc import Callable
 from pathlib import Path
 
 from agenv.errors import AgenvError
-from agenv.paths import write_redacted_text
+from agenv.paths import validate_run_id, write_redacted_text
+from agenv.redaction import redact_secrets
 from agenv.schema import WorkspaceMode
+from agenv.store import isolated_git_env
 
 
 def _run_git(
@@ -22,12 +25,14 @@ def _run_git(
 ) -> subprocess.CompletedProcess[str]:
     proc = subprocess.run(
         ["git", "-C", str(repo), *args],
+        env=isolated_git_env(),
         capture_output=True,
         text=True,
         check=False,
     )
     if check and proc.returncode != 0:
-        detail = proc.stderr.strip() or proc.stdout.strip() or f"exit code {proc.returncode}"
+        raw_detail = proc.stderr.strip() or proc.stdout.strip() or f"exit code {proc.returncode}"
+        detail = redact_secrets(raw_detail)
         raise AgenvError(f"git {' '.join(args)} failed in {repo}: {detail}")
     return proc
 
@@ -44,15 +49,31 @@ def _handle_remove_readonly(
     path: str,
     _exc_info: object,
 ) -> None:
-    try:
-        os.chmod(path, stat.S_IRWXU)
+    with contextlib.suppress(OSError):
+        parent = os.path.dirname(path)
+        if parent and os.path.isdir(parent) and not os.path.islink(parent):
+            os.chmod(parent, os.stat(parent).st_mode | stat.S_IRWXU)
+        if not os.path.islink(path):
+            os.chmod(path, stat.S_IRWXU)
         func(path)
-    except OSError:
-        pass
 
 
 def _rmtree_force(path: Path) -> None:
+    if path.is_symlink():
+        path.unlink()
+        return
     if path.exists():
+        # Ensure read-only directories (e.g. 0500) are traversable before rmtree walks them.
+        for root, dirs, _files in os.walk(path, topdown=True, followlinks=False):
+            root_path = Path(root)
+            if not root_path.is_symlink():
+                with contextlib.suppress(OSError):
+                    os.chmod(root_path, os.stat(root_path).st_mode | stat.S_IRWXU)
+            for d in dirs:
+                d_path = root_path / d
+                if not d_path.is_symlink():
+                    with contextlib.suppress(OSError):
+                        os.chmod(d_path, os.stat(d_path).st_mode | stat.S_IRWXU)
         shutil.rmtree(path, onerror=_handle_remove_readonly)
 
 
@@ -63,12 +84,13 @@ def prepare_workspace(
     run_id: str,
 ) -> tuple[Path, str | None]:
     """Prepare an isolated workspace for a run without mutating the target repo working tree."""
+    validated_run_id = validate_run_id(run_id)
     resolved_target = target_repo.expanduser().resolve()
     resolved_run_dir = run_dir.expanduser().resolve()
     resolved_run_dir.mkdir(parents=True, exist_ok=True)
     workspace_dir = resolved_run_dir / "workspace"
 
-    if workspace_dir.exists():
+    if workspace_dir.exists() or workspace_dir.is_symlink():
         raise AgenvError(f"Workspace directory already exists: {workspace_dir}")
 
     if mode == "git-worktree":
@@ -83,7 +105,7 @@ def prepare_workspace(
                 f"Target git repository has no HEAD commit (cannot create worktree): "
                 f"{resolved_target}"
             )
-        branch = f"agenv-run/{run_id}"
+        branch = f"agenv-run/{validated_run_id}"
         _run_git(
             resolved_target,
             ["worktree", "add", "-b", branch, str(workspace_dir), "HEAD"],
@@ -94,6 +116,11 @@ def prepare_workspace(
     if mode == "ro-snapshot":
         if not resolved_target.is_dir():
             raise AgenvError(f"Target repository directory does not exist: {resolved_target}")
+        if workspace_dir.resolve().is_relative_to(resolved_target):
+            raise AgenvError(
+                f"Cannot create ro-snapshot workspace inside target_repo: "
+                f"{workspace_dir} is inside {resolved_target}"
+            )
 
         target_git_is_file = (resolved_target / ".git").is_file()
 

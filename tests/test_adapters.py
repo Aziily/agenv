@@ -12,13 +12,17 @@ from agenv.adapters import (
     LEGAL_AGY_TOOLS,
     AntigravityAdapter,
     ClaudeCodeAdapter,
+    CodexAdapter,
+    DshAdapter,
     get_adapter,
     map_agy_tools,
     map_claude_tools,
     resolve_model,
     resolve_prompt_source,
     restore_agy_mcp_config,
+    restore_mcp_config,
 )
+from agenv.adapters.base import merge_mcp_json_config
 from agenv.bootloader import init_harness, render_boot_md
 from agenv.errors import RecipeValidationError
 from agenv.schema import (
@@ -148,6 +152,14 @@ def test_resolve_model_profiles() -> None:
     assert resolve_model("strong", "agy", "deepseek-test") == "pro"
     assert resolve_model("balanced", "agy", "default") == "inherit"
 
+    assert resolve_model("fast", "codex", "default") == "gpt-5.4-mini"
+    assert resolve_model("balanced", "codex", "default") == "gpt-5.4"
+    assert resolve_model("strong", "codex", "deepseek-test") == "deepseek-v4-pro"
+
+    assert resolve_model("fast", "dsh", "default") == "deepseek-flash"
+    assert resolve_model("balanced", "dsh", "deepseek-test") == "deepseek-flash"
+    assert resolve_model("strong", "dsh", "deepseek-test") == "deepseek-v4-pro"
+
     with pytest.raises(RecipeValidationError, match="Unknown model_profile"):
         resolve_model("fast", "claude", "nonexistent-profile")
 
@@ -155,8 +167,10 @@ def test_resolve_model_profiles() -> None:
 def test_get_adapter_factory() -> None:
     assert isinstance(get_adapter("claude"), ClaudeCodeAdapter)
     assert isinstance(get_adapter("agy"), AntigravityAdapter)
+    assert isinstance(get_adapter("codex"), CodexAdapter)
+    assert isinstance(get_adapter("dsh"), DshAdapter)
     with pytest.raises(RecipeValidationError, match="Unsupported harness"):
-        get_adapter("codex")  # type: ignore[arg-type]
+        get_adapter("nonexistent")  # type: ignore[arg-type]
 
 
 def test_claude_adapter_multi_phase_deepseek_and_mcp(tmp_path: Path, monkeypatch) -> None:
@@ -595,3 +609,157 @@ def test_bootloader_init_harness_and_render_boot_md(tmp_path: Path, monkeypatch)
     assert "PHASE2_ONLY_SENTINEL" not in boot_text
     assert fake_secret not in boot_text
     assert "[REDACTED]" in boot_text
+
+
+def test_init_harness_all_four_harnesses_zero_pollution(tmp_path: Path, monkeypatch) -> None:
+    fake_home = tmp_path / "isolated-home"
+    fake_home.mkdir()
+    monkeypatch.setenv("HOME", str(fake_home))
+
+    target_root = tmp_path / "project-4h"
+    target_root.mkdir()
+
+    created = init_harness(
+        target_root,
+        ["claude", "agy", "codex", "dsh"],
+        bootloader=True,
+        model_profile="deepseek-test",
+    )
+
+    # Zero global pollution invariant across all 4 harnesses
+    for hidden in (".claude", ".gemini", ".codex", ".dsh", ".agents"):
+        assert not (fake_home / hidden).exists()
+
+    assert set(created) == {"claude", "agy", "codex", "dsh"}
+    skill_paths = [
+        target_root / ".claude" / "skills" / "agenv" / "SKILL.md",
+        target_root / ".agents" / "skills" / "agenv" / "SKILL.md",
+        target_root / ".codex" / "skills" / "agenv" / "SKILL.md",
+        target_root / ".dsh" / "skills" / "agenv" / "SKILL.md",
+    ]
+    for skill_path in skill_paths:
+        assert skill_path.is_file()
+        text = skill_path.read_text(encoding="utf-8")
+        assert len(text.split()) < 200
+        assert "agenv registry" in text
+        assert "agenv derive" in text
+        assert "agenv-runner" in text
+
+    assert (target_root / ".codex" / "agents" / "agenv-runner.toml").is_file()
+    assert (target_root / ".dsh" / "agenv-runner.yml").is_file()
+    agents_md_text = (target_root / "AGENTS.md").read_text(encoding="utf-8")
+    assert agents_md_text.count("<!-- BEGIN agenv -->") == 1
+
+    # bootloader=False omits runners across all 4 harnesses
+    no_boot = tmp_path / "project-no-boot-4h"
+    no_boot.mkdir()
+    init_harness(no_boot, ["claude", "agy", "codex", "dsh"], bootloader=False)
+    assert not (no_boot / ".codex" / "agents" / "agenv-runner.toml").exists()
+    assert not (no_boot / ".dsh" / "agenv-runner.yml").exists()
+
+
+def test_home_target_rejected_across_init_and_all_adapters(tmp_path: Path, monkeypatch) -> None:
+    fake_home = tmp_path / "fake-home"
+    fake_home.mkdir()
+    monkeypatch.setenv("HOME", str(fake_home))
+
+    with pytest.raises(RecipeValidationError, match="host home directory"):
+        init_harness(fake_home, ["claude", "agy", "codex", "dsh"])
+
+    state, _, recipe_dir, _ = _make_run_state(tmp_path, run_id="run-home-guard")
+    recipe = Recipe(
+        agent=AgentMeta(name="guard-test", description="Home guard check"),
+    )
+    for harness in ("claude", "agy", "codex", "dsh"):
+        adapter = get_adapter(harness)  # type: ignore[arg-type]
+        with pytest.raises(RecipeValidationError, match="host home directory"):
+            adapter.mount(recipe, state, fake_home, recipe_dir)
+
+
+def test_mcp_json_null_user_secret_preservation_and_multi_mount_idempotency(
+    tmp_path: Path,
+) -> None:
+    # 1. Handles "mcpServers": null safely
+    null_cfg = tmp_path / "null-mcp.json"
+    null_manifest = tmp_path / "null-restore.json"
+    null_cfg.write_text(json.dumps({"mcpServers": None}), encoding="utf-8")
+    _, manifest_null, created_null = merge_mcp_json_config(
+        null_cfg,
+        null_manifest,
+        {"agenv_srv": {"command": "srv", "args": []}},
+    )
+    assert created_null is False
+    assert json.loads(null_cfg.read_text(encoding="utf-8"))["mcpServers"]["agenv_srv"] == {
+        "command": "srv",
+        "args": [],
+    }
+    assert restore_mcp_config(manifest_null) is True
+    assert json.loads(null_cfg.read_text(encoding="utf-8"))["mcpServers"] == {}
+
+    # 2. Preserves pre-existing user secrets verbatim & stays idempotent across repeated mounts
+    user_secret = "sk-user-private-token-keep-intact-123456"
+    agenv_leak = "sk-agenv-should-be-redacted-987654"
+    cfg_path = tmp_path / ".agents" / "mcp_config.json"
+    cfg_path.parent.mkdir(parents=True, exist_ok=True)
+    original_doc = {
+        "mcpServers": {
+            "user_srv": {
+                "command": "/usr/bin/user-mcp",
+                "env": {"API_KEY": user_secret},
+            },
+            "shared_srv": {
+                "command": "/usr/bin/old-shared",
+                "env": {"TOKEN": user_secret},
+            },
+        }
+    }
+    cfg_path.write_text(json.dumps(original_doc, indent=2), encoding="utf-8")
+    restore_path = tmp_path / "agy_restore.json"
+
+    # First mount
+    merge_mcp_json_config(
+        cfg_path,
+        restore_path,
+        {
+            "agenv_one": {"command": "one", "env": {"SECRET": agenv_leak}},
+            "shared_srv": {"command": "agenv-shared-v1"},
+        },
+    )
+    # Second mount (must NOT clobber original pre-mount snapshot in restore manifest!)
+    _, manifest_final, created_new = merge_mcp_json_config(
+        cfg_path,
+        restore_path,
+        {
+            "agenv_two": {"command": "two"},
+            "shared_srv": {"command": "agenv-shared-v2"},
+        },
+    )
+    assert created_new is False
+    merged_text = cfg_path.read_text(encoding="utf-8")
+    assert user_secret in merged_text
+    assert agenv_leak not in merged_text
+    assert "[REDACTED" in merged_text
+
+    # Unified restore_mcp_config reverts ALL agenv additions & restores original shared_srv
+    assert restore_mcp_config(restore_path) is True
+    restored_doc = json.loads(cfg_path.read_text(encoding="utf-8"))
+    assert restored_doc == original_doc
+    assert manifest_final["format"] == "json"
+
+    # 3. Unified restore_mcp_config also dispatches Codex TOML manifests
+    state, target_repo, recipe_dir, run_dir = _make_run_state(
+        tmp_path / "codex-restore",
+        run_id="run-codex-restore",
+    )
+    recipe = Recipe(
+        agent=AgentMeta(name="codex-mcp-test", description="Codex MCP restore test"),
+        mcp=[McpServerSpec(name="test_mcp", command="echo", args=["ok"])],
+    )
+    art = CodexAdapter().mount(recipe, state, target_repo, recipe_dir)
+    codex_cfg = target_repo / ".codex" / "config.toml"
+    assert codex_cfg.is_file()
+    codex_manifest = art.mcp_restore_manifests[str(codex_cfg)]
+    assert codex_manifest["format"] == "toml"
+    assert restore_mcp_config(codex_manifest) is True
+    assert not codex_cfg.exists()
+

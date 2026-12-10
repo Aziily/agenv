@@ -16,6 +16,8 @@ from urllib.parse import urlparse
 
 from agenv.adapters.agy import AntigravityAdapter
 from agenv.adapters.claude import ClaudeCodeAdapter
+from agenv.adapters.codex import CodexAdapter
+from agenv.adapters.dsh import DshAdapter
 from agenv.errors import AgenvError, RecipeValidationError
 from agenv.paths import (
     ensure_agenv_layout,
@@ -360,12 +362,31 @@ def _extract_readme_summary(repo_dir: Path) -> tuple[str | None, str]:
     return readme_path.name, redact_secrets(summary)
 
 
+def _is_within_repo(candidate: Path, repo_base: Path) -> bool:
+    """Return True only if ``candidate`` resolves inside ``repo_base``."""
+    try:
+        resolved = candidate.resolve(strict=True)
+    except OSError:
+        return False
+    return resolved.is_relative_to(repo_base)
+
+
 def _iter_repo_files(repo_dir: Path) -> list[Path]:
+    base = repo_dir.resolve()
     files: list[Path] = []
-    for root, dirs, filenames in os.walk(repo_dir):
-        dirs[:] = sorted(d for d in dirs if d not in _SKIP_DIRS)
+    for root, dirs, filenames in os.walk(base, followlinks=False):
+        root_path = Path(root)
+        dirs[:] = sorted(
+            d
+            for d in dirs
+            if d not in _SKIP_DIRS
+            and not (root_path / d).is_symlink()
+        )
         for filename in sorted(filenames):
-            files.append(Path(root) / filename)
+            candidate = root_path / filename
+            if candidate.is_symlink() and not _is_within_repo(candidate, base):
+                continue
+            files.append(candidate)
             if len(files) >= _MAX_SCAN_FILES:
                 return files
     return files
@@ -384,6 +405,7 @@ def inspect_repo_source(repo_ref: str, *, agenv_home: Path | None = None) -> dic
         if is_remote
         else _resolve_local_git_repo(cleaned_ref, env=env)
     )
+    repo_base = repo_dir.resolve()
     head_sha = _resolve_head_sha(repo_dir, env=env)
     pyproject = _inspect_pyproject(repo_dir)
     package_json = _inspect_package_json(repo_dir)
@@ -392,7 +414,7 @@ def inspect_repo_source(repo_ref: str, *, agenv_home: Path | None = None) -> dic
     skill_paths = sorted(
         p.relative_to(repo_dir).as_posix()
         for p in repo_dir.glob("skills/*/SKILL.md")
-        if p.is_file()
+        if p.is_file() and _is_within_repo(p, repo_base)
     )
     tests_dir = next((c for c in ("tests", "test") if (repo_dir / c).is_dir()), None)
     has_tests = tests_dir is not None
@@ -987,7 +1009,7 @@ def draft_recipe_from_inspection(
 
 
 def _smoke_validate_recipe(*, recipe_dir: Path, toml_path: Path, store_dir: Path) -> None:
-    """Load agenv.toml via load_recipe and dry-render ClaudeCodeAdapter + AntigravityAdapter."""
+    """Load agenv.toml via load_recipe and dry-render all 4 harness adapters."""
     loaded_recipe, _ = load_recipe(toml_path)
     with tempfile.TemporaryDirectory(prefix="agenv-wrap-smoke-") as tmp_root_str:
         tmp_root = Path(tmp_root_str)
@@ -1003,7 +1025,7 @@ def _smoke_validate_recipe(*, recipe_dir: Path, toml_path: Path, store_dir: Path
             run_id="wrap-smoke",
             agent_name=loaded_recipe.agent.name,
             recipe_path=str(toml_path),
-            harness=["claude", "agy"],
+            harness=["claude", "agy", "codex", "dsh"],
             model_profile="deepseek-test",
             target_repo=str(target_repo),
             workspace_dir=str(workspace_dir),
@@ -1013,8 +1035,14 @@ def _smoke_validate_recipe(*, recipe_dir: Path, toml_path: Path, store_dir: Path
             hidden_paths=list(loaded_recipe.isolation.hidden_paths),
             audit_log_path=str(run_dir / "audit.jsonl"),
         )
+        adapters = (
+            ClaudeCodeAdapter(),
+            AntigravityAdapter(),
+            CodexAdapter(),
+            DshAdapter(),
+        )
         artifacts_by_adapter = []
-        for adapter in (ClaudeCodeAdapter(), AntigravityAdapter()):
+        for adapter in adapters:
             art = adapter.mount(
                 loaded_recipe,
                 run_state,
@@ -1029,20 +1057,35 @@ def _smoke_validate_recipe(*, recipe_dir: Path, toml_path: Path, store_dir: Path
                 )
             for path in art.generated_files:
                 content = path.read_text(encoding="utf-8")
-                if not content.startswith("---\n"):
+                if path.suffix == ".md":
+                    if not content.startswith("---\n"):
+                        raise RecipeValidationError(
+                            f"Smoke validation failed: missing frontmatter in {path}"
+                        )
+                    if isinstance(adapter, AntigravityAdapter) and "view_file" in content:
+                        raise RecipeValidationError(
+                            f"Smoke validation failed: illegal 'view_file' in {path}"
+                        )
+                elif path.suffix == ".toml":
+                    parsed_toml = tomllib.loads(content)
+                    for req_key in ("name", "description", "developer_instructions"):
+                        if not parsed_toml.get(req_key):
+                            raise RecipeValidationError(
+                                f"Smoke validation failed: missing {req_key!r} in {path}"
+                            )
+                elif (
+                    path.suffix in (".yml", ".yaml")
+                    and "@deepseek-ai/dsh-agent-preset" not in content
+                ):
                     raise RecipeValidationError(
-                        f"Smoke validation failed: missing frontmatter in {path}"
-                    )
-                if isinstance(adapter, AntigravityAdapter) and "view_file" in content:
-                    raise RecipeValidationError(
-                        f"Smoke validation failed: illegal 'view_file' in {path}"
+                        f"Smoke validation failed: missing dsh-agent-preset in {path}"
                     )
             artifacts_by_adapter.append(art)
 
         if loaded_recipe.mcp and not all(a.mcp_configs for a in artifacts_by_adapter):
             raise RecipeValidationError(
                 "Smoke validation failed: MCP recipe did not generate MCP configs "
-                "for both adapters."
+                "for all 4 adapters."
             )
 
 

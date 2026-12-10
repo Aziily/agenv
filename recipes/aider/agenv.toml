@@ -1,0 +1,73 @@
+schema_version = "1.1"
+
+[agent]
+name = "aider"
+version = "0.86.0"
+description = "Git-aware AI pair programming and refactoring agent (Aider-AI/aider) with tree-sitter repo-map context and Architect -> Editor dual-role editing."
+upstream_repo = "https://github.com/Aider-AI/aider"
+upstream_ref = "5dc9490bb35f9729ef2c95d00a19ccd30c26339c"
+integration_mode = "hybrid"
+
+[lineage]
+kind = "refactor"
+source = "aider-ai"
+branch = "main"
+
+[runtime]
+python = ">=3.10,<3.15"
+system_bins = ["git", "uv", "bwrap"]
+install_steps = [
+  "uv venv .venv --python 3.12",
+  "uv pip install --python .venv/bin/python {store_dir}",
+]
+shims = ["aider"]
+env_passthrough = [
+  "DEEPSEEK_API_KEY",
+  "OPENAI_API_KEY",
+  "OPENAI_BASE_URL",
+  "ANTHROPIC_API_KEY",
+  "ANTHROPIC_BASE_URL",
+  "ANTHROPIC_AUTH_TOKEN",
+]
+
+[isolation]
+workspace_mode = "git-worktree"
+sandbox = "bwrap"
+readonly_paths = []
+hidden_paths = []
+gpu_passthrough = false
+
+[fidelity]
+hash_protected_globs = []
+verify_command = "git diff --check"
+cleanup_command = ""
+preserve_roles = true
+
+[harness]
+capabilities = ["file_read", "file_write", "shell_exec", "search"]
+isolate_parent_context = true
+model_tier = "balanced"
+max_turns = 40
+
+[[roles]]
+id = "architect"
+phase = 1
+description = "Phase 1 Read-Only Refactoring Architect: analyzes repository map and designs exact file-by-file refactoring instructions without modifying files."
+prompt_source = "local://prompts/architect.md"
+readonly = true
+allowed_tools = ["file_read", "search"]
+skill_sources = [
+  "upstream://aider/coders/architect_prompts.py",
+]
+
+[[roles]]
+id = "editor"
+phase = 2
+description = "Phase 2 Surgical Code Editor: applies SEARCH/REPLACE or unified-diff edits via isolated `aider` CLI or native tools and checks diff hygiene."
+prompt_source = "local://prompts/editor.md"
+readonly = false
+allowed_tools = ["file_read", "file_write", "shell_exec", "search"]
+skill_sources = [
+  "upstream://aider/coders/editblock_prompts.py",
+  "upstream://aider/coders/udiff_prompts.py",
+]

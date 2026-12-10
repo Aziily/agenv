@@ -1,0 +1,63 @@
+schema_version = "1.1"
+
+[agent]
+name = "mini-swe-agent"
+version = "2.4.6"
+description = "Lightweight bash-only SWE issue-fixing agent (SWE-agent/mini-swe-agent) with YAML prompt templates, trajectory capture, and bubblewrap isolation."
+upstream_repo = "https://github.com/SWE-agent/mini-swe-agent"
+upstream_ref = "04d809ceab9df28f9adaed044884180159172930"
+integration_mode = "hybrid"
+
+[lineage]
+kind = "swe"
+source = "swe-agent"
+branch = "main"
+
+[runtime]
+python = ">=3.10"
+system_bins = ["git", "uv", "bwrap"]
+install_steps = [
+  "uv venv .venv --python 3.12",
+  "uv pip install --python .venv/bin/python {store_dir}",
+]
+shims = ["mini", "mini-swe-agent"]
+env_passthrough = [
+  "DEEPSEEK_API_KEY",
+  "OPENAI_API_KEY",
+  "OPENAI_BASE_URL",
+  "ANTHROPIC_API_KEY",
+  "ANTHROPIC_BASE_URL",
+  "ANTHROPIC_AUTH_TOKEN",
+  "MSWEA_MODEL_NAME",
+  "MSWEA_COST_TRACKING",
+]
+
+[isolation]
+workspace_mode = "git-worktree"
+sandbox = "bwrap"
+readonly_paths = []
+hidden_paths = []
+gpu_passthrough = false
+
+[fidelity]
+hash_protected_globs = []
+verify_command = "pytest -q"
+cleanup_command = ""
+preserve_roles = true
+
+[harness]
+capabilities = ["file_read", "file_write", "shell_exec", "search"]
+isolate_parent_context = true
+model_tier = "balanced"
+max_turns = 40
+
+[[roles]]
+id = "solver"
+phase = 1
+description = "Autonomous SWE issue solver following mini-swe-agent analyze -> reproduce -> patch -> verify workflow via isolated `mini` CLI or bash/file tools."
+prompt_source = "local://prompts/solver.md"
+readonly = false
+allowed_tools = ["file_read", "file_write", "shell_exec", "search"]
+skill_sources = [
+  "upstream://src/minisweagent/config/mini.yaml",
+]

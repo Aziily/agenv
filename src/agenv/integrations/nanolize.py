@@ -16,7 +16,8 @@ from __future__ import annotations
 import contextlib
 import json
 import os
-import select
+import re
+import selectors
 import shutil
 import signal
 import stat
@@ -24,6 +25,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -32,9 +34,31 @@ from agenv.errors import AgenvError
 from agenv.paths import write_redacted_json, write_redacted_text
 from agenv.redaction import redact_secrets
 from agenv.schema import EnvMetadata, RunState
+from agenv.store import isolated_git_env
 
 NANOLIZE_UPSTREAM_SHA = "7924214e0b423096f5aa33aa61e98450fb0cdc4a"
 RUNNER_ENV_SHIM_NAME = "agenv-nanolize-runner-env"
+_JOB_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+
+
+def validate_nanolize_job_id(job_id: str) -> str:
+    """Validate a nanolize job_id to prevent path traversal outside state_root/jobs/jobs/."""
+    if (
+        not isinstance(job_id, str)
+        or not job_id
+        or job_id in (".", "..")
+        or "/" in job_id
+        or "\\" in job_id
+        or "\x00" in job_id
+        or ".." in job_id
+        or not _JOB_ID_RE.match(job_id)
+    ):
+        raise AgenvError(
+            f"Invalid nanolize job_id {job_id!r}: must match {_JOB_ID_RE.pattern} "
+            "without path separators"
+        )
+    return job_id
+
 
 # Environment variables allowed into runner-env.json (never written to argv or redacted logs).
 RUNNER_ENV_KEYS: tuple[str, ...] = (
@@ -245,7 +269,6 @@ def _resolve_claude_bin(explicit: Path | None = None) -> Path | None:
         return explicit.expanduser()
 
     candidates: list[Path] = [
-        Path("/home/antigravity/.harness/claude-code/node_modules/.bin/claude"),
         Path.home() / ".harness" / "claude-code" / "node_modules" / ".bin" / "claude",
     ]
     which_claude = shutil.which("claude")
@@ -276,16 +299,23 @@ def _detect_site_packages(test_env_dir: Path) -> Path:
 def _write_secret_json_0600(path: Path, payload: Mapping[str, Any]) -> None:
     """Atomically write secret JSON with 0600 permissions and without logging values."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = path.with_suffix(path.suffix + ".tmp")
+    tmp_path = path.parent / f".{path.name}.tmp-{os.getpid()}-{uuid.uuid4().hex[:8]}"
     encoded = (json.dumps(dict(payload), indent=2, sort_keys=True) + "\n").encode("utf-8")
-    fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    fd = os.open(tmp_path, flags, 0o600)
     try:
         os.fchmod(fd, 0o600)
-        os.write(fd, encoded)
-    finally:
-        os.close(fd)
-    os.replace(tmp_path, path)
-    os.chmod(path, 0o600)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(encoded)
+        os.replace(tmp_path, path)
+        os.chmod(path, 0o600)
+    except Exception:
+        with contextlib.suppress(OSError):
+            if tmp_path.exists() or tmp_path.is_symlink():
+                tmp_path.unlink()
+        raise
 
 
 def _choose_shebang(python_bin: Path | None, env_dir: Path) -> str:
@@ -566,31 +596,42 @@ def _read_jsonrpc_response(
     deadline: float,
 ) -> dict[str, Any]:
     """Read newline-delimited JSON-RPC messages until the response with `expected_id` arrives."""
-    while True:
-        while b"\n" in buf:
-            nl = buf.index(b"\n")
-            raw_line = bytes(buf[:nl]).strip()
-            del buf[: nl + 1]
-            if not raw_line:
-                continue
-            try:
-                msg = json.loads(raw_line.decode("utf-8"))
-            except (UnicodeDecodeError, json.JSONDecodeError):
-                continue
-            if isinstance(msg, dict) and msg.get("id") == expected_id:
-                return msg
+    selector = selectors.DefaultSelector()
+    selector.register(fd, selectors.EVENT_READ)
+    try:
+        while True:
+            while b"\n" in buf:
+                nl = buf.index(b"\n")
+                raw_line = bytes(buf[:nl]).strip()
+                del buf[: nl + 1]
+                if not raw_line:
+                    continue
+                try:
+                    msg = json.loads(raw_line.decode("utf-8"))
+                except (UnicodeDecodeError, json.JSONDecodeError):
+                    continue
+                if isinstance(msg, dict) and msg.get("id") == expected_id:
+                    return msg
 
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            raise TimeoutError(f"Timed out waiting for MCP JSON-RPC response id={expected_id}")
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError(
+                    f"Timed out waiting for MCP JSON-RPC response id={expected_id}"
+                )
 
-        ready, _, _ = select.select([fd], [], [], min(remaining, 0.25))
-        if not ready:
-            continue
-        chunk = os.read(fd, 65536)
-        if not chunk:
-            raise EOFError(f"MCP server closed stdout before replying to JSON-RPC id={expected_id}")
-        buf.extend(chunk)
+            events = selector.select(timeout=min(remaining, 0.25))
+            if not events:
+                continue
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                raise EOFError(
+                    f"MCP server closed stdout before replying to JSON-RPC id={expected_id}"
+                )
+            buf.extend(chunk)
+    finally:
+        with contextlib.suppress(Exception):
+            selector.unregister(fd)
+        selector.close()
 
 
 def _terminate_process_group(proc: subprocess.Popen[bytes]) -> None:
@@ -631,85 +672,105 @@ def probe_nanolize_mcp_stdio(
         else str(_resolve_run_dir(run_state))
     )
 
-    proc = subprocess.Popen(
-        [str(nanolize_bin), "serve"],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        cwd=cwd,
-        env=env,
-        start_new_session=True,
-    )
-    deadline = time.monotonic() + timeout_s
-    stdout_buf = bytearray()
+    # Redirect stderr to a TemporaryFile instead of a PIPE so verbose server stderr (>64KB)
+    # can never deadlock the child process while we read JSON-RPC messages on stdout.
+    with tempfile.TemporaryFile() as stderr_sink:
+        try:
+            proc = subprocess.Popen(
+                [str(nanolize_bin), "serve"],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=stderr_sink,
+                cwd=cwd,
+                env=env,
+                start_new_session=True,
+            )
+        except OSError as exc:
+            raise AgenvError(
+                f"Failed to start nanolize MCP server: {redact_secrets(str(exc))}"
+            ) from exc
 
-    try:
-        assert proc.stdin is not None
-        assert proc.stdout is not None
+        deadline = time.monotonic() + timeout_s
+        stdout_buf = bytearray()
 
-        init_req = {
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "initialize",
-            "params": {
-                "protocolVersion": "2024-11-05",
-                "capabilities": {},
-                "clientInfo": {"name": "agenv-probe", "version": "0.1.0"},
-            },
-        }
-        proc.stdin.write((json.dumps(init_req) + "\n").encode("utf-8"))
-        proc.stdin.flush()
+        try:
+            if proc.stdin is None or proc.stdout is None:
+                raise AgenvError("Failed to open stdio pipes for nanolize MCP server")
 
-        init_resp = _read_jsonrpc_response(
-            proc.stdout.fileno(), stdout_buf, expected_id=1, deadline=deadline
-        )
-        if "error" in init_resp:
-            raise AgenvError(f"MCP initialize failed: {redact_secrets(str(init_resp['error']))}")
+            init_req = {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2024-11-05",
+                    "capabilities": {},
+                    "clientInfo": {"name": "agenv-probe", "version": "0.1.0"},
+                },
+            }
+            proc.stdin.write((json.dumps(init_req) + "\n").encode("utf-8"))
+            proc.stdin.flush()
 
-        initialized_notif = {
-            "jsonrpc": "2.0",
-            "method": "notifications/initialized",
-        }
-        proc.stdin.write((json.dumps(initialized_notif) + "\n").encode("utf-8"))
-        proc.stdin.flush()
+            init_resp = _read_jsonrpc_response(
+                proc.stdout.fileno(), stdout_buf, expected_id=1, deadline=deadline
+            )
+            if "error" in init_resp:
+                raise AgenvError(
+                    f"MCP initialize failed: {redact_secrets(str(init_resp['error']))}"
+                )
 
-        list_req = {
-            "jsonrpc": "2.0",
-            "id": 2,
-            "method": "tools/list",
-            "params": {},
-        }
-        proc.stdin.write((json.dumps(list_req) + "\n").encode("utf-8"))
-        proc.stdin.flush()
+            initialized_notif = {
+                "jsonrpc": "2.0",
+                "method": "notifications/initialized",
+            }
+            proc.stdin.write((json.dumps(initialized_notif) + "\n").encode("utf-8"))
+            proc.stdin.flush()
 
-        list_resp = _read_jsonrpc_response(
-            proc.stdout.fileno(), stdout_buf, expected_id=2, deadline=deadline
-        )
-        if "error" in list_resp:
-            raise AgenvError(f"MCP tools/list failed: {redact_secrets(str(list_resp['error']))}")
+            list_req = {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/list",
+                "params": {},
+            }
+            proc.stdin.write((json.dumps(list_req) + "\n").encode("utf-8"))
+            proc.stdin.flush()
 
-        raw_tools = list_resp.get("result", {}).get("tools", [])
-        tool_names = [
-            str(entry["name"])
-            for entry in raw_tools
-            if isinstance(entry, dict) and entry.get("name")
-        ]
-        return {
-            "ok": True,
-            "tool_count": len(tool_names),
-            "tools": tool_names,
-        }
-    finally:
-        if proc.stdin is not None:
+            list_resp = _read_jsonrpc_response(
+                proc.stdout.fileno(), stdout_buf, expected_id=2, deadline=deadline
+            )
+            if "error" in list_resp:
+                raise AgenvError(
+                    f"MCP tools/list failed: {redact_secrets(str(list_resp['error']))}"
+                )
+
+            raw_tools = list_resp.get("result", {}).get("tools", [])
+            tool_names = [
+                str(entry["name"])
+                for entry in raw_tools
+                if isinstance(entry, dict) and entry.get("name")
+            ]
+            return {
+                "ok": True,
+                "tool_count": len(tool_names),
+                "tools": tool_names,
+            }
+        except (TimeoutError, EOFError, OSError) as exc:
+            stderr_tail = ""
             with contextlib.suppress(OSError):
-                proc.stdin.close()
-        _terminate_process_group(proc)
-        if proc.stdout is not None:
-            with contextlib.suppress(OSError):
-                proc.stdout.close()
-        if proc.stderr is not None:
-            with contextlib.suppress(OSError):
-                proc.stderr.close()
+                stderr_sink.seek(0)
+                stderr_bytes = stderr_sink.read()[-4096:]
+                stderr_tail = redact_secrets(stderr_bytes.decode("utf-8", errors="replace")).strip()
+            detail = f"{redact_secrets(str(exc))}"
+            if stderr_tail:
+                detail = f"{detail} (stderr: {stderr_tail})"
+            raise AgenvError(f"nanolize MCP probe failed: {detail}") from exc
+        finally:
+            if proc.stdin is not None:
+                with contextlib.suppress(OSError):
+                    proc.stdin.close()
+            _terminate_process_group(proc)
+            if proc.stdout is not None:
+                with contextlib.suppress(OSError):
+                    proc.stdout.close()
 
 
 def _load_json_dict(path: Path) -> tuple[dict[str, Any] | None, str | None]:
@@ -890,7 +951,11 @@ def verify_nanolize_job(
     original_repo: Path | None = None,
 ) -> dict[str, Any]:
     """Deterministically verify a completed nanolize job's artifacts and repository cleanliness."""
-    job_dir = Path(state_root).expanduser().resolve() / "jobs" / "jobs" / job_id
+    validated_job_id = validate_nanolize_job_id(job_id)
+    jobs_root = (Path(state_root).expanduser().resolve() / "jobs" / "jobs").resolve()
+    job_dir = (jobs_root / validated_job_id).resolve()
+    if job_dir.parent != jobs_root:
+        raise AgenvError(f"Invalid nanolize job_id {job_id!r}: escapes jobs directory")
     errors: list[str] = []
 
     verification_path = _resolve_verification_artifact(job_dir)
@@ -915,7 +980,7 @@ def verify_nanolize_job(
     if verification is None or config is None or baseline is None:
         return {
             "ok": False,
-            "job_id": job_id,
+            "job_id": validated_job_id,
             "job_dir": str(job_dir),
             "checks_passed": False,
             "retained_check_count": 0,
@@ -999,26 +1064,34 @@ def verify_nanolize_job(
     original_repo_clean: bool | None = None
     if original_repo is not None:
         repo_path = Path(original_repo).expanduser().resolve()
-        proc = subprocess.run(
-            ["git", "status", "--porcelain"],
-            cwd=str(repo_path),
-            capture_output=True,
-            text=True,
-            timeout=15.0,
-            check=False,
-        )
-        if proc.returncode != 0:
+        try:
+            proc = subprocess.run(
+                ["git", "status", "--porcelain"],
+                cwd=str(repo_path),
+                env=isolated_git_env(),
+                capture_output=True,
+                text=True,
+                timeout=15.0,
+                check=False,
+            )
+        except (subprocess.TimeoutExpired, OSError) as exc:
             original_repo_clean = False
-            errors.append(f"git status failed in {repo_path}: {proc.stderr.strip()}")
+            errors.append(f"git status failed in {repo_path}: {redact_secrets(str(exc))}")
         else:
-            dirty_lines = [
-                line
-                for line in proc.stdout.splitlines()
-                if line.strip() and not _is_agenv_untracked_harness_line(line)
-            ]
-            original_repo_clean = not dirty_lines
-            if not original_repo_clean:
-                errors.append("Original repository is dirty:\n" + "\n".join(dirty_lines))
+            if proc.returncode != 0:
+                original_repo_clean = False
+                errors.append(
+                    f"git status failed in {repo_path}: {redact_secrets(proc.stderr.strip())}"
+                )
+            else:
+                dirty_lines = [
+                    line
+                    for line in proc.stdout.splitlines()
+                    if line.strip() and not _is_agenv_untracked_harness_line(line)
+                ]
+                original_repo_clean = not dirty_lines
+                if not original_repo_clean:
+                    errors.append("Original repository is dirty:\n" + "\n".join(dirty_lines))
 
     ok = (
         checks_passed
@@ -1029,7 +1102,7 @@ def verify_nanolize_job(
     )
     return {
         "ok": ok,
-        "job_id": job_id,
+        "job_id": validated_job_id,
         "job_dir": str(job_dir),
         "checks_passed": checks_passed,
         "retained_check_count": len(retained_checks),
@@ -1109,33 +1182,41 @@ def _ensure_isolated_test_env(test_env_dir: Path, agenv_home: Path) -> Path:
     env["UV_CACHE_DIR"] = str(cache_dir)
     env["XDG_CACHE_HOME"] = str(agenv_home / "cache")
 
-    if uv_bin:
-        subprocess.run(
-            [uv_bin, "venv", str(test_env_dir), "--python", sys.executable],
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=60.0,
-            check=True,
-        )
-        # Best-effort pytest install for repos using pytest checks; stdlib unittest always works.
-        subprocess.run(
-            [uv_bin, "pip", "install", "--python", str(test_python), "pytest"],
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=120.0,
-            check=False,
-        )
-    else:
-        subprocess.run(
-            [sys.executable, "-m", "venv", str(test_env_dir)],
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=60.0,
-            check=True,
-        )
+    try:
+        if uv_bin:
+            subprocess.run(
+                [uv_bin, "venv", str(test_env_dir), "--python", sys.executable],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=60.0,
+                check=True,
+            )
+            # Best-effort pytest install for pytest checks; stdlib unittest always works.
+            subprocess.run(
+                [uv_bin, "pip", "install", "--python", str(test_python), "pytest"],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=120.0,
+                check=False,
+            )
+        else:
+            subprocess.run(
+                [sys.executable, "-m", "venv", str(test_env_dir)],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=60.0,
+                check=True,
+            )
+    except subprocess.CalledProcessError as exc:
+        detail = redact_secrets((exc.stderr or exc.stdout or str(exc)).strip())
+        raise AgenvError(f"Failed to create isolated nanolize test environment: {detail}") from exc
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        raise AgenvError(
+            f"Failed to create isolated nanolize test environment: {redact_secrets(str(exc))}"
+        ) from exc
     return test_python
 
 

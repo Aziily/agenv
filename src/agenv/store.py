@@ -101,6 +101,17 @@ def verify_head_sha(
     return head_sha
 
 
+def _validate_upstream_ref(upstream_ref: str) -> str:
+    ref = upstream_ref.strip()
+    if not ref:
+        return ""
+    if ref.startswith("-") or "\x00" in ref or any(ch.isspace() for ch in ref):
+        raise RecipeValidationError(
+            f"Invalid upstream_ref {upstream_ref!r}: must not start with '-' or contain whitespace"
+        )
+    return ref
+
+
 def _checkout_ref(
     repo_dir: Path,
     upstream_ref: str,
@@ -108,14 +119,32 @@ def _checkout_ref(
     *,
     env: dict[str, str],
 ) -> None:
-    """Checkout exact upstream_ref (fetching explicitly if not yet present locally)."""
-    checkout = _run_git(["checkout", "--detach", "--force", upstream_ref], cwd=repo_dir, env=env)
+    """Checkout exact upstream_ref (fetching explicitly if needed or for mutable refs)."""
+    ref = _validate_upstream_ref(upstream_ref)
+    if not ref:
+        return
+
+    # For mutable (non-SHA) refs, fetch from origin first so cached clones do not stay stale.
+    if not is_sha40(ref):
+        fetch_mut = _run_git(["fetch", "--depth=1", "origin", ref], cwd=repo_dir, env=env)
+        if fetch_mut.returncode != 0:
+            fetch_mut = _run_git(["fetch", "origin", ref], cwd=repo_dir, env=env)
+        if fetch_mut.returncode == 0:
+            checkout_mut = _run_git(
+                ["checkout", "--detach", "--force", "FETCH_HEAD"],
+                cwd=repo_dir,
+                env=env,
+            )
+            if checkout_mut.returncode == 0:
+                return
+
+    checkout = _run_git(["checkout", "--detach", "--force", ref], cwd=repo_dir, env=env)
     if checkout.returncode == 0:
         return
 
-    fetch = _run_git(["fetch", "--depth=1", "origin", upstream_ref], cwd=repo_dir, env=env)
+    fetch = _run_git(["fetch", "--depth=1", "origin", ref], cwd=repo_dir, env=env)
     if fetch.returncode != 0:
-        fetch = _run_git(["fetch", "origin", upstream_ref], cwd=repo_dir, env=env)
+        fetch = _run_git(["fetch", "origin", ref], cwd=repo_dir, env=env)
     if fetch.returncode == 0:
         checkout_fetched = _run_git(
             ["checkout", "--detach", "--force", "FETCH_HEAD"],
@@ -131,7 +160,7 @@ def _checkout_ref(
         )
 
     raise RecipeValidationError(
-        f"Failed to checkout upstream_ref {upstream_ref!r} from "
+        f"Failed to checkout upstream_ref {ref!r} from "
         f"{redact_secrets(source_label)}: {detail}"
     )
 
@@ -145,8 +174,12 @@ def fetch_upstream(recipe: Recipe, agenv_home: Path | None = None) -> Path | Non
     upstream_repo = recipe.agent.upstream_repo.strip()
     if not upstream_repo:
         return None
+    if upstream_repo.startswith("-") or "\x00" in upstream_repo:
+        raise RecipeValidationError(
+            f"Invalid upstream_repo {redact_secrets(upstream_repo)!r}: must not start with '-'"
+        )
 
-    upstream_ref = recipe.agent.upstream_ref.strip()
+    upstream_ref = _validate_upstream_ref(recipe.agent.upstream_ref)
     ensure_agenv_layout(agenv_home)
     store_root = get_store_dir(agenv_home)
     target_dir = store_dir_for(recipe, agenv_home=agenv_home)
@@ -179,7 +212,7 @@ def fetch_upstream(recipe: Recipe, agenv_home: Path | None = None) -> Path | Non
         clone_args = ["clone"]
         if upstream_ref:
             clone_args.append("--no-checkout")
-        clone_args.extend([clone_source, str(staging_dir)])
+        clone_args.extend(["--", clone_source, str(staging_dir)])
 
         clone_proc = _run_git(clone_args, env=env)
         if clone_proc.returncode != 0:

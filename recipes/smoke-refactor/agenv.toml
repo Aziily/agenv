@@ -8,6 +8,11 @@ upstream_repo = ""
 upstream_ref = ""
 integration_mode = "native_subagent"
 
+[lineage]
+kind = "smoke"
+source = "local"
+branch = "main"
+
 [runtime]
 python = ">=3.11"
 system_bins = ["git", "bwrap"]

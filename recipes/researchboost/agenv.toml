@@ -8,6 +8,11 @@ upstream_repo = "https://github.com/DAGroup-PKU/ResearchBoost-Agent"
 upstream_ref = "f55512babed53dbe80f81c76eebcbf94b439b44a"
 integration_mode = "multi_phase_subagent"
 
+[lineage]
+kind = "optimize"
+source = "dagroup-pku"
+branch = "main"
+
 [runtime]
 python = ">=3.11"
 system_bins = ["git", "bwrap"]

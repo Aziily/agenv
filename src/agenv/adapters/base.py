@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from abc import ABC, abstractmethod
 from collections.abc import Iterable
@@ -50,6 +51,26 @@ _AGY_MODEL_MAP: dict[str, dict[ModelTier, str]] = {
         "strong": "pro",
     },
 }
+
+
+def guard_not_home_target(target_root: Path) -> Path:
+    """Refuse mounting or initializing project-local harness files directly in ``$HOME``."""
+    resolved = target_root.expanduser().resolve()
+    home = Path.home().resolve()
+    if resolved == home:
+        raise RecipeValidationError(
+            f"Refusing to write project-local harness files into host home directory: {home}. "
+            "Pass a project directory via --target."
+        )
+    return resolved
+
+
+def _atomic_write_json_raw(path: Path, payload: dict[str, Any]) -> None:
+    """Write JSON atomically without mutating pre-existing user entries/secrets."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    tmp_path.replace(path)
 
 
 @dataclass
@@ -120,6 +141,16 @@ def resolve_model(tier: ModelTier, harness: HarnessName, model_profile: str) -> 
         profiles = _CLAUDE_MODEL_MAP
     elif harness == "agy":
         profiles = _AGY_MODEL_MAP
+    elif harness == "codex":
+        from agenv.adapters.codex import resolve_codex_model
+
+        model, _effort = resolve_codex_model(tier, model_profile)
+        return model
+    elif harness == "dsh":
+        from agenv.adapters.dsh import resolve_dsh_model
+
+        _provider, model = resolve_dsh_model(tier, model_profile)
+        return model
     else:
         raise RecipeValidationError(f"Unsupported harness: {harness!r}")
 
@@ -246,9 +277,14 @@ def merge_mcp_json_config(
     restore_manifest_path: Path,
     mcp_servers: dict[str, dict[str, Any]],
 ) -> tuple[Path, dict[str, Any], bool]:
-    """Merge scoped MCP servers into a JSON config file without clobbering existing entries."""
-    from agenv.paths import write_redacted_json
+    """Merge scoped MCP servers into a JSON config file without clobbering existing entries.
 
+    - Handles ``"mcpServers": null`` safely.
+    - Sanitizes only newly added agenv MCP entries while preserving pre-existing user
+      MCP entries and user secrets verbatim.
+    - Idempotently merges into an existing restore manifest on repeated mounts so the
+      original pre-mount snapshot is never overwritten.
+    """
     existed = config_path.exists()
     existing_doc: dict[str, Any] = {}
     if existed:
@@ -259,28 +295,106 @@ def merge_mcp_json_config(
         except json.JSONDecodeError:
             existing_doc = {}
 
-    existing_servers = dict(existing_doc.get("mcpServers", {}))
+    raw_servers = existing_doc.get("mcpServers")
+    existing_servers: dict[str, Any] = dict(raw_servers) if isinstance(raw_servers, dict) else {}
+
+    # Load prior restore manifest if this config was already merged in an earlier mount.
+    original_existed = existed
     previous_servers: dict[str, Any] = {}
     added_servers: list[str] = []
-    for name, cfg in mcp_servers.items():
-        if name in existing_servers:
-            previous_servers[name] = existing_servers[name]
-        else:
-            added_servers.append(name)
+    if restore_manifest_path.is_file():
+        try:
+            prior = json.loads(restore_manifest_path.read_text(encoding="utf-8"))
+            if isinstance(prior, dict) and prior.get("config_path") == str(config_path):
+                original_existed = bool(prior.get("existed", existed))
+                raw_prev = prior.get("previous_servers")
+                if isinstance(raw_prev, dict):
+                    previous_servers = dict(raw_prev)
+                raw_added = prior.get("added_servers")
+                if isinstance(raw_added, list):
+                    added_servers = [str(s) for s in raw_added]
+        except (OSError, json.JSONDecodeError):
+            pass
+
+    sanitized_new = sanitize_json_value(mcp_servers)
+    for name, cfg in sanitized_new.items():
+        if name not in added_servers and name not in previous_servers:
+            if name in existing_servers:
+                previous_servers[name] = existing_servers[name]
+            else:
+                added_servers.append(name)
         existing_servers[name] = cfg
 
     merged_doc = dict(existing_doc)
     merged_doc["mcpServers"] = existing_servers
-    write_redacted_json(config_path, merged_doc)
+    _atomic_write_json_raw(config_path, merged_doc)
 
     manifest: dict[str, Any] = {
+        "format": "json",
         "config_path": str(config_path),
-        "existed": existed,
+        "existed": original_existed,
         "added_servers": added_servers,
         "previous_servers": previous_servers,
     }
-    write_redacted_json(restore_manifest_path, manifest)
-    return config_path, manifest, not existed
+    _atomic_write_json_raw(restore_manifest_path, manifest)
+    if previous_servers:
+        restore_manifest_path.chmod(0o600)
+    return config_path, manifest, not original_existed
+
+
+def restore_json_mcp_config(manifest_or_path: dict[str, Any] | Path) -> bool:
+    """Restore or remove a JSON MCP config (``.mcp.json`` / ``.agents/mcp_config.json``)."""
+    if isinstance(manifest_or_path, Path):
+        if not manifest_or_path.is_file():
+            return False
+        manifest = json.loads(manifest_or_path.read_text(encoding="utf-8"))
+    else:
+        manifest = manifest_or_path
+
+    config_path = Path(manifest["config_path"])
+    existed = bool(manifest.get("existed", False))
+    if not existed:
+        if config_path.exists():
+            config_path.unlink()
+            return True
+        return False
+
+    if not config_path.is_file():
+        return False
+
+    current_doc = json.loads(config_path.read_text(encoding="utf-8"))
+    if not isinstance(current_doc, dict):
+        return False
+
+    raw_servers = current_doc.get("mcpServers")
+    servers: dict[str, Any] = dict(raw_servers) if isinstance(raw_servers, dict) else {}
+    for name in manifest.get("added_servers", []):
+        servers.pop(name, None)
+    for name, prev_cfg in (manifest.get("previous_servers") or {}).items():
+        servers[name] = prev_cfg
+
+    current_doc["mcpServers"] = servers
+    _atomic_write_json_raw(config_path, current_doc)
+    return True
+
+
+def restore_mcp_config(manifest_or_path: dict[str, Any] | Path) -> bool:
+    """Unified MCP config restore dispatching JSON (.mcp.json/.agents) and TOML (.codex)."""
+    if isinstance(manifest_or_path, Path):
+        if not manifest_or_path.is_file():
+            return False
+        manifest = json.loads(manifest_or_path.read_text(encoding="utf-8"))
+    else:
+        manifest = manifest_or_path
+
+    fmt = str(manifest.get("format", "")).lower()
+    harness = str(manifest.get("harness", "")).lower()
+    config_path_str = str(manifest.get("config_path", ""))
+    if fmt == "toml" or harness == "codex" or config_path_str.endswith(".toml"):
+        from agenv.adapters.codex import restore_codex_mcp_config
+
+        return restore_codex_mcp_config(manifest)
+    return restore_json_mcp_config(manifest)
 
 
 _NUMERIC_YAML_RE = re.compile(r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$")

@@ -1,0 +1,69 @@
+schema_version = "1.1"
+
+[agent]
+name = "trailofbits-skills"
+version = "0.1.0"
+description = "Trail of Bits read-only security auditing and vulnerability triage subagent suite powered by verified upstream SKILL.md security analysis cards."
+upstream_repo = "https://github.com/trailofbits/skills"
+upstream_ref = "c8b882174a4a67ef0ff56ea9eb1f02fd62e764e5"
+integration_mode = "native_subagent"
+
+[lineage]
+kind = "security"
+source = "trailofbits"
+branch = "main"
+
+[runtime]
+python = ">=3.11"
+system_bins = ["git", "rg", "bwrap"]
+install_steps = []
+shims = []
+env_passthrough = []
+
+[isolation]
+workspace_mode = "ro-snapshot"
+sandbox = "bwrap"
+readonly_paths = []
+hidden_paths = []
+gpu_passthrough = false
+
+[fidelity]
+hash_protected_globs = []
+verify_command = ""
+cleanup_command = ""
+preserve_roles = true
+
+[harness]
+capabilities = ["file_read", "search"]
+isolate_parent_context = true
+model_tier = "strong"
+max_turns = 30
+
+[[roles]]
+id = "auditor"
+phase = 1
+description = "Phase 1 Read-Only Security Auditor: maps entry points, builds audit context, hunts sharp edges, differential regressions, and vulnerability variants."
+prompt_source = "local://prompts/auditor.md"
+readonly = true
+allowed_tools = ["file_read", "search"]
+skill_sources = [
+  "upstream://plugins/audit-context-building/agents/function-analyzer.md",
+  "upstream://plugins/audit-context-building/skills/audit-context-building/SKILL.md",
+  "upstream://plugins/entry-point-analyzer/skills/entry-point-analyzer/SKILL.md",
+  "upstream://plugins/sharp-edges/skills/sharp-edges/SKILL.md",
+  "upstream://plugins/differential-review/skills/differential-review/SKILL.md",
+  "upstream://plugins/variant-analysis/skills/variant-analysis/SKILL.md",
+]
+
+[[roles]]
+id = "triage"
+phase = 2
+description = "Phase 2 Read-Only Vulnerability Triage: eliminates false positives via fp-check, validates patches, and assesses supply-chain risk."
+prompt_source = "local://prompts/triage.md"
+readonly = true
+allowed_tools = ["file_read", "search"]
+skill_sources = [
+  "upstream://plugins/fp-check/skills/fp-check/SKILL.md",
+  "upstream://plugins/post-patch-validation/skills/post-patch-validation/SKILL.md",
+  "upstream://plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor/SKILL.md",
+]

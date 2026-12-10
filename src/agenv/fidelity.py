@@ -8,13 +8,16 @@ import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
+from agenv.errors import RecipeValidationError
 from agenv.schema import FreezeManifest
 
 _HASH_CHUNK_SIZE = 65536
 
 
 def compute_sha256(path: Path) -> str:
-    """Compute the lowercase SHA-256 hex digest of a file."""
+    """Compute the lowercase SHA-256 hex digest of a regular file (never following symlinks)."""
+    if path.is_symlink():
+        raise OSError(f"Refusing to hash symlink: {path}")
     digest = hashlib.sha256()
     with path.open("rb") as fh:
         while True:
@@ -25,32 +28,82 @@ def compute_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _add_path_files(workspace_dir: Path, target: Path, out: dict[str, Path]) -> None:
+def _has_symlink_ancestor(workspace_dir: Path, path: Path) -> bool:
+    """Return True if path itself or any intermediate component under workspace_dir is a symlink."""
+    try:
+        rel = path.relative_to(workspace_dir)
+    except ValueError:
+        return True
+    current = workspace_dir
+    for part in rel.parts:
+        current = current / part
+        if current.is_symlink():
+            return True
+    return False
+
+
+def _lexical_rel_posix(workspace_dir: Path, target: Path) -> str | None:
+    norm = Path(os.path.normpath(str(target)))
+    try:
+        rel = norm.relative_to(workspace_dir)
+    except ValueError:
+        return None
+    if not rel.parts or ".." in rel.parts:
+        return None
+    return rel.as_posix()
+
+
+def _add_path_entries(
+    workspace_dir: Path,
+    target: Path,
+    files_out: dict[str, Path],
+    symlinks_out: set[str],
+) -> None:
+    rel = _lexical_rel_posix(workspace_dir, target)
+    if rel is None:
+        return
+
+    if target.is_symlink() or _has_symlink_ancestor(workspace_dir, workspace_dir / rel):
+        symlinks_out.add(rel)
+        return
+
     if target.is_file():
-        try:
-            rel = target.resolve().relative_to(workspace_dir).as_posix()
-        except ValueError:
-            return
-        out[rel] = target.resolve()
+        files_out[rel] = target
         return
 
     if target.is_dir():
-        for child in sorted(target.rglob("*")):
-            if child.is_file():
-                try:
-                    rel = child.resolve().relative_to(workspace_dir).as_posix()
-                except ValueError:
+        for root, dirs, filenames in os.walk(target, topdown=True, followlinks=False):
+            root_path = Path(root)
+            kept_dirs: list[str] = []
+            for d_name in sorted(dirs):
+                d_path = root_path / d_name
+                if d_path.is_symlink():
+                    d_rel = _lexical_rel_posix(workspace_dir, d_path)
+                    if d_rel is not None:
+                        symlinks_out.add(d_rel)
+                else:
+                    kept_dirs.append(d_name)
+            dirs[:] = kept_dirs
+
+            for f_name in sorted(filenames):
+                child = root_path / f_name
+                c_rel = _lexical_rel_posix(workspace_dir, child)
+                if c_rel is None:
                     continue
-                out[rel] = child.resolve()
+                if child.is_symlink():
+                    symlinks_out.add(c_rel)
+                elif child.is_file():
+                    files_out[c_rel] = child
 
 
-def _collect_protected_files(
+def _collect_protected_entries(
     workspace_dir: Path,
     globs: Sequence[str],
     protected_dirs: Sequence[str],
-) -> dict[str, Path]:
+) -> tuple[dict[str, Path], set[str]]:
     ws = workspace_dir.expanduser().resolve()
-    collected: dict[str, Path] = {}
+    collected_files: dict[str, Path] = {}
+    collected_symlinks: set[str] = set()
 
     for raw_glob in globs:
         pattern = raw_glob.strip()
@@ -58,13 +111,21 @@ def _collect_protected_files(
             continue
         if pattern.startswith("./"):
             pattern = pattern[2:]
+        pat_path = Path(pattern)
+        if pat_path.is_absolute() or ".." in pat_path.parts:
+            raise RecipeValidationError(
+                f"Protected glob must be workspace-relative without '..': {raw_glob!r}"
+            )
         trimmed = pattern.rstrip("/")
         direct = ws / trimmed
+        if direct.is_symlink():
+            _add_path_entries(ws, direct, collected_files, collected_symlinks)
+            continue
         if direct.is_dir():
-            _add_path_files(ws, direct, collected)
+            _add_path_entries(ws, direct, collected_files, collected_symlinks)
             continue
         for match in sorted(ws.glob(pattern)):
-            _add_path_files(ws, match, collected)
+            _add_path_entries(ws, match, collected_files, collected_symlinks)
 
     for raw_dir in protected_dirs:
         cleaned = raw_dir.strip()
@@ -72,10 +133,19 @@ def _collect_protected_files(
             continue
         candidate = Path(cleaned)
         target = candidate if candidate.is_absolute() else ws / cleaned.rstrip("/")
-        if target.exists():
-            _add_path_files(ws, target, collected)
+        if target.exists() or target.is_symlink():
+            _add_path_entries(ws, target, collected_files, collected_symlinks)
 
-    return dict(sorted(collected.items()))
+    return dict(sorted(collected_files.items())), collected_symlinks
+
+
+def _collect_protected_files(
+    workspace_dir: Path,
+    globs: Sequence[str],
+    protected_dirs: Sequence[str],
+) -> dict[str, Path]:
+    files, _symlinks = _collect_protected_entries(workspace_dir, globs, protected_dirs)
+    return files
 
 
 def build_freeze_manifest(
@@ -85,7 +155,7 @@ def build_freeze_manifest(
 ) -> FreezeManifest:
     """Build a SHA-256 manifest covering all files matching globs and inside protected_dirs."""
     ws = workspace_dir.expanduser().resolve()
-    protected_files = _collect_protected_files(ws, globs, protected_dirs)
+    protected_files, _symlinks = _collect_protected_entries(ws, globs, protected_dirs)
     hashes = {rel: compute_sha256(abs_path) for rel, abs_path in protected_files.items()}
     return FreezeManifest(
         globs=list(globs),
@@ -98,12 +168,14 @@ def verify_freeze_manifest(
     workspace_dir: Path,
     manifest: FreezeManifest,
 ) -> tuple[bool, list[str], list[str], list[str]]:
-    """Verify protected files against a FreezeManifest.
+    """Verify protected files against a FreezeManifest without following symlinks.
 
     Returns (ok, tampered_files, missing_files, unexpected_files).
     """
     ws = workspace_dir.expanduser().resolve()
-    current_files = _collect_protected_files(ws, manifest.globs, manifest.protected_dirs)
+    current_files, current_symlinks = _collect_protected_entries(
+        ws, manifest.globs, manifest.protected_dirs
+    )
 
     tampered_files: list[str] = []
     missing_files: list[str] = []
@@ -112,6 +184,9 @@ def verify_freeze_manifest(
     for rel_path in sorted(manifest.files):
         expected_hash = manifest.files[rel_path]
         abs_path = ws / rel_path
+        if abs_path.is_symlink() or _has_symlink_ancestor(ws, abs_path):
+            tampered_files.append(rel_path)
+            continue
         if not abs_path.is_file():
             missing_files.append(rel_path)
             continue
@@ -123,6 +198,11 @@ def verify_freeze_manifest(
         if rel_path not in manifest.files:
             unexpected_files.append(rel_path)
 
+    for rel_path in sorted(current_symlinks):
+        if rel_path not in manifest.files and rel_path not in unexpected_files:
+            unexpected_files.append(rel_path)
+
+    unexpected_files.sort()
     ok = not (tampered_files or missing_files or unexpected_files)
     return ok, tampered_files, missing_files, unexpected_files
 

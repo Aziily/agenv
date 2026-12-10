@@ -209,7 +209,7 @@ def test_rejects_unknown_extra_fields_on_all_models() -> None:
         RoleSpec.model_validate({"id": "worker", "prompt_source": "inline://hi", "extra": 1})
 
 
-@pytest.mark.parametrize("bad_version", ["0.9", "1.1", "2.0", ""])
+@pytest.mark.parametrize("bad_version", ["0.9", "1.2", "2.0", ""])
 def test_rejects_invalid_schema_version(bad_version: str) -> None:
     with pytest.raises(ValidationError):
         Recipe.model_validate(

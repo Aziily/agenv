@@ -1,0 +1,85 @@
+schema_version = "1.1"
+
+[agent]
+name = "serena"
+version = "2.1.1"
+description = "Semantic LSP-backed code navigation, symbol search, reference analysis, and surgical symbol-level editing MCP agent (oraios/serena)."
+upstream_repo = "https://github.com/oraios/serena"
+upstream_ref = "09b14b9bdb688bb911d7084b729283fe38de913c"
+integration_mode = "mcp_orchestrated"
+
+[lineage]
+kind = "code-nav"
+source = "oraios"
+branch = "main"
+
+[runtime]
+python = ">=3.11,<3.15"
+system_bins = ["git", "uv", "bwrap"]
+install_steps = [
+  "uv venv .venv --python 3.12",
+  "uv pip install --python .venv/bin/python {store_dir}",
+]
+shims = ["serena", "serena-agent"]
+env_passthrough = [
+  "SERENA_HOME",
+]
+
+[isolation]
+workspace_mode = "git-worktree"
+sandbox = "bwrap"
+readonly_paths = []
+hidden_paths = []
+gpu_passthrough = false
+
+[fidelity]
+hash_protected_globs = []
+verify_command = ""
+cleanup_command = ""
+preserve_roles = true
+
+[harness]
+capabilities = ["file_read", "file_write", "shell_exec", "search", "mcp"]
+isolate_parent_context = true
+model_tier = "balanced"
+max_turns = 40
+
+[[mcp]]
+name = "serena"
+command = "serena"
+args = [
+  "start-mcp-server",
+  "--context",
+  "claude-code",
+  "--project-from-cwd",
+  "--enable-web-dashboard",
+  "false",
+  "--open-web-dashboard",
+  "false",
+]
+env = { SERENA_HOME = "{run_dir}/serena-home" }
+startup_timeout_s = 20.0
+
+[[roles]]
+id = "navigator"
+phase = 1
+description = "Phase 1 Read-Only Semantic Code Navigator: uses Serena LSP MCP tools (get_symbols_overview, find_symbol, find_referencing_symbols) to map call graphs and edit targets."
+prompt_source = "local://prompts/navigator.md"
+readonly = true
+allowed_tools = ["file_read", "search", "mcp"]
+skill_sources = [
+  "upstream://src/serena/resources/config/modes/planning.yml",
+  "upstream://src/serena/resources/config/contexts/claude-code.yml",
+]
+
+[[roles]]
+id = "editor"
+phase = 2
+description = "Phase 2 Symbol-Level Semantic Editor: applies surgical AST/LSP edits via Serena MCP (replace_symbol_body, insert_after_symbol, rename_symbol) and validates."
+prompt_source = "local://prompts/editor.md"
+readonly = false
+allowed_tools = ["file_read", "file_write", "shell_exec", "search", "mcp"]
+skill_sources = [
+  "upstream://src/serena/resources/config/modes/editing.yml",
+  "upstream://src/serena/resources/config/prompt_templates/system_prompt.yml",
+]

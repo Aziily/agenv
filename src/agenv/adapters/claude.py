@@ -13,6 +13,7 @@ from agenv.adapters.base import (
     dedupe_preserve_order,
     effective_roles,
     format_agent_name,
+    guard_not_home_target,
     merge_mcp_json_config,
     render_yaml_frontmatter,
     resolve_model,
@@ -68,6 +69,7 @@ class ClaudeCodeAdapter(HarnessAdapter):
         *,
         write_project_mcp: bool | None = None,
     ) -> MountArtifacts:
+        target_root = guard_not_home_target(target_root)
         artifacts = MountArtifacts()
         roles = effective_roles(recipe, phase=phase)
         run_dir = resolve_run_dir(run_state)

@@ -1,0 +1,80 @@
+schema_version = "1.1"
+
+[agent]
+name = "researchboost"
+version = "0.1.0"
+description = "x86-64/ARM64 C + inline assembly (gcc/objdump/SIMD) kernel optimization derivative of ResearchBoost preserving the 4-gate Frozen Judge bwrap workflow."
+upstream_repo = "https://github.com/DAGroup-PKU/ResearchBoost-Agent"
+upstream_ref = "f55512babed53dbe80f81c76eebcbf94b439b44a"
+integration_mode = "multi_phase_subagent"
+
+[lineage]
+kind = "optimize"
+source = "local"
+branch = "asm-opt"
+parent = "optimize::dagroup-pku::researchboost::main"
+parent_upstream_ref = "f55512babed53dbe80f81c76eebcbf94b439b44a"
+overlay_notes = "Adapts ResearchBoost Phase 1/2 PyTorch training optimization into x86-64/ARM64 C + inline assembly (gcc/objdump/SIMD) kernel optimization while preserving Frozen Judge bwrap readonly/hidden anti-tamper invariants."
+
+[runtime]
+python = ">=3.11"
+system_bins = ["git", "bwrap", "gcc", "objdump", "uv"]
+install_steps = [
+  "uv venv .venv --python 3.12",
+  "uv pip install --python .venv/bin/python numpy",
+]
+shims = ["python"]
+env_passthrough = [
+  "DEEPSEEK_API_KEY",
+  "ANTHROPIC_BASE_URL",
+  "ANTHROPIC_AUTH_TOKEN",
+  "ANTHROPIC_MODEL",
+  "ANTHROPIC_DEFAULT_OPUS_MODEL",
+  "ANTHROPIC_DEFAULT_SONNET_MODEL",
+  "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+  "CLAUDE_CODE_SUBAGENT_MODEL",
+  "OPENCLAW_SERVE_TTL_MINUTES",
+]
+
+[isolation]
+workspace_mode = "git-worktree"
+sandbox = "bwrap"
+readonly_paths = []
+hidden_paths = []
+gpu_passthrough = false
+
+[fidelity]
+hash_protected_globs = []
+preserve_roles = true
+
+[harness]
+capabilities = ["file_read", "file_write", "shell_exec", "search"]
+isolate_parent_context = true
+model_tier = "balanced"
+max_turns = 30
+
+[[roles]]
+id = "formulator"
+phase = 1
+description = "Phase 1 Formulator (ASM/SIMD derivative): builds bench/ C+ASM benchmark harness, copies upstream numerics/, certifies baseline & frozen trajectories"
+prompt_source = "upstream://goal/templates/FORMULATOR_BRIEF.md"
+readonly = false
+allowed_tools = ["file_read", "file_write", "shell_exec", "search"]
+skill_sources = ["local://prompts/asm_optimizer.md"]
+
+[[roles]]
+id = "optimizer"
+phase = 2
+description = "Phase 2 Optimizer (ASM/SIMD derivative): profiles and optimizes C + x86-64/ARM64 inline assembly kernels under bwrap ro-bound Frozen Judge"
+prompt_source = "local://prompts/asm_optimizer.md"
+readonly = false
+readonly_paths = ["bench", "numerics", "task", "targets"]
+hidden_paths = ["formulation", "prep"]
+allowed_tools = ["file_read", "file_write", "shell_exec", "search"]
+skill_sources = [
+  "upstream://skills/train-opt-tiered-profiling/SKILL.md",
+  "upstream://skills/kernel-utilization-analysis/SKILL.md",
+  "upstream://skills/train-opt-measurement/SKILL.md",
+  "upstream://skills/train-opt-action-ladder/SKILL.md",
+  "upstream://skills/train-opt-numerics-validation/SKILL.md",
+]

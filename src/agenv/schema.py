@@ -1,9 +1,10 @@
-"""Declarative agenv.toml Schema v1 and run lifecycle Pydantic models."""
+"""Declarative agenv.toml Schema v1 (1.0 / 1.1) and run lifecycle Pydantic models."""
 
 from __future__ import annotations
 
 import re
 import tomllib
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
@@ -15,6 +16,7 @@ from agenv.errors import RecipeValidationError
 
 SHA40_RE = re.compile(r"^[0-9a-fA-F]{40}$")
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+REMOTE_REPO_PREFIXES = ("http://", "https://", "git@", "ssh://", "git://")
 
 Capability = Literal["file_read", "file_write", "shell_exec", "search", "mcp"]
 IntegrationMode = Literal[
@@ -27,7 +29,7 @@ IntegrationMode = Literal[
 WorkspaceMode = Literal["git-worktree", "ro-snapshot", "dedicated-dir"]
 SandboxMode = Literal["none", "bwrap", "docker"]
 ModelTier = Literal["fast", "balanced", "strong"]
-HarnessName = Literal["claude", "agy"]
+HarnessName = Literal["claude", "agy", "codex", "dsh"]
 
 
 class RunStatus(StrEnum):
@@ -62,8 +64,8 @@ class AgentMeta(BaseModel):
 
     @model_validator(mode="after")
     def _validate_upstream_ref(self) -> AgentMeta:
-        # Remote GitHub/HTTPS upstream repos must pin a 40-char commit SHA.
-        if self.upstream_repo.startswith(("http://", "https://", "git@")) and not SHA40_RE.match(
+        # Remote GitHub/HTTPS/SSH/Git upstream repos must pin a 40-char commit SHA.
+        if self.upstream_repo.startswith(REMOTE_REPO_PREFIXES) and not SHA40_RE.match(
             self.upstream_ref
         ):
             raise ValueError(
@@ -71,6 +73,56 @@ class AgentMeta(BaseModel):
                 f"in upstream_ref (got {self.upstream_ref!r})"
             )
         return self
+
+
+class LineageSpec(BaseModel):
+    """Optional 4-level coordinate and derivative lineage metadata (Schema v1.1)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: str = "general"
+    source: str = "local"
+    branch: str = "main"
+    parent: str = ""
+    parent_upstream_ref: str = ""
+    overlay_notes: str = ""
+
+    @field_validator("kind", "source", "branch")
+    @classmethod
+    def _validate_coord_segment(cls, v: str) -> str:
+        if not NAME_RE.match(v):
+            raise ValueError(
+                f"Invalid lineage coordinate segment {v!r}: must match {NAME_RE.pattern}"
+            )
+        return v
+
+    @field_validator("parent")
+    @classmethod
+    def _validate_parent(cls, v: str) -> str:
+        if not v:
+            return v
+        if "::" in v:
+            parts = v.split("::")
+            if len(parts) != 4 or not all(NAME_RE.match(part) for part in parts):
+                raise ValueError(
+                    f"Invalid lineage parent {v!r}: expected agent name or 4-part "
+                    "'<kind>::<source>::<agent_name>::<branch>'"
+                )
+            return v
+        if not NAME_RE.match(v):
+            raise ValueError(
+                f"Invalid lineage parent {v!r}: must match {NAME_RE.pattern} or 4-part coordinate"
+            )
+        return v
+
+    @field_validator("parent_upstream_ref")
+    @classmethod
+    def _validate_parent_upstream_ref(cls, v: str) -> str:
+        if not v:
+            return v
+        if v.startswith("-") or any(ch.isspace() for ch in v):
+            raise ValueError(f"Invalid parent_upstream_ref {v!r}")
+        return v
 
 
 class RuntimeSpec(BaseModel):
@@ -126,6 +178,15 @@ class McpServerSpec(BaseModel):
     env: dict[str, str] = Field(default_factory=dict)
     startup_timeout_s: float = Field(default=15.0, gt=0)
 
+    @field_validator("name")
+    @classmethod
+    def _validate_name(cls, v: str) -> str:
+        if not NAME_RE.match(v):
+            raise ValueError(
+                f"Invalid MCP server name {v!r}: must match {NAME_RE.pattern}"
+            )
+        return v
+
 
 class RoleSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -153,12 +214,13 @@ class RoleSpec(BaseModel):
 
 
 class Recipe(BaseModel):
-    """Top-level parsed representation of recipes/<name>/agenv.toml (Schema v1)."""
+    """Top-level parsed representation of recipes/<name>/agenv.toml (Schema v1.0 / v1.1)."""
 
     model_config = ConfigDict(extra="forbid")
 
-    schema_version: Literal["1.0"] = "1.0"
+    schema_version: Literal["1.0", "1.1"] = "1.0"
     agent: AgentMeta
+    lineage: LineageSpec = Field(default_factory=LineageSpec)
     runtime: RuntimeSpec = Field(default_factory=RuntimeSpec)
     isolation: IsolationSpec = Field(default_factory=IsolationSpec)
     fidelity: FidelitySpec = Field(default_factory=FidelitySpec)
@@ -174,6 +236,13 @@ class Recipe(BaseModel):
                 raise ValueError(f"Duplicate role id {role.id!r}")
             seen.add(role.id)
         return self
+
+    def canonical_coord(self) -> str:
+        """Return canonical 4-level coordinate '<kind>::<source>::<agent_name>::<branch>'."""
+        return (
+            f"{self.lineage.kind}::{self.lineage.source}::"
+            f"{self.agent.name}::{self.lineage.branch}"
+        )
 
     def role_ids(self) -> list[str]:
         return [role.id for role in self.roles]
@@ -262,27 +331,163 @@ class RunState(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
-def parse_agent_ref(ref: str | Path) -> tuple[str, str | None]:
-    """Parse '<pkg>::<role>' into (pkg_ref, role_id), or (ref, None) if unscoped."""
+@dataclass(frozen=True)
+class AgentCoord:
+    """Structured 4-level agent coordinate: <kind>::<source>::<agent_name>::<branch>[@<role>]."""
+
+    kind: str
+    source: str
+    agent_name: str
+    branch: str
+    role: str | None = None
+
+    def __post_init__(self) -> None:
+        for field_name, value in (
+            ("kind", self.kind),
+            ("source", self.source),
+            ("agent_name", self.agent_name),
+            ("branch", self.branch),
+        ):
+            if not NAME_RE.match(value):
+                raise RecipeValidationError(
+                    f"Invalid {field_name} segment {value!r} in agent coordinate: "
+                    f"must match {NAME_RE.pattern}"
+                )
+        if self.role is not None and not NAME_RE.match(self.role):
+            raise RecipeValidationError(
+                f"Invalid role segment {self.role!r} in agent coordinate: "
+                f"must match {NAME_RE.pattern}"
+            )
+
+    @property
+    def canonical(self) -> str:
+        """Canonical 4-level coordinate without any '@<role>' suffix."""
+        return f"{self.kind}::{self.source}::{self.agent_name}::{self.branch}"
+
+    @property
+    def full_ref(self) -> str:
+        """Canonical coordinate with optional '@<role>' suffix."""
+        return f"{self.canonical}@{self.role}" if self.role else self.canonical
+
+    @property
+    def derivative_slug(self) -> str:
+        """Directory slug '<agent_name>--<branch>' for derivatives."""
+        return f"{self.agent_name}--{self.branch}"
+
+    def __str__(self) -> str:
+        return self.full_ref
+
+
+def parse_agent_coord(ref: str | Path) -> tuple[str, str | None, AgentCoord | None]:
+    """Parse 1-part, 2-part, or 4-part agent references into (pkg_ref, role_id, coord).
+
+    Supported forms:
+      - 1-part: ``<pkg>`` -> ``(pkg_ref, None, None)``
+      - 2-part: ``<pkg>::<role>`` -> ``(pkg_ref, role_id, None)``
+      - 4-part: ``<kind>::<source>::<agent_name>::<branch>[@<role>]``
+        -> ``("<kind>::<source>::<agent_name>::<branch>", role_id, AgentCoord(...))``
+    """
     raw = str(ref)
+    if not raw.strip():
+        raise RecipeValidationError(f"Invalid empty agent ref: {raw!r}")
+
     if "::" not in raw:
-        return raw, None
-    pkg_part, role_part = raw.rsplit("::", 1)
-    pkg_clean = pkg_part.strip()
-    role_clean = role_part.strip()
-    if not pkg_clean or not role_clean:
-        raise RecipeValidationError(
-            f"Invalid hierarchical agent ref {raw!r}: expected '<pkg>::<role>'"
+        return raw, None, None
+
+    parts = raw.split("::")
+    if len(parts) == 2:
+        pkg_clean = parts[0].strip()
+        role_clean = parts[1].strip()
+        if not pkg_clean or not role_clean:
+            raise RecipeValidationError(
+                f"Invalid hierarchical agent ref {raw!r}: expected '<pkg>::<role>'"
+            )
+        if not NAME_RE.match(role_clean):
+            raise RecipeValidationError(
+                f"Invalid role segment {role_clean!r} in {raw!r}: must match {NAME_RE.pattern}"
+            )
+        return pkg_clean, role_clean, None
+
+    if len(parts) == 4:
+        kind, source, agent_name, branch_part = (part.strip() for part in parts)
+        role_id: str | None = None
+        if "@" in branch_part:
+            branch, role_raw = branch_part.split("@", 1)
+            branch = branch.strip()
+            role_raw = role_raw.strip()
+            if not role_raw or "@" in role_raw or not NAME_RE.match(role_raw):
+                raise RecipeValidationError(
+                    f"Invalid role suffix in agent coordinate {raw!r}: "
+                    f"expected '@<role>' matching {NAME_RE.pattern}"
+                )
+            role_id = role_raw
+        else:
+            branch = branch_part
+
+        coord = AgentCoord(
+            kind=kind,
+            source=source,
+            agent_name=agent_name,
+            branch=branch,
+            role=role_id,
         )
-    if not NAME_RE.match(role_clean):
-        raise RecipeValidationError(
-            f"Invalid role segment {role_clean!r} in {raw!r}: must match {NAME_RE.pattern}"
-        )
-    return pkg_clean, role_clean
+        return coord.canonical, role_id, coord
+
+    raise RecipeValidationError(
+        f"Invalid agent coordinate {raw!r}: expected '<pkg>', '<pkg>::<role>', "
+        "or '<kind>::<source>::<agent_name>::<branch>[@<role>]'"
+    )
+
+
+def parse_agent_ref(ref: str | Path) -> tuple[str, str | None]:
+    """Parse '<pkg>', '<pkg>::<role>', or 4-part coord into (pkg_ref, role_id)."""
+    pkg_ref, role_id, _ = parse_agent_coord(ref)
+    return pkg_ref, role_id
+
+
+def _iter_recipe_toml_paths(root: Path) -> list[Path]:
+    """Return sorted agenv.toml paths under <root>/*/ and <root>/derivatives/*/."""
+    if not root.is_dir():
+        return []
+    found: list[Path] = []
+    for entry in sorted(root.iterdir(), key=lambda p: p.name):
+        if entry.is_dir() and entry.name != "derivatives":
+            toml_path = entry / "agenv.toml"
+            if toml_path.is_file():
+                found.append(toml_path)
+    derivatives_dir = root / "derivatives"
+    if derivatives_dir.is_dir():
+        for entry in sorted(derivatives_dir.iterdir(), key=lambda p: p.name):
+            if entry.is_dir():
+                toml_path = entry / "agenv.toml"
+                if toml_path.is_file():
+                    found.append(toml_path)
+    return found
+
+
+def _read_recipe_coord_tuple(toml_path: Path) -> tuple[str, str, str, str] | None:
+    """Read (kind, source, agent_name, branch) from an agenv.toml without full validation."""
+    try:
+        raw = tomllib.loads(toml_path.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError):
+        return None
+    agent_tbl = raw.get("agent")
+    if not isinstance(agent_tbl, dict):
+        return None
+    agent_name = agent_tbl.get("name")
+    if not isinstance(agent_name, str) or not agent_name:
+        return None
+    lineage_tbl = raw.get("lineage")
+    if not isinstance(lineage_tbl, dict):
+        lineage_tbl = {}
+    kind = str(lineage_tbl.get("kind", "general"))
+    source = str(lineage_tbl.get("source", "local"))
+    branch = str(lineage_tbl.get("branch", "main"))
+    return (kind, source, agent_name, branch)
 
 
 def resolve_recipe_path(name_or_path: str | Path, recipes_dir: Path | None = None) -> Path:
-    """Resolve a recipe name (e.g. 'smoke-refactor') or file/dir path to agenv.toml."""
+    """Resolve a recipe name, 4-part coordinate, derivative slug, or file/dir path to agenv.toml."""
     candidate = Path(name_or_path)
     if candidate.is_file():
         return candidate.resolve()
@@ -290,26 +495,55 @@ def resolve_recipe_path(name_or_path: str | Path, recipes_dir: Path | None = Non
         return (candidate / "agenv.toml").resolve()
 
     search_roots: list[Path] = []
-    if recipes_dir is not None:
-        search_roots.append(recipes_dir)
-    # Default repo-local recipes/ directory
-    repo_recipes = Path(__file__).resolve().parents[2] / "recipes"
-    if repo_recipes not in search_roots:
-        search_roots.append(repo_recipes)
-    cwd_recipes = Path.cwd() / "recipes"
-    if cwd_recipes not in search_roots:
-        search_roots.append(cwd_recipes)
+    seen_roots: set[Path] = set()
+    candidates = [
+        recipes_dir,
+        Path(__file__).resolve().parents[2] / "recipes",
+        Path.cwd() / "recipes",
+    ]
+    for root in candidates:
+        if root is None:
+            continue
+        resolved_root = root.resolve()
+        if resolved_root not in seen_roots:
+            seen_roots.add(resolved_root)
+            search_roots.append(resolved_root)
+
+    raw = str(name_or_path)
+    coord: AgentCoord | None = None
+    if "::" in raw:
+        _, _, coord = parse_agent_coord(raw)
+
+    if coord is not None:
+        target = (coord.kind, coord.source, coord.agent_name, coord.branch)
+        for root in search_roots:
+            matches = [
+                toml_path.resolve()
+                for toml_path in _iter_recipe_toml_paths(root)
+                if _read_recipe_coord_tuple(toml_path) == target
+            ]
+            if len(matches) == 1:
+                return matches[0]
+            if len(matches) > 1:
+                joined = ", ".join(str(m) for m in matches)
+                raise RecipeValidationError(
+                    f"Ambiguous agent coordinate {coord.canonical!r}: matched {joined}"
+                )
+        raise RecipeValidationError(f"Recipe not found for coordinate: {coord.canonical!r}")
 
     for root in search_roots:
-        toml_path = root / str(name_or_path) / "agenv.toml"
-        if toml_path.is_file():
+        toml_path = root / raw / "agenv.toml"
+        if toml_path.is_file() and toml_path.resolve().is_relative_to(root):
             return toml_path.resolve()
+        deriv_path = root / "derivatives" / raw / "agenv.toml"
+        if deriv_path.is_file() and deriv_path.resolve().is_relative_to(root):
+            return deriv_path.resolve()
 
     raise RecipeValidationError(f"Recipe not found: {name_or_path!r}")
 
 
 def load_recipe(name_or_path: str | Path, recipes_dir: Path | None = None) -> tuple[Recipe, Path]:
-    """Load and validate an agenv.toml file against Schema v1."""
+    """Load and validate an agenv.toml file against Schema v1 (1.0 / 1.1)."""
     toml_path = resolve_recipe_path(name_or_path, recipes_dir=recipes_dir)
     try:
         raw = tomllib.loads(toml_path.read_text(encoding="utf-8"))

@@ -9,6 +9,7 @@ import shlex
 import shutil
 import stat
 import subprocess
+import uuid
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -25,6 +26,7 @@ from agenv.paths import (
 from agenv.redaction import redact_secrets
 from agenv.schema import NAME_RE, EnvMetadata, load_recipe
 from agenv.store import fetch_upstream
+from agenv.workspace import _rmtree_force
 
 _SHIM_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _SHIM_MODE = (
@@ -70,6 +72,15 @@ def _validate_shim_name(shim: str) -> str:
     return cleaned
 
 
+def _escape_for_double_quotes(value: str) -> str:
+    return (
+        value.replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("$", "\\$")
+        .replace("`", "\\`")
+    )
+
+
 def _render_install_step(
     step: str,
     *,
@@ -80,7 +91,7 @@ def _render_install_step(
     cache_dir: Path,
     store_dir: Path | None,
 ) -> str:
-    """Substitute supported path placeholders without touching unrelated shell braces."""
+    """Substitute supported path placeholders safely with shell-context-aware quoting."""
     replacements = {
         "{agenv_home}": str(agenv_home),
         "{env_dir}": str(env_dir),
@@ -89,11 +100,46 @@ def _render_install_step(
         "{cache_dir}": str(cache_dir),
         "{store_dir}": str(store_dir) if store_dir is not None else "",
     }
-    rendered = step
-    for placeholder, value in replacements.items():
-        if placeholder in rendered:
-            rendered = rendered.replace(placeholder, value)
-    return rendered
+    if not any(ph in step for ph in replacements):
+        return step
+
+    out: list[str] = []
+    in_single = False
+    in_double = False
+    escaped = False
+    idx = 0
+    length = len(step)
+
+    while idx < length:
+        matched = False
+        if not escaped and step[idx] == "{":
+            for placeholder, value in replacements.items():
+                if step.startswith(placeholder, idx):
+                    if in_single:
+                        out.append(value.replace("'", "'\"'\"'"))
+                    elif in_double:
+                        out.append(_escape_for_double_quotes(value))
+                    else:
+                        out.append(shlex.quote(value) if value else "")
+                    idx += len(placeholder)
+                    matched = True
+                    break
+        if matched:
+            continue
+
+        ch = step[idx]
+        out.append(ch)
+        if escaped:
+            escaped = False
+        elif ch == "\\" and not in_single:
+            escaped = True
+        elif ch == "'" and not in_double:
+            in_single = not in_single
+        elif ch == '"' and not in_single:
+            in_double = not in_double
+        idx += 1
+
+    return "".join(out)
 
 
 def _build_install_env(
@@ -216,6 +262,11 @@ def _render_shim_script(
             f"export UV_CACHE_DIR={q_uv_cache}",
             "",
             f"_agenv_shims_dir={q_shims}",
+            '_agenv_shims_norm="${_agenv_shims_dir%/}"',
+            (
+                '_agenv_shims_real="$(cd -P -- "${_agenv_shims_dir}" 2>/dev/null '
+                '&& pwd -P || printf \'%s\' "${_agenv_shims_norm}")"'
+            ),
             '_agenv_path=""',
             'if [ -d "${VIRTUAL_ENV}/bin" ]; then',
             '  _agenv_path="${VIRTUAL_ENV}/bin"',
@@ -232,21 +283,44 @@ def _render_shim_script(
             "fi",
             "unset _agenv_path",
             "",
-            f'if [ -x "${{VIRTUAL_ENV}}/bin/"{q_shim} ]; then',
+            (
+                f'if [ -f "${{VIRTUAL_ENV}}/bin/"{q_shim} ] '
+                f'&& [ -x "${{VIRTUAL_ENV}}/bin/"{q_shim} ]; then'
+            ),
             f'  exec "${{VIRTUAL_ENV}}/bin/"{q_shim} "$@"',
-            f'elif [ -x "${{AGENV_ENV_DIR}}/node_modules/.bin/"{q_shim} ]; then',
+            (
+                f'elif [ -f "${{AGENV_ENV_DIR}}/node_modules/.bin/"{q_shim} ] '
+                f'&& [ -x "${{AGENV_ENV_DIR}}/node_modules/.bin/"{q_shim} ]; then'
+            ),
             f'  exec "${{AGENV_ENV_DIR}}/node_modules/.bin/"{q_shim} "$@"',
             "fi",
             "",
             '_clean_path=""',
             "IFS=':' read -r -a _path_parts <<< \"${PATH:-}\"",
             'for _p in "${_path_parts[@]}"; do',
-            '  if [ "${_p}" != "${_agenv_shims_dir}" ] && [ -n "${_p}" ]; then',
-            '    _clean_path="${_clean_path:+${_clean_path}:}${_p}"',
+            '  [ -z "${_p}" ] && continue',
+            '  _p_norm="${_p%/}"',
+            '  [ -z "${_p_norm}" ] && _p_norm="/"',
+            '  if [ "${_p_norm}" = "${_agenv_shims_norm}" ]; then',
+            "    continue",
             "  fi",
+            f'  if [ "${{_p_norm}}/"{q_shim} -ef "$0" ]; then',
+            "    continue",
+            "  fi",
+            '  if [ -d "${_p}" ]; then',
+            (
+                '    _p_real="$(cd -P -- "${_p}" 2>/dev/null '
+                '&& pwd -P || printf \'%s\' "${_p_norm}")"'
+            ),
+            '    if [ "${_p_real}" = "${_agenv_shims_real}" ]; then',
+            "      continue",
+            "    fi",
+            "  fi",
+            '  _clean_path="${_clean_path:+${_clean_path}:}${_p}"',
             "done",
             'export PATH="${_clean_path}"',
-            "unset _clean_path _path_parts _p _agenv_shims_dir",
+            "unset _clean_path _path_parts _p _p_norm _p_real",
+            "unset _agenv_shims_dir _agenv_shims_norm _agenv_shims_real",
             "",
             f'exec {q_shim} "$@"',
             "",
@@ -315,8 +389,12 @@ def create_env(
 
     store_dir = fetch_upstream(recipe, agenv_home=root)
 
+    # Preserve any existing working environment in a sibling backup until rebuild succeeds
+    # (building directly at env_dir keeps venv script shebangs accurate while allowing rollback).
+    backup_dir: Path | None = None
     if env_dir.exists() and force:
-        shutil.rmtree(env_dir)
+        backup_dir = envs_dir / f".{recipe.agent.name}.bak-{uuid.uuid4().hex[:8]}"
+        env_dir.rename(backup_dir)
 
     shims_dir = env_dir / "shims"
     venv_dir = env_dir / ".venv"
@@ -354,10 +432,14 @@ def create_env(
             shims=created_shims,
         )
         write_redacted_json(env_dir / "env.json", metadata.model_dump(mode="json"))
+        if backup_dir is not None and backup_dir.exists():
+            _rmtree_force(backup_dir)
         return metadata
     except Exception:
-        if env_dir.exists():
-            shutil.rmtree(env_dir, ignore_errors=True)
+        if env_dir.exists() or env_dir.is_symlink():
+            _rmtree_force(env_dir)
+        if backup_dir is not None and backup_dir.exists():
+            backup_dir.rename(env_dir)
         raise
 
 

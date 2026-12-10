@@ -1,0 +1,650 @@
+"""DeepSeek Harness (`dsh`) native subagent & Cordis overlay adapter.
+
+Schema verified against upstream `deepseek-ai/deepseek-harness`:
+- Isolated home roots: `DSH_HOME` (default `~/.dsh`) and `DSH_AGENTS_HOME` (default `~/.agents`).
+- Project-local skills: `<projectRoot>/.dsh/skills/<name>/SKILL.md` (rank 100, chokidar
+  hot-reloaded; kebab-case `name` and `description` required in YAML frontmatter).
+- Custom subagents: Cordis `@deepseek-ai/dsh-agent-preset` rows inside a run-scoped
+  `--patch <overlay.yml>` file, combining `@deepseek-ai/dsh-persona` (`complete: true`,
+  `includeRuntimeContext: false`) + exact minimal tool plugins (`@deepseek-ai/dsh-tool-fs`,
+  `@deepseek-ai/dsh-tool-fs-search`, `@deepseek-ai/dsh-tool-bash`) and wired to the parent
+  via `@deepseek-ai/dsh-tool-subagent` (`provider: spawn`, `allowedAgentPresets`).
+- Scoped MCP servers: `@deepseek-ai/dsh-mcp-client` rows in the same `--patch` overlay.
+  Because `dsh-mcp-client` scrubs ambient `/KEY|PASSWORD|SECRET|TOKEN/i` and `DSH_*`,
+  required env vars from `runtime.env_passthrough` are forwarded dynamically using
+  Cordis `!!js` expressions without ever writing plaintext secrets to disk.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+from agenv.adapters.base import (
+    HarnessAdapter,
+    MountArtifacts,
+    build_mcp_server_entries,
+    build_system_prompt_body,
+    dedupe_preserve_order,
+    effective_roles,
+    format_agent_name,
+    guard_not_home_target,
+    render_yaml_frontmatter,
+    resolve_run_dir,
+)
+from agenv.adapters.codex import upsert_agents_md_block
+from agenv.errors import RecipeValidationError
+from agenv.paths import write_redacted_text
+from agenv.schema import Capability, HarnessName, ModelTier, Recipe, RunState
+
+DSH_PROVIDER_ID = "deepseek-official"
+DSH_VALID_APPROVAL_POLICIES: frozenset[str] = frozenset({"ask", "never"})
+DSH_SKILL_NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+DSH_SERVER_NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
+_ENV_VAR_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+_DSH_MODEL_MAP: dict[str, dict[ModelTier, tuple[str, str]]] = {
+    "default": {
+        "fast": (DSH_PROVIDER_ID, "deepseek-flash"),
+        "balanced": (DSH_PROVIDER_ID, "deepseek-flash"),
+        "strong": (DSH_PROVIDER_ID, "deepseek-v4-pro"),
+    },
+    "deepseek-test": {
+        "fast": (DSH_PROVIDER_ID, "deepseek-flash"),
+        "balanced": (DSH_PROVIDER_ID, "deepseek-flash"),
+        "strong": (DSH_PROVIDER_ID, "deepseek-v4-pro"),
+    },
+}
+
+_SAFE_YAML_SCALAR_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./@-]*$")
+_YAML_RESERVED = frozenset({"true", "false", "null", "yes", "no", "on", "off", "~"})
+_NUMERIC_YAML_RE = re.compile(r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$")
+
+_DSH_THIN_SKILL_TEMPLATE = """---
+name: agenv
+description: "Manage isolated agent envs and dispatch <pkg>::<role> subagents via agenv CLI."
+---
+
+# agenv Control Plane
+
+Use `agenv` to dispatch specialized agents (`<pkg>::<role>` or 4-level
+`<kind>::<source>::<agent_name>::<branch>[@<role>]`) in isolated worktrees and `bwrap`
+sandboxes with zero global pollution.
+
+## Multi-Subagent Dispatch Loop (Zero-Restart)
+
+1. Discover catalog & roles: `agenv registry --json`, `agenv roles <pkg> --json`,
+   `agenv env create <pkg> --json` (or `agenv derive` for domain branches).
+2. Prepare a role contract (reuse `--run-id` across phases):
+   `agenv prepare <ref> --target . [--run-id <run_id>] --json`
+3. Dispatch `agenv-runner` (`subagent` with `agent_preset="agenv-runner"`) passing ONLY
+   the returned `boot_doc_path` (`BOOT.md` / `BOOT-<role>.md`).
+4. Run `agenv freeze <run_id> --json` between multi-phase roles.
+5. Verify & clean up: `agenv verify <run_id> --json`, then
+   `agenv finish <run_id> --cleanup --json`.
+"""
+
+_DSH_RUNNER_PERSONA = """# agenv-runner (Zero-Restart Bootloader Subagent)
+
+You are the reusable isolated execution subagent for `agenv` running inside DeepSeek Harness (dsh).
+
+## Mandatory Boot Sequence
+
+1. Read the `BOOT.md` / `BOOT-<role>.md` file path given in your task prompt BEFORE taking
+   any other action.
+2. Treat `BOOT*.md` as your complete execution contract. Ignore unrelated parent
+   repository instructions or global skills.
+3. Operate strictly inside `workspace_dir` declared in `BOOT*.md`. NEVER modify
+   `target_repo` directly or write to `~/.dsh`, `~/.codex`, `~/.claude`, `~/.gemini`,
+   or `~/.config`.
+4. Execute ALL shell commands through `agenv exec <run_id> [--role <role>] -- <cmd>` as specified
+   in `BOOT*.md` so `bwrap` isolation, read-only binds, hidden-path firewalls,
+   shims, and audit logging are enforced.
+5. NEVER modify read-only or SHA-256 protected files, and NEVER attempt to access
+   hidden or firewalled paths.
+6. Read any materialized Skill Cards listed in `BOOT*.md` when relevant to your task.
+7. When finished, report a concise summary of changes, metrics, and command outcomes back to
+   the parent agent so it can dispatch the next phase or run `agenv verify` and `agenv finish`.
+"""
+
+
+class CordisJsExpr:
+    """Sentinel wrapper for a Cordis ``!!js`` YAML expression scalar."""
+
+    def __init__(self, expression: str) -> None:
+        self.expression = expression
+
+
+def resolve_dsh_model(tier: ModelTier, model_profile: str) -> tuple[str, str]:
+    """Return ``(provider, model)`` for DeepSeek Harness."""
+    if model_profile not in _DSH_MODEL_MAP:
+        valid = ", ".join(sorted(_DSH_MODEL_MAP))
+        raise RecipeValidationError(
+            f"Unknown model_profile {model_profile!r} for harness 'dsh' "
+            f"(expected one of: {valid})"
+        )
+    mapping = _DSH_MODEL_MAP[model_profile]
+    if tier not in mapping:
+        raise RecipeValidationError(f"Unknown model tier {tier!r}")
+    return mapping[tier]
+
+
+def sanitize_dsh_kebab_name(raw: str) -> str:
+    """Normalize text to a dsh kebab-case identifier (``^[a-z0-9]+(?:-[a-z0-9]+)*$``)."""
+    slug = re.sub(r"[^a-z0-9]+", "-", raw.lower()).strip("-")
+    slug = re.sub(r"-{2,}", "-", slug)
+    if not slug or not DSH_SKILL_NAME_RE.match(slug):
+        raise RecipeValidationError(f"Cannot convert {raw!r} into a valid dsh kebab-case name")
+    return slug
+
+
+def sanitize_dsh_server_name(raw: str) -> str:
+    """Normalize an MCP server name to dsh's ``^[A-Za-z0-9_-]{1,32}$`` pattern."""
+    cleaned = re.sub(r"[^A-Za-z0-9_-]+", "_", raw).strip("_")[:32]
+    if not cleaned or not DSH_SERVER_NAME_RE.match(cleaned):
+        raise RecipeValidationError(f"Invalid dsh MCP serverName: {raw!r}")
+    return cleaned
+
+
+def map_dsh_tool_plugins(
+    capabilities: list[Capability],
+    *,
+    readonly: bool = False,
+) -> list[dict[str, Any]]:
+    """Map abstract agenv capabilities and ``readonly`` flag to exact Cordis tool plugin rows.
+
+    For ``readonly=True``, omits ``@deepseek-ai/dsh-tool-bash`` and explicitly disables
+    ``write`` and ``edit`` on ``@deepseek-ai/dsh-tool-fs``.
+    """
+    caps = set(capabilities)
+    plugins: list[dict[str, Any]] = []
+
+    allow_read = "file_read" in caps or "file_write" in caps
+    allow_write = (not readonly) and ("file_write" in caps)
+    if allow_read or allow_write:
+        plugins.append(
+            {
+                "id": "tool-fs",
+                "name": "@deepseek-ai/dsh-tool-fs",
+                "config": {
+                    "read": allow_read,
+                    "readImage": False,
+                    "write": allow_write,
+                    "edit": allow_write,
+                },
+            }
+        )
+
+    if "search" in caps:
+        plugins.append(
+            {
+                "id": "tool-fs-search",
+                "name": "@deepseek-ai/dsh-tool-fs-search",
+                "config": {
+                    "sampleOverCapGlobResults": False,
+                },
+            }
+        )
+
+    if (not readonly) and ("shell_exec" in caps):
+        plugins.append(
+            {
+                "id": "tool-bash",
+                "name": "@deepseek-ai/dsh-tool-bash",
+            }
+        )
+
+    return plugins
+
+
+def build_dsh_mcp_plugin_rows(
+    mcp_servers: dict[str, dict[str, Any]],
+    *,
+    workspace_dir: str | None = None,
+    env_passthrough: list[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Convert resolved MCP server entries into ``@deepseek-ai/dsh-mcp-client`` Cordis rows.
+
+    Uses dynamic ``!!js`` environment forwarding for ``env_passthrough`` variables so
+    plaintext secrets are never written to disk while surviving ``scrubbedParentEnv()``.
+    """
+    rows: list[dict[str, Any]] = []
+    passthrough_vars = [
+        v for v in dedupe_preserve_order(env_passthrough or []) if _ENV_VAR_RE.match(v)
+    ]
+
+    for raw_name, cfg in mcp_servers.items():
+        server_name = sanitize_dsh_server_name(raw_name)
+        row_id = f"mcp-agenv-{sanitize_dsh_kebab_name(server_name)}"
+
+        if "command" in cfg:
+            env_dict: dict[str, Any] = {}
+            raw_env = cfg.get("env")
+            if isinstance(raw_env, dict):
+                for k, v in raw_env.items():
+                    env_dict[str(k)] = str(v)
+            for var_name in passthrough_vars:
+                if var_name not in env_dict:
+                    env_dict[var_name] = CordisJsExpr(f"process.env.{var_name} ?? ''")
+
+            client_cfg: dict[str, Any] = {
+                "serverName": server_name,
+                "transport": "stdio",
+                "command": str(cfg["command"]),
+                "args": [str(a) for a in cfg.get("args", [])],
+                "cwd": str(cfg.get("cwd") or workspace_dir or ""),
+                "env": env_dict,
+                "toolCallTimeoutMs": int(cfg.get("toolCallTimeoutMs", 60000)),
+                "failOnStartupError": bool(cfg.get("failOnStartupError", False)),
+            }
+        elif "url" in cfg:
+            headers_dict: dict[str, Any] = {}
+            raw_headers = cfg.get("headers")
+            if isinstance(raw_headers, dict):
+                for k, v in raw_headers.items():
+                    headers_dict[str(k)] = str(v)
+            client_cfg = {
+                "serverName": server_name,
+                "transport": "streamable-http",
+                "url": str(cfg["url"]),
+                "headers": headers_dict,
+                "toolCallTimeoutMs": int(cfg.get("toolCallTimeoutMs", 60000)),
+                "failOnStartupError": bool(cfg.get("failOnStartupError", False)),
+            }
+        else:
+            raise RecipeValidationError(
+                f"dsh MCP server {raw_name!r} requires either 'command' or 'url'"
+            )
+
+        rows.append(
+            {
+                "id": row_id,
+                "name": "@deepseek-ai/dsh-mcp-client",
+                "config": client_cfg,
+            }
+        )
+
+    return rows
+
+
+def _format_yaml_scalar(value: Any) -> str:
+    if isinstance(value, CordisJsExpr):
+        return f"!!js {json.dumps(value.expression, ensure_ascii=False)}"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        return str(value)
+    if value is None:
+        return "null"
+    text = str(value)
+    if (
+        text
+        and text.lower() not in _YAML_RESERVED
+        and not _NUMERIC_YAML_RE.match(text)
+        and _SAFE_YAML_SCALAR_RE.match(text)
+        and not text.startswith(("-", ":", "@", "!", "&", "*", "%"))
+        and ": " not in text
+    ):
+        return text
+    return json.dumps(text, ensure_ascii=False)
+
+
+def _dump_yaml_value(value: Any, indent: int) -> list[str]:
+    prefix = " " * indent
+    if isinstance(value, dict):
+        if not value:
+            return [f"{prefix}{{}}"]
+        lines: list[str] = []
+        for k, v in value.items():
+            key_str = _format_yaml_scalar(str(k))
+            if isinstance(v, str) and "\n" in v:
+                block_lines = v.rstrip("\n").split("\n")
+                lines.append(f"{prefix}{key_str}: |-")
+                for b_line in block_lines:
+                    lines.append(f"{prefix}  {b_line}" if b_line else "")
+            elif isinstance(v, list):
+                if not v:
+                    lines.append(f"{prefix}{key_str}: []")
+                else:
+                    lines.append(f"{prefix}{key_str}:")
+                    lines.extend(_dump_yaml_list(v, indent + 2))
+            elif isinstance(v, dict):
+                if not v:
+                    lines.append(f"{prefix}{key_str}: {{}}")
+                else:
+                    lines.append(f"{prefix}{key_str}:")
+                    lines.extend(_dump_yaml_value(v, indent + 2))
+            else:
+                lines.append(f"{prefix}{key_str}: {_format_yaml_scalar(v)}")
+        return lines
+    if isinstance(value, list):
+        if not value:
+            return [f"{prefix}[]"]
+        return _dump_yaml_list(value, indent)
+    return [f"{prefix}{_format_yaml_scalar(value)}"]
+
+
+def _dump_yaml_list(items: list[Any], indent: int) -> list[str]:
+    prefix = " " * indent
+    lines: list[str] = []
+    for item in items:
+        if isinstance(item, dict) and item:
+            sub_lines = _dump_yaml_value(item, indent + 2)
+            first = sub_lines[0][indent + 2 :]
+            lines.append(f"{prefix}- {first}")
+            lines.extend(sub_lines[1:])
+        elif isinstance(item, list) and item:
+            lines.append(f"{prefix}-")
+            lines.extend(_dump_yaml_list(item, indent + 2))
+        else:
+            lines.append(f"{prefix}- {_format_yaml_scalar(item)}")
+    return lines
+
+
+def render_cordis_overlay_yaml(
+    patch_items: list[dict[str, Any]],
+    *,
+    header_comment: str = "",
+) -> str:
+    """Serialize a list of Cordis patch items into a clean YAML patch overlay document."""
+    lines: list[str] = []
+    if header_comment:
+        for comment_line in header_comment.strip().splitlines():
+            lines.append(f"# {comment_line}" if comment_line else "#")
+    lines.extend(_dump_yaml_list(patch_items, indent=0))
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def build_dsh_headless_command(
+    *,
+    overlay_path: Path | str,
+    prompt: str | None = None,
+    dsh_bin: str = "dsh",
+    permission_mode: str = "workspace-write",
+    approval_policy: str = "never",
+    add_dirs: list[Path | str] | None = None,
+    extra_patches: list[Path | str] | None = None,
+    json_output: bool = True,
+    session_id: str | None = None,
+) -> list[str]:
+    """Construct ``dsh headless`` argv with launcher ``--patch`` strictly before app flags."""
+    if approval_policy not in DSH_VALID_APPROVAL_POLICIES:
+        valid = ", ".join(sorted(DSH_VALID_APPROVAL_POLICIES))
+        raise RecipeValidationError(
+            f"Invalid dsh approval_policy {approval_policy!r} (expected one of: {valid})"
+        )
+    if not permission_mode.strip():
+        raise RecipeValidationError("dsh permission_mode cannot be empty")
+
+    # Launcher flags (--patch) MUST precede all headless app flags!
+    argv: list[str] = [dsh_bin, "headless", "--patch", str(overlay_path)]
+    for patch in extra_patches or []:
+        argv.extend(["--patch", str(patch)])
+
+    argv.extend(["--permission-mode", permission_mode.strip()])
+    argv.extend(["--approval-policy", approval_policy])
+
+    for raw_dir in add_dirs or []:
+        dir_path = Path(raw_dir)
+        if not dir_path.is_absolute():
+            raise RecipeValidationError(
+                f"dsh --add-dir requires an absolute directory path, got: {raw_dir!r}"
+            )
+        argv.extend(["--add-dir", str(dir_path)])
+
+    if json_output:
+        argv.append("--json")
+    if session_id is not None:
+        if not session_id.strip():
+            raise RecipeValidationError("dsh --session-id cannot be blank")
+        argv.extend(["--session-id", session_id])
+    if prompt is not None:
+        argv.append(prompt)
+
+    return argv
+
+
+def render_dsh_bootloader_files(
+    target_root: Path,
+    model_profile: str = "default",
+    *,
+    bootloader: bool = True,
+) -> list[Path]:
+    """Generate thin dsh project-local entrypoints (skill, preset overlay, AGENTS.md block)."""
+    root = guard_not_home_target(target_root)
+    written: list[Path] = []
+
+    skill_path = root / ".dsh" / "skills" / "agenv" / "SKILL.md"
+    write_redacted_text(skill_path, _DSH_THIN_SKILL_TEMPLATE)
+    written.append(skill_path)
+
+    if bootloader:
+        provider, model = resolve_dsh_model("balanced", model_profile)
+        runner_plugins: list[dict[str, Any]] = [
+            {
+                "id": "persona",
+                "name": "@deepseek-ai/dsh-persona",
+                "config": {
+                    "prefix": _DSH_RUNNER_PERSONA.strip(),
+                    "complete": True,
+                    "includeRuntimeContext": False,
+                },
+            },
+            *map_dsh_tool_plugins(
+                ["file_read", "file_write", "search", "shell_exec"],
+                readonly=False,
+            ),
+        ]
+        patch_items: list[dict[str, Any]] = [
+            {
+                "insert": [
+                    {
+                        "id": "preset-agenv-runner",
+                        "name": "@deepseek-ai/dsh-agent-preset",
+                        "config": {
+                            "id": "agenv-runner",
+                            "name": "agenv-runner",
+                            "description": (
+                                "Reusable agenv bootloader subagent executing run-scoped BOOT*.md."
+                            ),
+                            "order": 90,
+                            "plugins": runner_plugins,
+                        },
+                    }
+                ]
+            },
+            {
+                "id": "tool-subagent",
+                "name": "@deepseek-ai/dsh-tool-subagent",
+                "config": {
+                    "provider": "spawn",
+                    "toolName": "subagent",
+                    "allowedAgentPresets": ["agenv-runner"],
+                    "agentOptions": {
+                        "provider": provider,
+                        "model": model,
+                    },
+                    "maxDepth": 1,
+                },
+            },
+            {
+                "id": "agent-default-model",
+                "name": "@deepseek-ai/dsh-agent-default-model",
+                "config": {
+                    "provider": provider,
+                    "model": model,
+                },
+            },
+        ]
+        overlay_yaml = render_cordis_overlay_yaml(
+            patch_items,
+            header_comment=(
+                "agenv reusable bootloader preset overlay for DeepSeek Harness (dsh).\n"
+                "Launch with: dsh headless --patch .dsh/agenv-runner.yml ..."
+            ),
+        )
+        overlay_path = root / ".dsh" / "agenv-runner.yml"
+        write_redacted_text(overlay_path, overlay_yaml)
+        written.append(overlay_path)
+
+    written.append(upsert_agents_md_block(root))
+    return written
+
+
+class DshAdapter(HarnessAdapter):
+    """Compile agenv recipes into DeepSeek Harness (dsh) Cordis overlays and project skills."""
+
+    harness: HarnessName = "dsh"
+
+    def mount(
+        self,
+        recipe: Recipe,
+        run_state: RunState,
+        target_root: Path,
+        recipe_dir: Path,
+        store_dir: Path | None = None,
+        shims_dir: Path | None = None,
+        phase: int | None = None,
+    ) -> MountArtifacts:
+        target_root = guard_not_home_target(target_root)
+        artifacts = MountArtifacts()
+        roles = effective_roles(recipe, phase=phase)
+        run_dir = resolve_run_dir(run_state)
+        overlay_path = run_dir / "dsh-overlay.yml"
+
+        insert_rows: list[dict[str, Any]] = []
+        preset_ids: list[str] = []
+
+        mcp_rows: list[dict[str, Any]] = []
+        if recipe.mcp:
+            mcp_servers = build_mcp_server_entries(
+                recipe,
+                run_state,
+                shims_dir=shims_dir,
+                store_dir=store_dir,
+            )
+            mcp_rows = build_dsh_mcp_plugin_rows(
+                mcp_servers,
+                workspace_dir=run_state.workspace_dir,
+                env_passthrough=list(recipe.runtime.env_passthrough),
+            )
+            insert_rows.extend(mcp_rows)
+
+        dsh_skills_dir = target_root / ".dsh" / "skills"
+        for order_idx, (role, explicit_role) in enumerate(roles, start=1):
+            agent_name = sanitize_dsh_kebab_name(
+                format_agent_name(recipe, role, explicit_role=explicit_role)
+            )
+            description = role.description.strip() or recipe.agent.description.strip()
+
+            body = build_system_prompt_body(
+                recipe=recipe,
+                role=role,
+                run_state=run_state,
+                recipe_dir=recipe_dir,
+                store_dir=store_dir,
+                shims_dir=shims_dir,
+                mcp_config_path=overlay_path if recipe.mcp else None,
+            )
+
+            role_plugins: list[dict[str, Any]] = [
+                {
+                    "id": "persona",
+                    "name": "@deepseek-ai/dsh-persona",
+                    "config": {
+                        "prefix": body.strip(),
+                        "complete": recipe.harness.isolate_parent_context,
+                        "includeRuntimeContext": not recipe.harness.isolate_parent_context,
+                    },
+                },
+                *map_dsh_tool_plugins(
+                    list(role.allowed_tools),
+                    readonly=role.readonly,
+                ),
+            ]
+
+            insert_rows.append(
+                {
+                    "id": f"preset-{agent_name}",
+                    "name": "@deepseek-ai/dsh-agent-preset",
+                    "config": {
+                        "id": agent_name,
+                        "name": agent_name,
+                        "description": description,
+                        "order": order_idx * 10,
+                        "plugins": role_plugins,
+                    },
+                }
+            )
+            preset_ids.append(agent_name)
+            artifacts.agent_names.append(agent_name)
+
+            # Project-local skill under <target_root>/.dsh/skills/<agent_name>/SKILL.md
+            skill_fm = render_yaml_frontmatter(
+                {
+                    "name": agent_name,
+                    "description": description,
+                }
+            )
+            skill_body = (
+                f"{skill_fm}\n\n"
+                f"# {agent_name}\n\n"
+                f"- **Run ID**: `{run_state.run_id}`\n"
+                f"- **Cordis Overlay**: `{overlay_path}`\n"
+                f"- **Preset ID**: `{agent_name}`\n\n"
+                f"{body}"
+            )
+            skill_path = dsh_skills_dir / agent_name / "SKILL.md"
+            write_redacted_text(skill_path, skill_body)
+            artifacts.generated_files.append(skill_path)
+
+        default_tier = (
+            roles[0][0].model_tier or recipe.harness.model_tier
+            if len(roles) == 1
+            else recipe.harness.model_tier
+        )
+        default_provider, default_model = resolve_dsh_model(default_tier, run_state.model_profile)
+
+        patch_items: list[dict[str, Any]] = [
+            {"insert": insert_rows},
+            {
+                "id": "tool-subagent",
+                "name": "@deepseek-ai/dsh-tool-subagent",
+                "config": {
+                    "provider": "spawn",
+                    "toolName": "subagent",
+                    "allowedAgentPresets": preset_ids,
+                    "agentOptions": {
+                        "provider": default_provider,
+                        "model": default_model,
+                    },
+                    "maxDepth": 1,
+                },
+            },
+            {
+                "id": "agent-default-model",
+                "name": "@deepseek-ai/dsh-agent-default-model",
+                "config": {
+                    "provider": default_provider,
+                    "model": default_model,
+                },
+            },
+        ]
+
+        overlay_yaml = render_cordis_overlay_yaml(
+            patch_items,
+            header_comment=(
+                f"Generated by agenv DshAdapter for recipe {recipe.agent.name} "
+                f"(run_id: {run_state.run_id}).\n"
+                f"Launch with: dsh headless --patch {overlay_path} "
+                "--permission-mode workspace-write --approval-policy never --json '<prompt>'"
+            ),
+        )
+        write_redacted_text(overlay_path, overlay_yaml)
+        artifacts.generated_files.append(overlay_path)
+        if recipe.mcp:
+            artifacts.mcp_configs.append(overlay_path)
+
+        return artifacts

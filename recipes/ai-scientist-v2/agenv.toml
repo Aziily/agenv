@@ -1,0 +1,101 @@
+schema_version = "1.1"
+
+[agent]
+name = "ai-scientist-v2"
+version = "2.0.0"
+description = "Automated scientific discovery pipeline via progressive Agentic Tree Search (SakanaAI/AI-Scientist-v2): Ideator -> Experimenter -> Writer -> Independent Reviewer."
+upstream_repo = "https://github.com/SakanaAI/AI-Scientist-v2"
+upstream_ref = "e248f3b4cc49bf583d675087da232282754b1bdc"
+integration_mode = "multi_phase_subagent"
+
+[lineage]
+kind = "science"
+source = "sakanaai"
+branch = "main"
+
+[runtime]
+python = ">=3.11"
+system_bins = ["git", "uv", "bwrap"]
+install_steps = [
+  "uv venv .venv --python 3.11",
+  "uv pip install --python .venv/bin/python -r {store_dir}/requirements.txt",
+]
+shims = ["python"]
+env_passthrough = [
+  "DEEPSEEK_API_KEY",
+  "OPENAI_API_KEY",
+  "OPENAI_BASE_URL",
+  "ANTHROPIC_API_KEY",
+  "ANTHROPIC_BASE_URL",
+  "ANTHROPIC_AUTH_TOKEN",
+  "S2_API_KEY",
+]
+
+[isolation]
+workspace_mode = "dedicated-dir"
+sandbox = "bwrap"
+readonly_paths = ["data"]
+hidden_paths = []
+gpu_passthrough = false
+
+[fidelity]
+hash_protected_globs = ["data/**/*"]
+verify_command = ""
+cleanup_command = ""
+preserve_roles = true
+
+[harness]
+capabilities = ["file_read", "file_write", "shell_exec", "search"]
+isolate_parent_context = true
+model_tier = "strong"
+max_turns = 40
+
+[[roles]]
+id = "ideator"
+phase = 1
+description = "Phase 1 Research Ideator: formulates testable scientific hypotheses, novelty checks, and falsifiable experiment designs."
+prompt_source = "local://prompts/ideator.md"
+readonly = false
+allowed_tools = ["file_read", "file_write", "search"]
+skill_sources = [
+  "upstream://ai_scientist/perform_ideation_temp_free.py",
+]
+
+[[roles]]
+id = "experimenter"
+phase = 2
+description = "Phase 2 BFTS Tree-Search Experimenter: executes iterative baseline, tuning, and ablation runs inside bwrap with frozen read-only data/."
+prompt_source = "local://prompts/experimenter.md"
+readonly = false
+readonly_paths = ["data"]
+allowed_tools = ["file_read", "file_write", "shell_exec", "search"]
+skill_sources = [
+  "upstream://bfts_config.yaml",
+  "upstream://ai_scientist/treesearch/parallel_agent.py",
+]
+
+[[roles]]
+id = "writer"
+phase = 3
+description = "Phase 3 Scientific Writer & Plotter: generates publication plots and LaTeX manuscript strictly from frozen data/ and logs/."
+prompt_source = "local://prompts/writer.md"
+readonly = false
+readonly_paths = ["data", "logs"]
+allowed_tools = ["file_read", "file_write", "shell_exec", "search"]
+skill_sources = [
+  "upstream://ai_scientist/perform_writeup.py",
+  "upstream://ai_scientist/blank_icbinb_latex/template.tex",
+]
+
+[[roles]]
+id = "reviewer"
+phase = 4
+description = "Phase 4 Independent Read-Only Peer Reviewer: critically scores scientific rigor, statistical validity, novelty, and claims with ideation scratch hidden."
+prompt_source = "local://prompts/reviewer.md"
+readonly = true
+readonly_paths = ["data", "logs"]
+hidden_paths = ["ideation_scratch"]
+allowed_tools = ["file_read", "search"]
+skill_sources = [
+  "upstream://ai_scientist/perform_llm_review.py",
+]

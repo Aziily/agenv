@@ -8,6 +8,11 @@ upstream_repo = "https://github.com/NVlabs/nanolize"
 upstream_ref = "7924214e0b423096f5aa33aa61e98450fb0cdc4a"
 integration_mode = "mcp_orchestrated"
 
+[lineage]
+kind = "simplify"
+source = "nvlabs"
+branch = "main"
+
 [runtime]
 python = ">=3.11"
 system_bins = ["git", "bwrap"]

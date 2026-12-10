@@ -16,6 +16,7 @@ Preserves upstream's three-stage isolated workflow and anti-tamper Frozen Judge 
 from __future__ import annotations
 
 import json
+import math
 import os
 import shutil
 import sys
@@ -30,7 +31,8 @@ from agenv.errors import AgenvError, RunStateError, SandboxError
 from agenv.fidelity import compute_sha256
 from agenv.paths import (
     get_envs_dir,
-    get_runs_dir,
+    run_dir_for,
+    validate_run_id,
     write_redacted_json,
     write_redacted_text,
 )
@@ -73,6 +75,96 @@ def _is_same_or_parent(parent: Path, child: Path) -> bool:
         return False
 
 
+def _has_symlink_component(base: Path, target: Path) -> bool:
+    """Return True if any path component from base down to target (inclusive) is a symlink."""
+    try:
+        rel = target.relative_to(base)
+    except ValueError:
+        return True
+    current = base
+    for part in rel.parts:
+        current = current / part
+        if current.is_symlink():
+            return True
+    return False
+
+
+def _find_protected_symlinks(
+    workspace_dir: Path,
+    *,
+    allow_intra_protected: bool = False,
+) -> list[str]:
+    """Detect symlinks inside bench/, numerics/, and task/ (including top-level dirs)."""
+    ws = workspace_dir.expanduser().resolve()
+    flagged: list[str] = []
+
+    for top in RBA_PROTECTED_DIRS:
+        top_dir = ws / top
+        if top_dir.is_symlink():
+            flagged.append(top)
+            continue
+        if not top_dir.is_dir():
+            continue
+
+        top_real = top_dir.resolve()
+        for root, dirs, filenames in os.walk(top_dir, topdown=True, followlinks=False):
+            root_path = Path(root)
+            kept_dirs: list[str] = []
+            for d_name in sorted(dirs):
+                d_path = root_path / d_name
+                if d_path.is_symlink():
+                    flagged.append(d_path.relative_to(ws).as_posix())
+                elif d_name != "__pycache__":
+                    kept_dirs.append(d_name)
+            dirs[:] = kept_dirs
+
+            for f_name in sorted(filenames):
+                child = root_path / f_name
+                if not child.is_symlink():
+                    continue
+                rel_posix = child.relative_to(ws).as_posix()
+                if rel_posix == RBA_FINAL_MARKER_REL:
+                    flagged.append(rel_posix)
+                    continue
+                if allow_intra_protected:
+                    try:
+                        resolved = child.resolve(strict=True)
+                    except OSError:
+                        flagged.append(rel_posix)
+                        continue
+                    if resolved.is_file() and _is_same_or_parent(top_real, resolved):
+                        continue
+                flagged.append(rel_posix)
+
+    return sorted(set(flagged))
+
+
+def _validate_ws_relative_arg(ws: Path, value: str, field_name: str) -> str | None:
+    """Validate FINAL.json `tree` / `config` values against flag injection and path traversal."""
+    if not value or value.startswith("-") or "\x00" in value:
+        return (
+            f"Invalid FINAL.json '{field_name}': "
+            "must not be empty, start with '-', or contain NUL"
+        )
+    rel_path = Path(value)
+    if rel_path.is_absolute() or ".." in rel_path.parts:
+        return (
+            f"Invalid FINAL.json '{field_name}': must be a relative workspace path without '..'"
+        )
+    candidate = ws / rel_path
+    norm = Path(os.path.normpath(str(candidate)))
+    if not _is_same_or_parent(ws, norm):
+        return f"Invalid FINAL.json '{field_name}': escapes workspace directory"
+    if candidate.exists() or candidate.is_symlink():
+        try:
+            resolved = candidate.resolve()
+        except OSError:
+            return f"Invalid FINAL.json '{field_name}': unreadable or broken symlink"
+        if not _is_same_or_parent(ws, resolved):
+            return f"Invalid FINAL.json '{field_name}': symlink target escapes workspace directory"
+    return None
+
+
 def copy_upstream_numerics(store_dir: Path, workspace_dir: Path) -> Path:
     """Copy upstream ``numerics/`` verbatim into ``workspace_dir / 'numerics'``.
 
@@ -111,18 +203,24 @@ def compute_rba_judge_manifest(workspace_dir: Path) -> dict[str, str]:
 
     for top in RBA_PROTECTED_DIRS:
         top_dir = ws / top
-        if not top_dir.is_dir():
+        if top_dir.is_symlink() or not top_dir.is_dir():
             continue
-        for child in sorted(top_dir.rglob("*")):
-            if child.is_symlink() or not child.is_file():
-                continue
-            rel = child.relative_to(ws)
-            if "__pycache__" in rel.parts or child.suffix == ".pyc":
-                continue
-            rel_posix = rel.as_posix()
-            if rel_posix == RBA_FINAL_MARKER_REL:
-                continue
-            manifest[rel_posix] = compute_sha256(child)
+        for root, dirs, filenames in os.walk(top_dir, topdown=True, followlinks=False):
+            root_path = Path(root)
+            dirs[:] = sorted(
+                d for d in dirs if d != "__pycache__" and not (root_path / d).is_symlink()
+            )
+            for f_name in sorted(filenames):
+                child = root_path / f_name
+                if child.is_symlink() or not child.is_file():
+                    continue
+                rel = child.relative_to(ws)
+                if "__pycache__" in rel.parts or child.suffix == ".pyc":
+                    continue
+                rel_posix = rel.as_posix()
+                if rel_posix == RBA_FINAL_MARKER_REL:
+                    continue
+                manifest[rel_posix] = compute_sha256(child)
 
     return dict(sorted(manifest.items()))
 
@@ -134,9 +232,11 @@ def verify_rba_judge_manifest(
     """Verify workspace Frozen Judge files against an expected SHA-256 mapping.
 
     Returns ``(ok, tampered, missing, unexpected)`` — detecting modified,
-    deleted, and newly added files under ``bench/``, ``numerics/``, and ``task/``.
+    deleted, symlink-injected, and newly added files under ``bench/``, ``numerics/``, and ``task/``.
     """
-    current = compute_rba_judge_manifest(workspace_dir)
+    ws = workspace_dir.expanduser().resolve()
+    current = compute_rba_judge_manifest(ws)
+    flagged_symlinks = _find_protected_symlinks(ws, allow_intra_protected=True)
 
     tampered: list[str] = []
     missing: list[str] = []
@@ -144,6 +244,10 @@ def verify_rba_judge_manifest(
 
     for rel_path in sorted(expected):
         expected_hash = expected[rel_path]
+        abs_path = ws / rel_path
+        if abs_path.is_symlink() or _has_symlink_component(ws, abs_path):
+            tampered.append(rel_path)
+            continue
         actual_hash = current.get(rel_path)
         if actual_hash is None:
             missing.append(rel_path)
@@ -154,6 +258,15 @@ def verify_rba_judge_manifest(
         if rel_path not in expected:
             unexpected.append(rel_path)
 
+    for sym_rel in flagged_symlinks:
+        if sym_rel in expected:
+            if sym_rel not in tampered:
+                tampered.append(sym_rel)
+        elif sym_rel not in unexpected:
+            unexpected.append(sym_rel)
+
+    tampered.sort()
+    unexpected.sort()
     ok = not (tampered or missing or unexpected)
     return ok, tampered, missing, unexpected
 
@@ -180,12 +293,13 @@ def freeze_rba_phase1(
     to ro-bind ``bench/``, ``numerics/``, ``task/``, ``targets/`` and hide
     ``hide_dirs``, and transitions ``state.active_phase`` to ``2``.
     """
-    state = load_run_state(run_id, agenv_home=agenv_home)
+    validated_id = validate_run_id(run_id)
+    state = load_run_state(validated_id, agenv_home=agenv_home)
     if state.status == RunStatus.CLEANED:
-        raise RunStateError(f"Cannot freeze cleaned run {run_id!r}")
+        raise RunStateError(f"Cannot freeze cleaned run {validated_id!r}")
 
     ws = Path(state.workspace_dir).expanduser().resolve()
-    run_dir = get_runs_dir(agenv_home) / run_id
+    run_dir = run_dir_for(validated_id, agenv_home)
     run_dir.mkdir(parents=True, exist_ok=True)
 
     judge_files = compute_rba_judge_manifest(ws)
@@ -203,13 +317,13 @@ def freeze_rba_phase1(
     write_redacted_json(manifest_json_path, manifest_payload)
 
     freeze_run(
-        run_id,
+        validated_id,
         agenv_home=agenv_home,
         extra_protect=list(RBA_RO_DIRS),
         extra_hide=list(hide_dirs),
     )
 
-    state = load_run_state(run_id, agenv_home=agenv_home)
+    state = load_run_state(validated_id, agenv_home=agenv_home)
     state.active_phase = 2
     state.metadata["rba_judge_manifest_path"] = str(manifest_json_path)
     state.metadata["rba_judge_sha256_path"] = str(judge_sha256_path)
@@ -367,9 +481,16 @@ def _evaluate_rba_check_json(
             f"speedup {raw_speedup!r} is missing or non-numeric (minimum {min_speedup})"
         )
     else:
-        speedup = float(raw_speedup)
-        if speedup < min_speedup:
-            problems.append(f"speedup {speedup} is below minimum {min_speedup}")
+        cand_speedup = float(raw_speedup)
+        if not math.isfinite(cand_speedup):
+            speedup = None
+            problems.append(
+                f"speedup {raw_speedup!r} must be a finite number (minimum {min_speedup})"
+            )
+        else:
+            speedup = cand_speedup
+            if speedup < min_speedup:
+                problems.append(f"speedup {speedup} is below minimum {min_speedup}")
 
     corr = check_data.get("correctness")
     corr_dict = corr if isinstance(corr, dict) else {}
@@ -377,6 +498,24 @@ def _evaluate_rba_check_json(
         problems.append(f"correctness.passed is {corr_dict.get('passed')!r}, expected True")
 
     return problems, speedup
+
+
+def _create_final_marker_safely(marker_path: Path, ws: Path) -> bool:
+    """Create host-side transient task/final-evaluation strictly without following symlinks."""
+    if _has_symlink_component(ws, marker_path):
+        raise AgenvError(f"Refusing to write symlinked final-evaluation path: {marker_path}")
+    if marker_path.exists() or marker_path.is_symlink():
+        raise AgenvError(f"Unexpected pre-existing final-evaluation marker: {marker_path}")
+
+    created_task_dir = not marker_path.parent.exists()
+    marker_path.parent.mkdir(parents=True, exist_ok=True)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    fd = os.open(marker_path, flags, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(f"{int(time.time())}\n")
+    return created_task_dir
 
 
 def verify_rba_accept_gate(
@@ -391,7 +530,7 @@ def verify_rba_accept_gate(
 
     Sequence:
     1. Pre-check ``rba_judge_manifest.json`` against ``workspace_dir`` (``FAIL_TAMPERED``).
-    2. Parse ``ws/FINAL.json`` (``tree``, optional ``config``).
+    2. Parse & validate ``ws/FINAL.json`` (``tree``, optional ``config``).
     3. Create host-side transient ``ws/task/final-evaluation`` marker outside ``bwrap``.
     4. Run ``bench/bench.py check --final`` inside ``bwrap`` with ``RBA_RO_DIRS`` ro-bound.
     5. Always remove ``ws/task/final-evaluation`` in ``finally``.
@@ -399,20 +538,21 @@ def verify_rba_accept_gate(
     7. Parse ``<out_dir>/check.json`` and enforce ``accept.py`` verdict rules.
     8. Persist redacted ``report.json``, transition run status, and append to ``audit.jsonl``.
     """
-    state = load_run_state(run_id, agenv_home=agenv_home)
+    validated_id = validate_run_id(run_id)
+    state = load_run_state(validated_id, agenv_home=agenv_home)
     if state.status == RunStatus.CLEANED:
-        raise RunStateError(f"Cannot verify cleaned run {run_id!r}")
+        raise RunStateError(f"Cannot verify cleaned run {validated_id!r}")
 
     recipe, _ = load_recipe(state.recipe_path)
     state.status = RunStatus.VERIFYING
     save_run_state(state, agenv_home=agenv_home)
 
-    run_dir = get_runs_dir(agenv_home) / run_id
+    run_dir = run_dir_for(validated_id, agenv_home)
     ws = Path(state.workspace_dir).expanduser().resolve()
     report_path = run_dir / "report.json"
 
     def _finalize(verdict: dict[str, Any]) -> dict[str, Any]:
-        verdict.setdefault("run_id", run_id)
+        verdict.setdefault("run_id", validated_id)
         verdict.setdefault("verified_at", datetime.now(UTC).isoformat())
         verdict.setdefault("tampered_files", [])
         verdict.setdefault("missing_files", [])
@@ -429,7 +569,7 @@ def verify_rba_accept_gate(
             state,
             {
                 "event": "rba_verify_accept_gate",
-                "run_id": run_id,
+                "run_id": validated_id,
                 "ok": bool(verdict.get("ok")),
                 "status": verdict.get("status"),
                 "stage": verdict.get("stage"),
@@ -449,7 +589,7 @@ def verify_rba_accept_gate(
             {"ok": False, "status": status, "stage": stage, "problems": problems, **extra}
         )
 
-    # 1. Load & pre-check Frozen Judge SHA-256 manifest BEFORE executing bench.py.
+    # 1. Load & pre-check Frozen Judge SHA-256 manifest + zero symlinks BEFORE executing bench.py.
     raw_manifest_path = state.metadata.get("rba_judge_manifest_path")
     manifest_path = (
         Path(raw_manifest_path) if raw_manifest_path else (run_dir / "rba_judge_manifest.json")
@@ -462,7 +602,16 @@ def verify_rba_accept_gate(
         return _fail("FAIL_ERROR", "pre_check", [f"Failed to load RBA judge manifest: {exc}"])
 
     pre_ok, tampered, missing, unexpected = verify_rba_judge_manifest(ws, expected_manifest)
-    if not pre_ok:
+    strict_pre_symlinks = _find_protected_symlinks(ws, allow_intra_protected=False)
+    for sym_rel in strict_pre_symlinks:
+        if sym_rel in expected_manifest:
+            if sym_rel not in tampered:
+                tampered.append(sym_rel)
+        elif sym_rel not in unexpected:
+            unexpected.append(sym_rel)
+    tampered.sort()
+    unexpected.sort()
+    if not pre_ok or strict_pre_symlinks:
         changed = sorted({*tampered, *missing, *unexpected})
         return _fail(
             "FAIL_TAMPERED",
@@ -473,8 +622,12 @@ def verify_rba_accept_gate(
             unexpected_files=unexpected,
         )
 
-    # 2. Read ws/FINAL.json (`tree`, optional `config`).
+    # 2. Read & validate ws/FINAL.json (`tree`, optional `config`).
     final_json_path = ws / "FINAL.json"
+    if final_json_path.is_symlink():
+        return _fail(
+            "FAIL_TAMPERED", "final_json", [f"Refusing symlinked FINAL.json: {final_json_path}"]
+        )
     if not final_json_path.is_file():
         return _fail(
             "FAIL_VERIFY_CMD", "final_json", [f"Missing FINAL.json in workspace: {final_json_path}"]
@@ -495,8 +648,16 @@ def verify_rba_accept_gate(
     raw_cfg = final_doc.get("config")
     config = str(raw_cfg).strip() if raw_cfg is not None and str(raw_cfg).strip() else None
 
+    tree_err = _validate_ws_relative_arg(ws, tree, "tree")
+    if tree_err:
+        return _fail("FAIL_VERIFY_CMD", "final_json", [tree_err], tree=tree, config=config)
+    if config is not None:
+        cfg_err = _validate_ws_relative_arg(ws, config, "config")
+        if cfg_err:
+            return _fail("FAIL_VERIFY_CMD", "final_json", [cfg_err], tree=tree, config=config)
+
     bench_script = ws / "bench" / "bench.py"
-    if not bench_script.is_file():
+    if bench_script.is_symlink() or not bench_script.is_file():
         return _fail(
             "FAIL_ERROR",
             "bench_missing",
@@ -505,14 +666,46 @@ def verify_rba_accept_gate(
             config=config,
         )
 
-    # 3-5. Prepare output dir, create transient host marker, run sandboxed --final, remove marker.
+    # 3-5. Prepare output dir safely (refusing symlinks), create host marker, run sandboxed --final.
+    runs_dir = ws / "runs"
+    clawo_final_dir = runs_dir / "clawo-final"
+    latest_link = clawo_final_dir / "latest"
+    if (
+        runs_dir.is_symlink()
+        or clawo_final_dir.is_symlink()
+        or _has_symlink_component(ws, clawo_final_dir)
+    ):
+        return _fail(
+            "FAIL_TAMPERED",
+            "pre_check",
+            [f"Refusing symlinked output path under workspace: {clawo_final_dir}"],
+            tree=tree,
+            config=config,
+        )
+    if latest_link.is_symlink():
+        try:
+            latest_link.unlink()
+        except OSError as exc:
+            return _fail(
+                "FAIL_ERROR",
+                "pre_check",
+                [f"Failed to replace latest symlink: {exc}"],
+                tree=tree,
+                config=config,
+            )
+    elif latest_link.exists():
+        return _fail(
+            "FAIL_TAMPERED",
+            "pre_check",
+            [f"Unexpected non-symlink entry at {latest_link}"],
+            tree=tree,
+            config=config,
+        )
+
     stamp = datetime.now(UTC).strftime("%m%d_%H%M%S")
     out_rel = Path("runs") / "clawo-final" / f"{stamp}-{uuid.uuid4().hex[:6]}"
     out_abs = ws / out_rel
     out_abs.mkdir(parents=True, exist_ok=True)
-    latest_link = ws / "runs" / "clawo-final" / "latest"
-    if latest_link.is_symlink() or latest_link.is_file():
-        latest_link.unlink()
     latest_link.symlink_to(out_rel.name)
 
     resolved_python = _resolve_rba_python(state, agenv_home, python_bin)
@@ -542,9 +735,17 @@ def verify_rba_accept_gate(
     exec_env = _build_rba_gate_env(state, agenv_home, ws)
 
     marker_path = ws / RBA_FINAL_MARKER_REL
-    created_task_dir = not marker_path.parent.exists()
-    marker_path.parent.mkdir(parents=True, exist_ok=True)
-    marker_path.write_text(f"{int(time.time())}\n", encoding="utf-8")
+    try:
+        created_task_dir = _create_final_marker_safely(marker_path, ws)
+    except (AgenvError, OSError) as exc:
+        return _fail(
+            "FAIL_TAMPERED",
+            "pre_check",
+            [redact_secrets(str(exc))],
+            tree=tree,
+            config=config,
+            out_dir=str(out_abs),
+        )
 
     try:
         try:
@@ -565,6 +766,7 @@ def verify_rba_accept_gate(
             if (
                 created_task_dir
                 and marker_path.parent.is_dir()
+                and not marker_path.parent.is_symlink()
                 and not any(marker_path.parent.iterdir())
             ):
                 marker_path.parent.rmdir()
@@ -587,11 +789,20 @@ def verify_rba_accept_gate(
         "stderr": redact_secrets(proc.stderr),
     }
 
-    # 6. Post-check Frozen Judge SHA-256 manifest AFTER removing transient marker.
+    # 6. Post-check Frozen Judge SHA-256 manifest + zero symlinks AFTER removing transient marker.
     post_ok, post_tampered, post_missing, post_unexpected = verify_rba_judge_manifest(
         ws, expected_manifest
     )
-    if not post_ok:
+    strict_post_symlinks = _find_protected_symlinks(ws, allow_intra_protected=False)
+    for sym_rel in strict_post_symlinks:
+        if sym_rel in expected_manifest:
+            if sym_rel not in post_tampered:
+                post_tampered.append(sym_rel)
+        elif sym_rel not in post_unexpected:
+            post_unexpected.append(sym_rel)
+    post_tampered.sort()
+    post_unexpected.sort()
+    if not post_ok or strict_post_symlinks:
         changed = sorted({*post_tampered, *post_missing, *post_unexpected})
         return _fail(
             "FAIL_TAMPERED",
@@ -606,6 +817,13 @@ def verify_rba_accept_gate(
     # 7. Parse <out_dir>/check.json and enforce accept.py rules.
     check_json_path = out_abs / "check.json"
     exec_ctx["check_json_path"] = str(check_json_path)
+    if check_json_path.is_symlink():
+        return _fail(
+            "FAIL_TAMPERED",
+            "accept",
+            [f"Refusing symlinked check.json: {check_json_path}"],
+            **exec_ctx,
+        )
     if not check_json_path.is_file():
         return _fail(
             "FAIL_VERIFY_CMD",

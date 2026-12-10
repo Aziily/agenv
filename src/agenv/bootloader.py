@@ -12,11 +12,14 @@ from agenv.adapters.base import (
     build_mcp_server_entries,
     dedupe_preserve_order,
     effective_roles,
+    guard_not_home_target,
     render_yaml_frontmatter,
     resolve_model,
     resolve_prompt_source,
     resolve_run_dir,
 )
+from agenv.adapters.codex import render_codex_bootloader_files
+from agenv.adapters.dsh import render_dsh_bootloader_files
 from agenv.errors import RecipeValidationError
 from agenv.paths import write_redacted_text
 from agenv.schema import HarnessName, Recipe, RoleSpec, RunState
@@ -30,20 +33,19 @@ description: "Manage isolated agent envs and dispatch <pkg>::<role> subagents vi
 
 # agenv Control Plane
 
-Use `agenv` to dispatch specialized external agents (and multi-agent systems via `<pkg>::<role>`)
-into isolated worktrees and `bwrap` sandboxes with zero global pollution.
+Use `agenv` to dispatch specialized agents (`<pkg>::<role>` or 4-level
+`<kind>::<source>::<agent_name>::<branch>[@<role>]`) into isolated worktrees and `bwrap`
+sandboxes with zero global pollution.
 
 ## Multi-Subagent Dispatch Loop (Zero-Restart)
 
-1. Discover roles & env: `agenv roles <pkg> --json` and `agenv env list --json`
-   (or `agenv env create <pkg> --json`).
-2. Prepare a role contract (reuse `--run-id` across phases of the same run):
-   `agenv prepare <pkg>::<role> --target . [--run-id <run_id>] --json`
-3. Dispatch a fresh `agenv-runner` subagent via the native subagent tool
-   (`Agent` / `invoke_subagent`) passing ONLY the returned `boot_doc_path`
-   (`BOOT.md` / `BOOT-<role>.md`). Do NOT do specialized role work in the main chat.
-4. For multi-phase workflows (e.g. `researchboost::formulator` -> `researchboost::optimizer`),
-   run `agenv freeze <run_id> --json` between phases before preparing the next role.
+1. Discover catalog & roles: `agenv registry --json`, `agenv roles <pkg> --json`,
+   `agenv env create <pkg> --json` (or `agenv derive` for domain branches).
+2. Prepare a role contract (reuse `--run-id` across phases):
+   `agenv prepare <ref> --target . [--run-id <run_id>] --json`
+3. Dispatch a fresh `agenv-runner` subagent (`Agent` / `invoke_subagent` / `spawn_agent` /
+   `subagent`) passing ONLY the returned `boot_doc_path` (`BOOT.md` / `BOOT-<role>.md`).
+4. For multi-phase workflows, run `agenv freeze <run_id> --json` between phases.
 5. Verify deterministically: `agenv verify <run_id> --json`
 6. Clean up completely: `agenv finish <run_id> --cleanup --json`
 """
@@ -59,7 +61,8 @@ You are the reusable isolated execution subagent for `agenv`.
 2. Treat `BOOT*.md` as your complete execution contract. Ignore unrelated parent
    repository instructions or global skills.
 3. Operate strictly inside `workspace_dir` declared in `BOOT*.md`. NEVER modify
-   `target_repo` directly or write to `~/.claude`, `~/.gemini`, or `~/.config`.
+   `target_repo` directly or write to `~/.claude`, `~/.gemini`, `~/.codex`, `~/.dsh`,
+   or `~/.config`.
 4. Execute ALL shell commands through `agenv exec <run_id> [--role <role>] -- <cmd>` as specified
    in `BOOT*.md` so `bwrap` isolation, read-only binds, hidden-path firewalls,
    shims, and audit logging are enforced.
@@ -123,13 +126,14 @@ def init_harness(
 ) -> dict[str, list[str]]:
     """Generate thin project-local agenv entrypoints and optional agenv-runner bootloader.
 
-    Strictly writes inside ``target_root`` and never modifies ``~/.claude`` or ``~/.gemini``.
+    Strictly writes inside ``target_root`` and never modifies ``~/.claude``, ``~/.gemini``,
+    ``~/.codex``, or ``~/.dsh``.
     """
-    root = target_root.resolve()
+    root = guard_not_home_target(target_root)
     generated: dict[str, list[str]] = {}
 
     for harness in harnesses:
-        if harness not in ("claude", "agy"):
+        if harness not in ("claude", "agy", "codex", "dsh"):
             raise RecipeValidationError(f"Unsupported harness: {harness!r}")
 
         harness_files: list[Path] = []
@@ -142,7 +146,7 @@ def init_harness(
                 runner_path = root / ".claude" / "agents" / "agenv-runner.md"
                 write_redacted_text(runner_path, _render_claude_runner(model_profile))
                 harness_files.append(runner_path)
-        else:
+        elif harness == "agy":
             skill_path = root / ".agents" / "skills" / "agenv" / "SKILL.md"
             write_redacted_text(skill_path, _THIN_SKILL_TEMPLATE)
             harness_files.append(skill_path)
@@ -151,6 +155,18 @@ def init_harness(
                 runner_path = root / ".agents" / "agents" / "agenv-runner" / "agent.md"
                 write_redacted_text(runner_path, _render_agy_runner(model_profile))
                 harness_files.append(runner_path)
+        elif harness == "codex":
+            harness_files = render_codex_bootloader_files(
+                root,
+                model_profile=model_profile,
+                bootloader=bootloader,
+            )
+        else:
+            harness_files = render_dsh_bootloader_files(
+                root,
+                model_profile=model_profile,
+                bootloader=bootloader,
+            )
 
         generated[harness] = [str(p) for p in harness_files]
 

@@ -1,0 +1,72 @@
+schema_version = "1.1"
+
+[agent]
+name = "openevolve"
+version = "0.4.1"
+description = "AlphaEvolve-style evolutionary coding agent (codelion/openevolve) combining MAP-Elites island populations, LLM diff mutations, and frozen evaluator verification."
+upstream_repo = "https://github.com/codelion/openevolve"
+upstream_ref = "a183518d99c37c27024f459e644eafda492645f8"
+integration_mode = "hybrid"
+
+[lineage]
+kind = "evolve"
+source = "codelion"
+branch = "main"
+
+[runtime]
+python = ">=3.10"
+system_bins = ["git", "uv", "bwrap"]
+install_steps = [
+  "uv venv .venv --python 3.12",
+  "uv pip install --python .venv/bin/python {store_dir}",
+]
+shims = ["openevolve-run"]
+env_passthrough = [
+  "DEEPSEEK_API_KEY",
+  "OPENAI_API_KEY",
+  "OPENAI_BASE_URL",
+]
+
+[isolation]
+workspace_mode = "git-worktree"
+sandbox = "bwrap"
+readonly_paths = ["evaluator.py"]
+hidden_paths = []
+gpu_passthrough = false
+
+[fidelity]
+hash_protected_globs = ["evaluator.py", "bench/**", "evaluator/**"]
+verify_command = "python -c \"import evaluator; print(evaluator.evaluate('best_program.py'))\""
+cleanup_command = ""
+preserve_roles = true
+
+[harness]
+capabilities = ["file_read", "file_write", "shell_exec", "search"]
+isolate_parent_context = true
+model_tier = "balanced"
+max_turns = 40
+
+[[roles]]
+id = "evolver"
+phase = 1
+description = "Phase 1 Evolutionary Optimizer: runs openevolve-run or iterative EVOLVE-BLOCK mutations against a frozen read-only evaluator."
+prompt_source = "local://prompts/evolver.md"
+readonly = false
+readonly_paths = ["evaluator.py", "bench", "evaluator"]
+allowed_tools = ["file_read", "file_write", "shell_exec", "search"]
+skill_sources = [
+  "upstream://openevolve/prompts/defaults/system_message.txt",
+  "upstream://openevolve/prompts/defaults/diff_user.txt",
+]
+
+[[roles]]
+id = "evaluator_auditor"
+phase = 2
+description = "Phase 2 Read-Only Evaluator Auditor: verifies evolved candidate fitness, EVOLVE-BLOCK compliance, and zero evaluator tampering."
+prompt_source = "local://prompts/evaluator_auditor.md"
+readonly = true
+readonly_paths = ["evaluator.py", "bench", "evaluator"]
+allowed_tools = ["file_read", "shell_exec", "search"]
+skill_sources = [
+  "upstream://openevolve/prompts/defaults/evaluator_system_message.txt",
+]

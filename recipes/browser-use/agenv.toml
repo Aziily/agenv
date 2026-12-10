@@ -1,0 +1,81 @@
+schema_version = "1.1"
+
+[agent]
+name = "browser-use"
+version = "1.0.12"
+description = "CDP-native browser automation and web QA agent (browser-use/browser-use) orchestrated via scoped stdio MCP server (`browser-use --cli-mcp`) and upstream skill cards."
+upstream_repo = "https://github.com/browser-use/browser-use"
+upstream_ref = "8e6a1c11b8f869f066a8331f6c53975480946aee"
+integration_mode = "mcp_orchestrated"
+
+[lineage]
+kind = "web"
+source = "browser-use"
+branch = "main"
+
+[runtime]
+python = ">=3.11,<4.0"
+system_bins = ["git", "uv", "bwrap"]
+install_steps = [
+  "uv venv .venv --python 3.12",
+  "uv pip install --python .venv/bin/python {store_dir}",
+]
+shims = ["browser-use"]
+env_passthrough = [
+  "DEEPSEEK_API_KEY",
+  "OPENAI_API_KEY",
+  "OPENAI_BASE_URL",
+  "ANTHROPIC_API_KEY",
+  "BROWSER_USE_API_KEY",
+  "BU_CDP_URL",
+  "BU_CDP_WS",
+]
+
+[isolation]
+workspace_mode = "dedicated-dir"
+sandbox = "bwrap"
+readonly_paths = []
+hidden_paths = []
+gpu_passthrough = false
+
+[fidelity]
+hash_protected_globs = []
+verify_command = ""
+cleanup_command = "browser-use close"
+preserve_roles = true
+
+[harness]
+capabilities = ["file_read", "file_write", "shell_exec", "search", "mcp"]
+isolate_parent_context = true
+model_tier = "balanced"
+max_turns = 40
+
+[[mcp]]
+name = "browser-use"
+command = "browser-use"
+args = ["--cli-mcp"]
+env = { ANONYMIZED_TELEMETRY = "false", BH_AGENT_WORKSPACE = "{run_dir}/browser-workspace", BH_IDLE_TIMEOUT = "300", BH_OPEN_LIVE_URL = "0" }
+startup_timeout_s = 20.0
+
+[[roles]]
+id = "navigator"
+phase = 1
+description = "Phase 1 Web Automation Navigator: drives interactive browsing, form workflows, and data extraction through the scoped browser-use MCP server."
+prompt_source = "local://prompts/navigator.md"
+readonly = false
+allowed_tools = ["file_read", "file_write", "shell_exec", "mcp"]
+skill_sources = [
+  "upstream://skills/browser-use/SKILL.md",
+  "upstream://skills/open-source/SKILL.md",
+]
+
+[[roles]]
+id = "qa_verifier"
+phase = 2
+description = "Phase 2 Read-Only Web QA Verifier: checks UI assertions, screenshots, and task completion criteria using upstream QA methodology."
+prompt_source = "local://prompts/qa_verifier.md"
+readonly = true
+allowed_tools = ["file_read", "search", "mcp"]
+skill_sources = [
+  "upstream://skills/qa/SKILL.md",
+]
