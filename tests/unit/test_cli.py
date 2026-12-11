@@ -158,9 +158,15 @@ def test_quickstart_and_init_all_four_harnesses_cli(tmp_path: Path) -> None:
     assert qs["available_recipes_count"] >= 11
     assert "universal" in qs["one_prompt_templates"]
     assert (proj / ".claude" / "agents" / "agenv-runner.md").is_file()
+    assert (proj / ".claude" / "agents" / "agenv-runner-ro.md").is_file()
     assert (proj / ".agents" / "agents" / "agenv-runner" / "agent.md").is_file()
+    assert (proj / ".agents" / "agents" / "agenv-runner-ro" / "agent.md").is_file()
     assert (proj / ".codex" / "agents" / "agenv-runner.toml").is_file()
+    assert (proj / ".codex" / "agents" / "agenv-runner-ro.toml").is_file()
     assert (proj / ".dsh" / "agenv-runner.yml").is_file()
+    assert "preset-agenv-runner-ro" in (proj / ".dsh" / "agenv-runner.yml").read_text(
+        encoding="utf-8"
+    )
 
     # Refuses $HOME cleanly
     r_home = runner.invoke(
@@ -170,7 +176,7 @@ def test_quickstart_and_init_all_four_harnesses_cli(tmp_path: Path) -> None:
     assert r_home.exit_code == 2
     assert json.loads(r_home.output)["ok"] is False
 
-    # init --harness all also works
+    # init --harness all also emits both writable and read-only bootloaders
     proj2 = tmp_path / "init-all-proj"
     proj2.mkdir()
     r_init = runner.invoke(
@@ -180,6 +186,22 @@ def test_quickstart_and_init_all_four_harnesses_cli(tmp_path: Path) -> None:
     assert r_init.exit_code == 0, r_init.output
     init_doc = json.loads(r_init.output)
     assert set(init_doc["files"].keys()) == {"claude", "agy", "codex", "dsh"}
+    assert (proj2 / ".claude" / "agents" / "agenv-runner-ro.md").is_file()
+    assert (proj2 / ".agents" / "agents" / "agenv-runner-ro" / "agent.md").is_file()
+    assert (proj2 / ".codex" / "agents" / "agenv-runner-ro.toml").is_file()
+
+    # init --no-bootloader omits both agenv-runner and agenv-runner-ro
+    proj3 = tmp_path / "init-no-boot-proj"
+    proj3.mkdir()
+    r_no_boot = runner.invoke(
+        app,
+        ["init", "--target", str(proj3), "--harness", "all", "--no-bootloader", "--json"],
+    )
+    assert r_no_boot.exit_code == 0, r_no_boot.output
+    assert not (proj3 / ".claude" / "agents" / "agenv-runner-ro.md").exists()
+    assert not (proj3 / ".agents" / "agents" / "agenv-runner-ro" / "agent.md").exists()
+    assert not (proj3 / ".codex" / "agents" / "agenv-runner-ro.toml").exists()
+    assert not (proj3 / ".dsh" / "agenv-runner.yml").exists()
 
 
 def test_roles_prepare_mount_with_4_level_coord_and_codex_mcp_restore(tmp_path: Path) -> None:
@@ -195,7 +217,7 @@ def test_roles_prepare_mount_with_4_level_coord_and_codex_mcp_restore(tmp_path: 
         for r in roles_doc["roles"]
     )
 
-    # 2. prepare with 4-level coord + @role suffix
+    # 2. prepare with 4-level coord + @role suffix (writable vs readonly runner recommendation)
     repo = tmp_path / "repo"
     _init_git_repo(repo)
     agenv_home = tmp_path / "agenv-home"
@@ -216,6 +238,25 @@ def test_roles_prepare_mount_with_4_level_coord_and_codex_mcp_restore(tmp_path: 
     prep = json.loads(r_prep.output)
     assert prep["coord"] == "smoke::local::smoke-refactor::main"
     assert prep["role"] == "worker"
+    assert prep["agent_names"] == ["agenv-runner"]
+
+    r_prep_ro = runner.invoke(
+        app,
+        [
+            "prepare",
+            "deep-code-review::reviewer",
+            "--target",
+            str(repo),
+            "--json",
+        ],
+        env=env,
+    )
+    assert r_prep_ro.exit_code == 0, r_prep_ro.output
+    prep_ro = json.loads(r_prep_ro.output)
+    assert prep_ro["agent_names"] == ["agenv-runner-ro"]
+    assert "`agenv-runner-ro`" in Path(prep_ro["boot_doc_path"]).read_text(encoding="utf-8")
+    r_fin_ro = runner.invoke(app, ["finish", prep_ro["run_id"], "--cleanup", "--json"], env=env)
+    assert r_fin_ro.exit_code == 0, r_fin_ro.output
 
     # 3. mount with --harness all on MCP recipe & finish restores Codex TOML + JSON MCP configs
     mcp_recipe_dir = tmp_path / "mcp-demo"

@@ -46,8 +46,9 @@ global pollution.
 3. **Flexibly orchestrate `<pkg>::<role>` subagents**:
    - Prepare role contract (reuse `--run-id` across phases):
      `agenv prepare <ref> --target . [--run-id <run_id>] --json`
-   - Dispatch a fresh `agenv-runner` subagent passing ONLY `boot_doc_path`
-     (`BOOT.md` / `BOOT-<role>.md`).
+   - Dispatch `agenv-runner-ro` for `readonly: true` roles (e.g. `reviewer`, `triage`,
+     `localizer`, `auditor`) or `agenv-runner` for writable roles (e.g. `fixer`,
+     `optimizer`, `improver`), passing ONLY `boot_doc_path` (`BOOT.md` / `BOOT-<role>.md`).
    - Optional checkpoint between phases: `agenv freeze <run_id> --json`
 4. **Verify & clean up**: `agenv verify <run_id> --json` then
    `agenv finish <run_id> --cleanup --json`.
@@ -77,6 +78,30 @@ You are the reusable isolated execution subagent for `agenv`.
    `agenv verify <run_id> --json` and `agenv finish <run_id> --cleanup --json`.
 """
 
+_RUNNER_RO_BODY = """# agenv-runner-ro (Read-Only Zero-Restart Bootloader Subagent)
+
+You are the reusable **strictly read-only** execution subagent for `agenv` (`readonly: true` roles
+such as `reviewer`, `triage`, `localizer`, and `auditor`).
+
+## Mandatory Read-Only Boot Sequence
+
+1. Read the `BOOT.md` / `BOOT-<role>.md` file path given in your task prompt BEFORE taking
+   any other action.
+2. Treat `BOOT*.md` as your complete read-only execution contract. Ignore unrelated parent
+   repository instructions or global skills.
+3. **STRICT READ-ONLY CONTRACT**: NEVER edit, write, create, or delete files inside
+   `workspace_dir`, `target_repo`, or any host path (`~/.claude`, `~/.gemini`, `~/.codex`,
+   `~/.dsh`, `~/.config`).
+4. Execute ALL read-only inspection commands through
+   `agenv exec <run_id> --role <role> -- <cmd>` as specified in `BOOT*.md` so `bwrap`
+   read-only isolation, hidden-path firewalls, shims, and audit logging are enforced.
+5. NEVER attempt to access hidden or firewalled paths.
+6. Read any materialized Skill Cards listed in `BOOT*.md` when relevant to your task.
+7. When finished, return a concise structured report (findings, citations, metrics, and
+   command outcomes) to the coordinator so it can dispatch the next `<pkg>::<role>` phase
+   or run `agenv verify <run_id> --json` and `agenv finish <run_id> --cleanup --json`.
+"""
+
 
 def _render_claude_runner(model_profile: str) -> str:
     model = resolve_model("balanced", "claude", model_profile)
@@ -93,6 +118,23 @@ def _render_claude_runner(model_profile: str) -> str:
         }
     )
     return f"{frontmatter}\n\n{_RUNNER_BODY}"
+
+
+def _render_claude_runner_ro(model_profile: str) -> str:
+    model = resolve_model("balanced", "claude", model_profile)
+    frontmatter = render_yaml_frontmatter(
+        {
+            "name": "agenv-runner-ro",
+            "description": (
+                "Reusable read-only agenv bootloader subagent for readonly: true roles "
+                "(reviewer, triage, localizer, auditor); reads BOOT*.md without file write tools."
+            ),
+            "tools": "Read, Glob, Grep, Bash",
+            "model": model,
+            "maxTurns": 40,
+        }
+    )
+    return f"{frontmatter}\n\n{_RUNNER_RO_BODY}"
 
 
 def _render_agy_runner(model_profile: str) -> str:
@@ -120,6 +162,31 @@ def _render_agy_runner(model_profile: str) -> str:
     return f"{frontmatter}\n\n{_RUNNER_BODY}"
 
 
+def _render_agy_runner_ro(model_profile: str) -> str:
+    model = resolve_model("balanced", "agy", model_profile)
+    if model not in LEGAL_AGY_MODELS:
+        raise RecipeValidationError(f"Illegal Antigravity model: {model!r}")
+    tools = ["read_file", "run_command", "send_message"]
+    if any(tool not in LEGAL_AGY_TOOLS for tool in tools):  # pragma: no cover - invariant
+        raise RecipeValidationError(f"Illegal Antigravity tools: {tools!r}")
+    frontmatter = render_yaml_frontmatter(
+        {
+            "name": "agenv-runner-ro",
+            "description": (
+                "Reusable read-only agenv bootloader subagent for readonly: true roles "
+                "(reviewer, triage, localizer, auditor); reads BOOT*.md without file write tools."
+            ),
+            "tools": tools,
+            "subagent": True,
+            "mainAgent": False,
+            "model": model,
+            "commandExecutionPolicy": "sandbox",
+            "skills": [],
+        }
+    )
+    return f"{frontmatter}\n\n{_RUNNER_RO_BODY}"
+
+
 def init_harness(
     target_root: Path,
     harnesses: list[HarnessName],
@@ -127,7 +194,7 @@ def init_harness(
     bootloader: bool = True,
     model_profile: str = "default",
 ) -> dict[str, list[str]]:
-    """Generate thin project-local agenv entrypoints and optional agenv-runner bootloader.
+    """Generate thin project-local agenv entrypoints and optional agenv-runner bootloaders.
 
     Strictly writes inside ``target_root`` and never modifies ``~/.claude``, ``~/.gemini``,
     ``~/.codex``, or ``~/.dsh``.
@@ -149,6 +216,10 @@ def init_harness(
                 runner_path = root / ".claude" / "agents" / "agenv-runner.md"
                 write_redacted_text(runner_path, _render_claude_runner(model_profile))
                 harness_files.append(runner_path)
+
+                runner_ro_path = root / ".claude" / "agents" / "agenv-runner-ro.md"
+                write_redacted_text(runner_ro_path, _render_claude_runner_ro(model_profile))
+                harness_files.append(runner_ro_path)
         elif harness == "agy":
             skill_path = root / ".agents" / "skills" / "agenv" / "SKILL.md"
             write_redacted_text(skill_path, _THIN_SKILL_TEMPLATE)
@@ -158,6 +229,10 @@ def init_harness(
                 runner_path = root / ".agents" / "agents" / "agenv-runner" / "agent.md"
                 write_redacted_text(runner_path, _render_agy_runner(model_profile))
                 harness_files.append(runner_path)
+
+                runner_ro_path = root / ".agents" / "agents" / "agenv-runner-ro" / "agent.md"
+                write_redacted_text(runner_ro_path, _render_agy_runner_ro(model_profile))
+                harness_files.append(runner_ro_path)
         elif harness == "codex":
             harness_files = render_codex_bootloader_files(
                 root,
@@ -241,6 +316,10 @@ def render_boot_md(
         ]
     )
 
+    all_roles_readonly = bool(roles) and all(r.readonly for r, _ in roles)
+    recommended_runner = "agenv-runner-ro" if all_roles_readonly else "agenv-runner"
+    ws_label = "READ-ONLY for this role" if all_roles_readonly else "ONLY writable directory"
+
     lines: list[str] = [
         f"# agenv BOOT Contract — `{role_label}` (`{run_state.run_id}`)",
         "",
@@ -253,7 +332,9 @@ def render_boot_md(
         ),
         f"- **Active Role**: `{role_id or ', '.join(r.id for r, _ in roles)}`",
         f"- **Active Phase**: `{effective_phase}`",
-        f"- **Workspace Path (ONLY writable directory)**: `{run_state.workspace_dir}`",
+        f"- **Recommended Bootloader Subagent**: `{recommended_runner}` "
+        "(use `agenv-runner-ro` for `readonly: true` roles, `agenv-runner` for writable roles)",
+        f"- **Workspace Path ({ws_label})**: `{run_state.workspace_dir}`",
         f"- **Target Repo (DO NOT mutate directly)**: `{run_state.target_repo}`",
         f"- **Workspace Mode**: `{run_state.workspace_mode}`",
         f"- **Sandbox Mode**: `{run_state.sandbox}`",
@@ -352,6 +433,7 @@ def render_boot_md(
         ).strip()
 
         ro_flag = str(role.readonly).lower()
+        role_runner = "agenv-runner-ro" if role.readonly else "agenv-runner"
         role_header = (
             f"### Role: `{recipe.agent.name}::{role.id}` (phase {role.phase}, readonly={ro_flag})"
         )
@@ -360,6 +442,7 @@ def render_boot_md(
                 "",
                 role_header,
                 "",
+                f"- **Recommended Runner**: `{role_runner}`",
                 f"- **Exec Command**: `agenv exec {run_state.run_id} --role {role.id} -- <cmd>`",
                 "- **Role Read-Only Paths**: "
                 + (", ".join(f"`{p}`" for p in role_ro) if role_ro else "none"),

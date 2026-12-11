@@ -60,6 +60,7 @@ def test_build_one_prompt_templates_covers_all_harnesses_and_4_level_coords(
     for key, prompt in templates.items():
         assert str(tmp_path / "my-app") in prompt, f"missing target path in {key}"
         assert "agenv playbook" in prompt, f"missing agenv playbook in {key}"
+        assert "agenv-runner-ro" in prompt, f"missing agenv-runner-ro in {key}"
         assert "optimize::local::researchboost::asm-opt@optimizer" in prompt
         assert "trailofbits-skills::auditor" in prompt
         assert "agenv verify" in prompt
@@ -98,15 +99,20 @@ def test_run_quickstart_all_four_harnesses_isolated(tmp_path: Path) -> None:
     assert "optimize::local::researchboost::asm-opt" in result["available_recipes"]
     assert "review::local::deep-code-review::main" in result["available_recipes"]
 
-    # Project-local bootloader files created strictly inside target
+    # Project-local bootloader files (writable + read-only) created strictly inside target
     assert (target / ".claude" / "skills" / "agenv" / "SKILL.md").is_file()
     assert (target / ".claude" / "agents" / "agenv-runner.md").is_file()
+    assert (target / ".claude" / "agents" / "agenv-runner-ro.md").is_file()
     assert (target / ".agents" / "skills" / "agenv" / "SKILL.md").is_file()
     assert (target / ".agents" / "agents" / "agenv-runner" / "agent.md").is_file()
+    assert (target / ".agents" / "agents" / "agenv-runner-ro" / "agent.md").is_file()
     assert (target / ".codex" / "skills" / "agenv" / "SKILL.md").is_file()
     assert (target / ".codex" / "agents" / "agenv-runner.toml").is_file()
+    assert (target / ".codex" / "agents" / "agenv-runner-ro.toml").is_file()
     assert (target / ".dsh" / "skills" / "agenv" / "SKILL.md").is_file()
-    assert (target / ".dsh" / "agenv-runner.yml").is_file()
+    dsh_overlay = target / ".dsh" / "agenv-runner.yml"
+    assert dsh_overlay.is_file()
+    assert "preset-agenv-runner-ro" in dsh_overlay.read_text(encoding="utf-8")
 
     # Subsequent detection sees bootloader_installed=True for all 4 harnesses
     recheck = detect_installed_harnesses(workspace_root=target)

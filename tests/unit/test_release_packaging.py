@@ -626,3 +626,35 @@ def test_real_wheel_build_and_isolated_venv_outside_repo(tmp_path: Path) -> None
         r["coord"] == "smoke::local::smoke-refactor::wheel-smoke"
         for r in reg_after["recipes"]
     )
+
+    # 4. `agenv init --harness all --bootloader` from wheel emits agenv-runner + agenv-runner-ro
+    init_proj = tmp_path / "wheel-init-proj"
+    init_proj.mkdir()
+    init_proc = subprocess.run(
+        [
+            str(agenv_bin),
+            "init",
+            "--target",
+            str(init_proj),
+            "--harness",
+            "all",
+            "--bootloader",
+            "--json",
+        ],
+        cwd="/tmp",
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert init_proc.returncode == 0, f"agenv init failed:\n{init_proc.stdout}\n{init_proc.stderr}"
+    assert (init_proj / ".claude" / "agents" / "agenv-runner.md").is_file()
+    assert (init_proj / ".claude" / "agents" / "agenv-runner-ro.md").is_file()
+    assert (init_proj / ".agents" / "agents" / "agenv-runner" / "agent.md").is_file()
+    assert (init_proj / ".agents" / "agents" / "agenv-runner-ro" / "agent.md").is_file()
+    assert (init_proj / ".codex" / "agents" / "agenv-runner.toml").is_file()
+    assert (init_proj / ".codex" / "agents" / "agenv-runner-ro.toml").is_file()
+    assert "preset-agenv-runner-ro" in (
+        init_proj / ".dsh" / "agenv-runner.yml"
+    ).read_text(encoding="utf-8")

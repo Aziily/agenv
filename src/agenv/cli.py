@@ -517,7 +517,12 @@ def _mount_impl(
             state.boot_doc_path = str(boot_path)
             if role_id is not None:
                 state.metadata["active_role"] = role_id
-            agent_names.append("agenv-runner")
+            if selected_role is not None:
+                is_ro = selected_role.readonly
+            else:
+                phase_roles = [r for r in recipe.roles if phase is None or r.phase == phase]
+                is_ro = bool(phase_roles) and all(r.readonly for r in phase_roles)
+            agent_names.append("agenv-runner-ro" if is_ro else "agenv-runner")
         else:
             mount_recipe = recipe
             if selected_role is not None:

@@ -362,6 +362,46 @@ def test_agy_adapter_calibration_and_legal_tools(tmp_path: Path) -> None:
     assert ro_tools == ["read_file", "send_message"]
     assert map_claude_tools(["file_read", "file_write"], readonly=True) == ["Read"]
 
+    # Readonly role with ["file_read", "search"] (no shell_exec) MUST NOT leak run_command
+    ro_search_tools = map_agy_tools(["file_read", "search"], readonly=True)
+    assert ro_search_tools == ["read_file", "send_message"]
+    assert "run_command" not in ro_search_tools
+    assert "edit_file" not in ro_search_tools
+    assert "write_file" not in ro_search_tools
+
+    # Readonly role with ["file_read", "file_write", "search"] also strips write & run_command
+    ro_fw_search = map_agy_tools(["file_read", "file_write", "search"], readonly=True)
+    assert ro_fw_search == ["read_file", "send_message"]
+
+    # Readonly role explicitly granting shell_exec gets read_file + run_command, no edit/write
+    ro_shell_tools = map_agy_tools(["file_read", "shell_exec", "search"], readonly=True)
+    assert ro_shell_tools == ["read_file", "run_command", "send_message"]
+    assert "edit_file" not in ro_shell_tools
+    assert "write_file" not in ro_shell_tools
+
+    # Verify full AntigravityAdapter.mount strips run_command for readonly role without shell_exec
+    ro_recipe = Recipe(
+        agent=AgentMeta(name="audit-ro", description="Read-only search auditor"),
+        harness=HarnessSpec(model_tier="fast", max_turns=10),
+        roles=[
+            RoleSpec(
+                id="auditor",
+                prompt_source="inline://Audit files read-only.",
+                readonly=True,
+                allowed_tools=["file_read", "search"],
+            )
+        ],
+    )
+    ro_art = AntigravityAdapter().mount(ro_recipe, state, target_repo, recipe_dir)
+    ro_agent_file = target_repo / ".agents" / "agents" / "agenv-audit-ro-auditor" / "agent.md"
+    assert ro_art.generated_files == [ro_agent_file]
+    ro_fm = _extract_frontmatter(ro_agent_file.read_text(encoding="utf-8"))
+    assert "  - read_file" in ro_fm
+    assert "  - send_message" in ro_fm
+    assert "run_command" not in ro_fm
+    assert "edit_file" not in ro_fm
+    assert "write_file" not in ro_fm
+
 
 def test_agy_adapter_mcp_merge_preserves_existing_user_config(tmp_path: Path) -> None:
     state, target_repo, recipe_dir, run_dir = _make_run_state(
@@ -469,24 +509,45 @@ def test_bootloader_init_harness_and_render_boot_md(tmp_path: Path, monkeypatch)
 
     claude_skill = target_root / ".claude" / "skills" / "agenv" / "SKILL.md"
     claude_runner = target_root / ".claude" / "agents" / "agenv-runner.md"
+    claude_runner_ro = target_root / ".claude" / "agents" / "agenv-runner-ro.md"
     agy_skill = target_root / ".agents" / "skills" / "agenv" / "SKILL.md"
     agy_runner = target_root / ".agents" / "agents" / "agenv-runner" / "agent.md"
+    agy_runner_ro = target_root / ".agents" / "agents" / "agenv-runner-ro" / "agent.md"
 
-    assert created["claude"] == [str(claude_skill.resolve()), str(claude_runner.resolve())]
-    assert created["agy"] == [str(agy_skill.resolve()), str(agy_runner.resolve())]
+    assert created["claude"] == [
+        str(claude_skill.resolve()),
+        str(claude_runner.resolve()),
+        str(claude_runner_ro.resolve()),
+    ]
+    assert created["agy"] == [
+        str(agy_skill.resolve()),
+        str(agy_runner.resolve()),
+        str(agy_runner_ro.resolve()),
+    ]
 
     for skill_file in (claude_skill, agy_skill):
         skill_text = skill_file.read_text(encoding="utf-8")
         word_count = len(skill_text.split())
         assert word_count < 200, f"Skill too verbose ({word_count} words): {skill_file}"
         assert "agenv-runner" in skill_text
+        assert "agenv-runner-ro" in skill_text
         assert "BOOT.md" in skill_text
 
     claude_runner_text = claude_runner.read_text(encoding="utf-8")
     claude_fm = _extract_frontmatter(claude_runner_text)
     assert "name: agenv-runner" in claude_fm
+    assert "tools: Read, Edit, Write, Glob, Grep, Bash" in claude_fm
     assert "model: deepseek-flash" in claude_fm
     assert "BOOT.md" in claude_runner_text
+
+    claude_ro_text = claude_runner_ro.read_text(encoding="utf-8")
+    claude_ro_fm = _extract_frontmatter(claude_ro_text)
+    assert "name: agenv-runner-ro" in claude_ro_fm
+    assert "tools: Read, Glob, Grep, Bash" in claude_ro_fm
+    assert "Edit" not in claude_ro_fm
+    assert "Write" not in claude_ro_fm
+    assert "model: deepseek-flash" in claude_ro_fm
+    assert "STRICT READ-ONLY CONTRACT" in claude_ro_text
 
     agy_runner_text = agy_runner.read_text(encoding="utf-8")
     agy_fm = _extract_frontmatter(agy_runner_text)
@@ -500,16 +561,30 @@ def test_bootloader_init_harness_and_render_boot_md(tmp_path: Path, monkeypatch)
     assert "  - send_message" in agy_fm
     assert "BOOT.md" in agy_runner_text
 
-    # Also test bootloader=False skips agenv-runner
+    agy_ro_text = agy_runner_ro.read_text(encoding="utf-8")
+    agy_ro_fm = _extract_frontmatter(agy_ro_text)
+    assert "name: agenv-runner-ro" in agy_ro_fm
+    assert "  - read_file" in agy_ro_fm
+    assert "  - run_command" in agy_ro_fm
+    assert "  - send_message" in agy_ro_fm
+    assert "edit_file" not in agy_ro_fm
+    assert "write_file" not in agy_ro_fm
+    assert "view_file" not in agy_ro_text
+    assert "model: flash" in agy_ro_fm
+    assert "STRICT READ-ONLY CONTRACT" in agy_ro_text
+
+    # Also test bootloader=False skips both agenv-runner and agenv-runner-ro
     target_no_boot = tmp_path / "project-no-boot"
     target_no_boot.mkdir()
     created_no_boot = init_harness(target_no_boot, ["claude", "agy"], bootloader=False)
     assert len(created_no_boot["claude"]) == 1
     assert len(created_no_boot["agy"]) == 1
     assert not (target_no_boot / ".claude" / "agents" / "agenv-runner.md").exists()
+    assert not (target_no_boot / ".claude" / "agents" / "agenv-runner-ro.md").exists()
     assert not (target_no_boot / ".agents" / "agents" / "agenv-runner" / "agent.md").exists()
+    assert not (target_no_boot / ".agents" / "agents" / "agenv-runner-ro" / "agent.md").exists()
 
-    # Test render_boot_md with secret redaction & phase filtering
+    # Test render_boot_md with secret redaction, phase filtering, and runner recommendation
     state, _, recipe_dir, run_dir = _make_run_state(
         tmp_path,
         run_id="run-boot-1",
@@ -540,11 +615,13 @@ def test_bootloader_init_harness_and_render_boot_md(tmp_path: Path, monkeypatch)
             RoleSpec(
                 id="worker",
                 prompt_source="local://prompts/worker.md",
+                readonly=False,
                 phase=1,
             ),
             RoleSpec(
-                id="phase2-only",
+                id="auditor",
                 prompt_source="inline://PHASE2_ONLY_SENTINEL",
+                readonly=True,
                 phase=2,
             ),
         ],
@@ -571,8 +648,22 @@ def test_bootloader_init_harness_and_render_boot_md(tmp_path: Path, monkeypatch)
     assert f"agenv verify {state.run_id} --json" in boot_text
     assert "python3 -m pytest -q tests/test_contract.py" in boot_text
     assert "PHASE2_ONLY_SENTINEL" not in boot_text
+    assert "**Recommended Bootloader Subagent**: `agenv-runner`" in boot_text
     assert fake_secret not in boot_text
     assert "[REDACTED]" in boot_text
+
+    # Readonly role BOOT recommends agenv-runner-ro
+    ro_boot_path = render_boot_md(
+        recipe,
+        state,
+        recipe_dir=recipe_dir,
+        store_dir=None,
+        shims_dir=shims_dir,
+        role_id="auditor",
+    )
+    ro_boot_text = ro_boot_path.read_text(encoding="utf-8")
+    assert "**Recommended Bootloader Subagent**: `agenv-runner-ro`" in ro_boot_text
+    assert "**Recommended Runner**: `agenv-runner-ro`" in ro_boot_text
 
 
 def test_init_harness_all_four_harnesses_zero_pollution(tmp_path: Path, monkeypatch) -> None:
@@ -608,17 +699,32 @@ def test_init_harness_all_four_harnesses_zero_pollution(tmp_path: Path, monkeypa
         assert "agenv registry" in text
         assert "agenv derive" in text
         assert "agenv-runner" in text
+        assert "agenv-runner-ro" in text
 
+    assert (target_root / ".claude" / "agents" / "agenv-runner.md").is_file()
+    assert (target_root / ".claude" / "agents" / "agenv-runner-ro.md").is_file()
+    assert (target_root / ".agents" / "agents" / "agenv-runner" / "agent.md").is_file()
+    assert (target_root / ".agents" / "agents" / "agenv-runner-ro" / "agent.md").is_file()
     assert (target_root / ".codex" / "agents" / "agenv-runner.toml").is_file()
-    assert (target_root / ".dsh" / "agenv-runner.yml").is_file()
+    assert (target_root / ".codex" / "agents" / "agenv-runner-ro.toml").is_file()
+    dsh_overlay = target_root / ".dsh" / "agenv-runner.yml"
+    assert dsh_overlay.is_file()
+    dsh_overlay_text = dsh_overlay.read_text(encoding="utf-8")
+    assert "preset-agenv-runner-ro" in dsh_overlay_text
     agents_md_text = (target_root / "AGENTS.md").read_text(encoding="utf-8")
     assert agents_md_text.count("<!-- BEGIN agenv -->") == 1
+    assert "agenv-runner-ro" in agents_md_text
 
-    # bootloader=False omits runners across all 4 harnesses
+    # bootloader=False omits both agenv-runner and agenv-runner-ro across all 4 harnesses
     no_boot = tmp_path / "project-no-boot-4h"
     no_boot.mkdir()
     init_harness(no_boot, ["claude", "agy", "codex", "dsh"], bootloader=False)
+    assert not (no_boot / ".claude" / "agents" / "agenv-runner.md").exists()
+    assert not (no_boot / ".claude" / "agents" / "agenv-runner-ro.md").exists()
+    assert not (no_boot / ".agents" / "agents" / "agenv-runner" / "agent.md").exists()
+    assert not (no_boot / ".agents" / "agents" / "agenv-runner-ro" / "agent.md").exists()
     assert not (no_boot / ".codex" / "agents" / "agenv-runner.toml").exists()
+    assert not (no_boot / ".codex" / "agents" / "agenv-runner-ro.toml").exists()
     assert not (no_boot / ".dsh" / "agenv-runner.yml").exists()
 
 

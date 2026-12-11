@@ -76,8 +76,10 @@ sandboxes with zero global pollution.
    `agenv env create <pkg> --json` (or `agenv derive` for domain branches).
 2. Prepare a role contract (reuse `--run-id` across phases):
    `agenv prepare <ref> --target . [--run-id <run_id>] --json`
-3. Dispatch `agenv-runner` (`subagent` with `agent_preset="agenv-runner"`) passing ONLY
-   the returned `boot_doc_path` (`BOOT.md` / `BOOT-<role>.md`).
+3. Dispatch `agenv-runner-ro` (`agent_preset="agenv-runner-ro"`) for `readonly: true` roles
+   (e.g. `reviewer`, `triage`, `localizer`, `auditor`) or `agenv-runner`
+   (`agent_preset="agenv-runner"`) for writable roles, passing ONLY `boot_doc_path`
+   (`BOOT.md` / `BOOT-<role>.md`).
 4. Run `agenv freeze <run_id> --json` between multi-phase roles.
 5. Verify & clean up: `agenv verify <run_id> --json`, then
    `agenv finish <run_id> --cleanup --json`.
@@ -104,6 +106,27 @@ You are the reusable isolated execution subagent for `agenv` running inside Deep
 6. Read any materialized Skill Cards listed in `BOOT*.md` when relevant to your task.
 7. When finished, report a concise summary of changes, metrics, and command outcomes back to
    the parent agent so it can dispatch the next phase or run `agenv verify` and `agenv finish`.
+"""
+
+_DSH_RUNNER_RO_PERSONA = """# agenv-runner-ro (Read-Only Zero-Restart Bootloader Subagent)
+
+You are the reusable **strictly read-only** execution subagent for `agenv` running inside
+DeepSeek Harness (dsh) (`readonly: true` roles such as `reviewer`, `triage`, `localizer`,
+and `auditor`).
+
+## Mandatory Read-Only Boot Sequence
+
+1. Read the `BOOT.md` / `BOOT-<role>.md` file path given in your task prompt BEFORE taking
+   any other action.
+2. Treat `BOOT*.md` as your complete read-only execution contract. Ignore unrelated parent
+   repository instructions or global skills.
+3. **STRICT READ-ONLY CONTRACT**: NEVER edit, write, create, or delete files inside
+   `workspace_dir`, `target_repo`, or any host path (`~/.dsh`, `~/.codex`, `~/.claude`,
+   `~/.gemini`, `~/.config`). File writes and bash execution are disabled on this preset.
+4. NEVER attempt to access hidden or firewalled paths.
+5. Read any materialized Skill Cards listed in `BOOT*.md` when relevant to your task.
+6. When finished, return concise structured findings and citations back to the parent agent
+   so it can dispatch the next phase or run `agenv verify` and `agenv finish`.
 """
 
 
@@ -418,6 +441,21 @@ def render_dsh_bootloader_files(
                 readonly=False,
             ),
         ]
+        runner_ro_plugins: list[dict[str, Any]] = [
+            {
+                "id": "persona",
+                "name": "@deepseek-ai/dsh-persona",
+                "config": {
+                    "prefix": _DSH_RUNNER_RO_PERSONA.strip(),
+                    "complete": True,
+                    "includeRuntimeContext": False,
+                },
+            },
+            *map_dsh_tool_plugins(
+                ["file_read", "search"],
+                readonly=True,
+            ),
+        ]
         patch_items: list[dict[str, Any]] = [
             {
                 "insert": [
@@ -432,6 +470,20 @@ def render_dsh_bootloader_files(
                             ),
                             "order": 90,
                             "plugins": runner_plugins,
+                        },
+                    },
+                    {
+                        "id": "preset-agenv-runner-ro",
+                        "name": "@deepseek-ai/dsh-agent-preset",
+                        "config": {
+                            "id": "agenv-runner-ro",
+                            "name": "agenv-runner-ro",
+                            "description": (
+                                "Reusable read-only agenv bootloader subagent for readonly: true "
+                                "roles (write/edit disabled, no bash tool)."
+                            ),
+                            "order": 95,
+                            "plugins": runner_ro_plugins,
                         },
                     },
                     {
@@ -450,7 +502,7 @@ def render_dsh_bootloader_files(
                 "config": {
                     "provider": "spawn",
                     "toolName": "subagent",
-                    "allowedAgentPresets": ["agenv-runner"],
+                    "allowedAgentPresets": ["agenv-runner", "agenv-runner-ro"],
                     "agentOptions": {
                         "provider": provider,
                         "model": model,
@@ -554,6 +606,11 @@ class DshAdapter(HarnessAdapter):
                 ),
             ]
 
+            # Upstream `@deepseek-ai/dsh-agent-preset` (`PresetDefinition`) only supports
+            # `{id, name, description, order, plugins}` and does NOT accept a per-preset
+            # `model` field (and mounting `dsh-agent-default-model` inside a preset fails
+            # `leakedServices` isolation). Model routing is therefore configured globally
+            # via `agent-default-model` and `tool-subagent.config.agentOptions` below.
             insert_rows.append(
                 {
                     "id": f"preset-{agent_name}",

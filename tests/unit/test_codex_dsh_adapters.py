@@ -351,23 +351,35 @@ def test_codex_bootloader_files_and_idempotent_agents_md(tmp_path: Path) -> None
     agents_md.write_text("# Existing Repo Instructions\n\nKeep this intact.\n", encoding="utf-8")
 
     files = render_codex_bootloader_files(tmp_path, model_profile="default")
-    assert len(files) == 3
+    assert len(files) == 4
 
     skill_path = tmp_path / ".codex" / "skills" / "agenv" / "SKILL.md"
     runner_path = tmp_path / ".codex" / "agents" / "agenv-runner.toml"
+    runner_ro_path = tmp_path / ".codex" / "agents" / "agenv-runner-ro.toml"
     assert skill_path.is_file()
     assert runner_path.is_file()
+    assert runner_ro_path.is_file()
 
     runner_cfg = tomllib.loads(runner_path.read_text(encoding="utf-8"))
     assert runner_cfg["name"] == "agenv-runner"
     assert runner_cfg["model"] == "gpt-5.4"
     assert runner_cfg["model_reasoning_effort"] == "medium"
     assert runner_cfg["skills"]["include_instructions"] is False
+    assert "shell_tool" not in runner_cfg.get("features", {})
     assert "BOOT*.md" in runner_cfg["developer_instructions"]
+
+    runner_ro_cfg = tomllib.loads(runner_ro_path.read_text(encoding="utf-8"))
+    assert runner_ro_cfg["name"] == "agenv-runner-ro"
+    assert runner_ro_cfg["model"] == "gpt-5.4"
+    assert runner_ro_cfg["model_reasoning_effort"] == "medium"
+    assert runner_ro_cfg["skills"]["include_instructions"] is False
+    assert runner_ro_cfg["features"]["shell_tool"] is False
+    assert "STRICT READ-ONLY CONTRACT" in runner_ro_cfg["developer_instructions"]
 
     md_after_first = agents_md.read_text(encoding="utf-8")
     assert "Keep this intact." in md_after_first
     assert md_after_first.count("<!-- BEGIN agenv -->") == 1
+    assert "agenv-runner-ro" in md_after_first
 
     # Idempotent second run (and cross-harness compatibility with dsh bootloader).
     render_codex_bootloader_files(tmp_path, model_profile="default")
@@ -607,8 +619,19 @@ def test_dsh_bootloader_files_and_dump_config_validation(tmp_path: Path) -> None
 
     parsed = _parse_yaml_with_node24(overlay_path.read_text(encoding="utf-8"))
     assert isinstance(parsed, list)
-    assert parsed[0]["insert"][0]["id"] == "preset-agenv-runner"
-    assert parsed[1]["config"]["allowedAgentPresets"] == ["agenv-runner"]
+    insert_rows = {row["id"]: row for row in parsed[0]["insert"]}
+    assert "preset-agenv-runner" in insert_rows
+    assert "preset-agenv-runner-ro" in insert_rows
+    assert parsed[1]["config"]["allowedAgentPresets"] == ["agenv-runner", "agenv-runner-ro"]
+
+    ro_preset = insert_rows["preset-agenv-runner-ro"]
+    assert ro_preset["config"]["id"] == "agenv-runner-ro"
+    ro_plugins = {p["name"]: p for p in ro_preset["config"]["plugins"]}
+    assert "@deepseek-ai/dsh-tool-bash" not in ro_plugins
+    assert ro_plugins["@deepseek-ai/dsh-tool-fs"]["config"]["read"] is True
+    assert ro_plugins["@deepseek-ai/dsh-tool-fs"]["config"]["write"] is False
+    assert ro_plugins["@deepseek-ai/dsh-tool-fs"]["config"]["edit"] is False
+    assert "@deepseek-ai/dsh-tool-fs-search" in ro_plugins
 
     # Real dsh CLI composition verification (--dump-config) in isolated DSH_HOME!
     if DSH_LOCAL.is_file():
@@ -624,7 +647,8 @@ def test_dsh_bootloader_files_and_dump_config_validation(tmp_path: Path) -> None
             timeout=30,
         )
         assert "preset-agenv-runner" in proc.stdout
-        assert "agenv-runner" in proc.stdout
+        assert "preset-agenv-runner-ro" in proc.stdout
+        assert "agenv-runner-ro" in proc.stdout
 
 
 # ---------------------------------------------------------------------------

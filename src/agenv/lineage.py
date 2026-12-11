@@ -1104,7 +1104,8 @@ def _format_playbook_markdown(playbook: dict[str, Any]) -> str:
             "",
             f"- **Prepare role**: `agenv prepare {agent_name}::{first_role} --target . "
             "[--run-id <run_id>] --json`",
-            "- **Dispatch subagent**: invoke native `agenv-runner` passing ONLY `boot_doc_path`.",
+            "- **Dispatch subagent**: invoke native `agenv-runner-ro` for `readonly: true` roles "
+            "or `agenv-runner` for writable roles, passing ONLY `boot_doc_path`.",
             "- **Freeze checkpoint (multi-phase)**: `agenv freeze <run_id> --json`",
             f"- **Hash-Protected Globs**: {globs_fmt}",
             f"- **Verify Command**: {verify_fmt}",

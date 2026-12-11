@@ -53,9 +53,13 @@ def map_agy_tools(
     readonly: bool = False,
 ) -> list[str]:
     """Translate abstract capabilities into ONLY verified legal agy tool names."""
+    has_shell_exec = "shell_exec" in capabilities
     mapped: list[str] = []
     for cap in capabilities:
         if readonly and cap == "file_write":
+            continue
+        if readonly and cap == "search" and not has_shell_exec:
+            mapped.append("read_file")
             continue
         mapped.extend(AGY_TOOL_MAP.get(cap, ()))
 

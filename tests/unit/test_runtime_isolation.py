@@ -246,6 +246,83 @@ def test_bwrap_readonly_hidden_and_tmp_workspace_isolation(tmp_path: Path) -> No
     assert sibling_proc.returncode != 0
 
 
+def test_bwrap_git_worktree_ro_gitdir_visibility_and_write_protection(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert str(tmp_path.resolve()).startswith("/tmp")
+    repo = _init_sample_repo(tmp_path, name="target-repo")
+    run_dir = tmp_path / "wt-run"
+    ws, branch = prepare_workspace(repo, run_dir, "git-worktree", "wt-bwrap")
+
+    try:
+        # Modify a tracked file inside the worktree so git diff is non-empty.
+        (ws / "src" / "app.py").write_text(
+            "def value() -> int:\n    return 42\n",
+            encoding="utf-8",
+        )
+
+        # 1. git status, git diff, and git log succeed inside bwrap even under /tmp!
+        status_proc = run_in_sandbox(["git", "status"], workspace_dir=ws, sandbox="bwrap")
+        assert status_proc.returncode == 0, status_proc.stderr
+        assert "src/app.py" in status_proc.stdout
+
+        diff_proc = run_in_sandbox(["git", "diff"], workspace_dir=ws, sandbox="bwrap")
+        assert diff_proc.returncode == 0, diff_proc.stderr
+        assert "+    return 42" in diff_proc.stdout
+
+        log_proc = run_in_sandbox(["git", "log", "-n", "1"], workspace_dir=ws, sandbox="bwrap")
+        assert log_proc.returncode == 0, log_proc.stderr
+        assert "initial commit" in log_proc.stdout
+
+        # 2. Target repo's .git MUST be strictly read-only (--ro-bind): writing fails!
+        target_dot_git = (repo / ".git").resolve()
+        pwn_path = target_dot_git / "pwned"
+        write_proc = run_in_sandbox(
+            ["sh", "-c", f"echo evil > '{pwn_path}'"],
+            workspace_dir=ws,
+            sandbox="bwrap",
+        )
+        assert write_proc.returncode != 0
+        assert "Read-only file system" in write_proc.stderr
+        assert not pwn_path.exists()
+
+        # 3. Target repo's working tree files under /tmp remain hidden by --tmpfs /tmp!
+        repo_leak = run_in_sandbox(
+            ["test", "-e", str(repo / "src" / "app.py")],
+            workspace_dir=ws,
+            sandbox="bwrap",
+        )
+        assert repo_leak.returncode != 0
+
+        # 4. Relative gitdir pointer also works cleanly.
+        rel_gitdir = os.path.relpath(target_dot_git / "worktrees" / ws.name, ws)
+        (ws / ".git").write_text(f"gitdir: {rel_gitdir}\n", encoding="utf-8")
+        rel_diff = run_in_sandbox(["git", "diff"], workspace_dir=ws, sandbox="bwrap")
+        assert rel_diff.returncode == 0, rel_diff.stderr
+        assert "+    return 42" in rel_diff.stdout
+
+        # 5. Symlink escape into a sensitive host dotdir is refused (never mounted).
+        fake_home = tmp_path / "fake-home"
+        fake_ssh = fake_home / ".ssh" / ".git"
+        fake_ssh.mkdir(parents=True)
+        (fake_ssh / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+        monkeypatch.setenv("HOME", str(fake_home))
+
+        malicious_ws = tmp_path / "malicious-ws"
+        malicious_ws.mkdir()
+        (malicious_ws / ".git").write_text(f"gitdir: {fake_ssh}\n", encoding="utf-8")
+        cmd = build_bwrap_command(
+            ["true"],
+            workspace_dir=malicious_ws,
+            readonly_paths=[],
+            hidden_paths=[],
+        )
+        assert str(fake_ssh) not in cmd
+    finally:
+        cleanup_workspace(repo, ws, "git-worktree", branch)
+
+
 def test_bwrap_fail_closed_and_gpu_flags(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     ws = tmp_path / "ws"
     (ws / "hidden_dir").mkdir(parents=True)

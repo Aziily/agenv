@@ -171,7 +171,8 @@ def build_one_prompt_templates(
             f"the chosen workflow's playbook (`agenv playbook <workflow>`, e.g. `{role_example}` "
             f"or `{derivative_example}`).\n"
             f"3. Flexibly orchestrate its native `<pkg>::<role>` subagents: `agenv prepare <ref> "
-            f"--target {target_str} [--run-id <run_id>] --json` -> spawn `agenv-runner` with ONLY "
+            f"--target {target_str} [--run-id <run_id>] --json` -> spawn `agenv-runner-ro` "
+            f"(for `readonly: true` roles) or `agenv-runner` (for writable roles) with ONLY "
             f"`boot_doc_path` -> optional `agenv freeze <run_id> --json` -> `agenv verify "
             f"<run_id> --json` -> `agenv finish <run_id> --cleanup --json`."
         ),
@@ -184,8 +185,9 @@ def build_one_prompt_templates(
             f"workflows (`agenv registry --json`), and read `agenv playbook <workflow>` (e.g. "
             f"`{role_example}` or `{derivative_example}`). Autonomously orchestrate the workflow's "
             f"roles via `agenv prepare <ref> --target {target_str} [--run-id <run_id>] --json` "
-            f"and native `Agent` (`agenv-runner`, falling back to `general-purpose` on turn 1 if "
-            f"freshly created) passing ONLY `boot_doc_path`, with optional `agenv freeze`, then "
+            f"and native `Agent` (`agenv-runner-ro` for `readonly: true` roles, `agenv-runner` "
+            f"for writable roles, falling back to `general-purpose` on turn 1 if freshly created) "
+            f"passing ONLY `boot_doc_path`, with optional `agenv freeze`, then "
             f"`agenv verify <run_id> --json` and `agenv finish <run_id> --cleanup --json`."
         ),
         "agy": (
@@ -194,9 +196,9 @@ def build_one_prompt_templates(
             f"workflows (`agenv registry --json`), and read `agenv playbook <workflow>` (e.g. "
             f"`{role_example}` or `{derivative_example}`). Autonomously orchestrate the workflow's "
             f"roles via `agenv prepare <ref> --target {target_str} [--run-id <run_id>] --json` "
-            f"and `invoke_subagent` (`agenv-runner`) passing ONLY `boot_doc_path`, with optional "
-            f"`agenv freeze`, then `agenv verify <run_id> --json` and "
-            f"`agenv finish <run_id> --cleanup --json`."
+            f"and `invoke_subagent` (`agenv-runner-ro` for `readonly: true` roles, `agenv-runner` "
+            f"for writable roles) passing ONLY `boot_doc_path`, with optional `agenv freeze`, "
+            f"then `agenv verify <run_id> --json` and `agenv finish <run_id> --cleanup --json`."
         ),
         "codex": (
             f"Initialize `agenv` project-locally in `{target_str}` (never touch `~/.codex`): "
@@ -204,9 +206,11 @@ def build_one_prompt_templates(
             f"workflows (`agenv registry --json`), and read `agenv playbook <workflow>` (e.g. "
             f"`{role_example}` or `{derivative_example}`). Autonomously orchestrate roles via "
             f"`agenv prepare <ref> --target {target_str} [--run-id <run_id>] --json` and "
-            f"`.codex/agents/agenv-runner.toml` passing ONLY `boot_doc_path` (front Chat "
-            f"Completions providers with `agenv bridge responses`), optional `agenv freeze`, then "
-            f"`agenv verify <run_id> --json` and `agenv finish <run_id> --cleanup --json`."
+            f"`.codex/agents/agenv-runner-ro.toml` (for `readonly: true` roles) or "
+            f"`.codex/agents/agenv-runner.toml` (for writable roles) passing ONLY `boot_doc_path` "
+            f"(front Chat Completions providers with `agenv bridge responses`), optional "
+            f"`agenv freeze`, then `agenv verify <run_id> --json` and "
+            f"`agenv finish <run_id> --cleanup --json`."
         ),
         "dsh": (
             f"Initialize `agenv` project-locally in `{target_str}` (never touch `~/.dsh`): "
@@ -214,9 +218,10 @@ def build_one_prompt_templates(
             f"workflows (`agenv registry --json`), and read `agenv playbook <workflow>` (e.g. "
             f"`{role_example}` or `{derivative_example}`). Autonomously orchestrate roles via "
             f"`agenv prepare <ref> --target {target_str} [--run-id <run_id>] --json` and "
-            f"`dsh headless --patch {target_str}/.dsh/agenv-runner.yml ...` passing ONLY "
-            f"`boot_doc_path`, optional `agenv freeze`, then `agenv verify <run_id> --json` and "
-            f"`agenv finish <run_id> --cleanup --json`."
+            f"`dsh headless --patch {target_str}/.dsh/agenv-runner.yml ...` (preset "
+            f"`agenv-runner-ro` for `readonly: true` roles, `agenv-runner` for writable roles) "
+            f"passing ONLY `boot_doc_path`, optional `agenv freeze`, then "
+            f"`agenv verify <run_id> --json` and `agenv finish <run_id> --cleanup --json`."
         ),
     }
 

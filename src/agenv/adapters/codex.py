@@ -82,8 +82,10 @@ sandboxes with zero global pollution.
    `agenv env create <pkg> --json` (or `agenv derive` for domain branches).
 2. Prepare a role contract (reuse `--run-id` across phases):
    `agenv prepare <ref> --target . [--run-id <run_id>] --json`
-3. Spawn `agenv-runner` (`spawn_agent` with `agent_type="agenv-runner"`) passing ONLY
-   the returned `boot_doc_path` (`BOOT.md` / `BOOT-<role>.md`).
+3. Spawn `agenv-runner-ro` (`agent_type="agenv-runner-ro"`) for `readonly: true` roles
+   (e.g. `reviewer`, `triage`, `localizer`, `auditor`) or `agenv-runner`
+   (`agent_type="agenv-runner"`) for writable roles, passing ONLY `boot_doc_path`
+   (`BOOT.md` / `BOOT-<role>.md`).
 4. Run `agenv freeze <run_id> --json` between multi-phase roles.
 5. Verify & clean up: `agenv verify <run_id> --json`, then
    `agenv finish <run_id> --cleanup --json`.
@@ -112,6 +114,26 @@ You are the reusable isolated execution subagent for `agenv` running inside Open
    the parent agent so it can dispatch the next phase or run `agenv verify` and `agenv finish`.
 """
 
+_CODEX_RUNNER_RO_INSTRUCTIONS = """# agenv-runner-ro (Read-Only Zero-Restart Bootloader Subagent)
+
+You are the reusable **strictly read-only** execution subagent for `agenv` running inside OpenAI
+Codex CLI (`readonly: true` roles such as `reviewer`, `triage`, `localizer`, and `auditor`).
+
+## Mandatory Read-Only Boot Sequence
+
+1. Read the `BOOT.md` / `BOOT-<role>.md` file path given in your task prompt BEFORE taking
+   any other action.
+2. Treat `BOOT*.md` as your complete read-only execution contract. Ignore unrelated parent
+   repository instructions or global skills.
+3. **STRICT READ-ONLY CONTRACT**: NEVER edit, write, create, or delete any files inside
+   `workspace_dir`, `target_repo`, or any host path (`~/.codex`, `~/.claude`, `~/.gemini`,
+   `~/.dsh`, `~/.config`). Shell execution is disabled on this role.
+4. NEVER attempt to access hidden or firewalled paths.
+5. Read any materialized Skill Cards listed in `BOOT*.md` when relevant to your task.
+6. When finished, report concise structured findings and citations back to the parent agent so
+   it can dispatch the next phase or run `agenv verify` and `agenv finish`.
+"""
+
 _AGENV_AGENTS_MD_BLOCK = f"""{_AGENV_AGENTS_MD_BEGIN}
 ## agenv Isolated Agent Dispatch
 
@@ -120,7 +142,9 @@ role without polluting global configs or the main branch:
 
 1. Run `agenv prepare <pkg>::<role> --target . --json` to create an isolated worktree
    and `BOOT*.md`.
-2. Delegate execution to the `agenv-runner` subagent with ONLY the `BOOT*.md` path.
+2. Delegate `readonly: true` roles (e.g. `reviewer`, `triage`, `localizer`, `auditor`) to
+   `agenv-runner-ro` and writable roles (e.g. `fixer`, `optimizer`, `improver`) to
+   `agenv-runner` with ONLY the `BOOT*.md` path.
 3. Run `agenv verify <run_id> --json` followed by `agenv finish <run_id> --cleanup --json`.
 {_AGENV_AGENTS_MD_END}
 """
@@ -632,7 +656,7 @@ def render_codex_bootloader_files(
     *,
     bootloader: bool = True,
 ) -> list[Path]:
-    """Generate thin Codex project-local entrypoints (skill, runner role TOML, AGENTS.md block)."""
+    """Generate thin Codex project-local entrypoints (skill, runner role TOMLs, AGENTS.md)."""
     root = guard_not_home_target(target_root)
     written: list[Path] = []
 
@@ -658,6 +682,23 @@ def render_codex_bootloader_files(
         runner_path = root / ".codex" / "agents" / "agenv-runner.toml"
         write_redacted_text(runner_path, runner_toml)
         written.append(runner_path)
+
+        runner_ro_toml = render_codex_role_toml(
+            name="agenv-runner-ro",
+            description=(
+                "Reusable read-only agenv bootloader subagent for readonly: true roles "
+                "(reviewer, triage, localizer, auditor); shell_tool disabled."
+            ),
+            developer_instructions=_CODEX_RUNNER_RO_INSTRUCTIONS,
+            model=model,
+            model_reasoning_effort=effort,
+            allowed_tools=["file_read", "search"],
+            readonly=True,
+            isolate_parent_context=True,
+        )
+        runner_ro_path = root / ".codex" / "agents" / "agenv-runner-ro.toml"
+        write_redacted_text(runner_ro_path, runner_ro_toml)
+        written.append(runner_ro_path)
 
     written.append(upsert_agents_md_block(root))
     return written

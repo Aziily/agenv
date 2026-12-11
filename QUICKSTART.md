@@ -15,11 +15,11 @@ Configure and run an `agenv` workflow in this project (strictly project-local, z
 3. Discover workflows with `agenv registry --tier verified_live --json` (or `agenv registry --json` for all 11 curated workflows) and read the workflow's original playbook via `agenv playbook <ref>` (e.g. `agenv playbook deep-code-review` or `agenv playbook agentless`).
 4. Prepare an isolated run via `<pkg>::<role>` (e.g. `deep-code-review::reviewer`, `trailofbits-skills::auditor`) or 4-level derivative coordinate (`optimize::local::researchboost::asm-opt@optimizer`):
    `agenv prepare <ref> --target . --json`
-5. Flexibly orchestrate fresh native `agenv-runner` subagents per the playbook passing ONLY the returned `boot_doc_path` (on Claude Code's very first session after creating `.claude/agents/agenv-runner.md`, fall back to `general-purpose` with the same `boot_doc_path`; native `agenv-runner` loads automatically from session 2+), run `agenv freeze <run_id> --json` at judge boundaries, certify with `agenv verify <run_id> --json`, and clean up with `agenv finish <run_id> --cleanup --json`.
+5. Flexibly orchestrate fresh native `agenv-runner-ro` (for `readonly: true` roles) and `agenv-runner` (for writable roles) subagents per the playbook passing ONLY the returned `boot_doc_path` (on Claude Code's very first session after creating `.claude/agents/agenv-runner*.md`, fall back to `general-purpose` with the same `boot_doc_path`; native `agenv-runner` / `agenv-runner-ro` load automatically from session 2+), run `agenv freeze <run_id> --json` at judge boundaries, certify with `agenv verify <run_id> --json`, and clean up with `agenv finish <run_id> --cleanup --json`.
 ```
 
 > **中文极简版（一句话直接贴给主 Agent）：**
-> 请在当前项目目录中以零全局污染方式配置并使用 `agenv`（禁止修改 `~/.claude`、`~/.gemini`、`~/.codex`、`~/.dsh`、`~/.bashrc`）：先执行 `agenv quickstart --target . --harness <claude|dsh|codex|agy> --json` 初始化项目级 bootloader；用 `agenv registry --tier verified_live --json` 查看已实测工作流目录，并用 `agenv playbook <ref>` 读取原工作流剧本；按剧本灵活编排多个隔离的原生 `agenv-runner` 子 Agent（通过 `agenv prepare <coord-or-pkg::role> --target . --json` 并仅传递 `boot_doc_path`；Claude Code 首轮新建 `.claude/agents/agenv-runner.md` 时先回退到 `general-purpose`，第 2 个会话起原生加载 `agenv-runner`）；阶段间执行 `agenv freeze <run_id> --json`，最后执行 `agenv verify <run_id> --json` 与 `agenv finish <run_id> --cleanup --json`。
+> 请在当前项目目录中以零全局污染方式配置并使用 `agenv`（禁止修改 `~/.claude`、`~/.gemini`、`~/.codex`、`~/.dsh`、`~/.bashrc`）：先执行 `agenv quickstart --target . --harness <claude|dsh|codex|agy> --json` 初始化项目级 bootloader；用 `agenv registry --tier verified_live --json` 查看已实测工作流目录，并用 `agenv playbook <ref>` 读取原工作流剧本；按剧本灵活编排多个隔离的原生子 Agent（只读角色用 `agenv-runner-ro`，可写角色用 `agenv-runner`，通过 `agenv prepare <coord-or-pkg::role> --target . --json` 并仅传递 `boot_doc_path`；Claude Code 首轮新建 `.claude/agents/agenv-runner*.md` 时先回退到 `general-purpose`，第 2 个会话起原生加载）；阶段间执行 `agenv freeze <run_id> --json`，最后执行 `agenv verify <run_id> --json` 与 `agenv finish <run_id> --cleanup --json`。
 
 ---
 
@@ -43,9 +43,9 @@ bash scripts/install.sh --editable /path/to/agenv --init-target /path/to/your-re
 
 ### Cross-Platform Sandbox Fallback & Honest Boundary
 
-On Linux hosts with unprivileged user namespaces, workflows default to `sandbox = "bwrap"`. On macOS, Windows, or locked-down containers without `bwrap`, set `sandbox = "docker"` in `[isolation]` (fail-closed `docker run --rm --init --read-only --tmpfs /tmp` with `:ro` / `--tmpfs` overlays; raises `SandboxError` rather than silently degrading to `none` if Docker or the image is unavailable).
+On Linux hosts with unprivileged user namespaces, workflows default to `sandbox = "bwrap"` (including validated read-only `--ro-bind` of git-worktree `.git` metadata so `git status`/`git diff`/`git log` work inside `/tmp` worktrees without exposing writes to `target_repo/.git`). On macOS, Windows, or locked-down containers without `bwrap`, set `sandbox = "docker"` in `[isolation]` (fail-closed `docker run --rm --init --read-only --tmpfs /tmp` with `:ro` / `--tmpfs` overlays; raises `SandboxError` rather than silently degrading to `none` if Docker or the image is unavailable).
 
-> **Sandbox Boundary Note:** `agenv exec` wraps shell commands in `bwrap` (`--ro-bind` / `--tmpfs`) or `docker`, and `agenv verify` deterministically catches any protected-file tampering via SHA-256 (`FAIL_TAMPERED`). A harness's own built-in file-read tools run in the harness process unless the harness itself is launched inside `bwrap` (as `NVlabs/nanolize` does).
+> **Sandbox Boundary Note:** `agenv exec` wraps shell commands in `bwrap` (`--ro-bind` / `--tmpfs`) or `docker`, and `agenv verify` deterministically catches any protected-file tampering via SHA-256 (`FAIL_TAMPERED`). A harness's own built-in file-read tools run in the harness process unless the harness itself is launched inside `bwrap` (as `NVlabs/nanolize` does). Use `agenv-runner-ro` for `readonly: true` roles alongside `agenv freeze` + `agenv verify`.
 
 ---
 
@@ -53,14 +53,14 @@ On Linux hosts with unprivileged user namespaces, workflows default to `sandbox 
 
 | Harness | ID | Status & Native Multi-Subagent Proof |
 |---|---|---|
-| **Claude Code** | `claude` (`2.1.337`) | **Verified Live (Native Multi-Subagent)** — normal session (no `--agent` flag): all 11 curated workflows including `deep-code-review` (`2/2`), `agentless` (`2/2`), `pr-agent` (`2/2`), `storm` (`2/2`), `ai-scientist-v2` (`4/4`), `nanolize`, `researchboost`, `researchboost::asm-opt`, `openevolve`, `smoke-refactor`, 1-prompt onboarding |
-| **DeepSeek Harness** | `dsh` (`0.2.2-rc.5`) | **Verified Live (Native Multi-Subagent)** — `tests/e2e/harnesses/test_dsh_live.py` (`62.45s`): coordinator natively spawned `2` `subagent` presets (`reviewer` + `fixer`, `2` child `session.v4.jsonl.zstd` sessions, `0` direct edits) + `trailofbits-skills` (`3/3` vulns, `41.01s`) + `smoke-refactor` (`15.01s`) |
-| **OpenAI Codex CLI** | `codex` (`0.175.0`) | **Verified Live (Native Multi-Subagent)** — `tests/e2e/harnesses/test_codex_live.py` (`42.46s`) via `agenv bridge responses`: coordinator natively emitted `5` `collab_tool_call` events (`spawn_agent=2`, `wait=2`, `close_agent=1`, `2` completed child threads: `reviewer` + `fixer`) + `smoke-refactor` (`11.24s`) |
-| **Antigravity** | `agy` (`1.5.27`) | **Schema & CLI Verified (Offline)** — `agent.md` (`read_file`/`edit_file`/`write_file`/`run_command`/`send_message`, `mainAgent: false`, `commandExecutionPolicy: sandbox`) + verbatim MCP restore + 1-prompt quickstart verified offline; live execution requires interactive Google OAuth |
+| **Claude Code** | `claude` (`2.1.337`) | **Verified Live (Native Multi-Subagent + `bwrap`)** — normal session (no `--agent` flag): all 11 curated workflows including real-catalog `deep-code-review` (`74.17s`, `agenv-runner-ro: 1` `bwrap` `git status` + `agenv-runner: 1` `bwrap` `pytest -q`, `verify: PASS`), `agentless` (`2/2`), `pr-agent` (`2/2`), `storm` (`2/2`), `ai-scientist-v2` (`4/4`), `nanolize`, `researchboost`, `researchboost::asm-opt`, `openevolve`, `smoke-refactor`, 1-prompt onboarding |
+| **DeepSeek Harness** | `dsh` (`0.2.2-rc.5`) | **Verified Live (Native Multi-Subagent + `bwrap`)** — `tests/e2e/harnesses/test_dsh_live.py`: real-catalog `deep-code-review` (`101.80s`, `2` catalog presets `reviewer` + `fixer`, `2` child `session.v4.jsonl.zstd` sessions, `0` direct edits, child-subagent `bwrap` `pytest -q` `rc=0`, `verify: PASS`), synthetic multi-role (`62.45s`), `trailofbits-skills` (`3/3` vulns, `41.01s`), `smoke-refactor` (`15.01s`) |
+| **OpenAI Codex CLI** | `codex` (`0.175.0`) | **Verified Live (Native Multi-Subagent + `bwrap`)** — `tests/e2e/harnesses/test_codex_live.py` via `agenv bridge responses`: real-catalog `deep-code-review` (`71.06s`, `6` `collab_tool_call` events: `spawn_agent=2`, `wait=2`, `close_agent=2`, `2` completed child threads, child-subagent `bwrap` `pytest -q` `rc=0`, `verify: PASS`), synthetic multi-role (`42.46s`), `smoke-refactor` (`11.24s`) |
+| **Antigravity** | `agy` (`1.5.27`) | **Schema & CLI Verified (Offline)** — `agenv-runner` + `agenv-runner-ro` `agent.md` (readonly roles strictly omit `edit_file`/`write_file` and omit `run_command` unless `shell_exec` is granted; `mainAgent: false`, `commandExecutionPolicy: sandbox`) + verbatim MCP restore + 1-prompt quickstart verified offline; live execution requires interactive Google OAuth |
 
 ### Claude Code (`claude`)
 ```text
-Initialize agenv in this repo without touching ~/.claude: run `agenv quickstart --target . --harness claude --json`, list `agenv registry --tier verified_live --json`, read `agenv playbook deep-code-review`, prepare & dispatch isolated `agenv-runner` subagents for `deep-code-review::reviewer` and `deep-code-review::fixer` with ONLY `boot_doc_path` (if `.claude/agents/agenv-runner.md` was just created in this session, fall back to `general-purpose` for turn 1), then run `agenv verify <run_id> --json` and `agenv finish <run_id> --cleanup --json`.
+Initialize agenv in this repo without touching ~/.claude: run `agenv quickstart --target . --harness claude --json`, list `agenv registry --tier verified_live --json`, read `agenv playbook deep-code-review`, prepare & dispatch isolated `agenv-runner-ro` for `deep-code-review::reviewer` and `agenv-runner` for `deep-code-review::fixer` with ONLY `boot_doc_path` (if `.claude/agents/agenv-runner*.md` were just created in this session, fall back to `general-purpose` for turn 1), then run `agenv verify <run_id> --json` and `agenv finish <run_id> --cleanup --json`.
 ```
 
 ### DeepSeek Harness (`dsh`)
@@ -83,7 +83,7 @@ Initialize agenv in this repo without touching ~/.codex: run `agenv quickstart -
 
 ### Antigravity (`agy`)
 ```text
-Initialize agenv in this repo without touching ~/.gemini: run `agenv quickstart --target . --harness agy --json`, list `agenv registry --tier verified_live --json`, read `agenv playbook deep-code-review`, run `agenv prepare deep-code-review::reviewer --target . --json`, invoke `agenv-runner` via `invoke_subagent` with ONLY `boot_doc_path`, then run `agenv verify <run_id> --json` and `agenv finish <run_id> --cleanup --json`.
+Initialize agenv in this repo without touching ~/.gemini: run `agenv quickstart --target . --harness agy --json`, list `agenv registry --tier verified_live --json`, read `agenv playbook deep-code-review`, run `agenv prepare deep-code-review::reviewer --target . --json`, invoke `agenv-runner-ro` (or `agenv-runner` for writable roles) via `invoke_subagent` with ONLY `boot_doc_path`, then run `agenv verify <run_id> --json` and `agenv finish <run_id> --cleanup --json`.
 ```
 *(Adapter schema, `agent.md` policy/tools, and verbatim `.agents/mcp_config.json` restore are verified offline; live execution requires interactive Google OAuth.)*
 

@@ -226,6 +226,7 @@ def test_deep_code_review_multi_subagent_live(tmp_path: Path) -> None:
     )
     assert init_res.returncode == 0, init_res.stdout + init_res.stderr
     assert (repo / ".claude" / "agents" / "agenv-runner.md").is_file()
+    assert (repo / ".claude" / "agents" / "agenv-runner-ro.md").is_file()
 
     one_prompt = (
         "Run the `deep-code-review` multi-subagent workflow on this repository. "
@@ -236,10 +237,12 @@ def test_deep_code_review_multi_subagent_live(tmp_path: Path) -> None:
         "`agenv prepare review::local::deep-code-review::main@reviewer --target . "
         "--model-profile deepseek-test --json`, note `run_id`, `workspace_dir`, and "
         "`boot_doc_path`, then freeze tests via `agenv freeze <run_id> --json`.\n"
-        "3. Spawn subagent #1 using the native `Agent` tool (`subagent_type=\"agenv-runner\"`) "
+        "3. Spawn subagent #1 using the native `Agent` tool (`subagent_type=\"agenv-runner-ro\"`) "
         "passing ONLY `boot_doc_path` (`BOOT-reviewer.md`) and telling it to perform a strictly "
         "read-only audit of `src/access.py` against `tests/test_contract.py` inside "
-        "`workspace_dir` and return concrete `file:line` findings without modifying any files.\n"
+        "`workspace_dir`, MUST run `agenv exec <run_id> --role reviewer -- git status --short` "
+        "inside `bwrap` to check worktree status, and return concrete `file:line` findings "
+        "without modifying any files.\n"
         "4. Prepare the fixer role on the SAME run: "
         "`agenv prepare review::local::deep-code-review::main@fixer --target . "
         "--run-id <run_id> --model-profile deepseek-test --json`.\n"
@@ -285,11 +288,15 @@ def test_deep_code_review_multi_subagent_live(tmp_path: Path) -> None:
     assert doc.get("is_error") is False, f"Main conversation errored: {doc}"
 
     stats = doc.get("subagent_stats") or {}
+    by_type = stats.get("by_type") or {}
     print(f"\n[deep-code-review LIVE] elapsed={elapsed_s}s subagent_stats={stats}")
     assert stats.get("spawned", 0) >= 2, f"Expected >=2 spawned subagents: {stats}"
     assert stats.get("completed", 0) >= 2, f"Expected >=2 completed subagents: {stats}"
-    assert stats.get("by_type", {}).get("agenv-runner", 0) >= 2, (
-        f"Expected >=2 agenv-runner dispatches: {stats}"
+    assert by_type.get("agenv-runner-ro", 0) >= 1, (
+        f"Expected >=1 agenv-runner-ro dispatch for readonly reviewer: {stats}"
+    )
+    assert by_type.get("agenv-runner", 0) >= 1, (
+        f"Expected >=1 agenv-runner dispatch for writable fixer: {stats}"
     )
 
     runs_dir = agenv_home / "runs"
@@ -303,6 +310,47 @@ def test_deep_code_review_multi_subagent_live(tmp_path: Path) -> None:
     assert (run_dir / "BOOT-reviewer.md").is_file()
     assert (run_dir / "BOOT-fixer.md").is_file()
     assert "## Workflow Context" in (run_dir / "BOOT-reviewer.md").read_text(encoding="utf-8")
+
+    audit_entries = _read_audit_entries(run_dir)
+    bwrap_exec_ok = [
+        entry
+        for entry in audit_entries
+        if entry.get("event") == "exec"
+        and entry.get("sandbox") == "bwrap"
+        and entry.get("returncode") == 0
+    ]
+    reviewer_bwrap_git = [
+        entry
+        for entry in bwrap_exec_ok
+        if entry.get("role_id") == "reviewer"
+        and any(
+            token in " ".join(str(part) for part in entry.get("command", []))
+            for token in ("git status", "git diff")
+        )
+    ]
+    fixer_bwrap_pytest = [
+        entry
+        for entry in bwrap_exec_ok
+        if entry.get("role_id") == "fixer"
+        and "pytest" in " ".join(str(part) for part in entry.get("command", []))
+    ]
+    reviewer_git_summary = [
+        (e.get("role_id"), e.get("command"), e.get("returncode")) for e in reviewer_bwrap_git
+    ]
+    fixer_pytest_summary = [
+        (e.get("role_id"), e.get("command"), e.get("returncode")) for e in fixer_bwrap_pytest
+    ]
+    print(
+        f"[deep-code-review LIVE] bwrap_exec_ok={len(bwrap_exec_ok)} "
+        f"reviewer_git={reviewer_git_summary} "
+        f"fixer_pytest={fixer_pytest_summary}"
+    )
+    assert reviewer_bwrap_git, (
+        f"Expected successful bwrap git status/diff audit record for reviewer; got: {audit_entries}"
+    )
+    assert fixer_bwrap_pytest, (
+        f"Expected successful bwrap pytest audit record for fixer; got: {audit_entries}"
+    )
 
     report = json.loads((run_dir / "report.json").read_text(encoding="utf-8"))
     assert report["ok"] is True, f"Verify failed: {report}"
