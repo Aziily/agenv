@@ -201,7 +201,10 @@ def build_one_prompt_templates(
             f"then `agenv verify <run_id> --json` and `agenv finish <run_id> --cleanup --json`."
         ),
         "codex": (
-            f"Initialize `agenv` project-locally in `{target_str}` (never touch `~/.codex`): "
+            f"Initialize `agenv` project-locally in `{target_str}` (never touch `~/.codex`; "
+            f"note: Codex `workspace-write` mounts `.codex/` and `.git/` read-only, so run "
+            f"`agenv init`/`agenv prepare` in your shell or with `--sandbox danger-full-access` "
+            f"while `agenv exec` enforces `bwrap`): "
             f"run `agenv init --target {target_str} --harness codex --bootloader --json`, list "
             f"workflows (`agenv registry --json`), and read `agenv playbook <workflow>` (e.g. "
             f"`{role_example}` or `{derivative_example}`). Autonomously orchestrate roles via "

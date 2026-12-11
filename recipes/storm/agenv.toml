@@ -16,8 +16,8 @@ tier = "verified_live"
 
 [workflow]
 guide = "local://workflow.md"
-recommended_flow = ["researcher", "freeze", "writer"]
-notes = "Curate multi-perspective evidence and outline in Phase 1, freeze conversation_log.json + storm_gen_outline.txt, then synthesize cited prose in Phase 2."
+recommended_flow = ["researcher", "freeze", "writer", "verify"]
+notes = "Curate multi-perspective evidence and outline in Phase 1, freeze conversation_log.json + storm_gen_outline.txt, synthesize cited prose in Phase 2, and verify frozen evidence integrity."
 
 [runtime]
 python = ">=3.10"

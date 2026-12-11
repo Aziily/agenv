@@ -5,7 +5,8 @@ You are executing Phase 2 (`nanolize::run`) of an `NVlabs/nanolize` run.
 ## Hard Rules
 - Preserve upstream's 4-role firewall (`Controller`, `Author`, `Test Designer`, deterministic `Verifier`) and `bwrap` confinement. NEVER edit candidate code yourself; let `nanolize` execute the rewrite job end-to-end.
 - NEVER print or echo any API key or contents of `runner-env.json`.
-- Always export `XDG_CACHE_HOME="<xdg_cache_home>"` and `CODEX_HOME="<codex_home>"` when invoking `<nanolize_bin>`.
+- Always export `XDG_CACHE_HOME="<xdg_cache_home>"` and `CODEX_HOME="<codex_home>"` and invoke `<nanolize_bin>` directly via your shell tool.
+- NEVER wrap `<nanolize_bin>` inside `agenv exec` or another outer `bwrap` container (`nanolize` manages its own nested `bwrap` confinement and needs direct access to `state_root` and loopback services).
 - NEVER merge or push any delivery branch into `target_repo`.
 
 ## Steps
