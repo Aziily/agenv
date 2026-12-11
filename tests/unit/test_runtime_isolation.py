@@ -1134,3 +1134,120 @@ def test_build_freeze_manifest_rejects_preexisting_symlinks(tmp_path: Path) -> N
     with pytest.raises(TamperDetectedError, match="symlinks"):
         build_freeze_manifest(ws, globs=[], protected_dirs=["bench"])
 
+
+def test_bwrap_and_docker_mask_sibling_mcp_restore_secret_backups(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import tempfile
+
+    # Use a directory under /var/tmp (outside /tmp) so --tmpfs /tmp does NOT mask it;
+    # this faithfully reproduces default AGENV_HOME=~/.agenv/runs/<run_id>/workspace.
+    with tempfile.TemporaryDirectory(dir="/var/tmp", prefix="agenv-bwrap-secret-") as raw_root:
+        run_dir = Path(raw_root) / "run-secret-mask"
+        ws = run_dir / "workspace"
+        ws.mkdir(parents=True)
+
+        control_file = run_dir / "control.txt"
+        control_file.write_text("UNMASKED_CONTROL", encoding="utf-8")
+
+        secret_files = {
+            "runner-env.json": '{"DEEPSEEK_API_KEY": "sk-runnersecret1234567890"}\n',
+            "agy_mcp_restore.json": (
+                '{"previous_servers": {"s": {"key": "sk-agysecret1234567890"}}}\n'
+            ),
+            "claude_mcp_restore.json": (
+                '{"previous_servers": {"s": {"key": "sk-claudesecret1234567890"}}}\n'
+            ),
+            "codex_mcp_restore.json": '{"config_path": "/repo/.codex/config.toml"}\n',
+            "codex_mcp_previous_sections.toml": 'API_KEY = "sk-codexsecret1234567890"\n',
+        }
+        created_paths: dict[str, Path] = {}
+        for fname, content in secret_files.items():
+            p = run_dir / fname
+            p.write_text(content, encoding="utf-8")
+            os.chmod(p, 0o600)
+            created_paths[fname] = p
+
+        # 1. build_bwrap_command() must mask every sibling secret file with --ro-bind /dev/null.
+        bwrap_cmd = build_bwrap_command(
+            ["true"],
+            workspace_dir=ws,
+            readonly_paths=[],
+            hidden_paths=[],
+        )
+        for fname, secret_path in created_paths.items():
+            found_mask = any(
+                bwrap_cmd[i : i + 3] == ["--ro-bind", "/dev/null", str(secret_path)]
+                for i in range(len(bwrap_cmd) - 2)
+            )
+            assert found_mask, f"Expected --ro-bind /dev/null for {fname} in bwrap_cmd: {bwrap_cmd}"
+
+        # 2. Both bwrap and docker must refuse exposing any of these files in extra_expose_paths.
+        for secret_path in created_paths.values():
+            with pytest.raises(SandboxError, match="secret|hidden"):
+                build_bwrap_command(
+                    ["true"],
+                    workspace_dir=ws,
+                    readonly_paths=[],
+                    hidden_paths=[],
+                    extra_expose_paths=[str(secret_path)],
+                )
+            with pytest.raises(SandboxError, match="secret|hidden"):
+                build_bwrap_command(
+                    ["true"],
+                    workspace_dir=ws,
+                    readonly_paths=[],
+                    hidden_paths=[],
+                    extra_rw_paths=[secret_path],
+                )
+
+        # Also verify Docker refuses them (mocking docker binary lookup).
+        monkeypatch.setattr(
+            "agenv.sandbox.shutil.which",
+            lambda name: "/usr/bin/docker" if name == "docker" else None,
+        )
+        for secret_path in created_paths.values():
+            with pytest.raises(SandboxError, match="secret|hidden"):
+                build_docker_command(
+                    ["true"],
+                    workspace_dir=ws,
+                    readonly_paths=[],
+                    hidden_paths=[],
+                    extra_expose_paths=[str(secret_path)],
+                )
+
+        # Restore real shutil.which before executing real bwrap.
+        monkeypatch.undo()
+
+        # 3. Real bwrap execution: control sibling IS visible (proving /var/tmp is not masked
+        # by --tmpfs /tmp), while every sibling secret file is overlaid with /dev/null (char
+        # device returning 0 bytes or EACCES on nodev mounts — never the plaintext secret).
+        check_script = (
+            "import pathlib, stat, sys\n"
+            "ctrl = pathlib.Path(sys.argv[1])\n"
+            "assert ctrl.read_text() == 'UNMASKED_CONTROL'\n"
+            "for raw in sys.argv[2:]:\n"
+            "    p = pathlib.Path(raw)\n"
+            "    assert stat.S_ISCHR(p.stat().st_mode), f'Not masked with /dev/null: {raw}'\n"
+            "    try:\n"
+            "        data = p.read_bytes()\n"
+            "        assert data == b'', f'Secret leaked from {raw}: {data!r}'\n"
+            "    except PermissionError:\n"
+            "        pass\n"
+            "print('ALL_MASKED_OK')\n"
+        )
+        proc = run_in_sandbox(
+            [
+                "python3",
+                "-c",
+                check_script,
+                str(control_file),
+                *(str(p) for p in created_paths.values()),
+            ],
+            workspace_dir=ws,
+            sandbox="bwrap",
+        )
+        assert proc.returncode == 0, f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
+        assert "ALL_MASKED_OK" in proc.stdout
+
+

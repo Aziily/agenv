@@ -1110,3 +1110,173 @@ allowed_tools = ["file_read", "mcp"]
     assert not codex_cfg.exists()
     assert not (repo / ".codex").exists(), "finish --cleanup should prune empty .codex/ dir"
 
+
+def test_mount_remount_and_finish_preserves_colliding_mcp_user_secrets_verbatim(
+    tmp_path: Path,
+) -> None:
+    import stat
+
+    repo = tmp_path / "repo-mcp-secret-restore"
+    _init_git_repo(repo)
+    agenv_home = tmp_path / "agenv-home"
+    env = {"AGENV_HOME": str(agenv_home)}
+
+    user_secret = "sk-usersecret1234567890"
+    keep_secret = "sk-keepsecret9876543210"
+
+    # Pre-existing .agents/mcp_config.json with a colliding server carrying a user secret.
+    (repo / ".agents").mkdir()
+    agy_cfg = repo / ".agents" / "mcp_config.json"
+    original_agy_doc = {
+        "mcpServers": {
+            "srv_one": {
+                "command": "/usr/local/bin/user-srv-one",
+                "args": ["--token", user_secret],
+                "env": {"API_KEY": user_secret},
+            },
+            "user_keep": {
+                "command": "/usr/local/bin/user-keep",
+                "args": [],
+                "env": {"KEEP_KEY": keep_secret},
+            },
+        }
+    }
+    agy_cfg.write_text(json.dumps(original_agy_doc, indent=2) + "\n", encoding="utf-8")
+
+    # Pre-existing .codex/config.toml with a colliding server carrying the same user secret.
+    (repo / ".codex").mkdir()
+    codex_cfg = repo / ".codex" / "config.toml"
+    codex_cfg.write_text(
+        (
+            "[mcp_servers.srv_one]\n"
+            'command = "/usr/local/bin/user-srv-one"\n'
+            f'args = ["--token", "{user_secret}"]\n'
+            "\n"
+            "[mcp_servers.srv_one.env]\n"
+            f'API_KEY = "{user_secret}"\n'
+        ),
+        encoding="utf-8",
+    )
+
+    recipe_dir = tmp_path / "mcp-secret-recipe"
+    recipe_dir.mkdir()
+    recipe_file = recipe_dir / "agenv.toml"
+    recipe_file.write_text(
+        """\
+schema_version = "1.1"
+
+[agent]
+name = "mcp-secret-demo"
+description = "MCP colliding secret mount 1"
+integration_mode = "mcp_orchestrated"
+
+[[mcp]]
+name = "srv_one"
+command = "agenv-srv-one"
+args = ["serve"]
+
+[[roles]]
+id = "worker"
+prompt_source = "inline://Mount 1."
+allowed_tools = ["file_read", "mcp"]
+""",
+        encoding="utf-8",
+    )
+
+    # Mount 1: overwrites pre-existing srv_one in both .agents/mcp_config.json & .codex/config.toml
+    m1 = runner.invoke(
+        app,
+        [
+            "mount",
+            str(recipe_file),
+            "--target",
+            str(repo),
+            "--harness",
+            "agy,codex",
+            "--json",
+        ],
+        env=env,
+    )
+    assert m1.exit_code == 0, m1.output
+    run_id = json.loads(m1.output)["run_id"]
+
+    run_dir = agenv_home / "runs" / run_id
+    agy_restore_file = run_dir / "agy_mcp_restore.json"
+    assert agy_restore_file.is_file()
+    assert stat.S_IMODE(agy_restore_file.stat().st_mode) == 0o600
+    assert json.loads(agy_restore_file.read_text(encoding="utf-8"))["manifest_path"] == str(
+        agy_restore_file
+    )
+
+    # Mount 2 onto the SAME --run-id: touches srv_one again AND adds srv_two.
+    recipe_file.write_text(
+        """\
+schema_version = "1.1"
+
+[agent]
+name = "mcp-secret-demo"
+description = "MCP colliding secret mount 2"
+integration_mode = "mcp_orchestrated"
+
+[[mcp]]
+name = "srv_one"
+command = "agenv-srv-one-v2"
+args = ["serve"]
+
+[[mcp]]
+name = "srv_two"
+command = "agenv-srv-two"
+args = ["serve"]
+
+[[roles]]
+id = "worker"
+prompt_source = "inline://Mount 2."
+allowed_tools = ["file_read", "mcp"]
+""",
+        encoding="utf-8",
+    )
+    m2 = runner.invoke(
+        app,
+        [
+            "mount",
+            str(recipe_file),
+            "--target",
+            str(repo),
+            "--harness",
+            "agy,codex",
+            "--run-id",
+            run_id,
+            "--json",
+        ],
+        env=env,
+    )
+    assert m2.exit_code == 0, m2.output
+
+    # state.json must never leak user secrets and must strip previous_servers with manifest_path.
+    state_text = (run_dir / "state.json").read_text(encoding="utf-8")
+    assert user_secret not in state_text
+    assert keep_secret not in state_text
+    assert "[REDACTED_KEY]" not in state_text
+    state_doc = json.loads(state_text)
+    by_cfg = {m["config_path"]: m for m in state_doc["metadata"]["mcp_restore_manifests"]}
+    assert by_cfg[str(agy_cfg)]["manifest_path"] == str(agy_restore_file)
+    assert "previous_servers" not in by_cfg[str(agy_cfg)]
+
+    # Finish --cleanup must restore original user secrets verbatim (NEVER [REDACTED_KEY]).
+    fin = runner.invoke(app, ["finish", run_id, "--cleanup", "--json"], env=env)
+    assert fin.exit_code == 0, fin.output
+
+    restored_agy_text = agy_cfg.read_text(encoding="utf-8")
+    assert "[REDACTED_KEY]" not in restored_agy_text
+    restored_agy_doc = json.loads(restored_agy_text)
+    assert restored_agy_doc == original_agy_doc
+    assert restored_agy_doc["mcpServers"]["srv_one"]["env"]["API_KEY"] == user_secret
+    assert restored_agy_doc["mcpServers"]["srv_one"]["args"] == ["--token", user_secret]
+    assert restored_agy_doc["mcpServers"]["user_keep"]["env"]["KEEP_KEY"] == keep_secret
+
+    restored_codex_text = codex_cfg.read_text(encoding="utf-8")
+    assert "[REDACTED_KEY]" not in restored_codex_text
+    assert user_secret in restored_codex_text
+    assert "srv_two" not in restored_codex_text
+
+

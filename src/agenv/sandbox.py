@@ -30,7 +30,15 @@ _SENSITIVE_HOST_DOTDIRS: tuple[str, ...] = (
     *_HOST_HIDDEN_DOTDIRS,
     ".config",
 )
-_FORBIDDEN_SECRET_FILENAMES: frozenset[str] = frozenset({"runner-env.json"})
+_FORBIDDEN_SECRET_FILENAMES: frozenset[str] = frozenset(
+    {
+        "runner-env.json",
+        "agy_mcp_restore.json",
+        "claude_mcp_restore.json",
+        "codex_mcp_restore.json",
+        "codex_mcp_previous_sections.toml",
+    }
+)
 _DOCKER_SKIP_CONTAINER_ENV_KEYS: frozenset[str] = frozenset(
     {
         "PATH",
@@ -314,10 +322,12 @@ def _resolve_and_validate_sandbox_paths(
     hidden_candidates: list[Path] = [
         _resolve_workspace_relative(ws, p) for p in hidden_paths if str(p).strip()
     ]
-    # Always hide sibling run-scoped runner-env.json if present (never expose plaintext secrets).
-    sibling_runner_env = ws.parent / "runner-env.json"
-    if sibling_runner_env.exists() or sibling_runner_env.is_symlink():
-        hidden_candidates.append(sibling_runner_env)
+    # Always hide sibling run-scoped secret/restore backup files if present
+    # (never expose plaintext user secrets or runner credentials inside bwrap/docker).
+    for secret_filename in sorted(_FORBIDDEN_SECRET_FILENAMES):
+        sibling_secret = ws.parent / secret_filename
+        if sibling_secret.exists() or sibling_secret.is_symlink():
+            hidden_candidates.append(sibling_secret)
 
     resolved_hidden = _dedup_sorted_by_depth(hidden_candidates)
     hidden_real_pairs: list[tuple[Path, Path]] = [

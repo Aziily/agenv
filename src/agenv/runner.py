@@ -825,9 +825,18 @@ def finish_run(
             manifest_path: Path | None = None
             if isinstance(entry, dict):
                 manifest_dict = entry
+                raw_manifest_path = entry.get("manifest_path")
+                if isinstance(raw_manifest_path, str) and raw_manifest_path.strip():
+                    candidate = Path(raw_manifest_path).expanduser()
+                    if not candidate.is_symlink() and candidate.is_file():
+                        manifest_path = candidate
+                        with contextlib.suppress(OSError, json.JSONDecodeError):
+                            loaded = json.loads(candidate.read_text(encoding="utf-8"))
+                            if isinstance(loaded, dict):
+                                manifest_dict = loaded
             elif isinstance(entry, (str, Path)):
                 candidate = Path(entry).expanduser()
-                if candidate.is_file():
+                if not candidate.is_symlink() and candidate.is_file():
                     manifest_path = candidate
                     with contextlib.suppress(OSError, json.JSONDecodeError):
                         loaded = json.loads(candidate.read_text(encoding="utf-8"))

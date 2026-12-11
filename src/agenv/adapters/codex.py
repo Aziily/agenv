@@ -503,7 +503,7 @@ def merge_codex_mcp_config(
     prior_added: list[str] = []
     prior_overwritten: list[str] = []
     prior_backup_path: str | None = None
-    if restore_manifest_path.is_file():
+    if not restore_manifest_path.is_symlink() and restore_manifest_path.is_file():
         try:
             prior = json.loads(restore_manifest_path.read_text(encoding="utf-8"))
             if isinstance(prior, dict) and prior.get("config_path") == str(config_path):
@@ -559,7 +559,7 @@ def merge_codex_mcp_config(
         previous_backup_path = run_dir / "codex_mcp_previous_sections.toml"
         existing_backup = (
             previous_backup_path.read_text(encoding="utf-8").strip()
-            if previous_backup_path.is_file()
+            if (not previous_backup_path.is_symlink() and previous_backup_path.is_file())
             else ""
         )
         new_body = "\n\n".join(s.strip() for s in new_backup_entries.values() if s.strip())
@@ -579,6 +579,7 @@ def merge_codex_mcp_config(
         "format": "toml",
         "harness": "codex",
         "config_path": str(config_path),
+        "manifest_path": str(restore_manifest_path),
         "run_id": run_id,
         "existed": original_existed,
         "begin_marker": begin_marker,
@@ -594,7 +595,7 @@ def merge_codex_mcp_config(
 def restore_codex_mcp_config(manifest_or_path: dict[str, Any] | Path) -> bool:
     """Restore or remove ``<target_root>/.codex/config.toml`` using its restore manifest."""
     if isinstance(manifest_or_path, Path):
-        if not manifest_or_path.is_file():
+        if manifest_or_path.is_symlink() or not manifest_or_path.is_file():
             return False
         manifest = json.loads(manifest_or_path.read_text(encoding="utf-8"))
     else:
@@ -633,7 +634,7 @@ def restore_codex_mcp_config(manifest_or_path: dict[str, Any] | Path) -> bool:
     backup_path_str = manifest.get("previous_sections_backup")
     if backup_path_str:
         backup_path = Path(backup_path_str)
-        if backup_path.is_file():
+        if not backup_path.is_symlink() and backup_path.is_file():
             restored_sections = backup_path.read_text(encoding="utf-8").strip()
             if restored_sections:
                 base = updated_text.rstrip()

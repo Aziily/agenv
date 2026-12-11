@@ -441,7 +441,10 @@ def _upsert_mcp_restore_manifest(
     """Upsert an MCP restore manifest by config_path, preserving original existed/backups."""
     cfg_path = incoming.get("config_path") if isinstance(incoming, dict) else None
     if not cfg_path:
-        restore_manifests.append(incoming)
+        entry = dict(incoming)
+        if entry.get("manifest_path"):
+            entry.pop("previous_servers", None)
+        restore_manifests.append(entry)
         return
 
     match_idx: int | None = None
@@ -451,7 +454,10 @@ def _upsert_mcp_restore_manifest(
             break
 
     if match_idx is None:
-        restore_manifests.append(dict(incoming))
+        entry = dict(incoming)
+        if entry.get("manifest_path"):
+            entry.pop("previous_servers", None)
+        restore_manifests.append(entry)
         return
 
     prior = restore_manifests[match_idx]
@@ -459,7 +465,7 @@ def _upsert_mcp_restore_manifest(
     if "existed" in prior:
         merged["existed"] = bool(prior["existed"])
 
-    for backup_key in ("backup_path", "previous_sections_backup"):
+    for backup_key in ("manifest_path", "backup_path", "previous_sections_backup"):
         if backup_key in prior or backup_key in incoming:
             merged[backup_key] = prior.get(backup_key) or incoming.get(backup_key)
 
@@ -467,18 +473,23 @@ def _upsert_mcp_restore_manifest(
     inc_added = [str(s) for s in (incoming.get("added_servers") or [])]
     prior_added_set = set(prior_added)
 
-    prior_prev = prior.get("previous_servers")
-    inc_prev = incoming.get("previous_servers")
-    if isinstance(prior_prev, dict) or isinstance(inc_prev, dict):
-        combined_prev: dict[str, Any] = {}
-        if isinstance(inc_prev, dict):
-            for k, v in inc_prev.items():
-                if str(k) not in prior_added_set:
+    if merged.get("manifest_path"):
+        # Unredacted previous_servers live in the 0600 on-disk manifest_path;
+        # never store redacted copies of user secrets in state.json.
+        merged.pop("previous_servers", None)
+    else:
+        prior_prev = prior.get("previous_servers")
+        inc_prev = incoming.get("previous_servers")
+        if isinstance(prior_prev, dict) or isinstance(inc_prev, dict):
+            combined_prev: dict[str, Any] = {}
+            if isinstance(inc_prev, dict):
+                for k, v in inc_prev.items():
+                    if str(k) not in prior_added_set:
+                        combined_prev[str(k)] = v
+            if isinstance(prior_prev, dict):
+                for k, v in prior_prev.items():
                     combined_prev[str(k)] = v
-        if isinstance(prior_prev, dict):
-            for k, v in prior_prev.items():
-                combined_prev[str(k)] = v
-        merged["previous_servers"] = combined_prev
+            merged["previous_servers"] = combined_prev
 
     prior_over = prior.get("overwritten_servers")
     inc_over = incoming.get("overwritten_servers")

@@ -354,7 +354,7 @@ def merge_mcp_json_config(
     original_existed = existed
     previous_servers: dict[str, Any] = {}
     added_servers: list[str] = []
-    if restore_manifest_path.is_file():
+    if not restore_manifest_path.is_symlink() and restore_manifest_path.is_file():
         try:
             prior = json.loads(restore_manifest_path.read_text(encoding="utf-8"))
             if isinstance(prior, dict) and prior.get("config_path") == str(config_path):
@@ -364,7 +364,9 @@ def merge_mcp_json_config(
                     previous_servers = dict(raw_prev)
                 raw_added = prior.get("added_servers")
                 if isinstance(raw_added, list):
-                    added_servers = [str(s) for s in raw_added]
+                    added_servers = dedupe_preserve_order(
+                        [str(s) for s in raw_added if str(s) not in previous_servers]
+                    )
         except (OSError, json.JSONDecodeError):
             pass
 
@@ -384,6 +386,7 @@ def merge_mcp_json_config(
     manifest: dict[str, Any] = {
         "format": "json",
         "config_path": str(config_path),
+        "manifest_path": str(restore_manifest_path),
         "existed": original_existed,
         "added_servers": added_servers,
         "previous_servers": previous_servers,
@@ -396,7 +399,7 @@ def merge_mcp_json_config(
 def restore_json_mcp_config(manifest_or_path: dict[str, Any] | Path) -> bool:
     """Restore or remove a JSON MCP config (``.mcp.json`` / ``.agents/mcp_config.json``)."""
     if isinstance(manifest_or_path, Path):
-        if not manifest_or_path.is_file():
+        if manifest_or_path.is_symlink() or not manifest_or_path.is_file():
             return False
         manifest = json.loads(manifest_or_path.read_text(encoding="utf-8"))
     else:
@@ -432,7 +435,7 @@ def restore_json_mcp_config(manifest_or_path: dict[str, Any] | Path) -> bool:
 def restore_mcp_config(manifest_or_path: dict[str, Any] | Path) -> bool:
     """Unified MCP config restore dispatching JSON (.mcp.json/.agents) and TOML (.codex)."""
     if isinstance(manifest_or_path, Path):
-        if not manifest_or_path.is_file():
+        if manifest_or_path.is_symlink() or not manifest_or_path.is_file():
             return False
         manifest = json.loads(manifest_or_path.read_text(encoding="utf-8"))
     else:
