@@ -522,6 +522,7 @@ def test_one_prompt_cold_start_claude_live(tmp_path: Path, built_agenv_wheel: Pa
         )
 
         doc_s1 = _parse_claude_json(proc_s1.stdout)
+        assert doc_s1.get("is_error") is False, f"Session 1 errored: {doc_s1}"
         stats_s1 = doc_s1.get("subagent_stats") or {}
         calls_s1 = _inspect_claude_agent_calls(claude_cfg_s1)
 
@@ -535,9 +536,8 @@ def test_one_prompt_cold_start_claude_live(tmp_path: Path, built_agenv_wheel: Pa
         run1_id, report_s1, bwrap_s1 = _assert_run_verified_and_cleaned(
             agenv_home, runs_after_s1[-1], require_bwrap=True
         )
-        spawned_s1 = stats_s1.get("spawned", 0) if isinstance(stats_s1, dict) else 0
-        assert spawned_s1 >= 1 or len(calls_s1) >= 1, (
-            f"Expected >=1 native subagent in S1; stats={stats_s1}, calls={calls_s1}"
+        assert isinstance(stats_s1, dict) and stats_s1.get("completed", 0) >= 1, (
+            f"Expected >=1 completed native subagent in S1; stats={stats_s1}, calls={calls_s1}"
         )
         _assert_target_repo_untouched(project)
 
@@ -599,6 +599,7 @@ def test_one_prompt_cold_start_claude_live(tmp_path: Path, built_agenv_wheel: Pa
         )
 
         doc_s2 = _parse_claude_json(proc_s2.stdout)
+        assert doc_s2.get("is_error") is False, f"Session 2 errored: {doc_s2}"
         stats_s2 = doc_s2.get("subagent_stats") or {}
         calls_s2 = _inspect_claude_agent_calls(claude_cfg_s2)
 
@@ -608,11 +609,17 @@ def test_one_prompt_cold_start_claude_live(tmp_path: Path, built_agenv_wheel: Pa
             agenv_home, runs_after_s2[-1], require_bwrap=True
         )
 
-        s2_types = {c.get("subagent_type") for c in calls_s2} | set(
-            (stats_s2.get("by_type") or {}).keys() if isinstance(stats_s2, dict) else ()
+        assert isinstance(stats_s2, dict), f"Missing subagent_stats in S2: {doc_s2}"
+        assert stats_s2.get("completed", 0) >= 2, (
+            f"Session 2 expected >=2 completed subagents; stats_s2={stats_s2}, calls_s2={calls_s2}"
         )
-        assert "agenv-runner-ro" in s2_types and "agenv-runner" in s2_types, (
-            f"Session 2 expected both agenv-runner-ro and agenv-runner; "
+        by_type_s2 = stats_s2.get("by_type") or {}
+        assert by_type_s2.get("agenv-runner-ro", 0) >= 1, (
+            f"Session 2 expected >=1 agenv-runner-ro in subagent_stats.by_type; "
+            f"stats_s2={stats_s2}, calls_s2={calls_s2}"
+        )
+        assert by_type_s2.get("agenv-runner", 0) >= 1, (
+            f"Session 2 expected >=1 agenv-runner in subagent_stats.by_type; "
             f"stats_s2={stats_s2}, calls_s2={calls_s2}"
         )
 

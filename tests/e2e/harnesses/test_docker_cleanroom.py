@@ -1,7 +1,7 @@
 """Real clean-room non-root Docker container E2E test for agenv wheel installation & lifecycle.
 
 Builds a fresh `.whl` into `tmp_path` (never creating `dist/` in the repository), spins up a
-completely fresh non-root Docker container with ZERO `/home/antigravity` host mounts (mounting ONLY
+completely fresh non-root Docker container with ZERO host home mounts (mounting ONLY
 the built `.whl` read-only, `scripts/install.sh` read-only, and an empty fresh project directory),
 and proves end-to-end:
   1. Fresh venv wheel installation (`agenv` from `.whl`).
@@ -16,6 +16,7 @@ and proves end-to-end:
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
@@ -48,6 +49,22 @@ def _docker_available() -> bool:
         return False
 
 
+def _docker_image_exists(image: str) -> bool:
+    """Return True iff `image` is already cached in the local Docker daemon."""
+    try:
+        proc = subprocess.run(
+            ["docker", "image", "inspect", image],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        return proc.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 _CONTAINER_SCRIPT = r"""#!/usr/bin/env bash
 set -euo pipefail
 
@@ -57,8 +74,8 @@ if [[ "${UID_NOW}" -eq 0 ]]; then
   echo "ERROR: Container must run as non-root user" >&2
   exit 1
 fi
-if [[ -e "/home/antigravity" ]]; then
-  echo "ERROR: Host /home/antigravity must NOT be mounted in clean-room container" >&2
+if [[ "${HOST_HOME}" != "/home/cleanuser" && -e "${HOST_HOME}" ]]; then
+  echo "ERROR: Host home ${HOST_HOME} must NOT be mounted in clean-room container" >&2
   exit 1
 fi
 test -r /mnt/scripts/install.sh
@@ -218,6 +235,7 @@ PYEOF
 """
 
 
+@pytest.mark.docker_cleanroom
 @pytest.mark.skipif(not _docker_available(), reason="Docker daemon is not available")
 def test_docker_cleanroom_wheel_install_and_lifecycle(tmp_path: Path) -> None:
     """Install built agenv wheel in a clean-room non-root Docker container and verify lifecycle."""
@@ -249,20 +267,26 @@ def test_docker_cleanroom_wheel_install_and_lifecycle(tmp_path: Path) -> None:
     assert len(wheels) == 1, f"Expected exactly 1 agenv wheel in {wheel_dir}, got {wheels}"
 
     # 2. Build ephemeral non-root base image (python:3.12-slim + git + non-root user)
+    base_image = "python:3.12-slim"
+    base_image_existed = _docker_image_exists(base_image)
     uid = os.getuid() if os.getuid() > 0 else 10001
     gid = os.getgid() if os.getgid() > 0 else 10001
-    image_tag = f"agenv-cleanroom-test:{uuid.uuid4().hex[:12]}"
+    run_suffix = uuid.uuid4().hex[:12]
+    image_tag = f"agenv-cleanroom-test:{run_suffix}"
+    container_name = f"agenv-cleanroom-run-{run_suffix}"
     docker_ctx = tmp_path / "docker-ctx"
     docker_ctx.mkdir()
     (docker_ctx / "Dockerfile").write_text(
-        "FROM python:3.12-slim\n"
+        f"FROM {base_image}\n"
         "RUN DEBIAN_FRONTEND=noninteractive apt-get update -qq \\\n"
         "    && apt-get install -y -qq --no-install-recommends git \\\n"
         "    && rm -rf /var/lib/apt/lists/*\n"
-        f"RUN groupadd -g {gid} cleanuser || true\n"
-        f"RUN useradd -m -u {uid} -g {gid} -s /bin/bash cleanuser\n"
-        "RUN mkdir -p /work && chown cleanuser:cleanuser /work\n"
-        "USER cleanuser\n"
+        f"RUN if ! getent group {gid} >/dev/null 2>&1; then "
+        f"groupadd -g {gid} cleanuser; fi \\\n"
+        f"    && if ! getent passwd {uid} >/dev/null 2>&1; then "
+        f"useradd -m -d /home/cleanuser -u {uid} -g {gid} -s /bin/bash cleanuser; fi\n"
+        f"RUN mkdir -p /home/cleanuser /work && chown {uid}:{gid} /home/cleanuser /work\n"
+        f"USER {uid}:{gid}\n"
         "ENV HOME=/home/cleanuser\n"
         "WORKDIR /work\n",
         encoding="utf-8",
@@ -278,7 +302,6 @@ def test_docker_cleanroom_wheel_install_and_lifecycle(tmp_path: Path) -> None:
     assert install_sh.is_file()
 
     t0 = time.monotonic()
-    image_built = False
     try:
         img_proc = subprocess.run(
             ["docker", "build", "-q", "-t", image_tag, str(docker_ctx)],
@@ -291,12 +314,15 @@ def test_docker_cleanroom_wheel_install_and_lifecycle(tmp_path: Path) -> None:
         assert img_proc.returncode == 0, (
             f"docker build failed:\nSTDOUT:\n{img_proc.stdout}\nSTDERR:\n{img_proc.stderr}"
         )
-        image_built = True
 
         run_cmd = [
             "docker",
             "run",
             "--rm",
+            "--name",
+            container_name,
+            "-e",
+            f"HOST_HOME={Path.home()}",
             "-v",
             f"{wheel_dir}:/mnt/wheel:ro",
             "-v",
@@ -328,7 +354,17 @@ def test_docker_cleanroom_wheel_install_and_lifecycle(tmp_path: Path) -> None:
         assert json_lines, f"Empty stdout from container:\nSTDERR:\n{run_proc.stderr}"
         summary = json.loads(json_lines[-1])
     finally:
-        if image_built:
+        # Always force-remove container first (handles timeout leaks) before removing images.
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            subprocess.run(
+                ["docker", "rm", "-f", container_name],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
             subprocess.run(
                 ["docker", "rmi", "-f", image_tag],
                 stdin=subprocess.DEVNULL,
@@ -337,6 +373,16 @@ def test_docker_cleanroom_wheel_install_and_lifecycle(tmp_path: Path) -> None:
                 timeout=30,
                 check=False,
             )
+        if not base_image_existed:
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
+                subprocess.run(
+                    ["docker", "rmi", "-f", base_image],
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                    check=False,
+                )
 
     # Assert non-root execution inside clean-room container
     assert summary["uid"] > 0

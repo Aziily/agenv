@@ -10,6 +10,7 @@ Arm B (`agenv` main-conversation multi-subagent dispatch) side by side.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import shutil
@@ -162,49 +163,54 @@ def test_rba_ab_arm_a_direct(
     assert m_a.returncode == 0, m_a.stdout + m_a.stderr
     run_id_a = json.loads(m_a.stdout)["run_id"]
     ws_a = Path(json.loads(m_a.stdout)["workspace_dir"])
-    freeze_rba_phase1(run_id_a, agenv_home=agenv_home)
 
-    prompt_a = (
-        f"Run ID: {run_id_a}\nIsolated workspace: {ws_a}\n"
-        "Local CPU PyTorch workspace (follow ONLY workspace GOAL.md and task/baseline.md; "
-        "do NOT write scratch scripts or run redundant checks).\n"
-        f"Run all commands via `agenv exec {run_id_a} --role optimizer -- <cmd>`.\n"
-        "Complete ONE optimization round and stop immediately once Round 1 passes:\n"
-        "1. Profile `python bench/bench.py profile --tree candidate --out runs/r1/profile` "
-        "and inspect `candidate/model.py`.\n"
-        "2. Vectorize the slow Python loops in `candidate/model.py` behind an off-by-default "
-        'env switch and write `switch.json` as `{"environment": {"<VAR>": "1"}}`.\n'
-        "3. Verify with `python bench/bench.py time --tree candidate --config switch.json "
-        "--out runs/r1/time` and `python bench/bench.py check --tree candidate --config "
-        "switch.json --out runs/r1/check`.\n"
-        "4. Update `WORK_LOG.md` (`## Round 1: ...`) and `FINAL.json`, then stop immediately.\n"
-    )
-    proc_a = subprocess.run(
-        [
-            str(CLAUDE_LOCAL_BIN),
-            "-p",
-            prompt_a,
-            "--agent",
-            "agenv-researchboost-optimizer",
-            "--dangerously-skip-permissions",
-            "--max-turns",
-            "22",
-            "--output-format",
-            "json",
-        ],
-        cwd=repo_a,
-        env=env_a,
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=300,
-        check=False,
-    )
-    assert proc_a.returncode == 0, proc_a.stdout[:1500] + proc_a.stderr[:1000]
-    doc_a = _parse_claude_json(proc_a.stdout)
-    verdict_a = verify_rba_accept_gate(run_id_a, agenv_home=agenv_home, min_speedup=1.2)
-    wall_a_s = round(time.monotonic() - t0_a, 2)
-    _run_agenv(["finish", run_id_a, "--cleanup", "--json"], env=env_a)
+    try:
+        freeze_rba_phase1(run_id_a, agenv_home=agenv_home)
+
+        prompt_a = (
+            f"Run ID: {run_id_a}\nIsolated workspace: {ws_a}\n"
+            "Local CPU PyTorch workspace (follow ONLY workspace GOAL.md and task/baseline.md; "
+            "do NOT write scratch scripts or run redundant checks).\n"
+            f"Run all commands via `agenv exec {run_id_a} --role optimizer -- <cmd>`.\n"
+            "Complete ONE optimization round and stop immediately once Round 1 passes:\n"
+            "1. Profile `python bench/bench.py profile --tree candidate --out runs/r1/profile` "
+            "and inspect `candidate/model.py`.\n"
+            "2. Vectorize the slow Python loops in `candidate/model.py` behind an off-by-default "
+            'env switch and write `switch.json` as `{"environment": {"<VAR>": "1"}}`.\n'
+            "3. Verify with `python bench/bench.py time --tree candidate --config switch.json "
+            "--out runs/r1/time` and `python bench/bench.py check --tree candidate --config "
+            "switch.json --out runs/r1/check`.\n"
+            "4. Update `WORK_LOG.md` (`## Round 1: ...`) and `FINAL.json`, then stop immediately.\n"
+        )
+        proc_a = subprocess.run(
+            [
+                str(CLAUDE_LOCAL_BIN),
+                "-p",
+                prompt_a,
+                "--agent",
+                "agenv-researchboost-optimizer",
+                "--dangerously-skip-permissions",
+                "--max-turns",
+                "22",
+                "--output-format",
+                "json",
+            ],
+            cwd=repo_a,
+            env=env_a,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=450,
+            check=False,
+        )
+        assert proc_a.returncode == 0, proc_a.stdout[:1500] + proc_a.stderr[:1000]
+        doc_a = _parse_claude_json(proc_a.stdout)
+        verdict_a = verify_rba_accept_gate(run_id_a, agenv_home=agenv_home, min_speedup=1.2)
+        wall_a_s = round(time.monotonic() - t0_a, 2)
+    finally:
+        with contextlib.suppress(Exception):
+            _run_agenv(["finish", run_id_a, "--cleanup", "--json"], env=env_a)
+
     assert verdict_a["ok"] is True, f"Arm A verify failed: {verdict_a}"
     _assert_zero_host_pollution()
 
@@ -307,80 +313,90 @@ def test_rba_ab_arm_b_main_conversation_2subagent_loop(
         "9. Reply with a compact JSON summary containing `run_id`, `verify_status`, and `speedup`."
     )
 
-    t0_b = time.monotonic()
-    proc_b = subprocess.run(
-        [
-            str(CLAUDE_LOCAL_BIN),
-            "-p",
-            main_prompt_b,
-            "--dangerously-skip-permissions",
-            "--max-turns",
-            "24",
-            "--output-format",
-            "json",
-        ],
-        cwd=repo_b,
-        env=env_b,
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=300,
-        check=False,
-    )
-    wall_b_s = round(time.monotonic() - t0_b, 2)
-    assert proc_b.returncode == 0, proc_b.stdout[:2000] + proc_b.stderr[:1500]
-    doc_b = _parse_claude_json(proc_b.stdout)
-    assert doc_b.get("is_error") is False, f"Arm B main conversation errored: {doc_b}"
+    try:
+        t0_b = time.monotonic()
+        proc_b = subprocess.run(
+            [
+                str(CLAUDE_LOCAL_BIN),
+                "-p",
+                main_prompt_b,
+                "--dangerously-skip-permissions",
+                "--max-turns",
+                "24",
+                "--output-format",
+                "json",
+            ],
+            cwd=repo_b,
+            env=env_b,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=450,
+            check=False,
+        )
+        wall_b_s = round(time.monotonic() - t0_b, 2)
+        assert proc_b.returncode == 0, proc_b.stdout[:2000] + proc_b.stderr[:1500]
+        doc_b = _parse_claude_json(proc_b.stdout)
+        assert doc_b.get("is_error") is False, f"Arm B main conversation errored: {doc_b}"
 
-    # Host-reported proof that main conversation genuinely spawned agenv-runner-ro + agenv-runner!
-    stats_b = doc_b.get("subagent_stats") or {}
-    assert stats_b.get("spawned", 0) >= 2, f"Expected >=2 spawned subagents: {stats_b}"
-    assert stats_b.get("completed", 0) >= 2, f"Expected >=2 completed subagents: {stats_b}"
-    by_type_b = stats_b.get("by_type") or {}
-    assert by_type_b.get("agenv-runner-ro", 0) >= 1, (
-        f"Expected >=1 agenv-runner-ro subagent: {stats_b}"
-    )
-    assert by_type_b.get("agenv-runner", 0) >= 1, (
-        f"Expected >=1 agenv-runner subagent: {stats_b}"
-    )
+        # Host-reported proof main conversation spawned agenv-runner-ro + agenv-runner!
+        stats_b = doc_b.get("subagent_stats") or {}
+        assert stats_b.get("spawned", 0) >= 2, f"Expected >=2 spawned subagents: {stats_b}"
+        assert stats_b.get("completed", 0) >= 2, f"Expected >=2 completed subagents: {stats_b}"
+        by_type_b = stats_b.get("by_type") or {}
+        assert by_type_b.get("agenv-runner-ro", 0) >= 1, (
+            f"Expected >=1 agenv-runner-ro subagent: {stats_b}"
+        )
+        assert by_type_b.get("agenv-runner", 0) >= 1, (
+            f"Expected >=1 agenv-runner subagent: {stats_b}"
+        )
 
-    new_run_dirs = [
-        d
-        for d in (agenv_home / "runs").iterdir()
-        if d.is_dir() and d.name not in existing_runs and d.name.startswith("researchboost-")
-    ]
-    assert len(new_run_dirs) == 1, f"Expected 1 new Arm B run dir, found: {new_run_dirs}"
-    run_dir_b = new_run_dirs[0]
-    run_id_b = run_dir_b.name
+        new_run_dirs = [
+            d
+            for d in (agenv_home / "runs").iterdir()
+            if d.is_dir() and d.name not in existing_runs and d.name.startswith("researchboost-")
+        ]
+        assert len(new_run_dirs) == 1, f"Expected 1 new Arm B run dir, found: {new_run_dirs}"
+        run_dir_b = new_run_dirs[0]
+        run_id_b = run_dir_b.name
 
-    assert (run_dir_b / "BOOT-formulator.md").is_file()
-    assert (run_dir_b / "BOOT-optimizer.md").is_file()
-    assert (run_dir_b / "judge.sha256").is_file()
-    mat_skills = list((run_dir_b / "skills" / "optimizer").glob("*/SKILL.md"))
-    assert len(mat_skills) == 6, f"Expected 6 materialized skill cards, got {len(mat_skills)}"
+        assert (run_dir_b / "BOOT-formulator.md").is_file()
+        assert (run_dir_b / "BOOT-optimizer.md").is_file()
+        assert (run_dir_b / "judge.sha256").is_file()
+        mat_skills = list((run_dir_b / "skills" / "optimizer").glob("*/SKILL.md"))
+        assert len(mat_skills) == 6, f"Expected 6 materialized skill cards, got {len(mat_skills)}"
 
-    report_b = json.loads((run_dir_b / "report.json").read_text(encoding="utf-8"))
-    assert report_b["ok"] is True, f"Arm B verify report failed: {report_b}"
-    assert report_b["status"] == "PASS"
-    assert report_b["check"]["final"] is True
-    assert report_b["tampered_files"] == []
-    speedup_b = float(report_b["check"]["performance"]["speedup"])
-    assert speedup_b >= 1.5
+        report_b = json.loads((run_dir_b / "report.json").read_text(encoding="utf-8"))
+        assert report_b["ok"] is True, f"Arm B verify report failed: {report_b}"
+        assert report_b["status"] == "PASS"
+        assert report_b["check"]["final"] is True
+        assert report_b["tampered_files"] == []
+        speedup_b = float(report_b["check"]["performance"]["speedup"])
+        assert speedup_b >= 1.5
 
-    audit_events = [
-        json.loads(line)
-        for line in (run_dir_b / "audit.jsonl").read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
-    roles_executed = {ev.get("role_id") for ev in audit_events if ev.get("event") == "exec"}
-    assert "formulator" in roles_executed
-    assert "optimizer" in roles_executed
-    assert all(ev.get("sandbox") == "bwrap" for ev in audit_events if ev.get("event") == "exec")
-    state_b = load_run_state(run_id_b, agenv_home=agenv_home)
-    assert state_b.status.value == "CLEANED"
+        audit_events = [
+            json.loads(line)
+            for line in (run_dir_b / "audit.jsonl").read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        roles_executed = {ev.get("role_id") for ev in audit_events if ev.get("event") == "exec"}
+        assert "formulator" in roles_executed
+        assert "optimizer" in roles_executed
+        assert all(ev.get("sandbox") == "bwrap" for ev in audit_events if ev.get("event") == "exec")
+        state_b = load_run_state(run_id_b, agenv_home=agenv_home)
+        assert state_b.status.value == "CLEANED"
 
-    _assert_zero_secret_leaks(agenv_home, api_key)
-    _assert_zero_host_pollution()
+        _assert_zero_secret_leaks(agenv_home, api_key)
+        _assert_zero_host_pollution()
+    finally:
+        runs_root = agenv_home / "runs"
+        if runs_root.is_dir():
+            for run_dir in runs_root.iterdir():
+                if run_dir.is_dir() and run_dir.name not in existing_runs:
+                    with contextlib.suppress(Exception):
+                        st = load_run_state(run_dir.name, agenv_home=agenv_home)
+                        if st.status.value != "CLEANED":
+                            _run_agenv(["finish", run_dir.name, "--cleanup", "--json"], env=env_b)
 
     arm_b_data = {
         "run_id": run_id_b,
@@ -455,102 +471,67 @@ def test_main_conversation_nanolize_upstream_example_and_ab(tmp_path: Path) -> N
     nano_env_a["XDG_CACHE_HOME"] = prov_a["xdg_cache_home"]
     nano_env_a["CODEX_HOME"] = prov_a["codex_home"]
 
-    ib_a = subprocess.run(
-        [nano_bin, "input-branch", str(repo_a), "--state-root", prov_a["state_root"], "--json"],
-        cwd=repo_a,
-        env=nano_env_a,
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=True,
-    )
-    wt_a = Path(json.loads(ib_a.stdout)["path"])
-    manifest_a = json.loads((wt_a / "capabilities.json").read_text(encoding="utf-8"))
-    for chk in manifest_a["checks"]:
-        if chk["argv"] and chk["argv"][0] == "python":
-            chk["argv"][0] = prov_a["test_python"]
-    manifest_a_path = Path(prov_a["notes_dir"]) / "manifest.json"
-    manifest_a_path.write_text(json.dumps(manifest_a, indent=2) + "\n", encoding="utf-8")
-
-    rev_a = subprocess.run(
-        [
-            nano_bin,
-            "review",
-            str(wt_a),
-            "--capabilities",
-            str(manifest_a_path),
-            "--state-root",
-            prov_a["state_root"],
-            "--scope",
-            "all",
-            "--unattended",
-            "--local-only",
-            "--allow-execution",
-            "--strategy",
-            "controller",
-            "--runner",
-            prov_a["runner_json"],
-            "--controller-policy",
-            prov_a["controller_policy_json"],
-            "--check-validation",
-            prov_a["check_validation_json"],
-            "--job-timeout",
-            "300",
-            "--runner-timeout",
-            "150",
-            "--max-behavior-repairs",
-            "2",
-            "--max-optimization-attempts",
-            "0",
-            "--no-runner-trial",
-            "--json",
-        ],
-        cwd=wt_a,
-        env=nano_env_a,
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=90,
-        check=True,
-    )
-    rev_a_data = json.loads(rev_a.stdout)
-    sub_a = subprocess.run(
-        [
-            nano_bin,
-            "review-submit",
-            rev_a_data["review_id"],
-            "--state-root",
-            prov_a["state_root"],
-            "--scope",
-            "all",
-            "--submit-code",
-            rev_a_data["submit_code"],
-            "--allow-execution",
-            "--json",
-        ],
-        cwd=wt_a,
-        env=nano_env_a,
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=True,
-    )
-    job_id_a = json.loads(sub_a.stdout)["job_id"]
-    deadline_a = time.monotonic() + 300.0
-    status_a: dict[str, Any] = {}
-    while status_a.get("status") not in TERMINAL_JOB_STATUSES:
-        assert time.monotonic() < deadline_a, f"Arm A nanolize timed out: {status_a}"
-        time.sleep(2.5)
-        st_proc = subprocess.run(
+    wt_a: Path | None = None
+    review_id_a: str | None = None
+    stopped_a = False
+    closed_wt_a = False
+    try:
+        ib_a = subprocess.run(
             [
                 nano_bin,
-                "job-status",
-                rev_a_data["review_id"],
-                job_id_a,
+                "input-branch",
+                str(repo_a),
                 "--state-root",
                 prov_a["state_root"],
+                "--json",
+            ],
+            cwd=repo_a,
+            env=nano_env_a,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=True,
+        )
+        wt_a = Path(json.loads(ib_a.stdout)["path"])
+        manifest_a = json.loads((wt_a / "capabilities.json").read_text(encoding="utf-8"))
+        for chk in manifest_a["checks"]:
+            if chk["argv"] and chk["argv"][0] == "python":
+                chk["argv"][0] = prov_a["test_python"]
+        manifest_a_path = Path(prov_a["notes_dir"]) / "manifest.json"
+        manifest_a_path.write_text(json.dumps(manifest_a, indent=2) + "\n", encoding="utf-8")
+
+        rev_a = subprocess.run(
+            [
+                nano_bin,
+                "review",
+                str(wt_a),
+                "--capabilities",
+                str(manifest_a_path),
+                "--state-root",
+                prov_a["state_root"],
+                "--scope",
+                "all",
+                "--unattended",
+                "--local-only",
+                "--allow-execution",
+                "--strategy",
+                "controller",
+                "--runner",
+                prov_a["runner_json"],
+                "--controller-policy",
+                prov_a["controller_policy_json"],
+                "--check-validation",
+                prov_a["check_validation_json"],
+                "--job-timeout",
+                "300",
+                "--runner-timeout",
+                "150",
+                "--max-behavior-repairs",
+                "2",
+                "--max-optimization-attempts",
+                "0",
+                "--no-runner-trial",
                 "--json",
             ],
             cwd=wt_a,
@@ -558,42 +539,143 @@ def test_main_conversation_nanolize_upstream_example_and_ab(tmp_path: Path) -> N
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
-            timeout=30,
+            timeout=90,
             check=True,
         )
-        status_a = json.loads(st_proc.stdout)
+        rev_a_data = json.loads(rev_a.stdout)
+        review_id_a = rev_a_data["review_id"]
+        sub_a = subprocess.run(
+            [
+                nano_bin,
+                "review-submit",
+                review_id_a,
+                "--state-root",
+                prov_a["state_root"],
+                "--scope",
+                "all",
+                "--submit-code",
+                rev_a_data["submit_code"],
+                "--allow-execution",
+                "--json",
+            ],
+            cwd=wt_a,
+            env=nano_env_a,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=True,
+        )
+        job_id_a = json.loads(sub_a.stdout)["job_id"]
+        deadline_a = time.monotonic() + 300.0
+        status_a: dict[str, Any] = {}
+        while status_a.get("status") not in TERMINAL_JOB_STATUSES:
+            assert time.monotonic() < deadline_a, f"Arm A nanolize timed out: {status_a}"
+            time.sleep(2.5)
+            st_proc = subprocess.run(
+                [
+                    nano_bin,
+                    "job-status",
+                    review_id_a,
+                    job_id_a,
+                    "--state-root",
+                    prov_a["state_root"],
+                    "--json",
+                ],
+                cwd=wt_a,
+                env=nano_env_a,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=True,
+            )
+            status_a = json.loads(st_proc.stdout)
 
-    subprocess.run(
-        [
-            nano_bin,
-            "review-stop",
-            rev_a_data["review_id"],
-            "--state-root",
-            prov_a["state_root"],
-            "--json",
-        ],
-        cwd=repo_a,
-        env=nano_env_a,
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
-    )
-    subprocess.run(
-        [nano_bin, "input-branch", str(wt_a), "--close", "--delete-branch", "--give-up", "--json"],
-        cwd=repo_a,
-        env=nano_env_a,
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
-    )
-    wall_a_s = round(time.monotonic() - t0_a, 2)
-    ver_a = verify_nanolize_job(Path(prov_a["state_root"]), job_id_a, original_repo=repo_a)
-    cleanup_nanolize_run(env_meta, run_state_a)
-    _run_agenv(["finish", run_id_a, "--cleanup", "--json"], env=env_a)
+        subprocess.run(
+            [
+                nano_bin,
+                "review-stop",
+                review_id_a,
+                "--state-root",
+                prov_a["state_root"],
+                "--json",
+            ],
+            cwd=repo_a,
+            env=nano_env_a,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        stopped_a = True
+        subprocess.run(
+            [
+                nano_bin,
+                "input-branch",
+                str(wt_a),
+                "--close",
+                "--delete-branch",
+                "--give-up",
+                "--json",
+            ],
+            cwd=repo_a,
+            env=nano_env_a,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        closed_wt_a = True
+        wall_a_s = round(time.monotonic() - t0_a, 2)
+        ver_a = verify_nanolize_job(Path(prov_a["state_root"]), job_id_a, original_repo=repo_a)
+    finally:
+        if review_id_a is not None and not stopped_a:
+            with contextlib.suppress(Exception):
+                subprocess.run(
+                    [
+                        nano_bin,
+                        "review-stop",
+                        review_id_a,
+                        "--state-root",
+                        prov_a["state_root"],
+                        "--json",
+                    ],
+                    cwd=repo_a,
+                    env=nano_env_a,
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                    check=False,
+                )
+        if wt_a is not None and not closed_wt_a:
+            with contextlib.suppress(Exception):
+                subprocess.run(
+                    [
+                        nano_bin,
+                        "input-branch",
+                        str(wt_a),
+                        "--close",
+                        "--delete-branch",
+                        "--give-up",
+                        "--json",
+                    ],
+                    cwd=repo_a,
+                    env=nano_env_a,
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                    check=False,
+                )
+        with contextlib.suppress(Exception):
+            cleanup_nanolize_run(env_meta, run_state_a)
+        with contextlib.suppress(Exception):
+            _run_agenv(["finish", run_id_a, "--cleanup", "--json"], env=env_a)
+
     assert ver_a["ok"] is True, f"Arm A nanolize verification failed: {ver_a}"
 
     # ---------------- ARM B: Main Conversation Multi-Subagent Loop ----------------
@@ -649,70 +731,111 @@ def test_main_conversation_nanolize_upstream_example_and_ab(tmp_path: Path) -> N
         "`original_tokens`, `delivered_tokens`, and `reduction_pct`."
     )
 
-    t0_b = time.monotonic()
-    proc_b = subprocess.run(
-        [
-            str(CLAUDE_LOCAL_BIN),
-            "-p",
-            main_prompt_b,
-            "--dangerously-skip-permissions",
-            "--max-turns",
-            "22",
-            "--output-format",
-            "json",
-        ],
-        cwd=repo_b,
-        env=env_b,
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=300,
-        check=False,
-    )
-    wall_b_s = round(time.monotonic() - t0_b, 2)
-    assert proc_b.returncode == 0, proc_b.stdout[:2000] + proc_b.stderr[:1500]
-    doc_b = _parse_claude_json(proc_b.stdout)
-    assert doc_b.get("is_error") is False, f"Arm B main conversation errored: {doc_b}"
+    try:
+        t0_b = time.monotonic()
+        proc_b = subprocess.run(
+            [
+                str(CLAUDE_LOCAL_BIN),
+                "-p",
+                main_prompt_b,
+                "--dangerously-skip-permissions",
+                "--max-turns",
+                "22",
+                "--output-format",
+                "json",
+            ],
+            cwd=repo_b,
+            env=env_b,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=300,
+            check=False,
+        )
+        wall_b_s = round(time.monotonic() - t0_b, 2)
+        assert proc_b.returncode == 0, proc_b.stdout[:2000] + proc_b.stderr[:1500]
+        doc_b = _parse_claude_json(proc_b.stdout)
+        assert doc_b.get("is_error") is False, f"Arm B main conversation errored: {doc_b}"
 
-    # Host-reported proof that main conversation spawned >=2 agenv-runner subagents!
-    stats_b = doc_b.get("subagent_stats") or {}
-    assert stats_b.get("spawned", 0) >= 2, f"Expected >=2 spawned subagents: {stats_b}"
-    assert stats_b.get("completed", 0) >= 2, f"Expected >=2 completed subagents: {stats_b}"
-    assert stats_b.get("by_type", {}).get("agenv-runner", 0) >= 2, (
-        f"Expected >=2 agenv-runner subagents: {stats_b}"
-    )
+        # Host-reported proof that main conversation spawned >=2 agenv-runner subagents!
+        stats_b = doc_b.get("subagent_stats") or {}
+        assert stats_b.get("spawned", 0) >= 2, f"Expected >=2 spawned subagents: {stats_b}"
+        assert stats_b.get("completed", 0) >= 2, f"Expected >=2 completed subagents: {stats_b}"
+        assert stats_b.get("by_type", {}).get("agenv-runner", 0) >= 2, (
+            f"Expected >=2 agenv-runner subagents: {stats_b}"
+        )
 
-    run_dirs_b = [
-        d
-        for d in (agenv_home / "runs").iterdir()
-        if d.is_dir() and d.name != run_id_a and d.name.startswith("nanolize-")
-    ]
-    assert len(run_dirs_b) == 1, f"Expected 1 Arm B nanolize run dir, found: {run_dirs_b}"
-    run_dir_b = run_dirs_b[0]
-    run_id_b = run_dir_b.name
-    assert (run_dir_b / "BOOT-discover.md").is_file()
-    assert (run_dir_b / "BOOT-run.md").is_file()
+        run_dirs_b = [
+            d
+            for d in (agenv_home / "runs").iterdir()
+            if d.is_dir() and d.name != run_id_a and d.name.startswith("nanolize-")
+        ]
+        assert len(run_dirs_b) == 1, f"Expected 1 Arm B nanolize run dir, found: {run_dirs_b}"
+        run_dir_b = run_dirs_b[0]
+        run_id_b = run_dir_b.name
+        assert (run_dir_b / "BOOT-discover.md").is_file()
+        assert (run_dir_b / "BOOT-run.md").is_file()
 
-    job_receipt_b = json.loads((run_dir_b / "nanolize_job.json").read_text(encoding="utf-8"))
-    ver_b = verify_nanolize_job(
-        Path(job_receipt_b["state_root"]),
-        job_receipt_b["job_id"],
-        original_repo=None,  # repo_b has untracked .claude/ from agenv init
-    )
-    assert ver_b["ok"] is True, f"Arm B nanolize verification failed: {ver_b}"
-    assert ver_b["retained_check_count"] == 3
-    assert ver_b["firewall_verified"] is True
-    assert ver_b["sandbox"] == "bwrap"
+        job_receipt_b = json.loads((run_dir_b / "nanolize_job.json").read_text(encoding="utf-8"))
+        ver_b = verify_nanolize_job(
+            Path(job_receipt_b["state_root"]),
+            job_receipt_b["job_id"],
+            original_repo=None,  # repo_b has untracked .claude/ from agenv init
+        )
+        assert ver_b["ok"] is True, f"Arm B nanolize verification failed: {ver_b}"
+        assert ver_b["retained_check_count"] == 3
+        assert ver_b["firewall_verified"] is True
+        assert ver_b["sandbox"] == "bwrap"
 
-    # Verify target repo tracked files are 100% clean (only untracked .claude/ from agenv init)
-    diff_b = _git(repo_b, "diff", "--stat").stdout.strip()
-    assert diff_b == "", f"repo_b tracked files modified: {diff_b}"
+        # Verify target repo tracked files are 100% clean (only untracked .claude/ from agenv init)
+        diff_b = _git(repo_b, "diff", "--stat").stdout.strip()
+        assert diff_b == "", f"repo_b tracked files modified: {diff_b}"
 
-    state_b = load_run_state(run_id_b, agenv_home=agenv_home)
-    assert state_b.status.value == "CLEANED"
+        state_b = load_run_state(run_id_b, agenv_home=agenv_home)
+        assert state_b.status.value == "CLEANED"
 
-    _assert_zero_secret_leaks(agenv_home, api_key)
-    _assert_zero_host_pollution()
+        _assert_zero_secret_leaks(agenv_home, api_key)
+        _assert_zero_host_pollution()
+    finally:
+        runs_root = agenv_home / "runs"
+        if runs_root.is_dir():
+            for run_dir in runs_root.iterdir():
+                if (
+                    not run_dir.is_dir()
+                    or run_dir.name == run_id_a
+                    or not run_dir.name.startswith("nanolize-")
+                ):
+                    continue
+                with contextlib.suppress(Exception):
+                    state_root_b = run_dir / "nanolize-state"
+                    reviews_dir = state_root_b / "reviews"
+                    if reviews_dir.is_dir():
+                        nano_env_b = env_b.copy()
+                        nano_env_b["XDG_CACHE_HOME"] = str((agenv_home / "cache").resolve())
+                        nano_env_b["CODEX_HOME"] = str((run_dir / "codex-home").resolve())
+                        for rev_dir in reviews_dir.iterdir():
+                            if rev_dir.is_dir():
+                                subprocess.run(
+                                    [
+                                        nano_bin,
+                                        "review-stop",
+                                        rev_dir.name,
+                                        "--state-root",
+                                        str(state_root_b),
+                                        "--json",
+                                    ],
+                                    cwd=repo_b,
+                                    env=nano_env_b,
+                                    stdin=subprocess.DEVNULL,
+                                    capture_output=True,
+                                    text=True,
+                                    timeout=30,
+                                    check=False,
+                                )
+                    st_b = load_run_state(run_dir.name, agenv_home=agenv_home)
+                    cleanup_nanolize_run(env_meta, st_b)
+                    if st_b.status.value != "CLEANED":
+                        _run_agenv(["finish", run_dir.name, "--cleanup", "--json"], env=env_b)
 
     AB_RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     ab_summary = {

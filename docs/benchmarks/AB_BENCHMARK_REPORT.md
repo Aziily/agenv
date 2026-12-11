@@ -2,7 +2,7 @@
 
 > 审计基准提交：`HEAD` `c3c955c`（测试日期：2026-12-11；历史长跑基准见注明）  
 > 测试模型：DeepSeek 官方 Anthropic 兼容端点（`deepseek-flash` / `deepseek-flash[1m]`）  
-> 主测试 Harness：独立隔离的 `Claude Code 2.1.337`（`/home/antigravity/bin/claude-local`，独立 `CLAUDE_CONFIG_DIR`）  
+> 主测试 Harness：独立隔离的 `Claude Code 2.1.337`（`~/bin/claude-local`，独立 `CLAUDE_CONFIG_DIR`）  
 > 测试代码：[tests/e2e/benchmarks/test_ab_dispatch.py](../../tests/e2e/benchmarks/test_ab_dispatch.py)  
 > 宿主机零污染核查：`~/.claude`、`~/.gemini/config`、`~/.gemini/antigravity-cli`、`~/.codex`、`~/.dsh`、`~/.cache/nanolize`、`~/.agenv` 全部为 `False`，0 密钥泄露，0 残留进程。
 

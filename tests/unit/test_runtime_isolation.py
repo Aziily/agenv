@@ -566,12 +566,20 @@ def test_bwrap_fail_closed_and_gpu_flags(tmp_path: Path, monkeypatch: pytest.Mon
             extra_expose_paths=[str(ws)],
         )
 
-    # Unsupported docker mode fails closed.
+    # Docker sandbox mode fails closed when the target image is unavailable locally
+    # (or when the Docker daemon/binary is missing) and NEVER degrades to sandbox="none".
+    with pytest.raises(SandboxError, match="Docker"):
+        run_in_sandbox(
+            ["true"],
+            workspace_dir=ws,
+            sandbox="docker",
+            docker_image="agenv-nonexistent-image:0.0.0",
+        )
+
+    # Missing docker/bwrap binaries raise SandboxError and NEVER degrade to sandbox="none".
+    monkeypatch.setattr("agenv.sandbox.shutil.which", lambda _name: None)
     with pytest.raises(SandboxError, match="Docker"):
         run_in_sandbox(["true"], workspace_dir=ws, sandbox="docker")
-
-    # Missing bwrap binary raises SandboxError and NEVER degrades to sandbox="none".
-    monkeypatch.setattr("agenv.sandbox.shutil.which", lambda _name: None)
     with pytest.raises(SandboxError, match="bwrap"):
         run_in_sandbox(["true"], workspace_dir=ws, sandbox="bwrap")
 

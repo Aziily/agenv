@@ -64,6 +64,7 @@ testpaths = ["tests"]
 addopts = ["--import-mode=importlib"]
 markers = [
     "live_llm: marks tests that call live DeepSeek/LLM APIs (deselect with '-m \"not live_llm\"')",
+    "docker_cleanroom: marks network-dependent Docker clean-room container tests (deselect with '-m \"not docker_cleanroom\"')",
 ]
 
 [tool.ruff]

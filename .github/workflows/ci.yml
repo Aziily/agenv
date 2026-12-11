@@ -41,7 +41,7 @@ jobs:
         run: uv run ruff check .
 
       - name: Run offline pytest suite
-        run: uv run pytest -m "not live_llm" -q
+        run: uv run pytest -m "not live_llm and not docker_cleanroom" -q
 
       - name: Build sdist and wheel
         run: uv build
