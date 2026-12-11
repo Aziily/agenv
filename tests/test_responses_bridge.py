@@ -706,3 +706,166 @@ def test_codex_local_offline_roundtrip_via_bridge(tmp_path: Path) -> None:
         ]
         assert any("bridge_ok" in msg for msg in agent_msgs), f"Unexpected events: {events}"
         assert len(upstream.requests) == 2
+
+
+def test_bridge_preserves_namespace_on_function_calls_streaming_and_non_streaming() -> None:
+    """Namespace tools (e.g. Codex multi_agent_v1) must echo `namespace` on function_call items."""
+    from agenv.bridges.responses_proxy import extract_tool_namespaces
+
+    raw_tools = [
+        {
+            "type": "function",
+            "name": "exec_command",
+            "parameters": {"type": "object", "properties": {}},
+        },
+        {
+            "type": "namespace",
+            "name": "multi_agent_v1",
+            "tools": [
+                {
+                    "type": "function",
+                    "name": "spawn_agent",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "agent_type": {"type": "string"},
+                            "message": {"type": "string"},
+                        },
+                    },
+                },
+                {
+                    "type": "function",
+                    "name": "wait_agent",
+                    "parameters": {"type": "object", "properties": {}},
+                },
+            ],
+        },
+    ]
+    ns_map = extract_tool_namespaces(raw_tools)
+    assert ns_map == {"spawn_agent": "multi_agent_v1", "wait_agent": "multi_agent_v1"}
+    assert "exec_command" not in ns_map
+
+    def upstream_fn(handler: BaseHTTPRequestHandler, rec: dict[str, Any], _idx: int) -> None:
+        if rec["body"].get("stream"):
+            _send_sse_chunks(
+                handler,
+                [
+                    {
+                        "id": "cmpl-ns-s",
+                        "model": "deepseek-flash",
+                        "choices": [
+                            {
+                                "index": 0,
+                                "delta": {
+                                    "role": "assistant",
+                                    "tool_calls": [
+                                        {
+                                            "index": 0,
+                                            "id": "call_ns_stream",
+                                            "type": "function",
+                                            "function": {
+                                                "name": "spawn_agent",
+                                                "arguments": (
+                                                    '{"agent_type":"reviewer","message":"hi"}'
+                                                ),
+                                            },
+                                        }
+                                    ],
+                                },
+                                "finish_reason": None,
+                            }
+                        ],
+                    },
+                    {
+                        "id": "cmpl-ns-s",
+                        "model": "deepseek-flash",
+                        "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}],
+                    },
+                    "[DONE]",
+                ],
+            )
+        else:
+            _send_json_response(
+                handler,
+                200,
+                {
+                    "id": "cmpl-ns-1",
+                    "created": 1700000000,
+                    "model": "deepseek-flash",
+                    "choices": [
+                        {
+                            "index": 0,
+                            "finish_reason": "tool_calls",
+                            "message": {
+                                "role": "assistant",
+                                "content": None,
+                                "tool_calls": [
+                                    {
+                                        "id": "call_ns_1",
+                                        "type": "function",
+                                        "function": {
+                                            "name": "spawn_agent",
+                                            "arguments": '{"agent_type":"reviewer","message":"hi"}',
+                                        },
+                                    }
+                                ],
+                            },
+                        }
+                    ],
+                },
+            )
+
+    with (
+        _MockChatUpstream(upstream_fn) as upstream,
+        ResponsesToChatBridge(upstream.base_url, default_model="deepseek-flash") as bridge,
+    ):
+        # 1) Non-streaming check
+        status, _, raw = _post_responses(
+            bridge.base_url,
+            {
+                "model": "deepseek-flash",
+                "stream": False,
+                "tools": raw_tools,
+                "input": [{"role": "user", "content": "spawn reviewer"}],
+            },
+        )
+        assert status == 200
+        resp_obj = json.loads(raw.decode("utf-8"))
+        fc = resp_obj["output"][0]
+        assert fc["type"] == "function_call"
+        assert fc["name"] == "spawn_agent"
+        assert fc["namespace"] == "multi_agent_v1"
+
+        # 2) Streaming SSE check
+        status_s, _, raw_s = _post_responses(
+            bridge.base_url,
+            {
+                "model": "deepseek-flash",
+                "stream": True,
+                "tools": raw_tools,
+                "input": [{"role": "user", "content": "spawn reviewer"}],
+            },
+        )
+        assert status_s == 200
+        sse_events = [
+            json.loads(line[5:].strip())
+            for line in raw_s.decode("utf-8").splitlines()
+            if line.startswith("data:")
+        ]
+        done_items = [
+            ev["item"]
+            for ev in sse_events
+            if ev.get("type") == "response.output_item.done"
+            and ev.get("item", {}).get("type") == "function_call"
+        ]
+        assert len(done_items) == 1
+        assert done_items[0]["name"] == "spawn_agent"
+        assert done_items[0]["namespace"] == "multi_agent_v1"
+        added_items = [
+            ev["item"]
+            for ev in sse_events
+            if ev.get("type") == "response.output_item.added"
+            and ev.get("item", {}).get("type") == "function_call"
+        ]
+        assert added_items and added_items[0]["namespace"] == "multi_agent_v1"
+

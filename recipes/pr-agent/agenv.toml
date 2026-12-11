@@ -14,6 +14,11 @@ source = "codium-ai"
 branch = "main"
 tier = "experimental"
 
+[workflow]
+guide = "local://workflow.md"
+recommended_flow = ["reviewer", "improver", "verify"]
+notes = "Audit local or remote PR diffs read-only in Phase 1, apply only approved scoped improvements in Phase 2, and validate cleanliness via git diff --check."
+
 [runtime]
 python = ">=3.12"
 system_bins = ["git", "uv", "bwrap"]

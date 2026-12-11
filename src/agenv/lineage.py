@@ -11,8 +11,9 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from agenv.adapters.base import resolve_prompt_source
 from agenv.errors import RecipeValidationError
-from agenv.paths import atomic_write_text, get_agenv_home
+from agenv.paths import atomic_write_text, get_agenv_home, get_envs_dir
 from agenv.schema import (
     NAME_RE,
     AgentMeta,
@@ -203,6 +204,16 @@ def render_recipe_toml(recipe: Recipe) -> str:
                 ("parent", recipe.lineage.parent),
                 ("parent_upstream_ref", recipe.lineage.parent_upstream_ref),
                 ("overlay_notes", recipe.lineage.overlay_notes),
+            ],
+        )
+    if recipe.workflow.guide or recipe.workflow.recommended_flow or recipe.workflow.notes:
+        _emit_section(
+            lines,
+            "[workflow]",
+            [
+                ("guide", recipe.workflow.guide or None),
+                ("recommended_flow", recipe.workflow.recommended_flow or None),
+                ("notes", recipe.workflow.notes or None),
             ],
         )
     _emit_section(
@@ -597,6 +608,13 @@ def derive_recipe(
         if verify_command is not None:
             fidelity_copy.verify_command = verify_command
 
+        workflow_copy = base_recipe.workflow.model_copy(deep=True)
+        _copy_local_asset(
+            workflow_copy.guide,
+            base_recipe_dir=base_path.parent,
+            target_recipe_dir=target_dir,
+        )
+
         derivative_recipe = Recipe(
             schema_version="1.1",
             agent=AgentMeta(
@@ -616,6 +634,7 @@ def derive_recipe(
                 parent_upstream_ref=base_recipe.agent.upstream_ref,
                 overlay_notes=overlay_notes,
             ),
+            workflow=workflow_copy,
             runtime=base_recipe.runtime.model_copy(deep=True),
             isolation=base_recipe.isolation.model_copy(deep=True),
             fidelity=fidelity_copy,
@@ -977,3 +996,214 @@ def get_lineage_tree(
             n.coord for n in nodes_map.values() if n.drift_status == "orphaned"
         ),
     )
+
+
+def _resolve_installed_store_dir(
+    agent_name: str,
+    *,
+    agenv_home: Path | None = None,
+) -> Path | None:
+    """Return installed upstream store_dir for agent_name if env.json exists (read-only)."""
+    env_meta_file = get_envs_dir(agenv_home) / agent_name / "env.json"
+    if not env_meta_file.is_file():
+        return None
+    try:
+        raw = json.loads(env_meta_file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    store_raw = raw.get("store_dir") if isinstance(raw, dict) else None
+    if not isinstance(store_raw, str) or not store_raw.strip():
+        return None
+    store_path = Path(store_raw).expanduser().resolve()
+    return store_path if store_path.is_dir() else None
+
+
+def _resolve_workflow_guide(
+    guide_source: str,
+    *,
+    recipe: Recipe,
+    recipe_dir: Path,
+    store_dir: Path | None,
+) -> str:
+    """Resolve workflow.guide while gracefully handling uninstalled upstream:// stores."""
+    cleaned = guide_source.strip()
+    if not cleaned:
+        return ""
+    if cleaned.startswith("upstream://"):
+        rel = cleaned[len("upstream://") :].strip()
+        if not rel:
+            raise RecipeValidationError(f"Empty upstream guide path: {cleaned!r}")
+        if store_dir is None:
+            repo_hint = (
+                f" ({recipe.agent.upstream_repo})" if recipe.agent.upstream_repo else ""
+            )
+            return (
+                f"[Upstream guide `{cleaned}`{repo_hint} is not yet installed locally. "
+                f"Run `agenv env create {recipe.agent.name}` to fetch the pinned upstream store "
+                f"and read `{rel}`.]"
+            )
+        base = store_dir.resolve()
+        target = (base / rel).resolve()
+        if not target.is_relative_to(base):
+            raise RecipeValidationError(
+                f"Workflow guide path escapes store_dir: {cleaned!r} -> {target}"
+            )
+        if not target.is_file():
+            return (
+                f"[Upstream guide `{cleaned}` was not found in installed store "
+                f"`{base}` (expected `{rel}`).]"
+            )
+        return resolve_prompt_source(
+            cleaned,
+            recipe_dir=recipe_dir,
+            store_dir=base,
+        ).strip()
+    return resolve_prompt_source(
+        cleaned,
+        recipe_dir=recipe_dir,
+        store_dir=store_dir,
+    ).strip()
+
+
+def _format_playbook_markdown(playbook: dict[str, Any]) -> str:
+    """Format a structured workflow playbook into concise Markdown for any main agent."""
+    agent_name = playbook["agent_name"]
+    coord = playbook["coord"]
+    tier = playbook["tier"]
+    integration_mode = playbook["integration_mode"]
+    description = playbook["description"]
+    recommended_flow: list[str] = playbook["recommended_flow"]
+    notes: str = playbook["notes"]
+    guide_source: str = playbook["guide_source"]
+    guide_text: str = playbook["guide_text"]
+    roles: list[dict[str, Any]] = playbook["roles"]
+    verify_command: str = playbook["verify_command"]
+    hash_protected_globs: list[str] = playbook["hash_protected_globs"]
+
+    lines: list[str] = [
+        f"# Workflow Playbook: `{agent_name}` (`{coord}`)",
+        "",
+        f"- **Tier**: `{tier}` | **Integration Mode**: `{integration_mode}`",
+        f"- **Description**: {description}",
+    ]
+    if recommended_flow:
+        flow_fmt = " -> ".join(f"`{step}`" for step in recommended_flow)
+        lines.append(f"- **Recommended Flow (advisory — adapt flexibly)**: {flow_fmt}")
+    if notes:
+        lines.append(f"- **Orchestration Notes**: {notes}")
+
+    lines.extend(["", "## Roles & Topology", ""])
+    if roles:
+        for role in roles:
+            ro_label = "readonly" if role["readonly"] else "read-write"
+            desc = role["description"] or "(no description)"
+            lines.append(
+                f"- **`{agent_name}::{role['id']}`** (phase {role['phase']}, {ro_label}): {desc}"
+            )
+            extras: list[str] = []
+            if role["skill_sources"]:
+                skills_fmt = ", ".join(f"`{s}`" for s in role["skill_sources"])
+                extras.append(f"skills: {skills_fmt}")
+            if role["readonly_paths"]:
+                ro_fmt = ", ".join(f"`{p}`" for p in role["readonly_paths"])
+                extras.append(f"readonly_paths: {ro_fmt}")
+            if role["hidden_paths"]:
+                hid_fmt = ", ".join(f"`{p}`" for p in role["hidden_paths"])
+                extras.append(f"hidden_paths: {hid_fmt}")
+            if extras:
+                lines.append(f"  - {' | '.join(extras)}")
+    else:
+        lines.append("- `(no explicit roles declared — default worker role applies)`")
+
+    if guide_text:
+        guide_heading = (
+            f"## Original Workflow Guide (`{guide_source}`)"
+            if guide_source
+            else "## Original Workflow Guide"
+        )
+        lines.extend(["", guide_heading, "", guide_text])
+
+    first_role = roles[0]["id"] if roles else "worker"
+    globs_fmt = (
+        ", ".join(f"`{g}`" for g in hash_protected_globs) if hash_protected_globs else "none"
+    )
+    verify_fmt = (
+        f"`{verify_command}`"
+        if verify_command
+        else "(managed via `agenv verify <run_id> --json`)"
+    )
+    lines.extend(
+        [
+            "",
+            "## Checkpoints & Flexible Orchestration",
+            "",
+            f"- **Prepare role**: `agenv prepare {agent_name}::{first_role} --target . "
+            "[--run-id <run_id>] --json`",
+            "- **Dispatch subagent**: invoke native `agenv-runner` passing ONLY `boot_doc_path`.",
+            "- **Freeze checkpoint (multi-phase)**: `agenv freeze <run_id> --json`",
+            f"- **Hash-Protected Globs**: {globs_fmt}",
+            f"- **Verify Command**: {verify_fmt}",
+            "- **Verify & Cleanup**: `agenv verify <run_id> --json` -> "
+            "`agenv finish <run_id> --cleanup --json`",
+            "",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def load_workflow_playbook(
+    ref: str | Path,
+    *,
+    recipes_dir: Path | None = None,
+    agenv_home: Path | None = None,
+) -> dict[str, Any]:
+    """Load a recipe's workflow playbook, role topology, and orchestration checkpoints."""
+    pkg_ref, role_id, _ = parse_agent_coord(ref)
+    recipe, recipe_path = load_recipe(
+        pkg_ref,
+        recipes_dir=recipes_dir,
+        agenv_home=agenv_home,
+    )
+    if role_id is not None:
+        recipe.get_role(role_id)
+
+    store_dir = _resolve_installed_store_dir(recipe.agent.name, agenv_home=agenv_home)
+    guide_source = recipe.workflow.guide.strip()
+    guide_text = _resolve_workflow_guide(
+        guide_source,
+        recipe=recipe,
+        recipe_dir=recipe_path.parent,
+        store_dir=store_dir,
+    )
+
+    sorted_roles = sorted(recipe.roles, key=lambda r: (r.phase, r.id))
+    roles_data = [
+        {
+            "id": role.id,
+            "phase": role.phase,
+            "readonly": role.readonly,
+            "description": role.description,
+            "skill_sources": list(role.skill_sources),
+            "readonly_paths": list(role.readonly_paths),
+            "hidden_paths": list(role.hidden_paths),
+        }
+        for role in sorted_roles
+    ]
+
+    playbook: dict[str, Any] = {
+        "coord": recipe.canonical_coord(),
+        "agent_name": recipe.agent.name,
+        "tier": recipe.lineage.tier,
+        "integration_mode": recipe.agent.integration_mode,
+        "description": recipe.agent.description,
+        "recommended_flow": list(recipe.workflow.recommended_flow),
+        "notes": recipe.workflow.notes,
+        "guide_source": guide_source,
+        "guide_text": guide_text,
+        "roles": roles_data,
+        "verify_command": recipe.fidelity.verify_command,
+        "hash_protected_globs": list(recipe.fidelity.hash_protected_globs),
+    }
+    playbook["markdown"] = _format_playbook_markdown(playbook)
+    return playbook
+

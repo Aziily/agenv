@@ -34,6 +34,7 @@ from agenv.lineage import (
     derive_recipe,
     get_lineage_tree,
     list_registry,
+    load_workflow_playbook,
     rebase_derivative,
 )
 from agenv.paths import (
@@ -387,6 +388,31 @@ def roles_cmd(
         typer.echo(f"{loaded.agent.name} [{canonical_coord}] ({loaded.agent.integration_mode}):")
         for item in entries:
             typer.echo(f"  [phase {item['phase']}] {item['ref']}: {item['description']}")
+
+
+@app.command("playbook")
+def playbook_cmd(
+    ref: str = typer.Argument(
+        ...,
+        help="Recipe ref (<pkg>, <pkg>::<role>, 4-part coord[@<role>], or path to agenv.toml).",
+    ),
+    recipes_dir: Annotated[
+        Path | None,
+        typer.Option("--recipes-dir", help="Optional override for recipes/ root directory."),
+    ] = None,
+    json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON output."),
+) -> None:
+    """Display a workflow's original playbook, role topology, and orchestration checkpoints."""
+    try:
+        playbook = load_workflow_playbook(ref, recipes_dir=recipes_dir)
+    except AgenvError as exc:
+        _handle_error(exc, json_output=json_output)
+        return
+
+    if json_output:
+        _emit_json({"ok": True, **playbook})
+    else:
+        typer.echo(playbook["markdown"].rstrip("\n"))
 
 
 def _existing_run_state(run_id: str | None) -> Any | None:

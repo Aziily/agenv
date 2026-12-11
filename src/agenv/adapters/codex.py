@@ -695,6 +695,110 @@ def render_codex_bootloader_files(
     return written
 
 
+CODEX_VALID_SANDBOX_MODES: frozenset[str] = frozenset(
+    {"read-only", "workspace-write", "danger-full-access"}
+)
+CODEX_VALID_APPROVAL_POLICIES: frozenset[str] = frozenset(
+    {"untrusted", "on-failure", "on-request", "never"}
+)
+
+
+def render_codex_multi_agent_config(
+    *,
+    trusted_paths: list[Path | str] | None = None,
+    multi_agent_v2: bool = False,
+    max_threads: int = 4,
+    max_depth: int = 1,
+) -> str:
+    """Render Codex ``$CODEX_HOME/config.toml`` snippet enabling native multi-agent delegation.
+
+    - Sets ``[agents]`` bounds (``max_threads``, ``max_depth``).
+    - Optionally enables ``[features] multi_agent_v2 = true`` (in Codex >= 0.175.0,
+      ``multi_agent`` v1 / ``multi_agent_v1`` is already enabled by default).
+    - Marks each path in ``trusted_paths`` as ``trust_level = "trusted"`` so
+      ``codex exec`` discovers project-local ``.codex/agents/*.toml`` and
+      ``.codex/config.toml`` without interactive prompts.
+    """
+    if max_threads < 1:
+        raise RecipeValidationError(f"Codex max_threads must be >= 1, got {max_threads}")
+    if max_depth < 1:
+        raise RecipeValidationError(f"Codex max_depth must be >= 1, got {max_depth}")
+
+    lines: list[str] = [
+        "[agents]",
+        f"max_threads = {int(max_threads)}",
+        f"max_depth = {int(max_depth)}",
+    ]
+
+    if multi_agent_v2:
+        lines.extend(["", "[features]", "multi_agent_v2 = true"])
+
+    for raw_path in trusted_paths or []:
+        abs_path = Path(raw_path).resolve()
+        lines.extend(
+            [
+                "",
+                f"[projects.{_toml_basic_string(str(abs_path))}]",
+                'trust_level = "trusted"',
+            ]
+        )
+
+    rendered = "\n".join(lines).rstrip() + "\n"
+    tomllib.loads(rendered)
+    return rendered
+
+
+def build_codex_exec_command(
+    *,
+    prompt: str | None = None,
+    codex_bin: str = "codex",
+    sandbox_mode: str = "workspace-write",
+    approval_policy: str = "never",
+    ephemeral: bool = True,
+    json_output: bool = True,
+    trust: bool = False,
+    enable_features: list[str] | None = None,
+    model: str | None = None,
+) -> list[str]:
+    """Construct ``codex exec`` argv with explicit sandbox, approval, and feature flags."""
+    if sandbox_mode not in CODEX_VALID_SANDBOX_MODES:
+        valid = ", ".join(sorted(CODEX_VALID_SANDBOX_MODES))
+        raise RecipeValidationError(
+            f"Invalid codex sandbox_mode {sandbox_mode!r} (expected one of: {valid})"
+        )
+    if approval_policy not in CODEX_VALID_APPROVAL_POLICIES:
+        valid = ", ".join(sorted(CODEX_VALID_APPROVAL_POLICIES))
+        raise RecipeValidationError(
+            f"Invalid codex approval_policy {approval_policy!r} (expected one of: {valid})"
+        )
+
+    argv: list[str] = [
+        codex_bin,
+        "exec",
+        "--sandbox",
+        sandbox_mode,
+        "-c",
+        f"approval_policy={_toml_basic_string(approval_policy)}",
+    ]
+    if model is not None:
+        if not model.strip():
+            raise RecipeValidationError("codex model override cannot be blank")
+        argv.extend(["--model", model.strip()])
+    for feat in enable_features or []:
+        clean_feat = feat.strip()
+        if clean_feat:
+            argv.extend(["--enable", clean_feat])
+    if trust:
+        argv.append("--trust")
+    if ephemeral:
+        argv.append("--ephemeral")
+    if json_output:
+        argv.append("--json")
+    if prompt is not None:
+        argv.append(prompt)
+    return argv
+
+
 class CodexAdapter(HarnessAdapter):
     """Compile agenv recipes into OpenAI Codex CLI native subagent TOML definitions."""
 

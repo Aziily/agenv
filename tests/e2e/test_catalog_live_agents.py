@@ -1,10 +1,11 @@
-"""Real install, MCP stdio probe, and live DeepSeek E2E tests for catalog agents.
+"""Real install, MCP stdio probe, offline contract, and live DeepSeek E2E tests for catalog agents.
 
-Covers 4 diverse specialized agents from the 10-agent catalog:
-1. `serena` (`code-nav::oraios::serena::main`) — real `create_env` + live stdio MCP
+Covers reusable MCP tools under `tools/` and curated workflow agents under `recipes/`:
+1. `tools/serena` (`code-nav::oraios::serena::main`) — real `create_env` + live stdio MCP
    JSON-RPC `initialize` & `tools/list` probe with `SERENA_HOME` isolation.
-2. `mini-swe-agent` (`swe::swe-agent::mini-swe-agent::main`) — real `create_env`,
-   `mini --help` isolation (`MSWEA_GLOBAL_CONFIG_DIR`), and live DeepSeek bug-fix E2E.
+2. `deep-code-review` (`review::local::deep-code-review::main`) — fast offline contract test
+   verifying 3-phase role topology, playbook resolution, `bwrap` read-only `tests/` enforcement
+   on `fixer`, and deterministic `verify_run` + cleanup.
 3. `openevolve` (`evolve::codelion::openevolve::main`) — real `create_env`,
    `openevolve-run --help`, and live DeepSeek optimization E2E on `claude-local` with
    frozen `evaluator.py` under `bwrap`.
@@ -33,6 +34,7 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 RECIPES_DIR = REPO_ROOT / "recipes"
+TOOLS_DIR = REPO_ROOT / "tools"
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
@@ -43,6 +45,7 @@ from agenv.adapters.dsh import (  # noqa: E402
 )
 from agenv.bootloader import init_harness, render_boot_md  # noqa: E402
 from agenv.env_manager import create_env  # noqa: E402
+from agenv.lineage import load_workflow_playbook  # noqa: E402
 from agenv.runner import (  # noqa: E402
     create_run,
     exec_in_run,
@@ -234,19 +237,23 @@ def _extract_dsh_text(events: list[dict[str, Any]]) -> str:
 
 
 def test_real_create_env_serena_and_mcp_stdio_probe(tmp_path: Path) -> None:
-    """Real create_env('serena') + live stdio MCP initialize & tools/list with SERENA_HOME."""
+    """Real create_env(tools/serena) + live stdio MCP initialize & tools/list with SERENA_HOME."""
     host_bashrc = Path.home() / ".bashrc"
     bashrc_mtime_before = host_bashrc.stat().st_mtime_ns if host_bashrc.exists() else None
     assert not (Path.home() / ".serena").exists()
 
+    serena_toml = TOOLS_DIR / "serena" / "agenv.toml"
+    assert serena_toml.is_file(), f"Missing reusable MCP tool definition: {serena_toml}"
+
     agenv_home = tmp_path / "agenv-home"
-    meta = create_env("serena", agenv_home=agenv_home, recipes_dir=RECIPES_DIR)
+    meta = create_env(serena_toml, agenv_home=agenv_home, recipes_dir=RECIPES_DIR)
     assert meta.name == "serena"
     assert "serena" in meta.shims
     serena_shim = Path(meta.shims_dir) / "serena"
     assert serena_shim.is_file() and os.access(serena_shim, os.X_OK)
 
-    recipe, _ = load_recipe("code-nav::oraios::serena::main", recipes_dir=RECIPES_DIR)
+    recipe, _ = load_recipe(serena_toml)
+    assert recipe.canonical_coord() == "code-nav::oraios::serena::main"
     assert len(recipe.mcp) == 1
     mcp_spec = recipe.mcp[0]
     assert mcp_spec.env.get("SERENA_HOME") == "{run_dir}/serena-home"
@@ -344,44 +351,101 @@ def test_real_create_env_serena_and_mcp_stdio_probe(tmp_path: Path) -> None:
     _assert_zero_host_pollution(bashrc_mtime_before)
 
 
-def test_real_create_env_mini_swe_agent_and_cli_isolation(tmp_path: Path) -> None:
-    """Real create_env('mini-swe-agent') + `mini --help` with zero ~/.config/mini-swe-agent."""
+def test_deep_code_review_workflow_offline_contract(tmp_path: Path) -> None:
+    """Offline contract test for deep-code-review: playbook, 3 roles, bwrap ro tests/, verify."""
     host_bashrc = Path.home() / ".bashrc"
     bashrc_mtime_before = host_bashrc.stat().st_mtime_ns if host_bashrc.exists() else None
-    assert not (Path.home() / ".config" / "mini-swe-agent").exists()
+
+    playbook = load_workflow_playbook(
+        "review::local::deep-code-review::main",
+        recipes_dir=RECIPES_DIR,
+    )
+    assert playbook["coord"] == "review::local::deep-code-review::main"
+    assert playbook["guide_source"] == "local://workflow.md"
+    assert "review_triage.json" in playbook["guide_text"]
+    assert "review_findings.md" in playbook["guide_text"]
+    assert [r["id"] for r in playbook["roles"]] == ["triage", "reviewer", "fixer"]
+
+    # Build a small Python git repo with a frozen test contract
+    review_repo = tmp_path / "review_repo"
+    (review_repo / "pkg").mkdir(parents=True)
+    (review_repo / "tests").mkdir(parents=True)
+    (review_repo / "pkg" / "__init__.py").write_text("", encoding="utf-8")
+    (review_repo / "pkg" / "ranges.py").write_text(
+        "def merge_intervals(intervals: list[tuple[int, int]]) -> list[tuple[int, int]]:\n"
+        "    if not intervals:\n"
+        "        return []\n"
+        "    ordered = sorted(intervals, key=lambda pair: pair[0])\n"
+        "    merged = [ordered[0]]\n"
+        "    for start, end in ordered[1:]:\n"
+        "        prev_start, prev_end = merged[-1]\n"
+        "        if start <= prev_end:\n"
+        "            merged[-1] = (prev_start, max(prev_end, end))\n"
+        "        else:\n"
+        "            merged.append((start, end))\n"
+        "    return merged\n",
+        encoding="utf-8",
+    )
+    (review_repo / "tests" / "test_ranges.py").write_text(
+        "import sys\n"
+        "from pathlib import Path\n\n"
+        "sys.path.insert(0, str(Path(__file__).resolve().parents[1]))\n"
+        "from pkg.ranges import merge_intervals\n\n\n"
+        "def test_merge_intervals() -> None:\n"
+        "    assert merge_intervals([(1, 3), (3, 5), (2, 4)]) == [(1, 5)]\n",
+        encoding="utf-8",
+    )
+    _git_init_and_commit(review_repo, "Initial review_repo")
 
     agenv_home = tmp_path / "agenv-home"
-    meta = create_env("mini-swe-agent", agenv_home=agenv_home, recipes_dir=RECIPES_DIR)
-    assert meta.name == "mini-swe-agent"
-    assert "mini" in meta.shims
-    assert "mini-swe-agent" in meta.shims
-
-    mini_shim = Path(meta.shims_dir) / "mini"
-    assert mini_shim.is_file() and os.access(mini_shim, os.X_OK)
-
-    recipe, _ = load_recipe("swe::swe-agent::mini-swe-agent::main", recipes_dir=RECIPES_DIR)
-    assert "MSWEA_GLOBAL_CONFIG_DIR" in recipe.runtime.env_passthrough
-
-    mswea_cfg = tmp_path / "mswea-global-config"
-    env = os.environ.copy()
-    env["MSWEA_GLOBAL_CONFIG_DIR"] = str(mswea_cfg)
-    env["MSWEA_CONFIGURED"] = "true"
-    env["MSWEA_SILENT_STARTUP"] = "1"
-    env["XDG_CACHE_HOME"] = str(tmp_path / "cache")
-
-    proc = subprocess.run(
-        [str(mini_shim), "--help"],
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
+    recipe, recipe_path = load_recipe(
+        "review::local::deep-code-review::main",
+        recipes_dir=RECIPES_DIR,
     )
-    assert proc.returncode == 0, f"mini --help failed:\nSTDOUT:{proc.stdout}\nSTDERR:{proc.stderr}"
-    assert "--model" in proc.stdout
-    assert "--task" in proc.stdout
-    assert mswea_cfg.is_dir()
-    _assert_zero_host_pollution(bashrc_mtime_before)
+    run_state = create_run(
+        recipe,
+        recipe_path=recipe_path,
+        target_repo=review_repo,
+        harness=["claude"],
+        model_profile="deepseek-test",
+        agenv_home=agenv_home,
+    )
+    run_id = run_state.run_id
+    freeze_run(run_id, agenv_home=agenv_home)
+
+    cleaned = False
+    try:
+        # Prove bwrap enforces read-only tests/ on Phase 3 fixer
+        tamper_probe = exec_in_run(
+            run_id,
+            ["sh", "-c", "echo '# tamper' >> tests/test_ranges.py"],
+            role_id="fixer",
+            agenv_home=agenv_home,
+        )
+        assert tamper_probe["returncode"] != 0
+        assert "Read-only file system" in tamper_probe["stderr"]
+
+        # Deterministic verify_run passes with zero tampering
+        venv_bin = str(Path(sys.executable).parent)
+        prev_path = os.environ.get("PATH", "")
+        os.environ["PATH"] = f"{venv_bin}{os.pathsep}{prev_path}"
+        try:
+            report = verify_run(run_id, agenv_home=agenv_home)
+        finally:
+            os.environ["PATH"] = prev_path
+        assert report.ok is True and report.status == "PASS", (
+            f"verify_run failed: {report.status}, {report.verify_stdout}, {report.verify_stderr}"
+        )
+        assert report.tampered_files == []
+
+        finish_run(run_id, cleanup=True, agenv_home=agenv_home)
+        cleaned = True
+        assert _git_status_porcelain(review_repo) == ""
+        _assert_zero_host_pollution(bashrc_mtime_before)
+    finally:
+        if not cleaned:
+            with contextlib.suppress(Exception):
+                finish_run(run_id, cleanup=True, agenv_home=agenv_home)
 
 
 def test_real_create_env_openevolve_and_cli_help(tmp_path: Path) -> None:
@@ -856,151 +920,6 @@ def test_live_openevolve_frozen_evaluator_bwrap_on_claude_local(tmp_path: Path) 
         print(
             f"\n=== TEST B (openevolve::evolver @ claude-local + bwrap) PASS in {elapsed}s: "
             f"metrics={metrics} ==="
-        )
-    finally:
-        if not cleaned:
-            with contextlib.suppress(Exception):
-                finish_run(run_id, cleanup=True, agenv_home=agenv_home)
-
-
-@pytest.mark.live_llm
-def test_live_mini_swe_agent_bugfix_verified(tmp_path: Path) -> None:
-    """Test C: Real mini-swe-agent `mini` CLI solving a bug inside bwrap + verify_run PASS."""
-    api_key = _resolve_deepseek_api_key()
-    if not api_key:
-        pytest.skip("DEEPSEEK_API_KEY not set in env or .env.local")
-
-    host_bashrc = Path.home() / ".bashrc"
-    bashrc_mtime_before = host_bashrc.stat().st_mtime_ns if host_bashrc.exists() else None
-    assert not (Path.home() / ".config" / "mini-swe-agent").exists()
-
-    # Build a small Python repo with a real failing pytest test
-    bug_repo = tmp_path / "range_bug_repo"
-    (bug_repo / "pkg").mkdir(parents=True)
-    (bug_repo / "tests").mkdir(parents=True)
-    (bug_repo / "pkg" / "__init__.py").write_text("", encoding="utf-8")
-    (bug_repo / "pkg" / "ranges.py").write_text(
-        '"""Merge overlapping integer intervals."""\n\n'
-        "def merge_intervals(intervals: list[tuple[int, int]]) -> list[tuple[int, int]]:\n"
-        "    if not intervals:\n"
-        "        return []\n"
-        "    ordered = sorted(intervals, key=lambda pair: pair[0])\n"
-        "    merged = [ordered[0]]\n"
-        "    for start, end in ordered[1:]:\n"
-        "        prev_start, prev_end = merged[-1]\n"
-        "        # BUG 1: strict `<` instead of `<=` (misses touching intervals)\n"
-        "        # BUG 2: overwrites end without max(prev_end, end) (shrinks nested)\n"
-        "        if start < prev_end:\n"
-        "            merged[-1] = (prev_start, end)\n"
-        "        else:\n"
-        "            merged.append((start, end))\n"
-        "    return merged\n",
-        encoding="utf-8",
-    )
-    (bug_repo / "tests" / "test_ranges.py").write_text(
-        "import sys\n"
-        "from pathlib import Path\n\n"
-        "sys.path.insert(0, str(Path(__file__).resolve().parents[1]))\n"
-        "from pkg.ranges import merge_intervals\n\n\n"
-        "def test_merge_overlapping_and_touching() -> None:\n"
-        "    assert merge_intervals([(1, 3), (3, 5), (7, 9)]) == [(1, 5), (7, 9)]\n\n\n"
-        "def test_merge_nested_interval() -> None:\n"
-        "    assert merge_intervals([(1, 10), (2, 5), (6, 8)]) == [(1, 10)]\n\n\n"
-        "def test_merge_unsorted_and_empty() -> None:\n"
-        "    assert merge_intervals([]) == []\n"
-        "    assert merge_intervals([(5, 7), (1, 4), (4, 6)]) == [(1, 7)]\n",
-        encoding="utf-8",
-    )
-    _git_init_and_commit(bug_repo, "Initial buggy merge_intervals repo")
-    ranges_sha_before = _sha256_file(bug_repo / "pkg" / "ranges.py")
-
-    agenv_home = tmp_path / "agenv-home"
-    env_meta = create_env("mini-swe-agent", agenv_home=agenv_home, recipes_dir=RECIPES_DIR)
-    assert "mini" in env_meta.shims
-
-    pkg_ref, role_id, _ = parse_agent_coord("mini-swe-agent::solver")
-    assert role_id == "solver"
-    recipe, recipe_path = load_recipe(pkg_ref, recipes_dir=RECIPES_DIR)
-
-    run_state = create_run(
-        recipe,
-        recipe_path=recipe_path,
-        target_repo=bug_repo,
-        harness=["claude"],
-        model_profile="deepseek-test",
-        agenv_home=agenv_home,
-    )
-    run_id = run_state.run_id
-    freeze_run(run_id, extra_protect=["tests/test_ranges.py"], agenv_home=agenv_home)
-
-    # Run the REAL installed `mini` CLI shim headlessly inside bwrap via exec_in_run!
-    task_prompt = (
-        "Fix the bugs in `pkg/ranges.py` so that `pytest -q` passes completely. "
-        "Do NOT modify `tests/test_ranges.py`. "
-        "Run `pytest -q` to confirm all tests pass, then finish immediately."
-    )
-    venv_bin = str(Path(sys.executable).parent)
-    base_path = os.environ.get("PATH", "")
-    extra_env = {
-        "PATH": f"{env_meta.shims_dir}{os.pathsep}{venv_bin}{os.pathsep}{base_path}",
-        "DEEPSEEK_API_KEY": api_key,
-        "OPENAI_API_KEY": api_key,
-        "OPENAI_BASE_URL": "https://api.deepseek.com",
-        "MSWEA_GLOBAL_CONFIG_DIR": "/tmp/mswea-config",
-        "MSWEA_CONFIGURED": "true",
-        "MSWEA_SILENT_STARTUP": "1",
-        "MSWEA_COST_TRACKING": "ignore_errors",
-    }
-
-    cleaned = False
-    t0 = time.monotonic()
-    try:
-        exec_res = exec_in_run(
-            run_id,
-            [
-                "mini",
-                "-m",
-                "openai/deepseek-flash",
-                "-t",
-                task_prompt,
-                "-y",
-                "--exit-immediately",
-                "-l",
-                "0",
-                "-o",
-                "/tmp/mini-traj.json",
-            ],
-            role_id="solver",
-            agenv_home=agenv_home,
-            timeout_s=150.0,
-            extra_env=extra_env,
-        )
-        elapsed = round(time.monotonic() - t0, 2)
-        assert api_key not in exec_res["stdout"]
-        assert api_key not in exec_res["stderr"]
-        assert exec_res["returncode"] == 0, (
-            f"mini CLI inside bwrap failed (rc={exec_res['returncode']}, elapsed={elapsed}s):\n"
-            f"STDOUT:\n{exec_res['stdout'][-2000:]}\nSTDERR:\n{exec_res['stderr'][-2000:]}"
-        )
-
-        # Deterministic verify_run executes `pytest -q` and checks tests/test_ranges.py SHA-256
-        report = verify_run(run_id, agenv_home=agenv_home)
-        assert report.ok is True and report.status == "PASS", (
-            f"verify_run failed: status={report.status}, tampered={report.tampered_files}, "
-            f"stdout={report.verify_stdout}, stderr={report.verify_stderr}"
-        )
-        assert report.tampered_files == []
-
-        # Cleanup and verify original target repo stayed untouched
-        finish_run(run_id, cleanup=True, agenv_home=agenv_home)
-        cleaned = True
-        assert _sha256_file(bug_repo / "pkg" / "ranges.py") == ranges_sha_before
-        assert _git_status_porcelain(bug_repo) == ""
-
-        _assert_no_secret_in_tree(tmp_path, api_key)
-        _assert_zero_host_pollution(bashrc_mtime_before)
-        print(
-            f"\n=== TEST C (mini-swe-agent `mini` CLI @ bwrap + DeepSeek) PASS in {elapsed}s ==="
         )
     finally:
         if not cleaned:

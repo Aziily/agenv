@@ -12,7 +12,12 @@ integration_mode = "multi_phase_subagent"
 kind = "repair"
 source = "openautocoder"
 branch = "main"
-tier = "experimental"
+tier = "verified_live"
+
+[workflow]
+guide = "local://workflow.md"
+recommended_flow = ["freeze", "localizer", "repairer", "validator", "verify"]
+notes = "Strictly separate read-only hierarchical localization from minimal patching (with tests/ frozen) and independent read-only validation; loop back on failure."
 
 [runtime]
 python = ">=3.11"

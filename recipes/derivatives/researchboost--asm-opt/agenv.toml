@@ -17,6 +17,11 @@ parent = "optimize::dagroup-pku::researchboost::main"
 parent_upstream_ref = "f55512babed53dbe80f81c76eebcbf94b439b44a"
 overlay_notes = "Adapts ResearchBoost Phase 1/2 PyTorch training optimization into x86-64/ARM64 C + inline assembly (gcc/objdump/SIMD) kernel optimization while preserving Frozen Judge bwrap readonly/hidden anti-tamper invariants."
 
+[workflow]
+guide = "local://workflow.md"
+recommended_flow = ["formulator", "freeze", "optimizer", "verify"]
+notes = "Freeze C/ASM benchmark harness after formulator, then iterate ISA/objdump/SIMD/inline-asm passes under bwrap Frozen Judge before Accept Gate."
+
 [runtime]
 python = ">=3.11"
 system_bins = ["git", "bwrap", "gcc", "objdump", "uv"]

@@ -249,6 +249,48 @@ def _translate_tools(
     return chat_tools, custom_tool_names
 
 
+def extract_tool_namespaces(raw_tools: Any) -> dict[str, str]:
+    """Map nested tool names declared inside ``type == "namespace"`` blocks to their namespace.
+
+    Codex CLI (>= 0.175.0) declares native multi-agent tools (``spawn_agent``, ``wait_agent``,
+    ``send_input``, ``close_agent``, etc.) under a Responses API ``namespace`` tool such as
+    ``multi_agent_v1`` or ``collaboration`` and requires returned ``function_call`` items to
+    echo that ``namespace`` field.
+    """
+    if not isinstance(raw_tools, list):
+        return {}
+
+    namespaces: dict[str, str] = {}
+
+    def _collect(tool: Any, current_ns: str | None) -> None:
+        if not isinstance(tool, dict):
+            return
+        ttype = tool.get("type", "")
+        if ttype == "namespace":
+            ns_name = str(tool.get("name", "")).strip() or current_ns
+            nested = tool.get("tools")
+            if isinstance(nested, list):
+                for sub in nested:
+                    _collect(sub, ns_name)
+        elif current_ns:
+            if ttype == "function":
+                if isinstance(tool.get("function"), dict):
+                    tname = str(tool["function"].get("name", "")).strip()
+                else:
+                    tname = str(tool.get("name", "")).strip()
+                if tname and tname not in namespaces:
+                    namespaces[tname] = current_ns
+            elif ttype in ("custom", "shell", "local_shell"):
+                tname = str(tool.get("name") or ttype).strip()
+                if tname and tname not in namespaces:
+                    namespaces[tname] = current_ns
+
+    for entry in raw_tools:
+        _collect(entry, None)
+
+    return namespaces
+
+
 def _translate_tool_choice(raw_choice: Any) -> Any:
     if raw_choice is None:
         return None
@@ -492,6 +534,7 @@ def _build_tool_output_item(
     name: str,
     arguments: str,
     custom_tool_names: set[str],
+    tool_namespaces: dict[str, str] | None = None,
     status: str = "completed",
 ) -> dict[str, Any]:
     if name in custom_tool_names:
@@ -502,7 +545,7 @@ def _build_tool_output_item(
                 raw_input = str(parsed["input"])
         except (TypeError, ValueError):
             pass
-        return {
+        item: dict[str, Any] = {
             "id": item_id,
             "type": "custom_tool_call",
             "status": status,
@@ -510,7 +553,11 @@ def _build_tool_output_item(
             "name": name,
             "input": raw_input,
         }
-    return {
+        ns = (tool_namespaces or {}).get(name)
+        if ns:
+            item["namespace"] = ns
+        return item
+    fc_item: dict[str, Any] = {
         "id": item_id,
         "type": "function_call",
         "status": status,
@@ -518,6 +565,10 @@ def _build_tool_output_item(
         "name": name,
         "arguments": arguments,
     }
+    ns = (tool_namespaces or {}).get(name)
+    if ns:
+        fc_item["namespace"] = ns
+    return fc_item
 
 
 def translate_chat_response_to_responses(
@@ -525,6 +576,7 @@ def translate_chat_response_to_responses(
     *,
     requested_model: str = "",
     custom_tool_names: set[str] | None = None,
+    tool_namespaces: dict[str, str] | None = None,
     remember_reasoning: Callable[[str, str], None] | None = None,
 ) -> dict[str, Any]:
     """Translate a non-streaming Chat Completions JSON response into a Responses API object."""
@@ -584,6 +636,7 @@ def translate_chat_response_to_responses(
                     name=fn_name,
                     arguments=args_str,
                     custom_tool_names=custom_names,
+                    tool_namespaces=tool_namespaces,
                     status="completed",
                 )
             )
@@ -748,6 +801,7 @@ class _ResponsesBridgeHandler(BaseHTTPRequestHandler):
             return
 
         stream = bool(req_payload.get("stream", False))
+        tool_namespaces = extract_tool_namespaces(req_payload.get("tools"))
         chat_payload, custom_tool_names = translate_responses_request_to_chat(
             req_payload,
             default_model=bridge.default_model,
@@ -825,6 +879,7 @@ class _ResponsesBridgeHandler(BaseHTTPRequestHandler):
                     upstream_resp,
                     requested_model=requested_model,
                     custom_tool_names=custom_tool_names,
+                    tool_namespaces=tool_namespaces,
                     extra_secrets=extra_secrets,
                 )
             else:
@@ -832,6 +887,7 @@ class _ResponsesBridgeHandler(BaseHTTPRequestHandler):
                     upstream_resp,
                     requested_model=requested_model,
                     custom_tool_names=custom_tool_names,
+                    tool_namespaces=tool_namespaces,
                 )
 
     def _handle_non_streaming(
@@ -840,6 +896,7 @@ class _ResponsesBridgeHandler(BaseHTTPRequestHandler):
         *,
         requested_model: str,
         custom_tool_names: set[str],
+        tool_namespaces: dict[str, str],
         extra_secrets: tuple[str, ...],
     ) -> None:
         raw = upstream_resp.read()
@@ -858,6 +915,7 @@ class _ResponsesBridgeHandler(BaseHTTPRequestHandler):
             chat_resp,
             requested_model=requested_model,
             custom_tool_names=custom_tool_names,
+            tool_namespaces=tool_namespaces,
             remember_reasoning=self.server.bridge.remember_reasoning,
         )
         self._send_json(200, resp_obj)
@@ -868,6 +926,7 @@ class _ResponsesBridgeHandler(BaseHTTPRequestHandler):
         *,
         requested_model: str,
         custom_tool_names: set[str],
+        tool_namespaces: dict[str, str],
     ) -> None:
         resp_id = _new_id("resp")
         created_at = int(time.time())
@@ -1079,6 +1138,7 @@ class _ResponsesBridgeHandler(BaseHTTPRequestHandler):
                                 name=state["name"],
                                 arguments="",
                                 custom_tool_names=custom_tool_names,
+                                tool_namespaces=tool_namespaces,
                                 status="in_progress",
                             )
                             emit(
@@ -1120,6 +1180,7 @@ class _ResponsesBridgeHandler(BaseHTTPRequestHandler):
                         name=state["name"],
                         arguments="",
                         custom_tool_names=custom_tool_names,
+                        tool_namespaces=tool_namespaces,
                         status="in_progress",
                     )
                     emit(
@@ -1152,6 +1213,7 @@ class _ResponsesBridgeHandler(BaseHTTPRequestHandler):
                     name=state["name"],
                     arguments=full_args,
                     custom_tool_names=custom_tool_names,
+                    tool_namespaces=tool_namespaces,
                     status="completed",
                 )
                 emit(

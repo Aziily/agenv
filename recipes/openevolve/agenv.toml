@@ -14,6 +14,11 @@ source = "codelion"
 branch = "main"
 tier = "verified_live"
 
+[workflow]
+guide = "local://workflow.md"
+recommended_flow = ["freeze", "evolver", "evaluator_auditor", "verify"]
+notes = "Freeze evaluator.py before evolving inside EVOLVE-BLOCK boundaries; loop evolver -> evaluator_auditor if reward hacking or target fitness requires another pass."
+
 [runtime]
 python = ">=3.10"
 system_bins = ["git", "uv", "bwrap"]

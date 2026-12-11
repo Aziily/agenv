@@ -1,0 +1,71 @@
+schema_version = "1.1"
+
+[agent]
+name = "deep-code-review"
+version = "0.1.0"
+description = "Zero-dependency 3-phase multi-pass code review and verified remediation workflow (Triage -> Deep Audit -> Minimal Fixer + Deterministic Verify)."
+upstream_repo = ""
+upstream_ref = ""
+integration_mode = "multi_phase_subagent"
+
+[lineage]
+kind = "review"
+source = "local"
+branch = "main"
+tier = "verified_live"
+
+[workflow]
+guide = "local://workflow.md"
+recommended_flow = ["triage", "reviewer", "fixer", "reviewer", "verify"]
+notes = "Run triage and reviewer strictly read-only; optionally loop fixer -> re-review with tests/ frozen before agenv verify."
+
+[runtime]
+python = ">=3.11"
+system_bins = ["git", "bwrap"]
+install_steps = []
+shims = []
+env_passthrough = []
+
+[isolation]
+workspace_mode = "git-worktree"
+sandbox = "bwrap"
+readonly_paths = []
+hidden_paths = []
+gpu_passthrough = false
+
+[fidelity]
+hash_protected_globs = ["tests/**"]
+verify_command = "pytest -q"
+cleanup_command = ""
+preserve_roles = true
+
+[harness]
+capabilities = ["file_read", "file_write", "shell_exec", "search"]
+isolate_parent_context = true
+model_tier = "strong"
+max_turns = 35
+
+[[roles]]
+id = "triage"
+phase = 1
+description = "Phase 1 Read-Only Diff Triage: maps diff scope, risk hotspots, and affected contracts into a structured review plan (review_triage.json)."
+prompt_source = "local://prompts/triage.md"
+readonly = true
+allowed_tools = ["file_read", "shell_exec", "search"]
+
+[[roles]]
+id = "reviewer"
+phase = 2
+description = "Phase 2 Read-Only Deep Reviewer: audits correctness, security, edge cases, and maintainability with concrete file:line findings (review_findings.md)."
+prompt_source = "local://prompts/reviewer.md"
+readonly = true
+allowed_tools = ["file_read", "shell_exec", "search"]
+
+[[roles]]
+id = "fixer"
+phase = 3
+description = "Phase 3 Surgical Fixer: implements minimal verified fixes for confirmed findings with tests/ read-only and validates via agenv exec."
+prompt_source = "local://prompts/fixer.md"
+readonly = false
+readonly_paths = ["tests"]
+allowed_tools = ["file_read", "file_write", "shell_exec", "search"]

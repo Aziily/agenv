@@ -14,6 +14,11 @@ source = "nvlabs"
 branch = "main"
 tier = "verified_live"
 
+[workflow]
+guide = "local://workflow.md"
+recommended_flow = ["discover", "run", "verify"]
+notes = "Preserve upstream 4-role Author/Test Designer/Controller/Verifier firewall in bwrap; never edit candidate code manually or auto-merge delivery branches."
+
 [runtime]
 python = ">=3.11"
 system_bins = ["git", "bwrap"]

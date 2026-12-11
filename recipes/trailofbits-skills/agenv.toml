@@ -14,6 +14,11 @@ source = "trailofbits"
 branch = "main"
 tier = "verified_live"
 
+[workflow]
+guide = "local://workflow.md"
+recommended_flow = ["auditor", "triage"]
+notes = "3-stage read-only security audit on ro-snapshot: Recon & Attack-Surface Mapping -> Multi-Skill Deep Audit (auditor) -> False-Positive Triage & Verification (triage)."
+
 [runtime]
 python = ">=3.11"
 system_bins = ["git", "rg", "bwrap"]

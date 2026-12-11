@@ -14,6 +14,11 @@ source = "stanford-oval"
 branch = "main"
 tier = "experimental"
 
+[workflow]
+guide = "local://workflow.md"
+recommended_flow = ["researcher", "freeze", "writer"]
+notes = "Curate multi-perspective evidence and outline in Phase 1, freeze conversation_log.json + storm_gen_outline.txt, then synthesize cited prose in Phase 2."
+
 [runtime]
 python = ">=3.10"
 system_bins = ["git", "uv", "bwrap"]

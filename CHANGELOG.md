@@ -4,6 +4,32 @@ All notable changes to `agenv` are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Thin Workflow Playbook Engine (`agenv playbook`)**:
+  - Added optional `WorkflowSpec` (`[workflow]` with `guide`, `recommended_flow`, `notes`) on `Recipe` (`src/agenv/schema.py`), preserved through `render_recipe_toml` and `derive_recipe` (including copying `local://` guide assets).
+  - Added `load_workflow_playbook(...)` (`src/agenv/lineage.py`) and CLI command `agenv playbook <ref> [--recipes-dir ...] [--json]` (`src/agenv/cli.py`) so the main agent reads each workflow's original guide, role topology, firewalls, and checkpoints to orchestrate subagents flexibly without rigid hardcoded state machines.
+  - Updated thin control-plane `SKILL.md`, `BOOT*.md` (`## Workflow Context`), and 1-prompt quickstart templates around `agenv registry` -> `agenv playbook <ref>` -> native `<pkg>::<role>` subagent orchestration.
+- **First-Class Multi-Pass `deep-code-review` Workflow (`review::local::deep-code-review::main`)**:
+  - Zero-dependency 3-phase workflow (`triage` ro -> `reviewer` ro -> `fixer` with `tests/` read-only in `bwrap` and SHA-256 protected) with `workflow.md` playbook; promoted to `verified_live` after passing live multi-subagent E2E on `claude` (`2/2` `agenv-runner` subagents, `verify: PASS`).
+- **Live Native Multi-Subagent Proofs Across `claude`, `dsh`, and `codex`**:
+  - **Claude Code (`claude` 2.1.337)**: `tests/e2e/test_workflows_live.py` proved normal-session (no `--agent` flag) native multi-subagent orchestration on both `deep-code-review` (`2/2` `agenv-runner` subagents, `verify: PASS`) and `agentless` (`2/2` `agenv-runner` subagents, `100.69s`, `verify: PASS`), promoting `agentless` to `verified_live`.
+  - **DeepSeek Harness (`dsh` 0.2.2-rc.5)**: `tests/e2e/test_dsh_multi_subagent_live.py` (`62.45s`, `dsh` wall `60.89s`) proved a single `dsh headless --patch dsh-overlay.yml --json` coordinator natively dispatches `2` `subagent` presets (`reviewer` + `fixer`, `0` coordinator direct edits) with `2` durable `session.v4.jsonl.zstd` child sessions (`origin="subagent"`, `delegationDepth=1`).
+  - **OpenAI Codex CLI (`codex` 0.175.0)**: `tests/e2e/test_codex_multi_subagent_live.py` (`42.46s`, `codex` wall `40.38s`) proved a single `codex exec --json` coordinator via `agenv bridge responses` natively emits `5` host `collab_tool_call` events (`spawn_agent=2`, `wait=2`, `close_agent=1`, `2` distinct completed child threads: readonly `reviewer` + writable `fixer`).
+
+### Changed
+
+- **Curated Pure Workflow Catalog (`recipes/`, 11 Workflows) vs Reusable MCP Tools (`tools/`)**:
+  - Added `workflow.md` playbooks and `[workflow]` sections to all 11 workflow recipes (`8 verified_live`: `nanolize`, `researchboost`, `researchboost--asm-opt`, `openevolve`, `agentless`, `deep-code-review`, `trailofbits-skills`, `smoke-refactor`; `3 experimental`: `storm`, `pr-agent`, `ai-scientist-v2`).
+  - Moved reusable MCP capability servers (`serena`, `browser-use`) out of `recipes/` into `tools/` with `tools/README.md`.
+  - Removed generic single-agent coding CLIs (`aider`, `mini-swe-agent`) from `recipes/` to keep the workflow catalog focused on multi-step Workflow Agents.
+- **Native Multi-Subagent Adapter & Bridge Fixes**:
+  - `src/agenv/adapters/dsh.py`: registered `@deepseek-ai/dsh-agent-preset-registry` and wired `inject: ["agentPresets"]` on `@deepseek-ai/dsh-tool-subagent` so `dsh headless` spawns subagent presets reliably.
+  - `src/agenv/bridges/responses_proxy.py`: extracted and re-attached `multi_agent_v1` tool `"namespace"` on emitted `function_call` items across streaming and non-streaming responses for Codex 0.175.0 native multi-agent delegation.
+  - `src/agenv/adapters/codex.py`: added `render_codex_multi_agent_config()` and `build_codex_exec_command()`.
+
 ## [0.1.0] - 2026-12-10
 
 ### Added
@@ -11,21 +37,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - **Declarative Recipe Schema v1.0 / v1.1 (`agenv.toml`)**:
   - Strict Pydantic v2 validation (`extra="forbid"`) enforcing exact 40-character Git commit SHA pinning for remote `https://`, `http://`, `git@`, `ssh://`, and `git://` upstream repositories.
   - 4-level canonical coordinates (`<kind>::<source>::<agent_name>::<branch>[@<role>]`) alongside 1-part (`<pkg>`) and 2-part (`<pkg>::<role>`) references.
-  - `LineageSpec.tier` (`verified_live`, `install_tested`, `experimental`) stamped honestly across all 14 catalog recipes (`7 verified_live`, `1 install_tested`, `6 experimental`) and filterable via `agenv registry --tier <tier>`.
+  - `LineageSpec.tier` (`verified_live`, `install_tested`, `experimental`) filterable via `agenv registry --tier <tier>`.
 - **4 Native Harness Adapters (Zero Global Dotfile Pollution)**:
-  - **Claude Code (`claude`) — Verified Live**: project-local `.claude/skills/`, `.claude/agents/`, and `.mcp.json`; live verified across multi-subagent dispatch (`nanolize`, `researchboost`, `researchboost--asm-opt`, `openevolve`, `mini-swe-agent`) and 1-prompt onboarding (with documented turn-1 `general-purpose` fallback when `.claude/agents/agenv-runner.md` is freshly created mid-session and native `agenv-runner` discovery from session 2+).
-  - **DeepSeek Harness (`dsh`) — Verified Live**: project-local `.dsh/skills/`, `.dsh/agenv-runner.yml`, and run-scoped Cordis `--patch` YAML overlays; live verified on `smoke-refactor` (15.01s) and `trailofbits-skills` read-only security audit (3/3 vulnerabilities in 41.01s).
-  - **OpenAI Codex CLI (`codex`) — Verified Live**: project-local `.codex/skills/`, `.codex/agents/*.toml`, `.codex/config.toml`, and `AGENTS.md`, paired with the built-in zero-dependency loopback bridge (`agenv bridge responses`) translating OpenAI Responses API (`/v1/responses`) <-> Chat Completions (`/chat/completions`); live verified on `smoke-refactor` (11.24s).
-  - **Antigravity (`agy`) — Schema & CLI Verified**: project-local `.agents/skills/`, `.agents/agents/`, and `.agents/mcp_config.json` with strict legal tool/model validation and verbatim MCP restore (live Gemini inference requires Google OAuth).
+  - **Claude Code (`claude`)**: project-local `.claude/skills/`, `.claude/agents/`, and `.mcp.json` (with documented turn-1 `general-purpose` fallback when `.claude/agents/agenv-runner.md` is freshly created mid-session and native `agenv-runner` discovery from session 2+).
+  - **DeepSeek Harness (`dsh`)**: project-local `.dsh/skills/`, `.dsh/agenv-runner.yml`, and run-scoped Cordis `--patch` YAML overlays; live verified on `smoke-refactor` (15.01s) and `trailofbits-skills` read-only security audit (3/3 vulnerabilities in 41.01s).
+  - **OpenAI Codex CLI (`codex`)**: project-local `.codex/skills/`, `.codex/agents/*.toml`, `.codex/config.toml`, and `AGENTS.md`, paired with the built-in zero-dependency loopback bridge (`agenv bridge responses`) translating OpenAI Responses API (`/v1/responses`) <-> Chat Completions (`/chat/completions`); live verified on `smoke-refactor` (11.24s).
+  - **Antigravity (`agy`)**: project-local `.agents/skills/`, `.agents/agents/`, and `.agents/mcp_config.json` with strict legal tool/model validation and verbatim MCP restore (live execution requires interactive Google OAuth).
 - **Fail-Closed Runtime Isolation & Anti-Tamper Fidelity**:
   - Isolated `git-worktree`, `ro-snapshot`, and `dedicated-dir` workspaces under `$AGENV_HOME/runs/<run_id>/`.
   - Fail-closed `sandbox = "bwrap"` (Linux default) and `sandbox = "docker"` (cross-platform fallback) backends with `--read-only`, `:ro` protected overlays, `--tmpfs` / `/dev/null` hidden path masking, optional GPU passthrough, and strict forbidden-path guards (never silently degrades to `none`).
   - Deterministic SHA-256 Frozen Judge tamper verification (`agenv freeze` / `agenv verify`) and automatic secret redaction across logs, diffs, and persisted JSON state.
-- **14-Recipe Specialized Agent Catalog Bundled in Wheel**:
+- **Wheel-Bundled Catalog & Derivative Lifecycle**:
   - Bundled inside `agenv/_bundled_recipes` for standalone `uv tool install` / `pip install` wheels, resolving across `--recipes-dir` -> `$AGENV_HOME/recipes/` -> repo `recipes/` -> `./recipes/` -> `agenv/_bundled_recipes/`.
-  - Live-verified highlights (`verified_live`): `nanolize` on real `hukkin/tomli` (-50.42% tokens), `researchboost` CPU 3-layer MLP (21.94x A-B-A speedup), `researchboost--asm-opt` derivative (34.91x AVX2+FMA SGEMM speedup), `openevolve` (448.48x speedup with frozen `evaluator.py`), `trailofbits-skills` (3/3 vulns on `dsh` in `ro-snapshot`), `mini-swe-agent` (2/2 bugs fixed inside `bwrap` with isolated `MSWEA_GLOBAL_CONFIG_DIR`), and `smoke-refactor` across `claude`/`dsh`/`codex`.
-  - Install-tested (`install_tested`): `serena` real install + stdio MCP probe exposing 21 LSP code-navigation tools (`--agent-interface=tools`, isolated `SERENA_HOME`).
-  - Experimental (`experimental`): `agentless`, `aider`, `pr-agent`, `storm`, `browser-use`, and `ai-scientist-v2` (schema & 4-adapter verified).
+  - Initial live-verified highlights: `nanolize` on real `hukkin/tomli` (-50.42% tokens), `researchboost` CPU 3-layer MLP (21.94x A-B-A speedup), `researchboost--asm-opt` derivative (34.91x AVX2+FMA SGEMM speedup), `openevolve` (448.48x speedup with frozen `evaluator.py`), `trailofbits-skills` (3/3 vulns on `dsh` in `ro-snapshot`), and `serena` install + 21-tool LSP MCP probe.
   - Full derivative lifecycle (`agenv registry --tier`, `agenv derive`, `agenv lineage`, `agenv sync-check`, and atomic `agenv rebase`) with automatic `$AGENV_HOME/recipes/derivatives/` fallback when running outside a repo checkout.
 - **Zero-Friction Onboarding & Benchmark Reports**:
   - `agenv quickstart`, `agenv doctor`, `agenv wrap`, `agenv bridge responses`, and `scripts/install.sh` (`--check` and `--dry-run`).

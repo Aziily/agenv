@@ -216,6 +216,16 @@ class RoleSpec(BaseModel):
         return v
 
 
+class WorkflowSpec(BaseModel):
+    """Optional advisory workflow playbook metadata for main-agent orchestration."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    guide: str = ""
+    recommended_flow: list[str] = Field(default_factory=list)
+    notes: str = ""
+
+
 class Recipe(BaseModel):
     """Top-level parsed representation of recipes/<name>/agenv.toml (Schema v1.0 / v1.1)."""
 
@@ -224,6 +234,7 @@ class Recipe(BaseModel):
     schema_version: Literal["1.0", "1.1"] = "1.0"
     agent: AgentMeta
     lineage: LineageSpec = Field(default_factory=LineageSpec)
+    workflow: WorkflowSpec = Field(default_factory=WorkflowSpec)
     runtime: RuntimeSpec = Field(default_factory=RuntimeSpec)
     isolation: IsolationSpec = Field(default_factory=IsolationSpec)
     fidelity: FidelitySpec = Field(default_factory=FidelitySpec)

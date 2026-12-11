@@ -452,12 +452,20 @@ def render_dsh_bootloader_files(
                             "order": 90,
                             "plugins": runner_plugins,
                         },
-                    }
+                    },
+                    {
+                        "id": "agent-preset-registry",
+                        "name": "@deepseek-ai/dsh-agent-preset-registry",
+                        "config": {
+                            "default": "agenv-runner",
+                        },
+                    },
                 ]
             },
             {
                 "id": "tool-subagent",
                 "name": "@deepseek-ai/dsh-tool-subagent",
+                "inject": ["agentPresets"],
                 "config": {
                     "provider": "spawn",
                     "toolName": "subagent",
@@ -607,11 +615,23 @@ class DshAdapter(HarnessAdapter):
         )
         default_provider, default_model = resolve_dsh_model(default_tier, run_state.model_profile)
 
+        if preset_ids:
+            insert_rows.append(
+                {
+                    "id": "agent-preset-registry",
+                    "name": "@deepseek-ai/dsh-agent-preset-registry",
+                    "config": {
+                        "default": preset_ids[0],
+                    },
+                }
+            )
+
         patch_items: list[dict[str, Any]] = [
             {"insert": insert_rows},
             {
                 "id": "tool-subagent",
                 "name": "@deepseek-ai/dsh-tool-subagent",
+                "inject": ["agentPresets"],
                 "config": {
                     "provider": "spawn",
                     "toolName": "subagent",

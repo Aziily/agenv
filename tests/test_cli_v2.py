@@ -43,12 +43,12 @@ def test_doctor_probes_all_four_harnesses_and_pollution_guards() -> None:
 
 
 def test_registry_lineage_sync_check_and_derive_cli(tmp_path: Path) -> None:
-    # 1. Repo registry lists all 14 recipes + filters cleanly
+    # 1. Repo registry lists all 11 workflow recipes + filters cleanly
     r_all = runner.invoke(app, ["registry", "--json"])
     assert r_all.exit_code == 0, r_all.output
     reg = json.loads(r_all.output)
     assert reg["ok"] is True
-    assert reg["count"] >= 14
+    assert reg["count"] >= 11
     coords = {r["coord"] for r in reg["recipes"]}
     assert "optimize::dagroup-pku::researchboost::main" in coords
     assert "optimize::local::researchboost::asm-opt" in coords
@@ -155,7 +155,7 @@ def test_quickstart_and_init_all_four_harnesses_cli(tmp_path: Path) -> None:
     qs = json.loads(r_qs.output)
     assert qs["ok"] is True
     assert qs["selected_harnesses"] == ["claude", "agy", "codex", "dsh"]
-    assert qs["available_recipes_count"] >= 14
+    assert qs["available_recipes_count"] >= 11
     assert "universal" in qs["one_prompt_templates"]
     assert (proj / ".claude" / "agents" / "agenv-runner.md").is_file()
     assert (proj / ".agents" / "agents" / "agenv-runner" / "agent.md").is_file()

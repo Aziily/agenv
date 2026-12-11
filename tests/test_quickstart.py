@@ -59,6 +59,7 @@ def test_build_one_prompt_templates_covers_all_harnesses_and_4_level_coords(
     assert set(templates.keys()) == {"universal", "claude", "agy", "codex", "dsh"}
     for key, prompt in templates.items():
         assert str(tmp_path / "my-app") in prompt, f"missing target path in {key}"
+        assert "agenv playbook" in prompt, f"missing agenv playbook in {key}"
         assert "optimize::local::researchboost::asm-opt@optimizer" in prompt
         assert "trailofbits-skills::auditor" in prompt
         assert "agenv verify" in prompt
@@ -93,8 +94,9 @@ def test_run_quickstart_all_four_harnesses_isolated(tmp_path: Path) -> None:
     assert Path(result["target_root"]) == target.resolve()
     assert Path(result["agenv_home"]) == agenv_home.resolve()
     assert result["selected_harnesses"] == ["claude", "agy", "codex", "dsh"]
-    assert result["available_recipes_count"] >= 14
+    assert result["available_recipes_count"] >= 11
     assert "optimize::local::researchboost::asm-opt" in result["available_recipes"]
+    assert "review::local::deep-code-review::main" in result["available_recipes"]
 
     # Project-local bootloader files created strictly inside target
     assert (target / ".claude" / "skills" / "agenv" / "SKILL.md").is_file()

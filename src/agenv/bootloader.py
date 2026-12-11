@@ -28,26 +28,29 @@ _SKILL_INLINE_LIMIT = 4000
 
 _THIN_SKILL_TEMPLATE = """---
 name: agenv
-description: "Manage isolated agent envs and dispatch <pkg>::<role> subagents via agenv CLI."
+description: "Discover workflows, read playbooks, and orchestrate <pkg>::<role> subagents."
 ---
 
 # agenv Control Plane
 
-Use `agenv` to dispatch specialized agents (`<pkg>::<role>` or 4-level
-`<kind>::<source>::<agent_name>::<branch>[@<role>]`) into isolated worktrees and `bwrap`
-sandboxes with zero global pollution.
+Use `agenv` to run isolated multi-agent workflows (`<pkg>::<role>` or 4-level
+`<kind>::<source>::<agent_name>::<branch>[@<role>]`) in sandboxed worktrees with zero
+global pollution.
 
-## Multi-Subagent Dispatch Loop (Zero-Restart)
+## Playbook-Driven Orchestration Loop (Zero-Restart)
 
-1. Discover catalog & roles: `agenv registry --json`, `agenv roles <pkg> --json`,
-   `agenv env create <pkg> --json` (or `agenv derive` for domain branches).
-2. Prepare a role contract (reuse `--run-id` across phases):
-   `agenv prepare <ref> --target . [--run-id <run_id>] --json`
-3. Dispatch a fresh `agenv-runner` subagent (`Agent` / `invoke_subagent` / `spawn_agent` /
-   `subagent`) passing ONLY the returned `boot_doc_path` (`BOOT.md` / `BOOT-<role>.md`).
-4. For multi-phase workflows, run `agenv freeze <run_id> --json` between phases.
-5. Verify deterministically: `agenv verify <run_id> --json`
-6. Clean up completely: `agenv finish <run_id> --cleanup --json`
+1. **Discover workflows**: `agenv registry --json` (use `agenv env create <pkg> --json`
+   for upstream runtimes, or `agenv derive` for domain branches).
+2. **Read the workflow playbook**: `agenv playbook <ref>` (loads the original workflow
+   guide, role topology, advisory flow, and checkpoints).
+3. **Flexibly orchestrate `<pkg>::<role>` subagents**:
+   - Prepare role contract (reuse `--run-id` across phases):
+     `agenv prepare <ref> --target . [--run-id <run_id>] --json`
+   - Dispatch a fresh `agenv-runner` subagent passing ONLY `boot_doc_path`
+     (`BOOT.md` / `BOOT-<role>.md`).
+   - Optional checkpoint between phases: `agenv freeze <run_id> --json`
+4. **Verify & clean up**: `agenv verify <run_id> --json` then
+   `agenv finish <run_id> --cleanup --json`.
 """
 
 _RUNNER_BODY = """# agenv-runner (Zero-Restart Bootloader Subagent)
@@ -274,6 +277,16 @@ def render_boot_md(
 
     if store_dir is not None:
         lines.append(f"- **Pinned Upstream Store (read-only)**: `{store_dir}`")
+
+    if recipe.workflow.recommended_flow or recipe.workflow.notes:
+        lines.extend(["", "## Workflow Context", ""])
+        if recipe.workflow.recommended_flow:
+            flow_fmt = " -> ".join(f"`{step}`" for step in recipe.workflow.recommended_flow)
+            lines.append(f"- **Recommended Flow (advisory)**: {flow_fmt}")
+        active_role_str = role_id or ", ".join(r.id for r, _ in roles)
+        lines.append(f"- **Role Position**: `{active_role_str}` (phase {effective_phase})")
+        if recipe.workflow.notes:
+            lines.append(f"- **Orchestration Notes**: {recipe.workflow.notes}")
 
     lines.extend(
         [

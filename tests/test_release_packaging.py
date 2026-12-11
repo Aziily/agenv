@@ -573,7 +573,7 @@ def test_real_wheel_build_and_isolated_venv_outside_repo(tmp_path: Path) -> None
     assert reg_proc.returncode == 0, f"agenv registry failed:\n{reg_proc.stdout}\n{reg_proc.stderr}"
     reg_data = json.loads(reg_proc.stdout)
     assert reg_data["ok"] is True
-    assert reg_data["count"] >= 14
+    assert reg_data["count"] >= 11
     for entry in reg_data["recipes"]:
         assert entry["tier"] in ("verified_live", "install_tested", "experimental")
         assert "_bundled_recipes" in entry["recipe_path"]

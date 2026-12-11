@@ -14,6 +14,11 @@ source = "sakanaai"
 branch = "main"
 tier = "experimental"
 
+[workflow]
+guide = "local://workflow.md"
+recommended_flow = ["freeze", "ideator", "experimenter", "writer", "reviewer", "verify"]
+notes = "Keep data/ frozen across all stages and logs/ frozen before writer; reviewer runs read-only with ideation_scratch/ hidden and may route revisions back to experimenter or writer."
+
 [runtime]
 python = ">=3.11"
 system_bins = ["git", "uv", "bwrap"]
