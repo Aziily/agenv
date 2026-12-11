@@ -41,22 +41,24 @@ bash scripts/install.sh --dry-run --init-target /path/to/your-repo --harness aut
 bash scripts/install.sh --editable /path/to/agenv --init-target /path/to/your-repo --harness auto
 ```
 
-### Cross-Platform Sandbox Fallback & Honest Boundary
+### Cross-Platform Sandbox Fallback & Honest Boundaries
 
-On Linux hosts with unprivileged user namespaces, workflows default to `sandbox = "bwrap"` (including validated read-only `--ro-bind` of git-worktree `.git` metadata so `git status`/`git diff`/`git log` work inside `/tmp` worktrees without exposing writes to `target_repo/.git`). On macOS, Windows, or locked-down containers without `bwrap`, set `sandbox = "docker"` in `[isolation]` (fail-closed `docker run --rm --init --read-only --tmpfs /tmp` with `:ro` / `--tmpfs` overlays; raises `SandboxError` rather than silently degrading to `none` if Docker or the image is unavailable).
+On Linux hosts with unprivileged user namespaces, workflows default to `sandbox = "bwrap"` (with worktree `.git` ro-binds strictly pinned to `target_repo/.git`, `<ws>/.git` pointer overlaid read-only against pointer hijacking, and real OS passwd home `pwd.getpwuid` dotdirs protected even when `$HOME` is overridden). On macOS, Windows, or locked-down containers without `bwrap`, set `sandbox = "docker"` in `[isolation]` (fail-closed `docker run --rm --init --read-only --tmpfs /tmp` with Docker worktree `.git` ro-bind parity, `<ws>/.git` read-only overlay, and `:ro` / `--tmpfs` overlays; raises `SandboxError` rather than silently degrading to `none` if Docker or the image is unavailable).
 
-> **Sandbox Boundary Note:** `agenv exec` wraps shell commands in `bwrap` (`--ro-bind` / `--tmpfs`) or `docker`, and `agenv verify` deterministically catches any protected-file tampering via SHA-256 (`FAIL_TAMPERED`). A harness's own built-in file-read tools run in the harness process unless the harness itself is launched inside `bwrap` (as `NVlabs/nanolize` does). Use `agenv-runner-ro` for `readonly: true` roles alongside `agenv freeze` + `agenv verify`.
+> **Honest Boundaries:**
+> - **Sandbox boundary:** `agenv exec` wraps shell commands in `bwrap` (`--ro-bind` / `--tmpfs`) or `docker`, and `agenv verify` deterministically catches any protected-file tampering via SHA-256 (`FAIL_TAMPERED`). A harness's own built-in file-read tools run in the harness process unless the harness itself is launched inside `bwrap` (as `NVlabs/nanolize` does). Use `agenv-runner-ro` for `readonly: true` roles alongside `agenv freeze` + `agenv verify`.
+> - **Verification scope:** `tools/browser-use` is TOML-only (`experimental`, not yet live-executed); `codex` live E2E was verified via `agenv bridge responses` -> DeepSeek rather than `api.openai.com`; `agy` live E2E was verified via `agenv bridge gemini` -> DeepSeek rather than Google OAuth.
 
 ---
 
-## Per-Harness 1-Prompt Snippets & Native Multi-Subagent Verification
+## Per-Harness 1-Prompt Snippets & Native Multi-Subagent Verification (4/4 Live-Verified)
 
 | Harness | ID | Status & Native Multi-Subagent Proof |
 |---|---|---|
 | **Claude Code** | `claude` (`2.1.337`) | **Verified Live (Native Multi-Subagent + `bwrap`)** — normal session (no `--agent` flag): all 11 curated workflows including real-catalog `deep-code-review` (`74.17s`, `agenv-runner-ro: 1` `bwrap` `git status` + `agenv-runner: 1` `bwrap` `pytest -q`, `verify: PASS`), `agentless` (`2/2`), `pr-agent` (`2/2`), `storm` (`2/2`), `ai-scientist-v2` (`4/4`), `nanolize`, `researchboost`, `researchboost::asm-opt`, `openevolve`, `smoke-refactor`, 1-prompt onboarding |
 | **DeepSeek Harness** | `dsh` (`0.2.2-rc.5`) | **Verified Live (Native Multi-Subagent + `bwrap`)** — `tests/e2e/harnesses/test_dsh_live.py`: real-catalog `deep-code-review` (`101.80s`, `2` catalog presets `reviewer` + `fixer`, `2` child `session.v4.jsonl.zstd` sessions, `0` direct edits, child-subagent `bwrap` `pytest -q` `rc=0`, `verify: PASS`), synthetic multi-role (`62.45s`), `trailofbits-skills` (`3/3` vulns, `41.01s`), `smoke-refactor` (`15.01s`) |
-| **OpenAI Codex CLI** | `codex` (`0.175.0`) | **Verified Live (Native Multi-Subagent + `bwrap`)** — `tests/e2e/harnesses/test_codex_live.py` via `agenv bridge responses`: real-catalog `deep-code-review` (`71.06s`, `6` `collab_tool_call` events: `spawn_agent=2`, `wait=2`, `close_agent=2`, `2` completed child threads, child-subagent `bwrap` `pytest -q` `rc=0`, `verify: PASS`), synthetic multi-role (`42.46s`), `smoke-refactor` (`11.24s`) |
-| **Antigravity** | `agy` (`1.5.27`) | **Schema & CLI Verified (Offline)** — `agenv-runner` + `agenv-runner-ro` `agent.md` (readonly roles strictly omit `edit_file`/`write_file` and omit `run_command` unless `shell_exec` is granted; `mainAgent: false`, `commandExecutionPolicy: sandbox`) + verbatim MCP restore + 1-prompt quickstart verified offline; live execution requires interactive Google OAuth |
+| **OpenAI Codex CLI** | `codex` (`0.175.0`) | **Verified Live (Native Multi-Subagent + `bwrap`)** — `tests/e2e/harnesses/test_codex_live.py` via `agenv bridge responses` -> DeepSeek: real-catalog `deep-code-review` (`71.06s`, `6` `collab_tool_call` events: `spawn_agent=2`, `wait=2`, `close_agent=2`, `2` completed child threads, child-subagent `bwrap` `pytest -q` `rc=0`, `verify: PASS`), synthetic multi-role (`42.46s`), `smoke-refactor` (`11.24s`) |
+| **Google Antigravity CLI** | `agy` (`1.5.29`) | **Verified Live (Native Multi-Subagent + `bwrap`, zero Google OAuth needed)** — `tests/e2e/harnesses/test_agy_live.py` via `agenv bridge gemini` -> DeepSeek (`--settings '{"modelProvider":"gemini"}'` + `GEMINI_API_KEY` + `GOOGLE_GEMINI_BASE_URL`): real-catalog `deep-code-review` (`116.68s`, `subagent_done=2`, `types=['agenv-deep-code-review-reviewer', 'agenv-deep-code-review-fixer']`, `distinct_subagent_convs=2`, `coordinator_agenv_exec=0`, `fixer_bwrap_ok=2`, `verify: PASS`), `smoke-refactor` (`12.57s`, `verify: PASS`) |
 
 ### Claude Code (`claude`)
 ```text
@@ -76,16 +78,31 @@ export DEEPSEEK_API_KEY="<your-key>"
 agenv bridge responses --upstream-base-url https://api.deepseek.com --host 127.0.0.1 --port 0 --model deepseek-flash
 ```
 
-Then paste into Codex CLI:
+Then paste into Codex CLI (note: for `agenv-runner-ro` where `shell_tool = false`, Codex has no standalone `read_file`, so the coordinator inlines `BOOT-<role>.md` and target file excerpts into `spawn_agent`):
 ```text
-Initialize agenv in this repo without touching ~/.codex: run `agenv quickstart --target . --harness codex --json`, inspect `agenv registry --tier verified_live --json`, read `agenv playbook deep-code-review`, prepare a run with `agenv prepare deep-code-review --target . --harness codex --json`, natively delegate to the mounted `.codex/agents/*.toml` subagents (`spawn_agent` / `wait_agent`) with ONLY `boot_doc_path`, then run `agenv verify <run_id> --json` and `agenv finish <run_id> --cleanup --json`.
+Initialize agenv in this repo without touching ~/.codex: run `agenv quickstart --target . --harness codex --json`, inspect `agenv registry --tier verified_live --json`, read `agenv playbook deep-code-review`, prepare a run with `agenv prepare deep-code-review --target . --harness codex --json`, natively delegate writable roles to `agenv-runner` (passing `boot_doc_path`) and `readonly: true` roles to `agenv-runner-ro` (`shell_tool = false` — read `BOOT-<role>.md` and target file excerpts yourself and inline them into `spawn_agent`), then run `agenv verify <run_id> --json` and `agenv finish <run_id> --cleanup --json`.
 ```
 
-### Antigravity (`agy`)
+### Google Antigravity CLI (`agy`) — Zero Google OAuth Needed
+Antigravity supports two official non-OAuth modes:
+
+1. **Direct Gemini API key**: export `GEMINI_API_KEY="<your-key>"` and invoke `agy --settings '{"modelProvider":"gemini"}' ...` (no bridge needed).
+2. **DeepSeek / OpenAI-compatible backend via `agenv bridge gemini`** (binds `127.0.0.1` only; supports both `GOOGLE_GEMINI_BASE_URL` + `--settings '{"modelProvider":"gemini"}'` and `AGY_LLM_GATEWAY_URL`):
+
+```bash
+export DEEPSEEK_API_KEY="<your-key>"
+agenv bridge gemini --upstream-base-url https://api.deepseek.com/v1 --host 127.0.0.1 --port 8765 --model deepseek-flash
+
+# Run agy against the loopback bridge (real key stays inside the bridge):
+GEMINI_API_KEY="agenv-loopback-dummy" \
+GOOGLE_GEMINI_BASE_URL="http://127.0.0.1:8765" \
+agy --settings '{"modelProvider":"gemini"}' ...
+```
+
+Then paste into Antigravity CLI:
 ```text
 Initialize agenv in this repo without touching ~/.gemini: run `agenv quickstart --target . --harness agy --json`, list `agenv registry --tier verified_live --json`, read `agenv playbook deep-code-review`, run `agenv prepare deep-code-review::reviewer --target . --json`, invoke `agenv-runner-ro` (or `agenv-runner` for writable roles) via `invoke_subagent` with ONLY `boot_doc_path`, then run `agenv verify <run_id> --json` and `agenv finish <run_id> --cleanup --json`.
 ```
-*(Adapter schema, `agent.md` policy/tools, and verbatim `.agents/mcp_config.json` restore are verified offline; live execution requires interactive Google OAuth.)*
 
 ---
 
@@ -127,4 +144,4 @@ agenv prepare optimize::local::researchboost::asm-opt@optimizer --target /path/t
 - Full engineering & milestone logs: [docs/benchmarks/OVERNIGHT_REPORT.md](docs/benchmarks/OVERNIGHT_REPORT.md)
 - Main-conversation multi-subagent A/B benchmark report: [docs/benchmarks/AB_BENCHMARK_REPORT.md](docs/benchmarks/AB_BENCHMARK_REPORT.md)
 
-Provide LLM credentials via environment variables (e.g., `export DEEPSEEK_API_KEY=...`, `export ANTHROPIC_API_KEY=...`, `export OPENAI_API_KEY=...`) or an untracked `.env.local`. Never commit secrets into recipes, `agenv.toml`, or prompts; `agenv` only forwards variables explicitly listed in `[runtime].env_passthrough` into sandboxed subprocesses and automatically redacts credentials across logs, diffs, and persisted state.
+Provide LLM credentials via environment variables (e.g., `export DEEPSEEK_API_KEY=...`, `export ANTHROPIC_API_KEY=...`, `export OPENAI_API_KEY=...`, `export GEMINI_API_KEY=...`) or an untracked `.env.local`. Never commit secrets into recipes, `agenv.toml`, or prompts; `agenv` only forwards variables explicitly listed in `[runtime].env_passthrough` into sandboxed subprocesses and automatically redacts credentials across logs, diffs, and persisted state.

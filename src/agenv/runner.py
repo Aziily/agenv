@@ -306,6 +306,10 @@ def exec_in_run(
     if exposed_env_dir is not None and str(exposed_env_dir) not in extra_expose:
         extra_expose.append(str(exposed_env_dir))
 
+    allowed_git_root: Path | None = None
+    if state.workspace_mode == "git-worktree" and state.target_repo:
+        allowed_git_root = Path(state.target_repo).resolve() / ".git"
+
     started = time.monotonic()
     proc = run_in_sandbox(
         command,
@@ -317,6 +321,7 @@ def exec_in_run(
         gpu_passthrough=recipe.isolation.gpu_passthrough,
         env=env,
         timeout_s=timeout_s,
+        allowed_git_root=allowed_git_root,
     )
     duration_s = round(time.monotonic() - started, 4)
 

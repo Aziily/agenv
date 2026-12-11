@@ -66,6 +66,14 @@ def test_build_one_prompt_templates_covers_all_harnesses_and_4_level_coords(
         assert "agenv verify" in prompt
         assert "agenv finish" in prompt
 
+    codex_prompt = templates["codex"]
+    assert "shell_tool = true" in codex_prompt
+    assert "shell_tool = false" in codex_prompt
+    assert "boot_doc_path" in codex_prompt
+    assert "BOOT-<role>.md" in codex_prompt
+    assert "spawn_agent" in codex_prompt
+    assert "inlining" in codex_prompt.lower()
+
     with pytest.raises(RecipeValidationError, match="Unsupported harness"):
         build_one_prompt_templates(tmp_path, harnesses=["unknown"])
 

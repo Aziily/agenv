@@ -361,16 +361,35 @@ def render_boot_md(
         if recipe.workflow.notes:
             lines.append(f"- **Orchestration Notes**: {recipe.workflow.notes}")
 
+    if all_roles_readonly:
+        workspace_boundary_line = (
+            "- **Workspace Boundary**: Inspect files ONLY within "
+            f"`{run_state.workspace_dir}` (READ-ONLY — do NOT modify any files). "
+            "Never mutate the host target repo directly or touch `~/.claude`, "
+            "`~/.gemini`, `~/.codex`, `~/.dsh`, or `~/.config`."
+        )
+        command_contract_intro = (
+            "If this runner has shell access (`claude`/`agy` `agenv-runner-ro`), run ALL "
+            "read-only inspection commands via `agenv exec` so sandbox mounts and audit logging "
+            "apply. Bash-less runners (`dsh`/`codex` `agenv-runner-ro`) inspect files read-only "
+            "or from coordinator-inlined context without invoking shell commands:"
+        )
+    else:
+        workspace_boundary_line = (
+            "- **Workspace Boundary**: Read and edit files ONLY within "
+            f"`{run_state.workspace_dir}`. Never mutate the host target repo directly "
+            "or touch `~/.claude`, `~/.gemini`, `~/.codex`, `~/.dsh`, or `~/.config`."
+        )
+        command_contract_intro = (
+            "Run ALL shell commands via `agenv exec` so sandbox mounts and audit logging apply:"
+        )
+
     lines.extend(
         [
             "",
             "## Isolation & Firewall Rules",
             "",
-            (
-                "- **Workspace Boundary**: Read and edit files ONLY within "
-                f"`{run_state.workspace_dir}`. Never mutate the host target repo directly "
-                "or touch `~/.claude`, `~/.gemini`, or `~/.config`."
-            ),
+            workspace_boundary_line,
             "- **Read-Only Paths (FORBIDDEN to modify)**: "
             + (", ".join(f"`{p}`" for p in all_readonly) if all_readonly else "none"),
             "- **Hidden Paths (STRICTLY OFF-LIMITS / FIREWALLED)**: "
@@ -378,7 +397,7 @@ def render_boot_md(
             "",
             "## Command Execution Contract",
             "",
-            "Run ALL shell commands via `agenv exec` so sandbox mounts and audit logging apply:",
+            command_contract_intro,
             "",
             "```bash",
             (

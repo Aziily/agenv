@@ -649,10 +649,11 @@ def test_bootloader_init_harness_and_render_boot_md(tmp_path: Path, monkeypatch)
     assert "python3 -m pytest -q tests/test_contract.py" in boot_text
     assert "PHASE2_ONLY_SENTINEL" not in boot_text
     assert "**Recommended Bootloader Subagent**: `agenv-runner`" in boot_text
+    assert f"Read and edit files ONLY within `{state.workspace_dir}`" in boot_text
     assert fake_secret not in boot_text
     assert "[REDACTED]" in boot_text
 
-    # Readonly role BOOT recommends agenv-runner-ro
+    # Readonly role BOOT recommends agenv-runner-ro and uses strictly read-only inspection wording
     ro_boot_path = render_boot_md(
         recipe,
         state,
@@ -664,6 +665,13 @@ def test_bootloader_init_harness_and_render_boot_md(tmp_path: Path, monkeypatch)
     ro_boot_text = ro_boot_path.read_text(encoding="utf-8")
     assert "**Recommended Bootloader Subagent**: `agenv-runner-ro`" in ro_boot_text
     assert "**Recommended Runner**: `agenv-runner-ro`" in ro_boot_text
+    assert (
+        f"Inspect files ONLY within `{state.workspace_dir}` (READ-ONLY — do NOT modify any files)"
+        in ro_boot_text
+    )
+    assert "Read and edit files ONLY within" not in ro_boot_text
+    assert "Bash-less runners (`dsh`/`codex` `agenv-runner-ro`)" in ro_boot_text
+    assert "coordinator-inlined context" in ro_boot_text
 
 
 def test_init_harness_all_four_harnesses_zero_pollution(tmp_path: Path, monkeypatch) -> None:

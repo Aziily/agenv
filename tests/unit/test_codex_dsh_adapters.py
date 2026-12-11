@@ -374,12 +374,30 @@ def test_codex_bootloader_files_and_idempotent_agents_md(tmp_path: Path) -> None
     assert runner_ro_cfg["model_reasoning_effort"] == "medium"
     assert runner_ro_cfg["skills"]["include_instructions"] is False
     assert runner_ro_cfg["features"]["shell_tool"] is False
-    assert "STRICT READ-ONLY CONTRACT" in runner_ro_cfg["developer_instructions"]
+    ro_instr = runner_ro_cfg["developer_instructions"]
+    assert "STRICT READ-ONLY CONTRACT" in ro_instr
+    assert "shell_tool = false" in ro_instr
+    assert "read_file" in ro_instr
+    assert "spawn_agent" in ro_instr
+    assert "inline" in ro_instr.lower()
+    assert "Read the `BOOT.md` / `BOOT-<role>.md` file path" not in ro_instr
+
+    skill_text = skill_path.read_text(encoding="utf-8")
+    assert "shell_tool = true" in skill_text
+    assert "shell_tool = false" in skill_text
+    assert "boot_doc_path" in skill_text
+    assert "BOOT-<role>.md" in skill_text
+    assert "spawn_agent" in skill_text
+    assert "inline" in skill_text.lower()
 
     md_after_first = agents_md.read_text(encoding="utf-8")
     assert "Keep this intact." in md_after_first
     assert md_after_first.count("<!-- BEGIN agenv -->") == 1
     assert "agenv-runner-ro" in md_after_first
+    assert "shell_tool = true" in md_after_first
+    assert "shell_tool = false" in md_after_first
+    assert "spawn_agent" in md_after_first
+    assert "inline" in md_after_first.lower()
 
     # Idempotent second run (and cross-harness compatibility with dsh bootloader).
     render_codex_bootloader_files(tmp_path, model_profile="default")

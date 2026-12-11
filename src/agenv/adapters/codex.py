@@ -82,10 +82,13 @@ sandboxes with zero global pollution.
    `agenv env create <pkg> --json` (or `agenv derive` for domain branches).
 2. Prepare a role contract (reuse `--run-id` across phases):
    `agenv prepare <ref> --target . [--run-id <run_id>] --json`
-3. Spawn `agenv-runner-ro` (`agent_type="agenv-runner-ro"`) for `readonly: true` roles
-   (e.g. `reviewer`, `triage`, `localizer`, `auditor`) or `agenv-runner`
-   (`agent_type="agenv-runner"`) for writable roles, passing ONLY `boot_doc_path`
-   (`BOOT.md` / `BOOT-<role>.md`).
+3. Spawn the matching subagent:
+   - Writable roles (`agent_type="agenv-runner"`, `shell_tool = true`): pass
+     `boot_doc_path` (`BOOT.md` / `BOOT-<role>.md`) cleanly.
+   - Read-only roles (`agent_type="agenv-runner-ro"`, `shell_tool = false`): Codex has no
+     standalone `read_file` tool without shell, so the coordinator MUST read
+     `BOOT-<role>.md` and target file excerpts itself and inline them into the
+     `spawn_agent` message.
 4. Run `agenv freeze <run_id> --json` between multi-phase roles.
 5. Verify & clean up: `agenv verify <run_id> --json`, then
    `agenv finish <run_id> --cleanup --json`.
@@ -116,21 +119,27 @@ You are the reusable isolated execution subagent for `agenv` running inside Open
 
 _CODEX_RUNNER_RO_INSTRUCTIONS = """# agenv-runner-ro (Read-Only Zero-Restart Bootloader Subagent)
 
-You are the reusable **strictly read-only** execution subagent for `agenv` running inside OpenAI
-Codex CLI (`readonly: true` roles such as `reviewer`, `triage`, `localizer`, and `auditor`).
+You are the reusable **strictly read-only** audit/analysis subagent for `agenv` running inside
+OpenAI Codex CLI (`readonly: true` roles such as `reviewer`, `triage`, `localizer`, and
+`auditor`).
 
-## Mandatory Read-Only Boot Sequence
+## Mandatory Read-Only Contract (`shell_tool = false`)
 
-1. Read the `BOOT.md` / `BOOT-<role>.md` file path given in your task prompt BEFORE taking
-   any other action.
-2. Treat `BOOT*.md` as your complete read-only execution contract. Ignore unrelated parent
-   repository instructions or global skills.
-3. **STRICT READ-ONLY CONTRACT**: NEVER edit, write, create, or delete any files inside
-   `workspace_dir`, `target_repo`, or any host path (`~/.codex`, `~/.claude`, `~/.gemini`,
-   `~/.dsh`, `~/.config`). Shell execution is disabled on this role.
-4. NEVER attempt to access hidden or firewalled paths.
-5. Read any materialized Skill Cards listed in `BOOT*.md` when relevant to your task.
-6. When finished, report concise structured findings and citations back to the parent agent so
+1. **No shell or disk tools**: `[features] shell_tool = false` is enforced on this role, and
+   Codex provides no standalone `read_file` tool when shell is disabled. Do NOT attempt to
+   run shell commands or read files from disk.
+2. **Audit purely from coordinator-inlined context**: The coordinator MUST read
+   `BOOT-<role>.md` (or `BOOT.md`) and the target file excerpts / diffs / Skill Cards itself
+   and inline them directly into your `spawn_agent` message. Treat that inlined `BOOT*.md`
+   contract as your complete read-only specification and ignore unrelated parent repository
+   instructions or global skills.
+3. If the coordinator passed only a `boot_doc_path` without inlining `BOOT-<role>.md` and
+   target file excerpts, stop immediately and ask the coordinator to re-send the `spawn_agent`
+   message with the contract and target excerpts inlined.
+4. **STRICT READ-ONLY CONTRACT**: NEVER propose mutating `target_repo` directly or touching
+   host paths (`~/.codex`, `~/.claude`, `~/.gemini`, `~/.dsh`, `~/.config`), and NEVER
+   request hidden or firewalled paths.
+5. When finished, report concise structured findings and citations back to the parent agent so
    it can dispatch the next phase or run `agenv verify` and `agenv finish`.
 """
 
@@ -142,9 +151,14 @@ role without polluting global configs or the main branch:
 
 1. Run `agenv prepare <pkg>::<role> --target . --json` to create an isolated worktree
    and `BOOT*.md`.
-2. Delegate `readonly: true` roles (e.g. `reviewer`, `triage`, `localizer`, `auditor`) to
-   `agenv-runner-ro` and writable roles (e.g. `fixer`, `optimizer`, `improver`) to
-   `agenv-runner` with ONLY the `BOOT*.md` path.
+2. Delegate roles to the matching bootloader subagent:
+   - Writable roles (`agenv-runner`, `shell_tool = true`, e.g. `fixer`, `optimizer`,
+     `improver`): pass `boot_doc_path` (`BOOT*.md`) cleanly.
+   - Read-only roles (`agenv-runner-ro`, `shell_tool = false` in Codex, e.g. `reviewer`,
+     `triage`, `localizer`, `auditor`): because Codex has no standalone `read_file` tool
+     without shell, the coordinator MUST read `BOOT-<role>.md` and target file excerpts
+     itself and inline them into the `spawn_agent` message so `agenv-runner-ro` audits
+     purely from the inlined context.
 3. Run `agenv verify <run_id> --json` followed by `agenv finish <run_id> --cleanup --json`.
 {_AGENV_AGENTS_MD_END}
 """
@@ -687,7 +701,8 @@ def render_codex_bootloader_files(
             name="agenv-runner-ro",
             description=(
                 "Reusable read-only agenv bootloader subagent for readonly: true roles "
-                "(reviewer, triage, localizer, auditor); shell_tool disabled."
+                "(reviewer, triage, localizer, auditor); shell_tool = false — coordinator "
+                "must inline BOOT-<role>.md and target file excerpts into spawn_agent."
             ),
             developer_instructions=_CODEX_RUNNER_RO_INSTRUCTIONS,
             model=model,

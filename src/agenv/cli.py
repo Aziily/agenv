@@ -16,6 +16,7 @@ from agenv import __version__
 from agenv.adapters import get_adapter
 from agenv.adapters.base import dedupe_preserve_order, restore_mcp_config
 from agenv.bootloader import init_harness, render_boot_md
+from agenv.bridges.gemini_proxy import run_gemini_bridge
 from agenv.bridges.responses_proxy import run_responses_bridge
 from agenv.env_manager import create_env, inspect_env, list_envs, remove_env
 from agenv.errors import AgenvError, RunStateError
@@ -1244,6 +1245,52 @@ def bridge_responses_cmd(
             host=host,
             port=port,
             default_model=model,
+        )
+    except ValueError as exc:
+        typer.echo(f"[ERROR] {redact_secrets(str(exc))}", err=True)
+        raise typer.Exit(code=2) from exc
+    except AgenvError as exc:
+        _handle_error(exc, json_output=False)
+
+
+@bridge_app.command("gemini")
+def bridge_gemini_cmd(
+    upstream_base_url: str = typer.Option(
+        "https://api.deepseek.com/v1",
+        "--upstream-base-url",
+        help="Upstream OpenAI Chat Completions base URL (e.g. https://api.deepseek.com/v1).",
+    ),
+    host: str = typer.Option(
+        "127.0.0.1",
+        "--host",
+        help="Loopback bind host (127.0.0.1, localhost, or ::1).",
+    ),
+    port: int = typer.Option(
+        0,
+        "--port",
+        help="Loopback bind port (0 selects an ephemeral port).",
+    ),
+    model: str = typer.Option(
+        "deepseek-flash",
+        "--model",
+        help="Upstream Chat Completions model name (overrides requested Gemini model names).",
+    ),
+    api_key_env: str = typer.Option(
+        "DEEPSEEK_API_KEY",
+        "--api-key-env",
+        help="Environment variable supplying fallback upstream API key if header is absent.",
+    ),
+) -> None:
+    """Start local Gemini REST -> Chat Completions loopback bridge (for Antigravity CLI)."""
+    fallback_key = os.environ.get(api_key_env, "").strip() or None
+    try:
+        run_gemini_bridge(
+            upstream_base_url=upstream_base_url,
+            api_key=fallback_key,
+            host=host,
+            port=port,
+            default_model=model,
+            override_model=model,
         )
     except ValueError as exc:
         typer.echo(f"[ERROR] {redact_secrets(str(exc))}", err=True)

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
+import pwd
 import re
 import shutil
 import subprocess
@@ -10,12 +12,12 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from agenv.errors import SandboxError
-from agenv.paths import is_same_or_parent
+from agenv.paths import has_symlink_ancestor, is_same_or_parent
 from agenv.schema import SandboxMode
 
 _FORBIDDEN_EXPOSE_PATHS: frozenset[Path] = frozenset({Path("/"), Path("/tmp")})
 _HOST_HARNESS_DIRS: tuple[str, ...] = (".claude", ".gemini", ".codex", ".dsh")
-_SENSITIVE_HOST_DOTDIRS: tuple[str, ...] = (
+_HOST_HIDDEN_DOTDIRS: tuple[str, ...] = (
     ".claude",
     ".gemini",
     ".codex",
@@ -23,8 +25,11 @@ _SENSITIVE_HOST_DOTDIRS: tuple[str, ...] = (
     ".ssh",
     ".gnupg",
     ".aws",
-    ".config",
     ".kube",
+)
+_SENSITIVE_HOST_DOTDIRS: tuple[str, ...] = (
+    *_HOST_HIDDEN_DOTDIRS,
+    ".config",
 )
 _FORBIDDEN_SECRET_FILENAMES: frozenset[str] = frozenset({"runner-env.json"})
 _ENV_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -55,6 +60,18 @@ def _safe_resolve(path: Path) -> Path:
         return Path(os.path.normpath(str(path)))
 
 
+def _protected_home_dirs() -> list[Path]:
+    """Return both $HOME and the real OS passwd home directory (deduplicated)."""
+    homes: list[Path] = []
+    with contextlib.suppress(OSError, RuntimeError):
+        homes.append(Path.home().resolve())
+    with contextlib.suppress(KeyError, OSError):
+        pw_dir = pwd.getpwuid(os.getuid()).pw_dir
+        if pw_dir:
+            homes.append(Path(pw_dir).resolve())
+    return _dedup_sorted_by_depth(homes)
+
+
 def _is_gitdir_path_shape(path: Path) -> bool:
     """Return True iff path is a '.git' directory or sits inside a '.git/worktrees/<...>' tree."""
     if path.name == ".git":
@@ -70,13 +87,14 @@ def _is_safe_worktree_git_mount(
     path: Path,
     *,
     ws: Path,
-    home_dir: Path,
+    home_dirs: Sequence[Path],
     hidden_real_pairs: Sequence[tuple[Path, Path]],
+    extra_rw_paths: Sequence[Path] = (),
 ) -> bool:
     """Validate that a resolved git-worktree metadata dir is safe to mount read-only."""
     if path.is_symlink() or not path.is_dir():
         return False
-    if path in _FORBIDDEN_EXPOSE_PATHS or path == home_dir:
+    if path in _FORBIDDEN_EXPOSE_PATHS or path in home_dirs:
         return False
     if not _is_gitdir_path_shape(path):
         return False
@@ -86,20 +104,26 @@ def _is_safe_worktree_git_mount(
     if is_same_or_parent(path, ws) or is_same_or_parent(ws, path):
         return False
 
-    for dotdir in _SENSITIVE_HOST_DOTDIRS:
-        sensitive = home_dir / dotdir
-        sensitive_real = (
-            _safe_resolve(sensitive)
-            if (sensitive.exists() or sensitive.is_symlink())
-            else sensitive
-        )
-        if (
-            is_same_or_parent(sensitive, path)
-            or is_same_or_parent(path, sensitive)
-            or is_same_or_parent(sensitive_real, path)
-            or is_same_or_parent(path, sensitive_real)
-        ):
+    # Refuse any mount overlapping extra_rw_paths so a later rw bind cannot shadow ro-bind.
+    for rw_path in extra_rw_paths:
+        if is_same_or_parent(rw_path, path) or is_same_or_parent(path, rw_path):
             return False
+
+    for home_dir in home_dirs:
+        for dotdir in _SENSITIVE_HOST_DOTDIRS:
+            sensitive = home_dir / dotdir
+            sensitive_real = (
+                _safe_resolve(sensitive)
+                if (sensitive.exists() or sensitive.is_symlink())
+                else sensitive
+            )
+            if (
+                is_same_or_parent(sensitive, path)
+                or is_same_or_parent(path, sensitive)
+                or is_same_or_parent(sensitive_real, path)
+                or is_same_or_parent(path, sensitive_real)
+            ):
+                return False
 
     for hp, hp_real in hidden_real_pairs:
         if (
@@ -116,17 +140,37 @@ def _is_safe_worktree_git_mount(
 def _resolve_worktree_git_ro_binds(
     ws: Path,
     *,
-    home_dir: Path,
+    home_dirs: Sequence[Path],
     hidden_real_pairs: Sequence[tuple[Path, Path]],
+    extra_rw_paths: Sequence[Path] = (),
+    allowed_git_root: Path | None = None,
 ) -> list[Path]:
     """Return validated read-only git metadata directories for a git-worktree workspace.
 
     When ``<ws>/.git`` is a regular file containing ``gitdir: <path>``, resolves the
     worktree gitdir and (if ``commondir`` exists) the common ``.git`` directory so git
-    read commands (``git status``, ``git diff``, ``git log``) work inside ``bwrap`` even
-    when the target repo lives under ``/tmp``. Never follows symlinks into sensitive host
-    dotdirs and always returns paths intended strictly for ``--ro-bind``.
+    read commands (``git status``, ``git diff``, ``git log``) work inside ``bwrap``/Docker
+    even when the target repo lives under ``/tmp``.
+
+    Enforces:
+    - When ``allowed_git_root`` is provided, every resolved gitdir/commondir MUST be equal
+      to or a child of ``allowed_git_root.resolve(strict=True)``.
+    - No leaf or intermediate symlink ancestors (via ``has_symlink_ancestor``).
+    - No overlap with sensitive host dotdirs (both ``$HOME`` and real OS passwd home),
+      hidden paths, workspace, or ``extra_rw_paths``.
     """
+    pinned_git_root: Path | None = None
+    if allowed_git_root is not None:
+        allowed_abs = Path(os.path.abspath(str(allowed_git_root.expanduser())))
+        if has_symlink_ancestor(Path("/"), allowed_abs):
+            return []
+        try:
+            pinned_git_root = allowed_abs.resolve(strict=True)
+        except OSError:
+            return []
+        if not pinned_git_root.is_dir():
+            return []
+
     dot_git = ws / ".git"
     if dot_git.is_symlink() or not dot_git.is_file():
         return []
@@ -145,49 +189,73 @@ def _resolve_worktree_git_ro_binds(
     gitdir_raw = Path(raw_gitdir)
     gitdir_candidate = gitdir_raw if gitdir_raw.is_absolute() else ws / gitdir_raw
     gitdir_norm = Path(os.path.normpath(str(gitdir_candidate)))
-    if gitdir_norm.is_symlink():
+    if has_symlink_ancestor(Path("/"), gitdir_norm):
         return []
     try:
-        gitdir_real = gitdir_norm.resolve(strict=True)
+        gitdir_real = gitdir_candidate.resolve(strict=True)
     except OSError:
+        return []
+    if gitdir_real != gitdir_norm:
+        return []
+
+    if pinned_git_root is not None and (
+        not is_same_or_parent(pinned_git_root, gitdir_real)
+        or has_symlink_ancestor(pinned_git_root, gitdir_norm)
+    ):
         return []
 
     if not _is_safe_worktree_git_mount(
         gitdir_real,
         ws=ws,
-        home_dir=home_dir,
+        home_dirs=home_dirs,
         hidden_real_pairs=hidden_real_pairs,
+        extra_rw_paths=extra_rw_paths,
     ):
         return []
 
     common_real: Path | None = None
     commondir_file = gitdir_real / "commondir"
-    if not commondir_file.is_symlink() and commondir_file.is_file():
+    if commondir_file.is_symlink():
+        return []
+    if commondir_file.exists():
+        if not commondir_file.is_file():
+            return []
         try:
             common_lines = commondir_file.read_text(
                 encoding="utf-8", errors="strict"
             ).splitlines()
         except (OSError, UnicodeDecodeError):
-            common_lines = []
+            return []
         raw_common = common_lines[0].strip() if common_lines else ""
-        if raw_common and "\x00" not in raw_common:
-            common_raw = Path(raw_common)
-            common_candidate = (
-                common_raw if common_raw.is_absolute() else gitdir_real / common_raw
-            )
-            common_norm = Path(os.path.normpath(str(common_candidate)))
-            if not common_norm.is_symlink():
-                try:
-                    resolved_common = common_norm.resolve(strict=True)
-                except OSError:
-                    resolved_common = None
-                if resolved_common is not None and _is_safe_worktree_git_mount(
-                    resolved_common,
-                    ws=ws,
-                    home_dir=home_dir,
-                    hidden_real_pairs=hidden_real_pairs,
-                ):
-                    common_real = resolved_common
+        if not raw_common or "\x00" in raw_common:
+            return []
+        common_raw = Path(raw_common)
+        common_candidate = (
+            common_raw if common_raw.is_absolute() else gitdir_real / common_raw
+        )
+        common_norm = Path(os.path.normpath(str(common_candidate)))
+        if has_symlink_ancestor(Path("/"), common_norm):
+            return []
+        try:
+            resolved_common = common_candidate.resolve(strict=True)
+        except OSError:
+            return []
+        if resolved_common != common_norm:
+            return []
+        if pinned_git_root is not None and (
+            not is_same_or_parent(pinned_git_root, resolved_common)
+            or has_symlink_ancestor(pinned_git_root, common_norm)
+        ):
+            return []
+        if not _is_safe_worktree_git_mount(
+            resolved_common,
+            ws=ws,
+            home_dirs=home_dirs,
+            hidden_real_pairs=hidden_real_pairs,
+            extra_rw_paths=extra_rw_paths,
+        ):
+            return []
+        common_real = resolved_common
 
     mounts: list[Path] = []
     if common_real is not None:
@@ -322,6 +390,7 @@ def build_bwrap_command(
     extra_expose_paths: Sequence[str] = (),
     gpu_passthrough: bool = False,
     extra_rw_paths: Sequence[Path] = (),
+    allowed_git_root: Path | None = None,
 ) -> list[str]:
     """Construct a strict bubblewrap command with ro/hidden overlays and zero silent fallback."""
     if not command:
@@ -366,14 +435,17 @@ def build_bwrap_command(
     else:
         bwrap_cmd.append("--unshare-pid")
 
-    # Hide host harness config directories (~/.claude, ~/.gemini, ~/.codex, ~/.dsh) if present
-    # and not overlapping with the workspace or explicitly mounted paths.
-    home_dir = Path.home().resolve()
+    # Hide host harness & credential dotdirs (~/.claude, ~/.gemini, ~/.codex, ~/.dsh, ~/.ssh,
+    # ~/.gnupg, ~/.aws, ~/.kube) across BOTH $HOME and real OS passwd home so overriding $HOME
+    # never leaks real user secrets.
+    home_dirs = _protected_home_dirs()
     hidden_real_pairs = [(hp, _safe_resolve(hp)) for hp in resolved_hidden]
     worktree_git_ro_mounts = _resolve_worktree_git_ro_binds(
         ws,
-        home_dir=home_dir,
+        home_dirs=home_dirs,
         hidden_real_pairs=hidden_real_pairs,
+        extra_rw_paths=resolved_extra_rw,
+        allowed_git_root=allowed_git_root,
     )
     protected_mount_targets = [
         ws,
@@ -381,19 +453,29 @@ def build_bwrap_command(
         *resolved_expose,
         *worktree_git_ro_mounts,
     ]
-    for dirname in _HOST_HARNESS_DIRS:
-        host_cfg = home_dir / dirname
-        if not (host_cfg.exists() or host_cfg.is_symlink()):
-            continue
-        if any(
-            is_same_or_parent(host_cfg, t) or is_same_or_parent(t, host_cfg)
-            for t in protected_mount_targets
-        ):
-            continue
-        if host_cfg.is_dir() and not host_cfg.is_symlink():
-            bwrap_cmd.extend(["--tmpfs", str(host_cfg)])
-        elif host_cfg.is_file() and not host_cfg.is_symlink():
-            bwrap_cmd.extend(["--ro-bind", "/dev/null", str(host_cfg)])
+    hidden_host_targets: set[Path] = set()
+    for home_dir in home_dirs:
+        for dirname in _HOST_HIDDEN_DOTDIRS:
+            host_cfg = home_dir / dirname
+            if not (host_cfg.exists() or host_cfg.is_symlink()):
+                continue
+            target_cfg = _safe_resolve(host_cfg) if host_cfg.is_symlink() else host_cfg
+            if not target_cfg.exists() or target_cfg in hidden_host_targets:
+                continue
+            if any(
+                is_same_or_parent(host_cfg, t)
+                or is_same_or_parent(t, host_cfg)
+                or is_same_or_parent(target_cfg, t)
+                or is_same_or_parent(t, target_cfg)
+                for t in protected_mount_targets
+            ):
+                continue
+            if target_cfg.is_dir():
+                bwrap_cmd.extend(["--tmpfs", str(target_cfg)])
+                hidden_host_targets.add(target_cfg)
+            elif target_cfg.is_file():
+                bwrap_cmd.extend(["--ro-bind", "/dev/null", str(target_cfg)])
+                hidden_host_targets.add(target_cfg)
 
     # Expose extra read-only paths and validated git-worktree .git metadata dirs read-only
     # AFTER --tmpfs /tmp and BEFORE binding workspace read-write so ws is never downgraded
@@ -413,14 +495,25 @@ def build_bwrap_command(
             bwrap_cmd.extend(["--bind", str(rw_path), str(rw_path)])
 
     # Overlay read-only paths inside workspace (or elsewhere) after rw binds.
+    # Also pin <ws>/.git read-only when it is a regular worktree pointer file so sandboxed
+    # processes cannot overwrite it to hijack subsequent `agenv exec` invocations.
+    mounted_ro_overlays: set[Path] = set()
+    ws_dot_git = ws / ".git"
+    if not ws_dot_git.is_symlink() and ws_dot_git.is_file():
+        bwrap_cmd.extend(["--ro-bind", str(ws_dot_git), str(ws_dot_git)])
+        mounted_ro_overlays.add(ws_dot_git)
+
     # Skip dangling symlinks (bwrap --ro-bind fails on unresolved targets).
     for ro_path in resolved_readonly:
         if ro_path.is_symlink():
             if ro_path.exists():
                 target_real = _safe_resolve(ro_path)
-                bwrap_cmd.extend(["--ro-bind", str(target_real), str(target_real)])
-        elif ro_path.exists():
+                if target_real not in mounted_ro_overlays:
+                    bwrap_cmd.extend(["--ro-bind", str(target_real), str(target_real)])
+                    mounted_ro_overlays.add(target_real)
+        elif ro_path.exists() and ro_path not in mounted_ro_overlays:
             bwrap_cmd.extend(["--ro-bind", str(ro_path), str(ro_path)])
+            mounted_ro_overlays.add(ro_path)
 
     # Overlay hidden paths LAST so they are invisible even inside rw or ro directories.
     # Handle symlinks safely: never pass a symlink-to-dir to `--ro-bind /dev/null` (ENOTDIR)
@@ -460,6 +553,7 @@ def build_docker_command(
     gpu_passthrough: bool = False,
     extra_rw_paths: Sequence[Path] = (),
     image: str = DEFAULT_DOCKER_IMAGE,
+    allowed_git_root: Path | None = None,
 ) -> list[str]:
     """Construct a strict fail-closed Docker sandbox command with ro/hidden overlays."""
     if not command:
@@ -491,6 +585,16 @@ def build_docker_command(
         )
     )
 
+    home_dirs = _protected_home_dirs()
+    hidden_real_pairs = [(hp, _safe_resolve(hp)) for hp in resolved_hidden]
+    worktree_git_ro_mounts = _resolve_worktree_git_ro_binds(
+        ws,
+        home_dirs=home_dirs,
+        hidden_real_pairs=hidden_real_pairs,
+        extra_rw_paths=resolved_extra_rw,
+        allowed_git_root=allowed_git_root,
+    )
+
     ws_str = _validate_docker_mount_path(ws)
     docker_cmd: list[str] = [
         docker_bin,
@@ -505,11 +609,13 @@ def build_docker_command(
     if gpu_passthrough:
         docker_cmd.extend(["--gpus", "all"])
 
-    # Expose extra read-only paths BEFORE mounting workspace read-write.
-    for expose_path in resolved_expose:
-        if expose_path.exists():
+    # Expose extra read-only paths and validated git-worktree metadata dirs BEFORE workspace rw.
+    seen_ro_expose: set[Path] = set()
+    for expose_path in (*resolved_expose, *worktree_git_ro_mounts):
+        if expose_path not in seen_ro_expose and expose_path.exists():
             ep_str = _validate_docker_mount_path(expose_path)
             docker_cmd.extend(["-v", f"{ep_str}:{ep_str}:ro"])
+            seen_ro_expose.add(expose_path)
 
     # Mount workspace read-write and set container working directory.
     docker_cmd.extend(["-v", f"{ws_str}:{ws_str}:rw", "-w", ws_str])
@@ -519,20 +625,30 @@ def build_docker_command(
             rw_str = _validate_docker_mount_path(rw_path)
             docker_cmd.extend(["-v", f"{rw_str}:{rw_str}:rw"])
 
-    # Overlay read-only paths after workspace/extra rw mounts.
+    # Overlay <ws>/.git read-only when it is a regular worktree pointer file, then readonly_paths.
+    mounted_ro_overlays: set[Path] = set()
+    ws_dot_git = ws / ".git"
+    if not ws_dot_git.is_symlink() and ws_dot_git.is_file():
+        dot_git_str = _validate_docker_mount_path(ws_dot_git)
+        docker_cmd.extend(["-v", f"{dot_git_str}:{dot_git_str}:ro"])
+        mounted_ro_overlays.add(ws_dot_git)
+
     for ro_path in resolved_readonly:
         if ro_path.is_symlink():
             if ro_path.exists():
                 target_real = _safe_resolve(ro_path)
-                ro_str = _validate_docker_mount_path(target_real)
-                docker_cmd.extend(["-v", f"{ro_str}:{ro_str}:ro"])
-        elif ro_path.exists():
+                if target_real not in mounted_ro_overlays:
+                    ro_str = _validate_docker_mount_path(target_real)
+                    docker_cmd.extend(["-v", f"{ro_str}:{ro_str}:ro"])
+                    mounted_ro_overlays.add(target_real)
+        elif ro_path.exists() and ro_path not in mounted_ro_overlays:
             ro_str = _validate_docker_mount_path(ro_path)
             docker_cmd.extend(["-v", f"{ro_str}:{ro_str}:ro"])
+            mounted_ro_overlays.add(ro_path)
 
     # Overlay hidden paths LAST for targets within mounted roots (host paths outside
     # mounted volumes are already isolated by the container mount namespace).
-    mounted_roots = [ws, *resolved_extra_rw, *resolved_expose]
+    mounted_roots = [ws, *resolved_extra_rw, *resolved_expose, *worktree_git_ro_mounts]
     mounted_hidden: set[Path] = set()
     for hidden_path in resolved_hidden:
         target = _safe_resolve(hidden_path) if hidden_path.is_symlink() else hidden_path
@@ -612,6 +728,7 @@ def run_in_sandbox(
     env: dict[str, str] | None = None,
     timeout_s: float = 180.0,
     docker_image: str = DEFAULT_DOCKER_IMAGE,
+    allowed_git_root: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Execute a command inside the configured sandbox mode (fail-closed on errors)."""
     if not command:
@@ -630,6 +747,7 @@ def run_in_sandbox(
             extra_expose_paths=extra_expose_paths,
             gpu_passthrough=gpu_passthrough,
             extra_rw_paths=extra_rw_paths,
+            allowed_git_root=allowed_git_root,
         )
     elif sandbox == "none":
         exec_cmd = list(command)
@@ -643,6 +761,7 @@ def run_in_sandbox(
             gpu_passthrough=gpu_passthrough,
             extra_rw_paths=extra_rw_paths,
             image=docker_image,
+            allowed_git_root=allowed_git_root,
         )
         _ensure_docker_ready(exec_cmd[0], docker_image.strip())
         if env:

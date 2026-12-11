@@ -7,6 +7,7 @@ import os
 import stat
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -22,7 +23,7 @@ from agenv.runner import (
     save_run_state,
     verify_run,
 )
-from agenv.sandbox import build_bwrap_command, run_in_sandbox
+from agenv.sandbox import build_bwrap_command, build_docker_command, run_in_sandbox
 from agenv.schema import (
     AgentMeta,
     FidelitySpec,
@@ -321,6 +322,206 @@ def test_bwrap_git_worktree_ro_gitdir_visibility_and_write_protection(
         assert str(fake_ssh) not in cmd
     finally:
         cleanup_workspace(repo, ws, "git-worktree", branch)
+
+
+def test_bwrap_worktree_git_pinning_ws_dot_git_ro_and_exec_in_run(tmp_path: Path) -> None:
+    agenv_home = tmp_path / "agenv-home"
+    target_repo = _init_sample_repo(tmp_path, name="target-repo")
+    unrelated_repo = _init_sample_repo(tmp_path, name="unrelated-repo")
+    recipe, recipe_path = _write_recipe_toml(tmp_path / "recipe", name="git-pin-agent")
+
+    state = create_run(recipe, recipe_path, target_repo, agenv_home=agenv_home, run_id="run-pin")
+    ws = Path(state.workspace_dir)
+    target_dot_git = (target_repo / ".git").resolve()
+    unrelated_dot_git = (unrelated_repo / ".git").resolve()
+
+    try:
+        # 1. Legitimate git status succeeds inside exec_in_run (pinned to target_repo/.git).
+        status_res = exec_in_run("run-pin", ["git", "status"], agenv_home=agenv_home)
+        assert status_res["returncode"] == 0, status_res["stderr"]
+
+        # 2. Attempting to overwrite <ws>/.git from inside bwrap fails with Read-only file system!
+        original_dot_git_text = (ws / ".git").read_text(encoding="utf-8")
+        tamper_res = exec_in_run(
+            "run-pin",
+            ["sh", "-c", f"echo 'gitdir: {unrelated_dot_git}' > .git"],
+            agenv_home=agenv_home,
+        )
+        assert tamper_res["returncode"] != 0
+        assert "Read-only file system" in tamper_res["stderr"]
+        assert (ws / ".git").read_text(encoding="utf-8") == original_dot_git_text
+
+        # 3. Overlapping extra_rw_paths refuses worktree .git ro-bind (no later --bind shadow).
+        cmd_overlap = build_bwrap_command(
+            ["true"],
+            workspace_dir=ws,
+            readonly_paths=[],
+            hidden_paths=[],
+            extra_rw_paths=[target_repo],
+            allowed_git_root=target_dot_git,
+        )
+        assert str(target_dot_git) not in cmd_overlap
+
+        # 4. Intermediate symlink ancestor is refused (has_symlink_ancestor check).
+        sym_parent = tmp_path / "sym-parent"
+        sym_parent.symlink_to(target_repo)
+        (ws / ".git").write_text(
+            f"gitdir: {sym_parent / '.git' / 'worktrees' / ws.name}\n",
+            encoding="utf-8",
+        )
+        cmd_sym = build_bwrap_command(
+            ["true"],
+            workspace_dir=ws,
+            readonly_paths=[],
+            hidden_paths=[],
+            allowed_git_root=target_dot_git,
+        )
+        assert str(target_dot_git) not in cmd_sym
+
+        # 5. Overwriting <ws>/.git to point to /tmp/unrelated-repo/.git is REFUSED when
+        # allowed_git_root is set AND via real exec_in_run!
+        (ws / ".git").write_text(f"gitdir: {unrelated_dot_git}\n", encoding="utf-8")
+        cmd_hijack = build_bwrap_command(
+            ["true"],
+            workspace_dir=ws,
+            readonly_paths=[],
+            hidden_paths=[],
+            allowed_git_root=target_dot_git,
+        )
+        assert str(unrelated_dot_git) not in cmd_hijack
+
+        hijack_exec = exec_in_run(
+            "run-pin",
+            ["test", "-e", str(unrelated_dot_git / "HEAD")],
+            agenv_home=agenv_home,
+        )
+        assert hijack_exec["returncode"] != 0
+    finally:
+        # Restore valid pointer before cleanup_workspace runs git worktree remove.
+        (ws / ".git").write_text(
+            f"gitdir: {target_dot_git / 'worktrees' / ws.name}\n",
+            encoding="utf-8",
+        )
+        finish_run("run-pin", agenv_home=agenv_home, cleanup=True)
+
+
+def test_bwrap_overridden_home_still_protects_real_passwd_home(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real_passwd_home = tmp_path / "real-passwd-home"
+    (real_passwd_home / ".ssh").mkdir(parents=True)
+    (real_passwd_home / ".ssh" / "id_rsa").write_text("REAL_SSH_PRIVATE_KEY\n", encoding="utf-8")
+    (real_passwd_home / ".ssh" / ".git").mkdir(parents=True)
+    (real_passwd_home / ".ssh" / ".git" / "HEAD").write_text(
+        "ref: refs/heads/main\n", encoding="utf-8"
+    )
+    (real_passwd_home / ".claude").mkdir(parents=True)
+    (real_passwd_home / ".claude" / "creds.json").write_text("REAL_CLAUDE_KEY\n", encoding="utf-8")
+    (real_passwd_home / ".claude" / ".git").mkdir(parents=True)
+    (real_passwd_home / ".claude" / ".git" / "HEAD").write_text(
+        "ref: refs/heads/main\n", encoding="utf-8"
+    )
+
+    override_home = tmp_path / "override-home"
+    (override_home / ".claude").mkdir(parents=True)
+    (override_home / ".claude" / "override.json").write_text("OVERRIDE_KEY\n", encoding="utf-8")
+
+    monkeypatch.setenv("HOME", str(override_home))
+    monkeypatch.setattr(
+        "agenv.sandbox.pwd.getpwuid",
+        lambda _uid: SimpleNamespace(pw_dir=str(real_passwd_home)),
+    )
+
+    ws = tmp_path / "ws"
+    ws.mkdir()
+
+    # 1. Both real passwd home's .ssh/.claude and overridden $HOME's .claude are hidden via --tmpfs.
+    cmd = build_bwrap_command(["true"], workspace_dir=ws, readonly_paths=[], hidden_paths=[])
+    tmpfs_targets = [cmd[i + 1] for i in range(len(cmd) - 1) if cmd[i] == "--tmpfs"]
+    assert str((real_passwd_home / ".ssh").resolve()) in tmpfs_targets
+    assert str((real_passwd_home / ".claude").resolve()) in tmpfs_targets
+    assert str((override_home / ".claude").resolve()) in tmpfs_targets
+
+    # 2. Worktree .git pointing into real passwd home's .ssh/.git or .claude/.git is refused!
+    for evil_gitdir in (real_passwd_home / ".ssh" / ".git", real_passwd_home / ".claude" / ".git"):
+        (ws / ".git").write_text(f"gitdir: {evil_gitdir}\n", encoding="utf-8")
+        cmd_evil = build_bwrap_command(
+            ["true"],
+            workspace_dir=ws,
+            readonly_paths=[],
+            hidden_paths=[],
+        )
+        assert str(evil_gitdir.resolve()) not in cmd_evil
+
+    # 3. Real bwrap execution cannot read files under real passwd home's .ssh or .claude.
+    ssh_key_path = str(real_passwd_home / ".ssh" / "id_rsa")
+    claude_creds_path = str(real_passwd_home / ".claude" / "creds.json")
+    probe = run_in_sandbox(
+        [
+            "python3",
+            "-c",
+            (
+                "import pathlib\n"
+                f"assert not pathlib.Path({ssh_key_path!r}).exists()\n"
+                f"assert not pathlib.Path({claude_creds_path!r}).exists()\n"
+                "print('PASSWD_HOME_PROTECTED')\n"
+            ),
+        ],
+        workspace_dir=ws,
+        sandbox="bwrap",
+    )
+    assert probe.returncode == 0, probe.stderr
+    assert probe.stdout.strip() == "PASSWD_HOME_PROTECTED"
+
+
+def test_docker_worktree_git_ro_binds_and_pinning_parity(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("agenv.sandbox.shutil.which", lambda name: f"/usr/bin/{name}")
+
+    target_repo = _init_sample_repo(tmp_path, name="docker-target-repo")
+    unrelated_repo = _init_sample_repo(tmp_path, name="docker-unrelated-repo")
+    run_dir = tmp_path / "docker-wt-run"
+    ws, branch = prepare_workspace(target_repo, run_dir, "git-worktree", "wt-docker")
+    target_dot_git = (target_repo / ".git").resolve()
+    unrelated_dot_git = (unrelated_repo / ".git").resolve()
+
+    try:
+        cmd = build_docker_command(
+            ["git", "status"],
+            workspace_dir=ws,
+            readonly_paths=[],
+            hidden_paths=[],
+            allowed_git_root=target_dot_git,
+        )
+        target_git_mount = f"{target_dot_git}:{target_dot_git}:ro"
+        ws_rw_mount = f"{ws.resolve()}:{ws.resolve()}:rw"
+        ws_dot_git_mount = f"{(ws / '.git').resolve()}:{(ws / '.git').resolve()}:ro"
+
+        assert target_git_mount in cmd
+        assert ws_rw_mount in cmd
+        assert ws_dot_git_mount in cmd
+        assert cmd.index(target_git_mount) < cmd.index(ws_rw_mount) < cmd.index(ws_dot_git_mount)
+
+        # Overwriting <ws>/.git to an unrelated repo is refused when allowed_git_root is pinned.
+        (ws / ".git").write_text(f"gitdir: {unrelated_dot_git}\n", encoding="utf-8")
+        cmd_hijack = build_docker_command(
+            ["git", "status"],
+            workspace_dir=ws,
+            readonly_paths=[],
+            hidden_paths=[],
+            allowed_git_root=target_dot_git,
+        )
+        assert f"{unrelated_dot_git}:{unrelated_dot_git}:ro" not in cmd_hijack
+        assert ws_dot_git_mount in cmd_hijack
+    finally:
+        (ws / ".git").write_text(
+            f"gitdir: {target_dot_git / 'worktrees' / ws.name}\n",
+            encoding="utf-8",
+        )
+        cleanup_workspace(target_repo, ws, "git-worktree", branch)
 
 
 def test_bwrap_fail_closed_and_gpu_flags(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
