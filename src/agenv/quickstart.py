@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from agenv.adapters.base import guard_not_home_target
 from agenv.bootloader import init_harness
 from agenv.errors import RecipeValidationError
 from agenv.lineage import list_registry
@@ -224,15 +225,6 @@ def build_one_prompt_templates(
     return templates
 
 
-def _guard_not_home_target(target_root: Path) -> Path:
-    resolved = target_root.resolve()
-    if resolved == Path.home().resolve():
-        raise RecipeValidationError(
-            "Refusing to run agenv quickstart directly in $HOME; specify a project directory."
-        )
-    return resolved
-
-
 def run_quickstart(
     target_root: Path,
     *,
@@ -244,7 +236,7 @@ def run_quickstart(
     all_harnesses: bool = False,
 ) -> dict[str, Any]:
     """Initialize project-local agenv harness entrypoints and return 1-prompt onboarding info."""
-    root = _guard_not_home_target(Path(target_root))
+    root = guard_not_home_target(Path(target_root))
     root.mkdir(parents=True, exist_ok=True)
 
     resolved_home = Path(agenv_home).resolve() if agenv_home is not None else get_agenv_home()

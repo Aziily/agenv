@@ -12,7 +12,7 @@ integration_mode = "multi_phase_subagent"
 kind = "research"
 source = "stanford-oval"
 branch = "main"
-tier = "experimental"
+tier = "verified_live"
 
 [workflow]
 guide = "local://workflow.md"
@@ -24,7 +24,7 @@ python = ">=3.10"
 system_bins = ["git", "uv", "bwrap"]
 install_steps = [
   "uv venv .venv --python 3.11",
-  "uv pip install --python .venv/bin/python {store_dir}",
+  "uv pip install --python .venv/bin/python --extra-index-url https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match {store_dir} 'sentence-transformers>=3.0.0,<5' 'transformers>=4.41,<5'",
 ]
 shims = ["python"]
 env_passthrough = [
@@ -38,7 +38,7 @@ env_passthrough = [
 ]
 
 [isolation]
-workspace_mode = "dedicated-dir"
+workspace_mode = "ro-snapshot"
 sandbox = "bwrap"
 readonly_paths = []
 hidden_paths = []

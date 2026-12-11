@@ -3,7 +3,7 @@
 > 测试日期：2026-12-09 / 2026-12-10  
 > 测试模型：DeepSeek 官方 Anthropic 兼容端点（`deepseek-flash` / `deepseek-flash[1m]`）  
 > Harness：独立隔离的 `Claude Code 2.1.337`（`/home/antigravity/bin/claude-local`，独立 `CLAUDE_CONFIG_DIR`）  
-> 测试代码：[tests/e2e/test_main_agent_dispatch_and_ab.py](tests/e2e/test_main_agent_dispatch_and_ab.py)
+> 测试代码：[tests/e2e/benchmarks/test_ab_dispatch.py](../../tests/e2e/benchmarks/test_ab_dispatch.py)
 
 ---
 

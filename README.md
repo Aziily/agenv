@@ -1,6 +1,6 @@
 # agenv — Thin, Flexible Workflow Agent Overlay & Isolated Multi-Harness Runtime
 
-`agenv` is a minimal (`pydantic` + `typer` only) declarative environment and sandbox overlay for multi-step AI **Workflow Agents**. Instead of locking you into a rigid hardcoded state machine, `agenv` handles isolated dependency environments, `git-worktree` / `ro-snapshot` / `dedicated-dir` workspaces, fail-closed `bwrap` / `docker` sandboxing, and deterministic SHA-256 Frozen Judge verification — while handing the **main agent** each workflow's original playbook (`agenv playbook <ref>`) and thin `SKILL.md` / `BOOT*.md` bootloaders so it can flexibly orchestrate native `<pkg>::<role>` subagents across **Claude Code (`claude`)**, **DeepSeek Harness (`dsh`)**, **OpenAI Codex CLI (`codex`)**, and **Antigravity (`agy`)** with **zero global dotfile pollution**.
+`agenv` is a minimal (`pydantic` + `typer` only — `pydantic` is used strictly for `agenv.toml` schema & run-state validation, NOT `pydantic-ai` or any LLM agent framework) declarative environment and sandbox overlay for multi-step AI **Workflow Agents**. Instead of locking you into a rigid hardcoded state machine, `agenv` handles isolated dependency environments, `git-worktree` / `ro-snapshot` / `dedicated-dir` workspaces, fail-closed `bwrap` / `docker` sandboxing, and deterministic SHA-256 Frozen Judge verification — while handing the **main agent** each workflow's original playbook (`agenv playbook <ref>`) and thin `SKILL.md` / `BOOT*.md` bootloaders so it can flexibly orchestrate 100% native `<pkg>::<role>` subagents across **Claude Code (`claude`)**, **DeepSeek Harness (`dsh`)**, **OpenAI Codex CLI (`codex`)**, and **Antigravity (`agy`)** with **zero global dotfile pollution**.
 
 ---
 
@@ -39,7 +39,7 @@ Use `bash scripts/install.sh --check` to inspect prerequisites (`uv`, `git`, `py
 
 ## Philosophy: Thin Playbook Overlay, Not a Rigid State Machine
 
-- **Minimal core dependencies**: runtime depends strictly on `pydantic` and `typer` (zero heavy orchestration frameworks).
+- **Minimal core dependencies (zero LLM frameworks)**: runtime depends strictly on `pydantic` (used solely for `agenv.toml` recipe schema and persisted run-state validation — **not** `pydantic-ai` or any LLM SDK/agent framework) and `typer` (CLI). All agent reasoning and subagent execution happens 100% natively inside the host harness.
 - **Playbook-driven flexible orchestration**: every workflow declares a `[workflow]` block (`guide = "local://workflow.md"`, `recommended_flow`, `notes`) in `agenv.toml`. Running `agenv playbook <ref> [--recipes-dir ...] [--json]` prints the workflow's original role topology, firewalls, handoff artifacts, and adaptive retry/loop guidance so the host's main agent decides when to loop (e.g. `triage -> reviewer -> fixer -> re-review`), branch, or stop.
 - **Role-contextualized `BOOT*.md`**: each mounted subagent receives a concise `## Workflow Context` header alongside its isolated workspace and materialized upstream skills, keeping subagent prompts lean and focused.
 
@@ -49,9 +49,9 @@ Use `bash scripts/install.sh --check` to inspect prerequisites (`uv`, `git`, `py
 
 | Harness | ID | Verification Status & Live Native Multi-Subagent Proof | Project-Local Entrypoints | Subagent, Bridge & Isolation Mechanism | Host Dotfiles Touched |
 |---|---|---|---|---|---|
-| **Claude Code** | `claude` (`2.1.337`) | **Verified Live (Native Multi-Subagent)** — normal session (no `--agent` flag) dispatching native `agenv-runner` / `Agent` subagents across `nanolize`, `researchboost`, `researchboost::asm-opt`, `openevolve`, `deep-code-review` (`2/2` subagents, `verify: PASS`), `agentless` (`2/2` subagents, `verify: PASS`), `smoke-refactor`, and 1-prompt quickstart | `.claude/skills/agenv/SKILL.md`, `.claude/agents/agenv-runner.md`, `.mcp.json` | Native `Agent` subagent YAML frontmatter (`tools`, `model`, `maxTurns`). *Note:* Claude Code snapshots `.claude/agents/*.md` at startup, so a brand-new `agenv-runner.md` created mid-session uses `general-purpose` fallback on turn 1 and loads native `agenv-runner` from session 2+. | **None** (`~/.claude` untouched) |
-| **DeepSeek Harness** | `dsh` (`0.2.2-rc.5`) | **Verified Live (Native Multi-Subagent)** — `tests/e2e/test_dsh_multi_subagent_live.py` (`62.45s`, `dsh` wall `60.89s`): single `dsh headless --patch dsh-overlay.yml --json` coordinator natively dispatched `2` `subagent` presets (`reviewer` + `fixer`, `0` coordinator direct edits) with `2` durable `session.v4.jsonl.zstd` child sessions (`origin="subagent"`, `delegationDepth=1`); also live verified on `trailofbits-skills` readonly audit (`3/3` vulns, `41.01s`) and `smoke-refactor` (`15.01s`) | `.dsh/skills/agenv/SKILL.md`, `.dsh/agenv-runner.yml`, `$AGENV_HOME/runs/<id>/dsh-overlay.yml`, `AGENTS.md` | Cordis `--patch` YAML overlays registering `@deepseek-ai/dsh-agent-preset-registry`, injecting `agentPresets` into `@deepseek-ai/dsh-tool-subagent`, and wiring `dsh-mcp-client` | **None** (`~/.dsh` untouched) |
-| **OpenAI Codex CLI** | `codex` (`0.175.0`) | **Verified Live (Native Multi-Subagent)** — `tests/e2e/test_codex_multi_subagent_live.py` (`42.46s`, `codex` wall `40.38s`) via `agenv bridge responses`: single `codex exec --json` coordinator natively emitted `5` host `collab_tool_call` events (`spawn_agent=2`, `wait=2`, `close_agent=1`, `2` distinct completed child threads: readonly `reviewer` + writable `fixer`); also live verified on `smoke-refactor` (`11.24s`) | `.codex/skills/agenv/SKILL.md`, `.codex/agents/agenv-runner.toml`, `.codex/config.toml`, `AGENTS.md` | Standalone `.codex/agents/*.toml` role configs + `render_codex_multi_agent_config()` + non-destructive TOML MCP merge + loopback `agenv bridge responses` preserving `multi_agent_v1` tool `"namespace"` on returned `function_call` items | **None** (`~/.codex` untouched) |
+| **Claude Code** | `claude` (`2.1.337`) | **Verified Live (Native Multi-Subagent)** — normal session (no `--agent` flag) dispatching native `agenv-runner` / `Agent` subagents across all 11 curated workflows including `nanolize`, `researchboost`, `researchboost::asm-opt`, `openevolve`, `deep-code-review` (`2/2`), `agentless` (`2/2`), `pr-agent` (`2/2`), `storm` (`2/2`), `ai-scientist-v2` (`4/4`), `smoke-refactor`, and 1-prompt quickstart (`tests/e2e/workflows/test_multi_subagent_workflows.py`) | `.claude/skills/agenv/SKILL.md`, `.claude/agents/agenv-runner.md`, `.mcp.json` | Native `Agent` subagent YAML frontmatter (`tools`, `model`, `maxTurns`). *Note:* Claude Code snapshots `.claude/agents/*.md` at startup, so a brand-new `agenv-runner.md` created mid-session uses `general-purpose` fallback on turn 1 and loads native `agenv-runner` from session 2+. | **None** (`~/.claude` untouched) |
+| **DeepSeek Harness** | `dsh` (`0.2.2-rc.5`) | **Verified Live (Native Multi-Subagent)** — `tests/e2e/harnesses/test_dsh_live.py` (`62.45s`, `dsh` wall `60.89s`): single `dsh headless --patch dsh-overlay.yml --json` coordinator natively dispatched `2` `subagent` presets (`reviewer` + `fixer`, `0` coordinator direct edits) with `2` durable `session.v4.jsonl.zstd` child sessions (`origin="subagent"`, `delegationDepth=1`); also live verified on `trailofbits-skills` readonly audit (`3/3` vulns, `41.01s`) and `smoke-refactor` (`15.01s`) | `.dsh/skills/agenv/SKILL.md`, `.dsh/agenv-runner.yml`, `$AGENV_HOME/runs/<id>/dsh-overlay.yml`, `AGENTS.md` | Cordis `--patch` YAML overlays registering `@deepseek-ai/dsh-agent-preset-registry`, injecting `agentPresets` into `@deepseek-ai/dsh-tool-subagent`, and wiring `dsh-mcp-client` | **None** (`~/.dsh` untouched) |
+| **OpenAI Codex CLI** | `codex` (`0.175.0`) | **Verified Live (Native Multi-Subagent)** — `tests/e2e/harnesses/test_codex_live.py` (`42.46s`, `codex` wall `40.38s`) via `agenv bridge responses`: single `codex exec --json` coordinator natively emitted `5` host `collab_tool_call` events (`spawn_agent=2`, `wait=2`, `close_agent=1`, `2` distinct completed child threads: readonly `reviewer` + writable `fixer`); also live verified on `smoke-refactor` (`11.24s`) | `.codex/skills/agenv/SKILL.md`, `.codex/agents/agenv-runner.toml`, `.codex/config.toml`, `AGENTS.md` | Standalone `.codex/agents/*.toml` role configs + `render_codex_multi_agent_config()` + non-destructive TOML MCP merge + loopback `agenv bridge responses` preserving `multi_agent_v1` tool `"namespace"` on returned `function_call` items | **None** (`~/.codex` untouched) |
 | **Antigravity** | `agy` (`1.5.27`) | **Schema & CLI Verified (Offline)** — full adapter + `agent.md` (`read_file`/`edit_file`/`write_file`/`run_command`/`send_message`, `mainAgent: false`, `commandExecutionPolicy: sandbox`) + verbatim MCP restore + 1-prompt quickstart verified offline; live execution requires interactive Google OAuth login (unavailable in headless VM) | `.agents/skills/agenv/SKILL.md`, `.agents/agents/agenv-runner/agent.md`, `.agents/mcp_config.json` | Strict legal `agy` tool/model schema + `invoke_subagent` + verbatim MCP config restore | **None** (`~/.gemini` untouched) |
 
 ### Built-in Loopback Bridge for OpenAI Codex CLI (`agenv bridge responses`)
@@ -69,9 +69,9 @@ agenv bridge responses \
 
 ---
 
-## Curated Pure Workflow Catalog (11 Workflows: 8 `verified_live` / 3 `experimental`)
+## Curated Pure Workflow Catalog (11/11 Workflows `verified_live` — 0 `experimental`)
 
-`recipes/` contains **only** genuine, structured multi-step **Workflow Agents** — every recipe ships a `workflow.md` playbook (`[workflow]`), pins exact **40-character Git commit SHAs** for remote upstreams (enforced on `https://`, `http://`, `git@`, `ssh://`, and `git://`), never copies upstream source into `agenv`, and declares an honest maturity `tier` under `[lineage]`. Filter with `agenv registry --tier verified_live` or inspect any playbook with `agenv playbook <ref>`.
+`recipes/` contains **only** genuine, structured multi-step **Workflow Agents** — every recipe ships a `workflow.md` playbook (`[workflow]`), pins exact **40-character Git commit SHAs** for remote upstreams (enforced on `https://`, `http://`, `git@`, `ssh://`, and `git://`), never copies upstream source into `agenv`, and declares an honest maturity `tier` under `[lineage]`. All **11/11** curated workflows are now live end-to-end verified (`verified_live`). Filter with `agenv registry --tier verified_live` or inspect any playbook with `agenv playbook <ref>`.
 
 | # | Canonical 4-Level Coordinate | Tier | Mode | Roles / Phases | Domain, Playbook Invariant & Verified Evidence |
 |---|---|---|---|---|---|
@@ -83,9 +83,9 @@ agenv bridge responses \
 | 6 | `review::local::deep-code-review::main` | `verified_live` | `multi_phase_subagent` | `triage` (ro) -> `reviewer` (ro) -> `fixer` | Zero-dependency 3-phase multi-pass code review (`review_triage.json` -> `review_findings.md` -> optional `fixer` with `tests/` ro); verified live multi-subagent E2E on `claude` (**2/2** `agenv-runner` subagents, `verify: PASS`) |
 | 7 | `security::trailofbits::trailofbits-skills::main` | `verified_live` | `native_subagent` | `auditor` (ro), `triage` (ro) | 3-stage read-only security audit workflow (Recon -> Multi-Skill Audit -> Triage & FP-Check on `ro-snapshot` + 9 upstream `SKILL.md` cards); verified live on `dsh` (**3/3 vulns**, 41.01s, 0 mutations) |
 | 8 | `smoke::local::smoke-refactor::main` | `verified_live` | `native_subagent` | `worker` | Tier-0 offline smoke workflow (`bwrap` ro-bind + hash guard); verified live across `claude`, `dsh` (15.01s), and `codex` (11.24s) |
-| 9 | `research::stanford-oval::storm::main` | `experimental` | `multi_phase_subagent` | `researcher` -> `writer` | Multi-perspective deep research & citation-grounded synthesis (`conversation_log.json` & `storm_gen_outline.txt` frozen; schema + playbook + 4-adapter verified) |
-| 10 | `review::codium-ai::pr-agent::main` | `experimental` | `hybrid` | `reviewer` (ro) -> `improver` | Automated PR review (`--stdin`/`--diff-file`) and scoped code improvements (`git diff --check`; schema + playbook + 4-adapter verified) |
-| 11 | `science::sakanaai::ai-scientist-v2::main` | `experimental` | `multi_phase_subagent` | `ideator` -> `experimenter` -> `writer` -> `reviewer` (ro) | 4-phase BFTS scientific discovery (`data`/`logs` ro, `ideation_scratch` hidden for blind review; schema + playbook + 4-adapter verified) |
+| 9 | `research::stanford-oval::storm::main` | `verified_live` | `multi_phase_subagent` | `researcher` -> `writer` | Multi-perspective deep research & citation-grounded synthesis (`ro-snapshot` + frozen `conversation_log.json` & `storm_gen_outline.txt` + CPU PyTorch env); verified live multi-subagent E2E on `claude` (**2/2** `agenv-runner` subagents, `verify: PASS`, 151.67s LLM) |
+| 10 | `review::codium-ai::pr-agent::main` | `verified_live` | `hybrid` | `reviewer` (ro) -> `improver` | Automated PR review (`PR_REVIEW.md`) & scoped improvements (`git-worktree` + `git diff --check`, real `Codium-ai/pr-agent` env); verified live multi-subagent E2E on `claude` (**2/2** `agenv-runner` subagents, caught SQL injection + guard bug, `verify: PASS`, 90.89s LLM) |
+| 11 | `science::sakanaai::ai-scientist-v2::main` | `verified_live` | `multi_phase_subagent` | `ideator` -> `experimenter` -> `writer` -> `reviewer` (ro) | 4-phase BFTS scientific discovery (`ro-snapshot`, `data/**/*` & `logs/` SHA-256 frozen + `bwrap` ro, `ideation_scratch` hidden for blind review); verified live multi-subagent E2E on `claude` (**4/4** `agenv-runner` subagents, measurable MSE drop, `verify: PASS`, 95.74s LLM) |
 
 ### Separated Reusable MCP Capability Servers (`tools/`)
 
@@ -156,12 +156,29 @@ Every run lives under `$AGENV_HOME/runs/<run_id>/`:
 
 ---
 
-## Development & Verification
+## Development & Test Architecture
+
+Tests are organized cleanly under `tests/` with shared helpers and fixtures:
+
+```text
+tests/
+├── helpers/         # Shared isolated env, CLI, git, secret/host guard, and adapter helpers
+├── fixtures/        # Deterministic repo & multi-role fixture builders
+├── unit/            # Fast offline unit & contract tests (schema, catalog, adapters, bridge, CLI, isolation, security, packaging)
+├── integration/     # Offline integration tests for heavy upstream wrappers (nanolize, researchboost)
+└── e2e/
+    ├── harnesses/   # Live multi-subagent harness suites (codex, dsh, 1-prompt onboarding)
+    ├── workflows/   # Live workflow E2E suites (all 11 curated workflows)
+    └── benchmarks/  # Head-to-head A/B dispatch & real upstream repository benchmarks (tomli)
+```
 
 ```bash
 # Lint
 uv run ruff check .
 
-# Run offline test suite
+# Run full offline test suite (zero LLM API cost)
 uv run pytest -m "not live_llm" -q
+
+# Run live LLM E2E tests (requires DEEPSEEK_API_KEY)
+uv run pytest -m "live_llm" -v
 ```

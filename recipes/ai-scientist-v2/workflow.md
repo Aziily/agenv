@@ -25,10 +25,10 @@ agenv prepare -> agenv freeze (data/) -> ideator -> experimenter
   -> agenv verify -> agenv finish --cleanup
 ```
 
-1. **Prepare & Freeze Raw Data**: Prepare the dedicated run directory (CPU-only unless GPU passthrough is explicitly configured) and freeze `data/**/*`.
-2. **Phase 1 — `ideator`**: Spawn `ai-scientist-v2::ideator` to formulate falsifiable hypotheses, baseline comparisons, and ablation plans in `ideas.json`.
+1. **Prepare & Freeze Raw Data**: Prepare the isolated snapshot workspace (CPU-only unless GPU passthrough is explicitly configured) and freeze `data/**/*` via `agenv freeze <run_id> --json`.
+2. **Phase 1 — `ideator`**: Spawn `ai-scientist-v2::ideator` to formulate falsifiable hypotheses, baseline comparisons, and ablation plans in `ideas.json` and `ideation_scratch/`.
 3. **Phase 2 — `experimenter`**: Spawn `ai-scientist-v2::experimenter` to execute the 4 BFTS stages (working baseline -> methodological refinement -> multi-seed quantitative verification -> controlled ablations) and persist raw metrics under `logs/`.
-4. **Phase 3 — `writer`**: Freeze `logs/**`, then spawn `ai-scientist-v2::writer` to generate plots and draft the LaTeX paper grounded strictly in `logs/`, explicitly reporting negative findings and seed variance.
+4. **Phase 3 — `writer`**: Freeze `logs/` via `agenv freeze <run_id> --protect logs --json`, then spawn `ai-scientist-v2::writer` to generate plots and draft the manuscript grounded strictly in `data/` and `logs/`, explicitly reporting negative findings and seed variance.
 5. **Phase 4 — `reviewer`**: Spawn `ai-scientist-v2::reviewer` in a fresh read-only context to cross-check every table/claim against `logs/` and issue an `Accept` / `Revise` / `Reject` verdict.
    - **Revision Loop**: On `Revise`, address missing ablations via `experimenter` or tighten claims/presentation via `writer`, then re-run `reviewer` (cap at 2 revision rounds).
-6. **Verify & Cleanup**: Run `agenv verify <run_id>`, archive manuscript/logs, and call `agenv finish <run_id> --cleanup`.
+6. **Verify & Cleanup**: Run `agenv verify <run_id> --json`, archive manuscript/logs, and call `agenv finish <run_id> --cleanup --json`.

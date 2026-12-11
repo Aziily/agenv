@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import shutil
 from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from agenv._toml import toml_value
 from agenv.adapters.base import resolve_prompt_source
 from agenv.errors import RecipeValidationError
 from agenv.paths import atomic_write_text, get_agenv_home, get_envs_dir
@@ -28,8 +28,6 @@ from agenv.schema import (
 )
 
 DriftStatus = Literal["root", "in_sync", "drifted", "orphaned"]
-
-_TOML_BARE_KEY_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
 class RegistryEntry(BaseModel):
@@ -112,13 +110,6 @@ class DeriveResult(BaseModel):
     parent_upstream_ref: str = ""
 
 
-def default_recipes_dir(recipes_dir: Path | None = None) -> Path:
-    """Return the resolved recipes root directory (explicit override or repo-local recipes/)."""
-    if recipes_dir is not None:
-        return Path(recipes_dir).resolve()
-    return (Path(__file__).resolve().parents[2] / "recipes").resolve()
-
-
 def _is_writable_dir(path: Path) -> bool:
     """Return True if path is an existing writable directory (including derivatives/ if present)."""
     try:
@@ -138,44 +129,18 @@ def _is_writable_dir(path: Path) -> bool:
         return False
 
 
-def _toml_key(key: str) -> str:
-    return key if _TOML_BARE_KEY_RE.match(key) else json.dumps(key, ensure_ascii=False)
-
-
-def _toml_value(value: Any) -> str:
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, (int, float)):
-        return str(value)
-    if isinstance(value, str):
-        return json.dumps(value, ensure_ascii=False)
-    if isinstance(value, list):
-        if not value:
-            return "[]"
-        items = [_toml_value(v) for v in value]
-        inline = f"[{', '.join(items)}]"
-        return inline if len(inline) <= 88 else "[\n" + "".join(f"  {i},\n" for i in items) + "]"
-    if isinstance(value, dict):
-        if not value:
-            return "{}"
-        return (
-            "{ "
-            + ", ".join(f"{_toml_key(str(k))} = {_toml_value(v)}" for k, v in value.items())
-            + " }"
-        )
-    raise RecipeValidationError(f"Unsupported TOML value type: {type(value).__name__}")
-
-
 def _emit_section(lines: list[str], header: str, fields: list[tuple[str, Any]]) -> None:
     lines.extend(["", header])
     for key, val in fields:
         if val is not None:
-            lines.append(f"{key} = {_toml_value(val)}")
+            lines.append(f"{key} = {toml_value(val, wrap_long_lists=True, strict=True)}")
 
 
 def render_recipe_toml(recipe: Recipe) -> str:
     """Serialize a validated Recipe (Schema v1.0 / v1.1) into clean round-trip-valid TOML."""
-    lines: list[str] = [f"schema_version = {_toml_value(recipe.schema_version)}"]
+    lines: list[str] = [
+        f"schema_version = {toml_value(recipe.schema_version, wrap_long_lists=True, strict=True)}"
+    ]
     _emit_section(
         lines,
         "[agent]",

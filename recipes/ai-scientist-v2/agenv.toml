@@ -12,7 +12,7 @@ integration_mode = "multi_phase_subagent"
 kind = "science"
 source = "sakanaai"
 branch = "main"
-tier = "experimental"
+tier = "verified_live"
 
 [workflow]
 guide = "local://workflow.md"
@@ -38,7 +38,7 @@ env_passthrough = [
 ]
 
 [isolation]
-workspace_mode = "dedicated-dir"
+workspace_mode = "ro-snapshot"
 sandbox = "bwrap"
 readonly_paths = ["data"]
 hidden_paths = []

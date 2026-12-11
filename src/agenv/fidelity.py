@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from agenv.errors import RecipeValidationError
+from agenv.paths import has_symlink_ancestor
 from agenv.schema import FreezeManifest
 
 _HASH_CHUNK_SIZE = 65536
@@ -26,20 +27,6 @@ def compute_sha256(path: Path) -> str:
                 break
             digest.update(chunk)
     return digest.hexdigest()
-
-
-def _has_symlink_ancestor(workspace_dir: Path, path: Path) -> bool:
-    """Return True if path itself or any intermediate component under workspace_dir is a symlink."""
-    try:
-        rel = path.relative_to(workspace_dir)
-    except ValueError:
-        return True
-    current = workspace_dir
-    for part in rel.parts:
-        current = current / part
-        if current.is_symlink():
-            return True
-    return False
 
 
 def _lexical_rel_posix(workspace_dir: Path, target: Path) -> str | None:
@@ -63,7 +50,7 @@ def _add_path_entries(
     if rel is None:
         return
 
-    if target.is_symlink() or _has_symlink_ancestor(workspace_dir, workspace_dir / rel):
+    if target.is_symlink() or has_symlink_ancestor(workspace_dir, workspace_dir / rel):
         symlinks_out.add(rel)
         return
 
@@ -139,15 +126,6 @@ def _collect_protected_entries(
     return dict(sorted(collected_files.items())), collected_symlinks
 
 
-def _collect_protected_files(
-    workspace_dir: Path,
-    globs: Sequence[str],
-    protected_dirs: Sequence[str],
-) -> dict[str, Path]:
-    files, _symlinks = _collect_protected_entries(workspace_dir, globs, protected_dirs)
-    return files
-
-
 def build_freeze_manifest(
     workspace_dir: Path,
     globs: Sequence[str],
@@ -184,7 +162,7 @@ def verify_freeze_manifest(
     for rel_path in sorted(manifest.files):
         expected_hash = manifest.files[rel_path]
         abs_path = ws / rel_path
-        if abs_path.is_symlink() or _has_symlink_ancestor(ws, abs_path):
+        if abs_path.is_symlink() or has_symlink_ancestor(ws, abs_path):
             tampered_files.append(rel_path)
             continue
         if not abs_path.is_file():

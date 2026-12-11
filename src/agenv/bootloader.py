@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +16,7 @@ from agenv.adapters.base import (
     resolve_model,
     resolve_prompt_source,
     resolve_run_dir,
+    skill_slug,
 )
 from agenv.adapters.codex import render_codex_bootloader_files
 from agenv.adapters.dsh import render_dsh_bootloader_files
@@ -176,14 +176,6 @@ def init_harness(
     return generated
 
 
-def _skill_slug(source: str, idx: int) -> str:
-    body = source.split("://", 1)[-1].strip("/")
-    parts = [p for p in Path(body).parts if p not in ("", ".", "..", "skills", "SKILL.md")]
-    candidate = parts[-1] if parts else f"skill-{idx}"
-    slug = re.sub(r"[^a-z0-9_-]+", "-", candidate.lower()).strip("-")
-    return slug or f"skill-{idx}"
-
-
 def _materialize_role_skills(
     role: RoleSpec,
     *,
@@ -199,7 +191,7 @@ def _materialize_role_skills(
             recipe_dir=recipe_dir,
             store_dir=store_dir,
         ).strip()
-        slug = _skill_slug(skill_src, idx)
+        slug = skill_slug(skill_src, idx)
         dest = run_dir / "skills" / role.id / slug / "SKILL.md"
         write_redacted_text(dest, skill_text + "\n")
         materialized.append((skill_src, dest, skill_text))

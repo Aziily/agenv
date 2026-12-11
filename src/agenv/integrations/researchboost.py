@@ -32,6 +32,8 @@ from agenv.errors import AgenvError, RunStateError, SandboxError
 from agenv.fidelity import compute_sha256
 from agenv.paths import (
     get_envs_dir,
+    has_symlink_ancestor,
+    is_same_or_parent,
     run_dir_for,
     validate_run_id,
     write_redacted_json,
@@ -56,28 +58,6 @@ CLAWO_SERVE_TTL_MINUTES = "100000"
 
 _VALID_CLAWO_ENGINES: frozenset[str] = frozenset({"claude", "agy", "codex"})
 _TMP_ROOT = Path("/tmp")
-
-
-def _is_same_or_parent(parent: Path, child: Path) -> bool:
-    try:
-        child.relative_to(parent)
-        return True
-    except ValueError:
-        return False
-
-
-def _has_symlink_component(base: Path, target: Path) -> bool:
-    """Return True if any path component from base down to target (inclusive) is a symlink."""
-    try:
-        rel = target.relative_to(base)
-    except ValueError:
-        return True
-    current = base
-    for part in rel.parts:
-        current = current / part
-        if current.is_symlink():
-            return True
-    return False
 
 
 def _find_protected_symlinks(
@@ -123,7 +103,7 @@ def _find_protected_symlinks(
                     except OSError:
                         flagged.append(rel_posix)
                         continue
-                    if resolved.is_file() and _is_same_or_parent(top_real, resolved):
+                    if resolved.is_file() and is_same_or_parent(top_real, resolved):
                         continue
                 flagged.append(rel_posix)
 
@@ -144,14 +124,14 @@ def _validate_ws_relative_arg(ws: Path, value: str, field_name: str) -> str | No
         )
     candidate = ws / rel_path
     norm = Path(os.path.normpath(str(candidate)))
-    if not _is_same_or_parent(ws, norm):
+    if not is_same_or_parent(ws, norm):
         return f"Invalid FINAL.json '{field_name}': escapes workspace directory"
     if candidate.exists() or candidate.is_symlink():
         try:
             resolved = candidate.resolve()
         except OSError:
             return f"Invalid FINAL.json '{field_name}': unreadable or broken symlink"
-        if not _is_same_or_parent(ws, resolved):
+        if not is_same_or_parent(ws, resolved):
             return f"Invalid FINAL.json '{field_name}': symlink target escapes workspace directory"
     return None
 
@@ -236,7 +216,7 @@ def verify_rba_judge_manifest(
     for rel_path in sorted(expected):
         expected_hash = expected[rel_path]
         abs_path = ws / rel_path
-        if abs_path.is_symlink() or _has_symlink_component(ws, abs_path):
+        if abs_path.is_symlink() or has_symlink_ancestor(ws, abs_path):
             tampered.append(rel_path)
             continue
         actual_hash = current.get(rel_path)
@@ -417,12 +397,12 @@ def _collect_safe_expose_paths(
         if not cand.exists():
             continue
         # Paths outside /tmp are already visible via `--ro-bind / /` in build_bwrap_command.
-        if not _is_same_or_parent(_TMP_ROOT, cand) or cand == _TMP_ROOT:
+        if not is_same_or_parent(_TMP_ROOT, cand) or cand == _TMP_ROOT:
             continue
         # Never ro-bind ws or any ancestor of ws (that would overwrite ws as read-only).
-        if _is_same_or_parent(cand, ws) or _is_same_or_parent(ws, cand):
+        if is_same_or_parent(cand, ws) or is_same_or_parent(ws, cand):
             continue
-        if any(_is_same_or_parent(cand, hp) for hp in resolved_hidden):
+        if any(is_same_or_parent(cand, hp) for hp in resolved_hidden):
             continue
         cand_str = str(cand)
         if cand_str not in result:
@@ -511,7 +491,7 @@ def _evaluate_rba_check_json(
 
 def _create_final_marker_safely(marker_path: Path, ws: Path) -> bool:
     """Create host-side transient task/final-evaluation strictly without following symlinks."""
-    if _has_symlink_component(ws, marker_path):
+    if has_symlink_ancestor(ws, marker_path):
         raise AgenvError(f"Refusing to write symlinked final-evaluation path: {marker_path}")
     if marker_path.exists() or marker_path.is_symlink():
         raise AgenvError(f"Unexpected pre-existing final-evaluation marker: {marker_path}")
@@ -673,7 +653,7 @@ def verify_rba_accept_gate(
     if (
         runs_dir.is_symlink()
         or clawo_final_dir.is_symlink()
-        or _has_symlink_component(ws, clawo_final_dir)
+        or has_symlink_ancestor(ws, clawo_final_dir)
     ):
         return _fail(
             "FAIL_TAMPERED",

@@ -10,6 +10,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from agenv.errors import SandboxError
+from agenv.paths import is_same_or_parent
 from agenv.schema import SandboxMode
 
 _FORBIDDEN_EXPOSE_PATHS: frozenset[Path] = frozenset({Path("/"), Path("/tmp")})
@@ -24,14 +25,6 @@ def _resolve_workspace_relative(workspace_dir: Path, raw_path: str | Path) -> Pa
     candidate = Path(raw_path).expanduser()
     combined = candidate if candidate.is_absolute() else workspace_dir / candidate
     return Path(os.path.normpath(str(combined)))
-
-
-def _is_same_or_parent(parent: Path, child: Path) -> bool:
-    try:
-        child.relative_to(parent)
-        return True
-    except ValueError:
-        return False
 
 
 def _dedup_sorted_by_depth(paths: Sequence[Path]) -> list[Path]:
@@ -114,16 +107,16 @@ def _resolve_and_validate_sandbox_paths(
             )
         for hp, hp_real in hidden_real_pairs:
             if (
-                _is_same_or_parent(ep, hp)
-                or _is_same_or_parent(ep_real, hp)
-                or _is_same_or_parent(ep, hp_real)
-                or _is_same_or_parent(ep_real, hp_real)
+                is_same_or_parent(ep, hp)
+                or is_same_or_parent(ep_real, hp)
+                or is_same_or_parent(ep, hp_real)
+                or is_same_or_parent(ep_real, hp_real)
             ):
                 raise SandboxError(
                     f"Refusing to expose {raw_ep!r} in {sandbox_label} sandbox: "
                     f"it is equal to or a parent of hidden path {hp}."
                 )
-        if _is_same_or_parent(ep, ws) or _is_same_or_parent(ep_real, ws):
+        if is_same_or_parent(ep, ws) or is_same_or_parent(ep_real, ws):
             raise SandboxError(
                 f"Refusing to expose {raw_ep!r} in {sandbox_label} sandbox: "
                 f"it is equal to or a parent of workspace {ws}."
@@ -144,7 +137,7 @@ def _resolve_and_validate_sandbox_paths(
                 f"Refusing to bind secret file {raw_rw!r} read-write in {sandbox_label} sandbox."
             )
         for hp, hp_real in hidden_real_pairs:
-            if _is_same_or_parent(rw, hp) or _is_same_or_parent(rw, hp_real):
+            if is_same_or_parent(rw, hp) or is_same_or_parent(rw, hp_real):
                 raise SandboxError(
                     f"Refusing to bind {raw_rw!r} read-write in {sandbox_label} sandbox: "
                     f"it is equal to or a parent of hidden path {hp}."
@@ -227,7 +220,7 @@ def build_bwrap_command(
         if not (host_cfg.exists() or host_cfg.is_symlink()):
             continue
         if any(
-            _is_same_or_parent(host_cfg, t) or _is_same_or_parent(t, host_cfg)
+            is_same_or_parent(host_cfg, t) or is_same_or_parent(t, host_cfg)
             for t in protected_mount_targets
         ):
             continue
@@ -377,7 +370,7 @@ def build_docker_command(
         if not hidden_path.exists() or target in mounted_hidden:
             continue
         if not any(
-            _is_same_or_parent(root, hidden_path) or _is_same_or_parent(root, target)
+            is_same_or_parent(root, hidden_path) or is_same_or_parent(root, target)
             for root in mounted_roots
         ):
             continue

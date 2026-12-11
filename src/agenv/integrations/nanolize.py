@@ -30,10 +30,18 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from agenv.errors import AgenvError
-from agenv.paths import atomic_write_text, write_redacted_json, write_redacted_text
+from agenv.adapters.base import dedupe_preserve_order, resolve_run_dir
+from agenv.errors import AgenvError, RunStateError
+from agenv.paths import (
+    atomic_write_text,
+    run_dir_for,
+    validate_run_id,
+    write_redacted_json,
+    write_redacted_text,
+)
 from agenv.redaction import redact_secrets
-from agenv.schema import EnvMetadata, RunState
+from agenv.runner import append_audit_log, load_run_state, save_run_state
+from agenv.schema import EnvMetadata, RunState, RunStatus
 from agenv.store import isolated_git_env
 
 NANOLIZE_UPSTREAM_SHA = "7924214e0b423096f5aa33aa61e98450fb0cdc4a"
@@ -174,23 +182,8 @@ if __name__ == "__main__":
 """
 
 
-def _resolve_run_dir(run_state: RunState) -> Path:
-    return Path(run_state.audit_log_path).expanduser().resolve().parent
-
-
 def _resolve_agenv_home(run_state: RunState) -> Path:
-    return _resolve_run_dir(run_state).parent.parent
-
-
-def _dedupe_str_paths(paths: Sequence[str]) -> list[str]:
-    seen: set[str] = set()
-    result: list[str] = []
-    for raw in paths:
-        norm = os.path.normpath(raw)
-        if norm and norm not in seen:
-            seen.add(norm)
-            result.append(norm)
-    return result
+    return resolve_run_dir(run_state).parent.parent
 
 
 def _temp_roots() -> list[Path]:
@@ -368,7 +361,7 @@ def prepare_nanolize_run_assets(
     source_env: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Prepare isolated runner-env.json (0600), claude-runners.json, and runner argv templates."""
-    run_dir = _resolve_run_dir(run_state)
+    run_dir = resolve_run_dir(run_state)
     run_dir.mkdir(parents=True, exist_ok=True)
 
     resolved_state_root = (state_root or (run_dir / "nanolize-state")).expanduser().resolve()
@@ -412,7 +405,7 @@ def prepare_nanolize_run_assets(
         extra_path_entries.append(str(resolved_claude_bin.parent))
     if resolved_node_bin is not None:
         extra_path_entries.append(str(resolved_node_bin.parent))
-    extra_path_entries = _dedupe_str_paths(extra_path_entries)
+    extra_path_entries = dedupe_preserve_order(os.path.normpath(p) for p in extra_path_entries)
     if extra_path_entries:
         runner_env["AGENV_EXTRA_PATH"] = os.pathsep.join(extra_path_entries)
 
@@ -428,7 +421,7 @@ def prepare_nanolize_run_assets(
         code_index_path,
         env_file,
     ]
-    hide_paths = _dedupe_str_paths([str(p) for p in hide_path_objs])
+    hide_paths = dedupe_preserve_order(os.path.normpath(str(p)) for p in hide_path_objs)
 
     expose_candidates: list[Path] = []
     if venv_dir is not None:
@@ -451,12 +444,10 @@ def prepare_nanolize_run_assets(
         if node_real_parent != resolved_node_bin.parent:
             expose_candidates.append(node_real_parent)
 
-    expose_paths = _dedupe_str_paths(
-        [
-            str(Path(os.path.normpath(str(candidate))))
-            for candidate in expose_candidates
-            if _can_safely_expose(candidate, hide_path_objs)
-        ]
+    expose_paths = dedupe_preserve_order(
+        os.path.normpath(str(candidate))
+        for candidate in expose_candidates
+        if _can_safely_expose(candidate, hide_path_objs)
     )
 
     author_block: dict[str, Any] = {
@@ -564,7 +555,7 @@ def _find_nanolize_bin(env_meta: EnvMetadata) -> Path | None:
 
 
 def _isolated_nanolize_env(env_meta: EnvMetadata, run_state: RunState) -> dict[str, str]:
-    run_dir = _resolve_run_dir(run_state)
+    run_dir = resolve_run_dir(run_state)
     agenv_home = _resolve_agenv_home(run_state)
     cache_dir = agenv_home / "cache"
     codex_home = run_dir / "codex-home"
@@ -666,7 +657,7 @@ def probe_nanolize_mcp_stdio(
     cwd = (
         run_state.workspace_dir
         if Path(run_state.workspace_dir).is_dir()
-        else str(_resolve_run_dir(run_state))
+        else str(resolve_run_dir(run_state))
     )
 
     # Redirect stderr to a TemporaryFile instead of a PIPE so verbose server stderr (>64KB)
@@ -1124,9 +1115,124 @@ def verify_nanolize_job(
     }
 
 
+def verify_nanolize_run(
+    run_id: str,
+    state: RunState | None = None,
+    *,
+    agenv_home: Path | None = None,
+) -> dict[str, Any]:
+    """Deterministically verify a nanolize run's receipt, job artifacts, and state persistence."""
+    validated_id = validate_run_id(run_id)
+    run_state = state if state is not None else load_run_state(validated_id, agenv_home=agenv_home)
+    if run_state.status == RunStatus.CLEANED:
+        raise RunStateError(f"Cannot verify cleaned run {validated_id!r}")
+
+    run_dir = run_dir_for(validated_id, agenv_home).resolve()
+    report_path = run_dir / "report.json"
+
+    def _fail_receipt(detail: str, event: str) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "run_id": validated_id,
+            "ok": False,
+            "status": "FAIL_VERIFY_CMD",
+            "detail": detail,
+        }
+        write_redacted_json(report_path, payload)
+        run_state.status = RunStatus.FAILED
+        run_state.report_path = str(report_path)
+        save_run_state(run_state, agenv_home=agenv_home)
+        append_audit_log(
+            run_state,
+            {
+                "event": event,
+                "run_id": validated_id,
+                "ok": False,
+                "status": "FAIL_VERIFY_CMD",
+                "detail": detail,
+            },
+        )
+        return payload
+
+    nanolize_receipt = run_dir / "nanolize_job.json"
+    if not nanolize_receipt.is_file() or nanolize_receipt.is_symlink():
+        return _fail_receipt(
+            (
+                f"Missing required nanolize job receipt at {nanolize_receipt}; "
+                "refusing to pass unverified nanolize run."
+            ),
+            "nanolize_verify_missing_receipt",
+        )
+    try:
+        receipt_doc = json.loads(nanolize_receipt.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return _fail_receipt(
+            f"Malformed nanolize_job.json: {exc}",
+            "nanolize_verify_bad_receipt",
+        )
+    if not isinstance(receipt_doc, dict):
+        return _fail_receipt(
+            "nanolize_job.json must be a JSON object.",
+            "nanolize_verify_bad_receipt",
+        )
+
+    raw_job_id = str(receipt_doc.get("job_id", "")).strip()
+    try:
+        job_id = validate_nanolize_job_id(raw_job_id)
+    except AgenvError as exc:
+        return _fail_receipt(str(exc), "nanolize_verify_bad_job_id")
+
+    # Never trust a subagent-written state_root outside run_dir.
+    provisioned = run_state.metadata.get("provisioned_assets")
+    trusted_state_root = (
+        Path(provisioned["state_root"]).resolve()
+        if isinstance(provisioned, dict) and provisioned.get("state_root")
+        else (run_dir / "nanolize-state").resolve()
+    )
+    receipt_state_root_raw = str(receipt_doc.get("state_root", "")).strip()
+    if receipt_state_root_raw:
+        candidate_root = Path(receipt_state_root_raw).resolve()
+        if not candidate_root.is_relative_to(run_dir):
+            return _fail_receipt(
+                f"Untrusted nanolize state_root {candidate_root} escapes run directory {run_dir}",
+                "nanolize_verify_untrusted_state_root",
+            )
+        effective_state_root = candidate_root
+    elif not trusted_state_root.is_relative_to(run_dir):
+        effective_state_root = (run_dir / "nanolize-state").resolve()
+    else:
+        effective_state_root = trusted_state_root
+
+    nano_verdict = verify_nanolize_job(
+        effective_state_root,
+        job_id,
+        original_repo=Path(run_state.target_repo),
+    )
+    nano_payload = {
+        "run_id": validated_id,
+        "status": "PASS" if nano_verdict["ok"] else "FAIL_VERIFY_CMD",
+        **nano_verdict,
+    }
+    write_redacted_json(report_path, nano_payload)
+    run_state.status = RunStatus.COMPLETED if nano_verdict["ok"] else RunStatus.FAILED
+    run_state.report_path = str(report_path)
+    save_run_state(run_state, agenv_home=agenv_home)
+    append_audit_log(
+        run_state,
+        {
+            "event": "nanolize_verify",
+            "run_id": validated_id,
+            "job_id": job_id,
+            "ok": nano_verdict["ok"],
+            "status": nano_payload["status"],
+            "reduction_pct": nano_verdict.get("reduction_pct"),
+        },
+    )
+    return nano_payload
+
+
 def cleanup_nanolize_run(env_meta: EnvMetadata, run_state: RunState) -> dict[str, Any]:
     """Remove runner-env.json and run `nanolize stop --all` with isolated cache/codex env."""
-    run_dir = _resolve_run_dir(run_state)
+    run_dir = resolve_run_dir(run_state)
     env_file = run_dir / "runner-env.json"
     env_file_removed = False
     if env_file.exists() or env_file.is_symlink():
@@ -1233,7 +1339,7 @@ def provision_nanolize_cli_run(
     source_env: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Provision all non-secret CLI/runner config files needed by nanolize::<role> subagents."""
-    run_dir = _resolve_run_dir(run_state)
+    run_dir = resolve_run_dir(run_state)
     agenv_home = run_dir.parent.parent
     state_root = (run_dir / "nanolize-state").resolve()
     working_root = (run_dir / "nanolize-work").resolve()

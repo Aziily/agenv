@@ -7,6 +7,7 @@ from agenv.integrations.nanolize import (
     prepare_nanolize_run_assets,
     probe_nanolize_mcp_stdio,
     verify_nanolize_job,
+    verify_nanolize_run,
 )
 
 __all__ = [
@@ -16,4 +17,5 @@ __all__ = [
     "prepare_nanolize_run_assets",
     "probe_nanolize_mcp_stdio",
     "verify_nanolize_job",
+    "verify_nanolize_run",
 ]

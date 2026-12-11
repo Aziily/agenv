@@ -22,8 +22,7 @@ from agenv.errors import AgenvError, RunStateError
 from agenv.integrations.nanolize import (
     cleanup_nanolize_run,
     provision_nanolize_cli_run,
-    validate_nanolize_job_id,
-    verify_nanolize_job,
+    verify_nanolize_run,
 )
 from agenv.integrations.researchboost import (
     freeze_rba_phase1,
@@ -839,123 +838,21 @@ def verify_cmd(
 
         # 2. Nanolize deterministic job verification dispatch (fail-closed, run_dir-contained)
         if state.agent_name == "nanolize":
-            if state.status == RunStatus.CLEANED:
-                raise RunStateError(f"Cannot verify cleaned run {validated_id!r}")
-            nanolize_receipt = run_dir / "nanolize_job.json"
-            if not nanolize_receipt.is_file() or nanolize_receipt.is_symlink():
-                _emit_verify_failure(
-                    state=state,
-                    run_dir=run_dir,
-                    run_id=validated_id,
-                    status="FAIL_VERIFY_CMD",
-                    detail=(
-                        f"Missing required nanolize job receipt at {nanolize_receipt}; "
-                        "refusing to pass unverified nanolize run."
-                    ),
-                    event="nanolize_verify_missing_receipt",
-                    json_output=json_output,
-                )
-            try:
-                receipt_doc = json.loads(nanolize_receipt.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError) as exc:
-                _emit_verify_failure(
-                    state=state,
-                    run_dir=run_dir,
-                    run_id=validated_id,
-                    status="FAIL_VERIFY_CMD",
-                    detail=f"Malformed nanolize_job.json: {exc}",
-                    event="nanolize_verify_bad_receipt",
-                    json_output=json_output,
-                )
-            if not isinstance(receipt_doc, dict):
-                _emit_verify_failure(
-                    state=state,
-                    run_dir=run_dir,
-                    run_id=validated_id,
-                    status="FAIL_VERIFY_CMD",
-                    detail="nanolize_job.json must be a JSON object.",
-                    event="nanolize_verify_bad_receipt",
-                    json_output=json_output,
-                )
-
-            raw_job_id = str(receipt_doc.get("job_id", "")).strip()
-            try:
-                job_id = validate_nanolize_job_id(raw_job_id)
-            except AgenvError as exc:
-                _emit_verify_failure(
-                    state=state,
-                    run_dir=run_dir,
-                    run_id=validated_id,
-                    status="FAIL_VERIFY_CMD",
-                    detail=str(exc),
-                    event="nanolize_verify_bad_job_id",
-                    json_output=json_output,
-                )
-
-            # Never trust a subagent-written state_root outside run_dir.
-            provisioned = state.metadata.get("provisioned_assets")
-            trusted_state_root = (
-                Path(provisioned["state_root"]).resolve()
-                if isinstance(provisioned, dict) and provisioned.get("state_root")
-                else (run_dir / "nanolize-state").resolve()
-            )
-            receipt_state_root_raw = str(receipt_doc.get("state_root", "")).strip()
-            if receipt_state_root_raw:
-                candidate_root = Path(receipt_state_root_raw).resolve()
-                if not candidate_root.is_relative_to(run_dir):
-                    _emit_verify_failure(
-                        state=state,
-                        run_dir=run_dir,
-                        run_id=validated_id,
-                        status="FAIL_VERIFY_CMD",
-                        detail=(
-                            f"Untrusted nanolize state_root {candidate_root} escapes "
-                            f"run directory {run_dir}"
-                        ),
-                        event="nanolize_verify_untrusted_state_root",
-                        json_output=json_output,
-                    )
-                effective_state_root = candidate_root
-            else:
-                if not trusted_state_root.is_relative_to(run_dir):
-                    effective_state_root = (run_dir / "nanolize-state").resolve()
-                else:
-                    effective_state_root = trusted_state_root
-
-            nano_verdict = verify_nanolize_job(
-                effective_state_root,
-                job_id,
-                original_repo=Path(state.target_repo),
-            )
-            nano_payload = {
-                "run_id": validated_id,
-                "status": "PASS" if nano_verdict["ok"] else "FAIL_VERIFY_CMD",
-                **nano_verdict,
-            }
-            report_path = run_dir / "report.json"
-            write_redacted_json(report_path, nano_payload)
-            state.status = RunStatus.COMPLETED if nano_verdict["ok"] else RunStatus.FAILED
-            state.report_path = str(report_path)
-            save_run_state(state)
-            append_audit_log(
-                state,
-                {
-                    "event": "nanolize_verify",
-                    "run_id": validated_id,
-                    "job_id": job_id,
-                    "ok": nano_verdict["ok"],
-                    "status": nano_payload["status"],
-                    "reduction_pct": nano_verdict.get("reduction_pct"),
-                },
-            )
+            nano_payload = verify_nanolize_run(validated_id, state)
             if json_output:
                 _emit_json(nano_payload)
+            elif not nano_payload["ok"] and "detail" in nano_payload:
+                typer.echo(
+                    f"Verify {validated_id} (nanolize): "
+                    f"{nano_payload['status']} — {nano_payload['detail']}",
+                    err=True,
+                )
             else:
                 typer.echo(
                     f"Verify {validated_id} (nanolize): {nano_payload['status']} "
-                    f"(ok={nano_verdict['ok']})"
+                    f"(ok={nano_payload['ok']})"
                 )
-            if not nano_verdict["ok"]:
+            if not nano_payload["ok"]:
                 raise typer.Exit(code=1)
             return
 

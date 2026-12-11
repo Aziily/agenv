@@ -106,7 +106,27 @@ def atomic_write_text(path: Path, text: str) -> None:
         raise
 
 
-_atomic_write_text = atomic_write_text
+def is_same_or_parent(parent: Path, child: Path) -> bool:
+    """Return True if child equals parent or is strictly inside parent."""
+    try:
+        child.relative_to(parent)
+        return True
+    except ValueError:
+        return False
+
+
+def has_symlink_ancestor(base: Path, target: Path) -> bool:
+    """Return True if target or any intermediate component under base is a symlink."""
+    try:
+        rel = target.relative_to(base)
+    except ValueError:
+        return True
+    current = base
+    for part in rel.parts:
+        current = current / part
+        if current.is_symlink():
+            return True
+    return False
 
 
 def write_redacted_json(path: Path, data: Any) -> None:

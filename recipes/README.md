@@ -6,21 +6,21 @@ Every entry in `recipes/` is a genuine, structured **Workflow Agent** paired wit
 
 > Reusable MCP capability servers (`serena`, `browser-use`) live separately under [`tools/`](../tools/README.md) so the workflow registry stays focused on end-to-end workflows.
 
-## Catalog (11 Workflows: 10 Base + 1 Derivative)
+## Catalog (11/11 Workflows `verified_live`: 10 Base + 1 Derivative)
 
-| Workflow | Canonical Coordinate | Mode | Roles |
-| --- | --- | --- | --- |
-| `nanolize` | `simplify::nvlabs::nanolize::main` | `mcp_orchestrated` | `orchestrator`, `discover`, `run`, `verify` |
-| `researchboost` | `optimize::dagroup-pku::researchboost::main` | `multi_phase_subagent` | `formulator`, `optimizer` |
-| `researchboost--asm-opt` | `optimize::local::researchboost::asm-opt` | `multi_phase_subagent` | `formulator`, `optimizer` |
-| `openevolve` | `evolve::codelion::openevolve::main` | `hybrid` | `evolver`, `evaluator_auditor` |
-| `agentless` | `repair::openautocoder::agentless::main` | `multi_phase_subagent` | `localizer`, `repairer`, `validator` |
-| `deep-code-review` | `review::local::deep-code-review::main` | `multi_phase_subagent` | `triage`, `reviewer`, `fixer` |
-| `trailofbits-skills` | `security::trailofbits::trailofbits-skills::main` | `native_subagent` | `auditor`, `triage` |
-| `storm` | `research::stanford-oval::storm::main` | `multi_phase_subagent` | `researcher`, `writer` |
-| `ai-scientist-v2` | `science::sakanaai::ai-scientist-v2::main` | `multi_phase_subagent` | `ideator`, `experimenter`, `writer`, `reviewer` |
-| `pr-agent` | `review::codium-ai::pr-agent::main` | `hybrid` | `reviewer`, `improver` |
-| `smoke-refactor` | `smoke::local::smoke-refactor::main` | `native_subagent` | `worker` |
+| Workflow | Canonical Coordinate | Tier | Mode | Roles |
+| --- | --- | --- | --- | --- |
+| `nanolize` | `simplify::nvlabs::nanolize::main` | `verified_live` | `mcp_orchestrated` | `orchestrator`, `discover`, `run`, `verify` |
+| `researchboost` | `optimize::dagroup-pku::researchboost::main` | `verified_live` | `multi_phase_subagent` | `formulator`, `optimizer` |
+| `researchboost--asm-opt` | `optimize::local::researchboost::asm-opt` | `verified_live` | `multi_phase_subagent` | `formulator`, `optimizer` |
+| `openevolve` | `evolve::codelion::openevolve::main` | `verified_live` | `hybrid` | `evolver`, `evaluator_auditor` |
+| `agentless` | `repair::openautocoder::agentless::main` | `verified_live` | `multi_phase_subagent` | `localizer`, `repairer`, `validator` |
+| `deep-code-review` | `review::local::deep-code-review::main` | `verified_live` | `multi_phase_subagent` | `triage`, `reviewer`, `fixer` |
+| `trailofbits-skills` | `security::trailofbits::trailofbits-skills::main` | `verified_live` | `native_subagent` | `auditor`, `triage` |
+| `storm` | `research::stanford-oval::storm::main` | `verified_live` | `multi_phase_subagent` | `researcher`, `writer` |
+| `ai-scientist-v2` | `science::sakanaai::ai-scientist-v2::main` | `verified_live` | `multi_phase_subagent` | `ideator`, `experimenter`, `writer`, `reviewer` |
+| `pr-agent` | `review::codium-ai::pr-agent::main` | `verified_live` | `hybrid` | `reviewer`, `improver` |
+| `smoke-refactor` | `smoke::local::smoke-refactor::main` | `verified_live` | `native_subagent` | `worker` |
 
 Inspect any workflow's playbook before orchestrating it:
 

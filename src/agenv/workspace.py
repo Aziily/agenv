@@ -14,7 +14,7 @@ from agenv.errors import AgenvError
 from agenv.paths import validate_run_id, write_redacted_text
 from agenv.redaction import redact_secrets
 from agenv.schema import WorkspaceMode
-from agenv.store import isolated_git_env
+from agenv.store import isolated_git_env, run_git
 
 
 def _run_git(
@@ -23,13 +23,7 @@ def _run_git(
     *,
     check: bool = True,
 ) -> subprocess.CompletedProcess[str]:
-    proc = subprocess.run(
-        ["git", "-C", str(repo), *args],
-        env=isolated_git_env(),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    proc = run_git(["-C", str(repo), *args], env=isolated_git_env())
     if check and proc.returncode != 0:
         raw_detail = proc.stderr.strip() or proc.stdout.strip() or f"exit code {proc.returncode}"
         detail = redact_secrets(raw_detail)

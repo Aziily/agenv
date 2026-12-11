@@ -74,10 +74,6 @@ def run_git(
     )
 
 
-_isolated_git_env = isolated_git_env
-_run_git = run_git
-
-
 def verify_head_sha(
     repo_dir: Path,
     expected_ref: str,
@@ -85,7 +81,7 @@ def verify_head_sha(
     env: dict[str, str],
 ) -> str:
     """Verify git rev-parse HEAD matches expected_ref when expected_ref is a 40-char SHA."""
-    proc = _run_git(["rev-parse", "HEAD"], cwd=repo_dir, env=env)
+    proc = run_git(["rev-parse", "HEAD"], cwd=repo_dir, env=env)
     if proc.returncode != 0:
         detail = redact_secrets((proc.stderr or proc.stdout).strip())
         raise RecipeValidationError(f"Failed to resolve HEAD in {repo_dir}: {detail}")
@@ -125,11 +121,11 @@ def _checkout_ref(
 
     # For mutable (non-SHA) refs, fetch from origin first so cached clones do not stay stale.
     if not is_sha40(ref):
-        fetch_mut = _run_git(["fetch", "--depth=1", "origin", ref], cwd=repo_dir, env=env)
+        fetch_mut = run_git(["fetch", "--depth=1", "origin", ref], cwd=repo_dir, env=env)
         if fetch_mut.returncode != 0:
-            fetch_mut = _run_git(["fetch", "origin", ref], cwd=repo_dir, env=env)
+            fetch_mut = run_git(["fetch", "origin", ref], cwd=repo_dir, env=env)
         if fetch_mut.returncode == 0:
-            checkout_mut = _run_git(
+            checkout_mut = run_git(
                 ["checkout", "--detach", "--force", "FETCH_HEAD"],
                 cwd=repo_dir,
                 env=env,
@@ -137,15 +133,15 @@ def _checkout_ref(
             if checkout_mut.returncode == 0:
                 return
 
-    checkout = _run_git(["checkout", "--detach", "--force", ref], cwd=repo_dir, env=env)
+    checkout = run_git(["checkout", "--detach", "--force", ref], cwd=repo_dir, env=env)
     if checkout.returncode == 0:
         return
 
-    fetch = _run_git(["fetch", "--depth=1", "origin", ref], cwd=repo_dir, env=env)
+    fetch = run_git(["fetch", "--depth=1", "origin", ref], cwd=repo_dir, env=env)
     if fetch.returncode != 0:
-        fetch = _run_git(["fetch", "origin", ref], cwd=repo_dir, env=env)
+        fetch = run_git(["fetch", "origin", ref], cwd=repo_dir, env=env)
     if fetch.returncode == 0:
-        checkout_fetched = _run_git(
+        checkout_fetched = run_git(
             ["checkout", "--detach", "--force", "FETCH_HEAD"],
             cwd=repo_dir,
             env=env,
@@ -182,7 +178,7 @@ def fetch_upstream(recipe: Recipe, agenv_home: Path | None = None) -> Path | Non
     ensure_agenv_layout(agenv_home)
     store_root = get_store_dir(agenv_home)
     target_dir = store_dir_for(recipe, agenv_home=agenv_home)
-    env = _isolated_git_env(agenv_home)
+    env = isolated_git_env(agenv_home)
 
     # Reuse existing cached checkout for SHA-pinned refs without needing the upstream source.
     if target_dir.is_dir() and (target_dir / ".git").exists():
@@ -213,7 +209,7 @@ def fetch_upstream(recipe: Recipe, agenv_home: Path | None = None) -> Path | Non
             clone_args.append("--no-checkout")
         clone_args.extend(["--", clone_source, str(staging_dir)])
 
-        clone_proc = _run_git(clone_args, env=env)
+        clone_proc = run_git(clone_args, env=env)
         if clone_proc.returncode != 0:
             detail = redact_secrets((clone_proc.stderr or clone_proc.stdout).strip())
             raise AgenvError(

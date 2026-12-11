@@ -12,7 +12,7 @@ integration_mode = "hybrid"
 kind = "review"
 source = "codium-ai"
 branch = "main"
-tier = "experimental"
+tier = "verified_live"
 
 [workflow]
 guide = "local://workflow.md"

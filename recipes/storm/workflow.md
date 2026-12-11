@@ -6,7 +6,7 @@ Multi-perspective deep research and citation-grounded long-form synthesis pipeli
 
 | Phase | Role | Mode | Isolation Firewall | Key Artifacts |
 | --- | --- | --- | --- | --- |
-| 1 | `researcher` | `readonly = false` (`dedicated-dir`) | Isolated run directory; `HF_HOME` inside `$AGENV_HOME/cache` | `conversation_log.json`, `url_to_info.json`, `storm_gen_outline.txt` |
+| 1 | `researcher` | `readonly = false` (`ro-snapshot`) | Isolated snapshot workspace; `HF_HOME` inside `$AGENV_HOME/cache` | `conversation_log.json`, `url_to_info.json`, `storm_gen_outline.txt` |
 | 2 | `writer` | `readonly = false` | `bwrap` **read-only**: `conversation_log.json`, `storm_gen_outline.txt` | `storm_gen_article.txt`, `storm_gen_article_polished.txt` |
 
 ### Non-Negotiable Grounding Firewalls
@@ -22,7 +22,7 @@ agenv prepare -> researcher -> agenv freeze (evidence + outline) -> writer
 ```
 
 1. **Phase 1 — `researcher`**: Spawn `storm::researcher` with the topic and scope. It generates complementary personas, executes grounded Q&A curation, saves structured sources in `conversation_log.json` (and `url_to_info.json`), and builds the hierarchical outline in `storm_gen_outline.txt`.
-2. **Freeze Evidence**: Call `agenv freeze <run_id> --extra-protect conversation_log.json --extra-protect storm_gen_outline.txt` so Phase 1 evidence cannot be altered during drafting.
-3. **Phase 2 — `writer`**: Spawn `storm::writer` to draft `storm_gen_article.txt` section-by-section strictly from the frozen evidence, then polish into `storm_gen_article_polished.txt` (adding an executive summary and eliminating cross-section duplication without dropping citations).
+2. **Freeze Evidence**: Call `agenv freeze <run_id> --protect conversation_log.json --protect storm_gen_outline.txt --json` so Phase 1 evidence cannot be altered during drafting.
+3. **Phase 2 — `writer`**: Spawn `storm::writer` to draft `storm_gen_article.txt` section-by-section strictly from the frozen evidence, then polish into `storm_gen_article_polished.md` (or `.txt`, adding an executive summary and eliminating cross-section duplication without dropping citations).
    - **Targeted Gap Loop**: If `writer` flags an outline section lacking primary evidence, pause drafting, run a focused `researcher` pass for that sub-question, update/re-freeze `conversation_log.json`, and resume `writer`.
-4. **Export & Cleanup**: Deliver `storm_gen_article_polished.txt` (with citations) and call `agenv finish <run_id> --cleanup`.
+4. **Verify, Export & Cleanup**: Run `agenv verify <run_id> --json` to prove frozen evidence is intact, export `storm_gen_article_polished.md` (with citations), and call `agenv finish <run_id> --cleanup`.

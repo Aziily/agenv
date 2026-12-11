@@ -30,6 +30,7 @@ from agenv.adapters.base import (
     dedupe_preserve_order,
     effective_roles,
     format_agent_name,
+    format_yaml_scalar,
     guard_not_home_target,
     render_yaml_frontmatter,
     resolve_run_dir,
@@ -57,10 +58,6 @@ _DSH_MODEL_MAP: dict[str, dict[ModelTier, tuple[str, str]]] = {
         "strong": (DSH_PROVIDER_ID, "deepseek-v4-pro"),
     },
 }
-
-_SAFE_YAML_SCALAR_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./@-]*$")
-_YAML_RESERVED = frozenset({"true", "false", "null", "yes", "no", "on", "off", "~"})
-_NUMERIC_YAML_RE = re.compile(r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$")
 
 _DSH_THIN_SKILL_TEMPLATE = """---
 name: agenv
@@ -272,23 +269,7 @@ def build_dsh_mcp_plugin_rows(
 def _format_yaml_scalar(value: Any) -> str:
     if isinstance(value, CordisJsExpr):
         return f"!!js {json.dumps(value.expression, ensure_ascii=False)}"
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, (int, float)):
-        return str(value)
-    if value is None:
-        return "null"
-    text = str(value)
-    if (
-        text
-        and text.lower() not in _YAML_RESERVED
-        and not _NUMERIC_YAML_RE.match(text)
-        and _SAFE_YAML_SCALAR_RE.match(text)
-        and not text.startswith(("-", ":", "@", "!", "&", "*", "%"))
-        and ": " not in text
-    ):
-        return text
-    return json.dumps(text, ensure_ascii=False)
+    return format_yaml_scalar(value)
 
 
 def _dump_yaml_value(value: Any, indent: int) -> list[str]:

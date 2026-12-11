@@ -53,9 +53,9 @@ On Linux hosts with unprivileged user namespaces, workflows default to `sandbox 
 
 | Harness | ID | Status & Native Multi-Subagent Proof |
 |---|---|---|
-| **Claude Code** | `claude` (`2.1.337`) | **Verified Live (Native Multi-Subagent)** — normal session (no `--agent` flag): `deep-code-review` (`2/2` subagents), `agentless` (`2/2` subagents), `nanolize`, `researchboost`, `researchboost::asm-opt`, `openevolve`, `smoke-refactor`, 1-prompt onboarding |
-| **DeepSeek Harness** | `dsh` (`0.2.2-rc.5`) | **Verified Live (Native Multi-Subagent)** — `tests/e2e/test_dsh_multi_subagent_live.py` (`62.45s`): coordinator natively spawned `2` `subagent` presets (`reviewer` + `fixer`, `2` child `session.v4.jsonl.zstd` sessions, `0` direct edits) + `trailofbits-skills` (`3/3` vulns, `41.01s`) + `smoke-refactor` (`15.01s`) |
-| **OpenAI Codex CLI** | `codex` (`0.175.0`) | **Verified Live (Native Multi-Subagent)** — `tests/e2e/test_codex_multi_subagent_live.py` (`42.46s`) via `agenv bridge responses`: coordinator natively emitted `5` `collab_tool_call` events (`spawn_agent=2`, `wait=2`, `close_agent=1`, `2` completed child threads: `reviewer` + `fixer`) + `smoke-refactor` (`11.24s`) |
+| **Claude Code** | `claude` (`2.1.337`) | **Verified Live (Native Multi-Subagent)** — normal session (no `--agent` flag): all 11 curated workflows including `deep-code-review` (`2/2`), `agentless` (`2/2`), `pr-agent` (`2/2`), `storm` (`2/2`), `ai-scientist-v2` (`4/4`), `nanolize`, `researchboost`, `researchboost::asm-opt`, `openevolve`, `smoke-refactor`, 1-prompt onboarding |
+| **DeepSeek Harness** | `dsh` (`0.2.2-rc.5`) | **Verified Live (Native Multi-Subagent)** — `tests/e2e/harnesses/test_dsh_live.py` (`62.45s`): coordinator natively spawned `2` `subagent` presets (`reviewer` + `fixer`, `2` child `session.v4.jsonl.zstd` sessions, `0` direct edits) + `trailofbits-skills` (`3/3` vulns, `41.01s`) + `smoke-refactor` (`15.01s`) |
+| **OpenAI Codex CLI** | `codex` (`0.175.0`) | **Verified Live (Native Multi-Subagent)** — `tests/e2e/harnesses/test_codex_live.py` (`42.46s`) via `agenv bridge responses`: coordinator natively emitted `5` `collab_tool_call` events (`spawn_agent=2`, `wait=2`, `close_agent=1`, `2` completed child threads: `reviewer` + `fixer`) + `smoke-refactor` (`11.24s`) |
 | **Antigravity** | `agy` (`1.5.27`) | **Schema & CLI Verified (Offline)** — `agent.md` (`read_file`/`edit_file`/`write_file`/`run_command`/`send_message`, `mainAgent: false`, `commandExecutionPolicy: sandbox`) + verbatim MCP restore + 1-prompt quickstart verified offline; live execution requires interactive Google OAuth |
 
 ### Claude Code (`claude`)
@@ -100,7 +100,7 @@ Initialize agenv in this repo without touching ~/.gemini: run `agenv quickstart 
 For example, `recipes/derivatives/researchboost--asm-opt/` adapts ResearchBoost's Python/PyTorch optimizer into an **x86-64/ARM64 C + inline assembly (`gcc`/`objdump`/SIMD)** optimizer (live verified at **34.91x** AVX2+FMA speedup) while preserving 100% of ResearchBoost's Frozen Judge `bwrap` anti-tamper invariants:
 
 ```bash
-# 1. Inspect workflows by maturity tier (8 verified_live, 3 experimental) & read playbooks
+# 1. Inspect workflows by maturity tier (11/11 verified_live, 0 experimental) & read playbooks
 agenv registry --tier verified_live --json
 agenv playbook optimize::local::researchboost::asm-opt
 

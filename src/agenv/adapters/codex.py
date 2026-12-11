@@ -24,6 +24,7 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
+from agenv._toml import toml_basic_string, toml_key, toml_value
 from agenv.adapters.base import (
     HarnessAdapter,
     MountArtifacts,
@@ -36,6 +37,7 @@ from agenv.adapters.base import (
     render_yaml_frontmatter,
     resolve_prompt_source,
     resolve_run_dir,
+    skill_slug,
 )
 from agenv.errors import RecipeValidationError
 from agenv.paths import atomic_write_text, write_redacted_json, write_redacted_text
@@ -57,7 +59,6 @@ _CODEX_MODEL_MAP: dict[str, dict[ModelTier, tuple[str, str]]] = {
     },
 }
 
-_TOML_BARE_KEY_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 _TOML_TABLE_HEADER_RE = re.compile(r"^\s*\[([^\[\]]+)\]\s*(?:#.*)?$")
 _FRONTMATTER_RE = re.compile(r"^---\s*\n(.*?)\n---\s*(?:\n|$)", re.DOTALL)
 
@@ -139,20 +140,10 @@ def resolve_codex_model(tier: ModelTier, model_profile: str) -> tuple[str, str]:
     return mapping[tier]
 
 
-def _toml_key(key: str) -> str:
-    if _TOML_BARE_KEY_RE.match(key):
-        return key
-    return json.dumps(key, ensure_ascii=False)
-
-
-def _toml_basic_string(value: str) -> str:
-    return json.dumps(value, ensure_ascii=False)
-
-
 def _toml_multiline_string(value: str) -> str:
     """Serialize a multiline TOML basic string safely for round-trip ``tomllib`` parsing."""
     if "\n" not in value:
-        return _toml_basic_string(value)
+        return toml_basic_string(value)
     # Escape backslashes and control characters, and break up triple quotes safely.
     escaped_chars: list[str] = []
     for ch in value:
@@ -176,22 +167,6 @@ def _toml_multiline_string(value: str) -> str:
     if trailing_quotes:
         body = body[:-trailing_quotes] + ('\\"' * trailing_quotes)
     return f'"""\n{body}"""'
-
-
-def _toml_value(value: Any) -> str:
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, (int, float)):
-        return str(value)
-    if isinstance(value, str):
-        return _toml_basic_string(value)
-    if isinstance(value, list):
-        items = ", ".join(_toml_value(item) for item in value)
-        return f"[{items}]"
-    if isinstance(value, dict):
-        pairs = ", ".join(f"{_toml_key(str(k))} = {_toml_value(v)}" for k, v in value.items())
-        return f"{{ {pairs} }}" if pairs else "{}"
-    return _toml_basic_string(str(value))
 
 
 def render_codex_role_toml(
@@ -228,14 +203,14 @@ def render_codex_role_toml(
         "# Note: Codex role TOMLs only project bounded overrides (model, reasoning effort,",
         "# developer_instructions, and feature/skill disablement); sandbox_mode and mcp_servers",
         "# are inherited from the parent/project config and intentionally omitted here.",
-        f"name = {_toml_basic_string(clean_name)}",
-        f"description = {_toml_basic_string(clean_desc)}",
-        f"model = {_toml_basic_string(model)}",
-        f"model_reasoning_effort = {_toml_basic_string(model_reasoning_effort)}",
+        f"name = {toml_basic_string(clean_name)}",
+        f"description = {toml_basic_string(clean_desc)}",
+        f"model = {toml_basic_string(model)}",
+        f"model_reasoning_effort = {toml_basic_string(model_reasoning_effort)}",
     ]
 
     if nickname_candidates:
-        lines.append(f"nickname_candidates = {_toml_value(nickname_candidates)}")
+        lines.append(f"nickname_candidates = {toml_value(nickname_candidates)}")
 
     lines.append("")
     lines.append(f"developer_instructions = {_toml_multiline_string(clean_instr + chr(10))}")
@@ -268,16 +243,14 @@ def render_codex_role_toml(
 
 
 def _codex_skill_slug(source: str, idx: int) -> str:
-    body = source.split("://", 1)[-1].strip("/")
-    parts = [p for p in Path(body).parts if p not in ("", ".", "..", "skills", "SKILL.md")]
-    candidate = parts[-1] if parts else f"skill-{idx}"
-    if candidate.endswith(".md"):
-        candidate = candidate[:-3]
-    slug = re.sub(r"[^a-z0-9-]+", "-", candidate.lower()).strip("-")
-    slug = re.sub(r"-{2,}", "-", slug)
-    if not slug:
-        slug = f"skill-{idx}"
-    return slug[:CODEX_MAX_SKILL_NAME_LEN].rstrip("-") or f"skill-{idx}"
+    return skill_slug(
+        source,
+        idx,
+        allow_underscore=False,
+        strip_md_suffix=True,
+        collapse_hyphens=True,
+        max_len=CODEX_MAX_SKILL_NAME_LEN,
+    )
 
 
 def _extract_skill_description_and_body(
@@ -353,43 +326,43 @@ def _render_codex_mcp_server_block(
     env_vars: list[str] | None = None,
 ) -> str:
     """Render one ``[mcp_servers.<name>]`` TOML block matching Codex ``RawMcpServerConfig``."""
-    table_key = _toml_key(server_name)
+    table_key = toml_key(server_name)
     lines: list[str] = [f"[mcp_servers.{table_key}]"]
 
     if "command" in cfg:
-        lines.append(f"command = {_toml_basic_string(str(cfg['command']))}")
+        lines.append(f"command = {toml_basic_string(str(cfg['command']))}")
         args = [str(a) for a in cfg.get("args", [])]
-        lines.append(f"args = {_toml_value(args)}")
+        lines.append(f"args = {toml_value(args)}")
         effective_cwd = cfg.get("cwd") or cwd
         if effective_cwd:
-            lines.append(f"cwd = {_toml_basic_string(str(effective_cwd))}")
+            lines.append(f"cwd = {toml_basic_string(str(effective_cwd))}")
         if env_vars:
-            lines.append(f"env_vars = {_toml_value(dedupe_preserve_order(env_vars))}")
+            lines.append(f"env_vars = {toml_value(dedupe_preserve_order(env_vars))}")
     elif "url" in cfg:
-        lines.append(f"url = {_toml_basic_string(str(cfg['url']))}")
+        lines.append(f"url = {toml_basic_string(str(cfg['url']))}")
         if cfg.get("bearer_token_env_var"):
             lines.append(
-                f"bearer_token_env_var = {_toml_basic_string(str(cfg['bearer_token_env_var']))}"
+                f"bearer_token_env_var = {toml_basic_string(str(cfg['bearer_token_env_var']))}"
             )
     else:
         raise RecipeValidationError(
             f"Codex MCP server {server_name!r} requires either 'command' or 'url'"
         )
 
-    lines.append(f"enabled = {_toml_value(bool(cfg.get('enabled', True)))}")
+    lines.append(f"enabled = {toml_value(bool(cfg.get('enabled', True)))}")
     if cfg.get("required") is not None:
-        lines.append(f"required = {_toml_value(bool(cfg['required']))}")
+        lines.append(f"required = {toml_value(bool(cfg['required']))}")
     if cfg.get("startup_timeout_sec") is not None:
-        lines.append(f"startup_timeout_sec = {_toml_value(float(cfg['startup_timeout_sec']))}")
+        lines.append(f"startup_timeout_sec = {toml_value(float(cfg['startup_timeout_sec']))}")
     if cfg.get("tool_timeout_sec") is not None:
-        lines.append(f"tool_timeout_sec = {_toml_value(float(cfg['tool_timeout_sec']))}")
+        lines.append(f"tool_timeout_sec = {toml_value(float(cfg['tool_timeout_sec']))}")
 
     env_map = cfg.get("env")
     if isinstance(env_map, dict) and env_map and "command" in cfg:
         lines.append("")
         lines.append(f"[mcp_servers.{table_key}.env]")
         for k, v in env_map.items():
-            lines.append(f"{_toml_key(str(k))} = {_toml_basic_string(str(v))}")
+            lines.append(f"{toml_key(str(k))} = {toml_basic_string(str(v))}")
 
     return "\n".join(lines) + "\n"
 
@@ -453,11 +426,6 @@ def _extract_toml_mcp_sections(
             kept.append(line)
 
     return "".join(kept), {name: "".join(chunks) for name, chunks in extracted.items()}
-
-
-def _atomic_write_raw_text(path: Path, content: str) -> None:
-    """Write raw text atomically without redacting pre-existing user TOML secrets."""
-    atomic_write_text(path, content)
 
 
 def merge_codex_mcp_config(
@@ -536,7 +504,7 @@ def merge_codex_mcp_config(
 
     # Validate merged TOML before touching disk.
     tomllib.loads(merged_text)
-    _atomic_write_raw_text(config_path, merged_text)
+    atomic_write_text(config_path, merged_text)
 
     previous_backup_path: Path | None = Path(prior_backup_path) if prior_backup_path else None
     new_backup_entries = {
@@ -555,7 +523,7 @@ def merge_codex_mcp_config(
         combined_backup = (
             f"{existing_backup}\n\n{new_body}\n" if existing_backup else f"{new_body}\n"
         )
-        _atomic_write_raw_text(previous_backup_path, combined_backup)
+        atomic_write_text(previous_backup_path, combined_backup)
         previous_backup_path.chmod(0o600)
 
     overwritten_servers = sorted(set(prior_overwritten) | set(new_backup_entries.keys()))
@@ -632,7 +600,7 @@ def restore_codex_mcp_config(manifest_or_path: dict[str, Any] | Path) -> bool:
     updated_text = updated_text.strip() + "\n" if updated_text.strip() else ""
     if updated_text:
         tomllib.loads(updated_text)
-    _atomic_write_raw_text(config_path, updated_text)
+    atomic_write_text(config_path, updated_text)
     return True
 
 
@@ -641,7 +609,7 @@ def upsert_agents_md_block(target_root: Path) -> Path:
     agents_md = target_root / "AGENTS.md"
     if not agents_md.exists():
         content = f"# Project Agent Instructions\n\n{_AGENV_AGENTS_MD_BLOCK}"
-        _atomic_write_raw_text(agents_md, content)
+        atomic_write_text(agents_md, content)
         return agents_md
 
     existing = agents_md.read_text(encoding="utf-8")
@@ -654,7 +622,7 @@ def upsert_agents_md_block(target_root: Path) -> Path:
     else:
         sep = "\n\n" if existing.strip() else ""
         updated = existing.rstrip() + sep + _AGENV_AGENTS_MD_BLOCK
-    _atomic_write_raw_text(agents_md, updated)
+    atomic_write_text(agents_md, updated)
     return agents_md
 
 
@@ -738,7 +706,7 @@ def render_codex_multi_agent_config(
         lines.extend(
             [
                 "",
-                f"[projects.{_toml_basic_string(str(abs_path))}]",
+                f"[projects.{toml_basic_string(str(abs_path))}]",
                 'trust_level = "trusted"',
             ]
         )
@@ -778,7 +746,7 @@ def build_codex_exec_command(
         "--sandbox",
         sandbox_mode,
         "-c",
-        f"approval_policy={_toml_basic_string(approval_policy)}",
+        f"approval_policy={toml_basic_string(approval_policy)}",
     ]
     if model is not None:
         if not model.strip():

@@ -21,9 +21,10 @@ from agenv.schema import (
 )
 
 _SAFE_YAML_SCALAR_RE = re.compile(
-    r"^[A-Za-z0-9_][A-Za-z0-9_./*-]*(?:, [A-Za-z0-9_][A-Za-z0-9_./*-]*)*$"
+    r"^[A-Za-z0-9_][A-Za-z0-9_./@*-]*(?:, [A-Za-z0-9_][A-Za-z0-9_./@*-]*)*$"
 )
 _YAML_RESERVED = frozenset({"true", "false", "null", "yes", "no", "on", "off", "~"})
+_NUMERIC_YAML_RE = re.compile(r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$")
 
 _CLAUDE_MODEL_MAP: dict[str, dict[ModelTier, str]] = {
     "default": {
@@ -58,8 +59,8 @@ def guard_not_home_target(target_root: Path) -> Path:
     home = Path.home().resolve()
     if resolved == home:
         raise RecipeValidationError(
-            f"Refusing to write project-local harness files into host home directory: {home}. "
-            "Pass a project directory via --target."
+            f"Refusing to write project-local harness files into host home directory ($HOME): "
+            f"{home}. Pass a project directory via --target."
         )
     return resolved
 
@@ -205,11 +206,37 @@ def format_agent_name(recipe: Recipe, role: RoleSpec, *, explicit_role: bool) ->
     return f"agenv-{recipe.agent.name}"
 
 
+def skill_slug(
+    source: str,
+    idx: int,
+    *,
+    allow_underscore: bool = True,
+    strip_md_suffix: bool = False,
+    collapse_hyphens: bool = False,
+    max_len: int | None = None,
+) -> str:
+    """Derive a safe lowercase slug for a skill_source path/URI."""
+    body = source.split("://", 1)[-1].strip("/")
+    parts = [p for p in Path(body).parts if p not in ("", ".", "..", "skills", "SKILL.md")]
+    candidate = parts[-1] if parts else f"skill-{idx}"
+    if strip_md_suffix and candidate.endswith(".md"):
+        candidate = candidate[:-3]
+    pattern = r"[^a-z0-9_-]+" if allow_underscore else r"[^a-z0-9-]+"
+    slug = re.sub(pattern, "-", candidate.lower()).strip("-")
+    if collapse_hyphens:
+        slug = re.sub(r"-{2,}", "-", slug)
+    if not slug:
+        slug = f"skill-{idx}"
+    if max_len is not None:
+        slug = slug[:max_len].rstrip("-")
+    return slug or f"skill-{idx}"
+
+
 def resolve_run_dir(run_state: RunState) -> Path:
     """Determine the run directory under $AGENV_HOME/runs/<run_id>."""
     if run_state.audit_log_path:
-        return Path(run_state.audit_log_path).parent
-    return get_runs_dir() / run_state.run_id
+        return Path(run_state.audit_log_path).expanduser().resolve().parent
+    return (get_runs_dir() / run_state.run_id).resolve()
 
 
 def merge_role_paths(
@@ -393,10 +420,8 @@ def restore_mcp_config(manifest_or_path: dict[str, Any] | Path) -> bool:
     return restore_json_mcp_config(manifest)
 
 
-_NUMERIC_YAML_RE = re.compile(r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$")
-
-
-def _format_yaml_scalar(value: Any) -> str:
+def format_yaml_scalar(value: Any) -> str:
+    """Format a Python scalar into a safe YAML plain or JSON-quoted scalar."""
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, (int, float)):
@@ -409,7 +434,7 @@ def _format_yaml_scalar(value: Any) -> str:
         and text.lower() not in _YAML_RESERVED
         and not _NUMERIC_YAML_RE.match(text)
         and _SAFE_YAML_SCALAR_RE.match(text)
-        and not text.startswith(("-", ":"))
+        and not text.startswith(("-", ":", "@", "!", "&", "*", "%"))
         and ": " not in text
     ):
         return text
@@ -428,7 +453,7 @@ def _render_yaml_value(key: str, value: Any, indent: int = 0) -> list[str]:
                 for sub_k, sub_v in item.items():
                     lines.extend(_render_yaml_value(sub_k, sub_v, indent + 4))
             else:
-                lines.append(f"{prefix}  - {_format_yaml_scalar(item)}")
+                lines.append(f"{prefix}  - {format_yaml_scalar(item)}")
         return lines
     if isinstance(value, dict):
         if not value:
@@ -437,7 +462,7 @@ def _render_yaml_value(key: str, value: Any, indent: int = 0) -> list[str]:
         for sub_k, sub_v in value.items():
             lines.extend(_render_yaml_value(sub_k, sub_v, indent + 2))
         return lines
-    return [f"{prefix}{key}: {_format_yaml_scalar(value)}"]
+    return [f"{prefix}{key}: {format_yaml_scalar(value)}"]
 
 
 def render_yaml_frontmatter(fields: dict[str, Any]) -> str:

@@ -59,7 +59,9 @@ packages = ["src/agenv"]
 "recipes" = "agenv/_bundled_recipes"
 
 [tool.pytest.ini_options]
+pythonpath = ["."]
 testpaths = ["tests"]
+addopts = ["--import-mode=importlib"]
 markers = [
     "live_llm: marks tests that call live DeepSeek/LLM APIs (deselect with '-m \"not live_llm\"')",
 ]

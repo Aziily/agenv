@@ -83,13 +83,9 @@ def _generate_run_id(agent_name: str) -> str:
     return f"{agent_name}-{stamp}-{suffix}"
 
 
-def _run_dir_for(run_id: str, agenv_home: Path | None = None) -> Path:
-    return run_dir_for(run_id, agenv_home)
-
-
 def load_run_state(run_id: str, agenv_home: Path | None = None) -> RunState:
     """Load persisted RunState from $AGENV_HOME/runs/<run_id>/state.json."""
-    state_path = _run_dir_for(run_id, agenv_home) / "state.json"
+    state_path = run_dir_for(run_id, agenv_home) / "state.json"
     if not state_path.is_file():
         raise RunStateError(f"Run state not found for run_id={run_id!r} ({state_path})")
     try:
@@ -102,7 +98,7 @@ def load_run_state(run_id: str, agenv_home: Path | None = None) -> RunState:
 def save_run_state(state: RunState, agenv_home: Path | None = None) -> Path:
     """Persist RunState atomically with secret redaction."""
     state.updated_at = datetime.now(UTC).isoformat()
-    state_path = _run_dir_for(state.run_id, agenv_home) / "state.json"
+    state_path = run_dir_for(state.run_id, agenv_home) / "state.json"
     write_redacted_json(state_path, state.model_dump(mode="json"))
     return state_path
 
@@ -136,7 +132,7 @@ def create_run(
     resolved_run_id = (
         validate_run_id(run_id) if run_id is not None else _generate_run_id(recipe.agent.name)
     )
-    run_dir = _run_dir_for(resolved_run_id, agenv_home)
+    run_dir = run_dir_for(resolved_run_id, agenv_home)
     if (run_dir / "state.json").exists():
         raise RunStateError(f"Run already exists: {resolved_run_id!r}")
 
@@ -236,7 +232,7 @@ def _build_exec_env(
 
     if isolate_caches:
         cache_dir = get_cache_dir(agenv_home)
-        run_dir = _run_dir_for(state.run_id, agenv_home)
+        run_dir = run_dir_for(state.run_id, agenv_home)
         codex_home = run_dir / "codex-home"
         dsh_home = run_dir / "dsh-home"
         cache_dir.mkdir(parents=True, exist_ok=True)
@@ -281,7 +277,7 @@ def exec_in_run(
 
     readonly_paths = list(state.readonly_paths)
     hidden_paths = list(state.hidden_paths)
-    runner_env_file = _run_dir_for(validated_id, agenv_home) / "runner-env.json"
+    runner_env_file = run_dir_for(validated_id, agenv_home) / "runner-env.json"
     if runner_env_file.exists() or runner_env_file.is_symlink():
         hidden_paths = _dedup_preserve([*hidden_paths, str(runner_env_file)])
 
@@ -362,7 +358,7 @@ def freeze_run(
         protected_dirs=state.readonly_paths,
     )
 
-    run_dir = _run_dir_for(validated_id, agenv_home)
+    run_dir = run_dir_for(validated_id, agenv_home)
     manifest_file = run_dir / "freeze_manifest.json"
     write_redacted_json(manifest_file, manifest.model_dump(mode="json"))
 
@@ -398,7 +394,7 @@ def verify_run(
     state.status = RunStatus.VERIFYING
     save_run_state(state, agenv_home=agenv_home)
 
-    run_dir = _run_dir_for(validated_id, agenv_home)
+    run_dir = run_dir_for(validated_id, agenv_home)
     workspace_dir = Path(state.workspace_dir)
     report_path = run_dir / "report.json"
 
