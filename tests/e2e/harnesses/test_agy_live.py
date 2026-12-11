@@ -23,7 +23,7 @@ from agenv.bridges import GeminiToChatBridge
 from agenv.runner import create_run, finish_run, freeze_run, verify_run
 from agenv.schema import load_recipe
 from tests.fixtures.smoke_repo import create_smoke_repo
-from tests.helpers.env import REPO_ROOT
+from tests.helpers.env import AGY_LOCAL_BIN, REPO_ROOT
 from tests.helpers.env import resolve_deepseek_config as _resolve_deepseek_config
 from tests.helpers.git import git_status_porcelain as _git_status_porcelain
 from tests.helpers.guards import (
@@ -31,8 +31,6 @@ from tests.helpers.guards import (
     assert_no_secret_in_tree,
     snapshot_host_paths,
 )
-
-AGY_LOCAL_BIN = Path("/home/antigravity/bin/agy-local")
 
 
 def _read_audit_entries(run_dir: Path) -> list[dict[str, Any]]:

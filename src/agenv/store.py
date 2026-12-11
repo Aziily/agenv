@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import shutil
@@ -12,10 +13,10 @@ from pathlib import Path
 from agenv.errors import AgenvError, MissingDependencyError, RecipeValidationError
 from agenv.paths import ensure_agenv_layout, get_cache_dir, get_store_dir
 from agenv.redaction import redact_secrets
-from agenv.schema import SHA40_RE, Recipe
+from agenv.schema import REMOTE_REPO_PREFIXES, SHA40_RE, Recipe
 
 _SAFE_REF_RE = re.compile(r"[^A-Za-z0-9._-]+")
-_REMOTE_PREFIXES = ("http://", "https://", "git@", "ssh://", "file://")
+_REMOTE_PREFIXES = (*REMOTE_REPO_PREFIXES, "file://")
 
 
 def is_sha40(ref: str) -> bool:
@@ -221,11 +222,16 @@ def fetch_upstream(recipe: Recipe, agenv_home: Path | None = None) -> Path | Non
 
         verify_head_sha(staging_dir, upstream_ref, env=env)
 
-        if target_dir.exists():
-            shutil.rmtree(target_dir)
+        if target_dir.exists() or target_dir.is_symlink():
+            from agenv.workspace import _rmtree_force
+
+            _rmtree_force(target_dir)
         staging_dir.rename(target_dir)
         return target_dir
     except Exception:
-        if staging_dir.exists():
-            shutil.rmtree(staging_dir, ignore_errors=True)
+        if staging_dir.exists() or staging_dir.is_symlink():
+            from agenv.workspace import _rmtree_force
+
+            with contextlib.suppress(OSError):
+                _rmtree_force(staging_dir)
         raise

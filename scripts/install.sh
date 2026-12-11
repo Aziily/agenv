@@ -93,12 +93,25 @@ fi
 
 validate_harness_spec() {
   local spec="$1"
+  if [[ -z "${spec}" ]]; then
+    echo "Error: --harness value cannot be empty (expected auto, all, or claude,agy,codex,dsh)" >&2
+    exit 2
+  fi
   if [[ "${spec}" == "auto" || "${spec}" == "all" ]]; then
     return 0
   fi
-  local IFS=','
+  if [[ "${spec}" == ,* || "${spec}" == *, || "${spec}" == *,,* ]]; then
+    echo "Error: --harness contains an empty item in '${spec}'" >&2
+    exit 2
+  fi
+  local -a items=()
+  IFS=',' read -r -a items <<< "${spec}"
+  if [[ ${#items[@]} -eq 0 ]]; then
+    echo "Error: --harness value cannot be empty" >&2
+    exit 2
+  fi
   local item
-  for item in ${spec}; do
+  for item in "${items[@]}"; do
     case "${item}" in
       claude|agy|codex|dsh) ;;
       *)
@@ -112,22 +125,26 @@ validate_harness_spec() {
 validate_harness_spec "${HARNESS_SPEC}"
 
 resolve_abs() {
-  python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1"
-}
-
-if [[ -n "${INIT_TARGET}" ]]; then
-  HOME_REAL="$(resolve_abs "${HOME}")"
-  TARGET_REAL="$(resolve_abs "${INIT_TARGET}")"
-  if [[ "${TARGET_REAL}" == "${HOME_REAL}" ]]; then
-    echo "Error: Refusing to initialize agenv directly inside \$HOME (${HOME_REAL}); pass a project directory." >&2
-    exit 2
+  local target="$1"
+  if command -v python3 >/dev/null 2>&1; then
+    python3 -c 'import os, sys; print(os.path.realpath(os.path.expanduser(sys.argv[1])))' "${target}"
+  elif command -v realpath >/dev/null 2>&1; then
+    realpath -m -- "${target}"
+  elif [[ -d "${target}" ]]; then
+    (cd "${target}" && pwd -P)
+  else
+    printf '%s\n' "${target}"
   fi
-fi
+}
 
 detect_harnesses() {
   local found=()
   local pair name bin
-  for pair in "claude:claude" "agy:agy" "codex:codex" "codex:codex-local" "dsh:dsh" "dsh:dsh-local"; do
+  for pair in \
+    "claude:claude" "claude:claude-local" \
+    "agy:agy" "agy:agy-local" \
+    "codex:codex" "codex:codex-local" \
+    "dsh:dsh" "dsh:dsh-local"; do
     name="${pair%%:*}"
     bin="${pair##*:}"
     if command -v "${bin}" >/dev/null 2>&1 || [[ -x "${HOME}/bin/${bin}" ]]; then
@@ -179,6 +196,17 @@ if [[ "${CHECK_ONLY}" -eq 1 ]]; then
   exit 0
 fi
 
+check_prereqs
+
+if [[ -n "${INIT_TARGET}" ]]; then
+  HOME_REAL="$(resolve_abs "${HOME}")"
+  TARGET_REAL="$(resolve_abs "${INIT_TARGET}")"
+  if [[ "${TARGET_REAL}" == "${HOME_REAL}" ]]; then
+    echo "Error: Refusing to initialize agenv directly inside \$HOME (${HOME_REAL}); pass a project directory." >&2
+    exit 2
+  fi
+fi
+
 RESOLVED_HARNESSES="${HARNESS_SPEC}"
 if [[ "${HARNESS_SPEC}" == "auto" ]]; then
   RESOLVED_HARNESSES="$(detect_harnesses)"
@@ -196,8 +224,6 @@ run_or_echo() {
   fi
 }
 
-check_prereqs
-
 VENV_DIR="${AGENV_HOME_DIR}/cli-venv"
 AGENV_BIN="${VENV_DIR}/bin/agenv"
 
@@ -211,7 +237,7 @@ if [[ "${INSTALL_MODE}" == "tool" ]]; then
   AGENV_BIN="agenv"
 else
   run_or_echo mkdir -p "${AGENV_HOME_DIR}"
-  run_or_echo uv venv "${VENV_DIR}" --python 3.12
+  run_or_echo uv venv "${VENV_DIR}" --python ">=3.11"
   if [[ -n "${EDITABLE_PATH}" ]]; then
     run_or_echo uv pip install --python "${VENV_DIR}/bin/python" --editable "${EDITABLE_PATH}"
   else

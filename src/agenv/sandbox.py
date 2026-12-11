@@ -16,7 +16,6 @@ from agenv.paths import has_symlink_ancestor, is_same_or_parent
 from agenv.schema import SandboxMode
 
 _FORBIDDEN_EXPOSE_PATHS: frozenset[Path] = frozenset({Path("/"), Path("/tmp")})
-_HOST_HARNESS_DIRS: tuple[str, ...] = (".claude", ".gemini", ".codex", ".dsh")
 _HOST_HIDDEN_DOTDIRS: tuple[str, ...] = (
     ".claude",
     ".gemini",
@@ -32,6 +31,24 @@ _SENSITIVE_HOST_DOTDIRS: tuple[str, ...] = (
     ".config",
 )
 _FORBIDDEN_SECRET_FILENAMES: frozenset[str] = frozenset({"runner-env.json"})
+_DOCKER_SKIP_CONTAINER_ENV_KEYS: frozenset[str] = frozenset(
+    {
+        "PATH",
+        "HOME",
+        "VIRTUAL_ENV",
+        "PYTHONPATH",
+        "DOCKER_HOST",
+        "DOCKER_CONFIG",
+        "DOCKER_TLS_VERIFY",
+        "DOCKER_CERT_PATH",
+    }
+)
+_DOCKER_CLI_ENV_KEYS: tuple[str, ...] = (
+    "DOCKER_HOST",
+    "DOCKER_CONFIG",
+    "DOCKER_TLS_VERIFY",
+    "DOCKER_CERT_PATH",
+)
 _ENV_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 DEFAULT_DOCKER_IMAGE = "python:3.12-slim"
 
@@ -519,25 +536,25 @@ def build_bwrap_command(
     # Handle symlinks safely: never pass a symlink-to-dir to `--ro-bind /dev/null` (ENOTDIR)
     # and never pass a dangling symlink to bwrap.
     mounted_hidden: set[Path] = set()
+    mounted_hidden_dirs: list[Path] = []
     for hidden_path in resolved_hidden:
         if hidden_path.is_symlink():
             if not hidden_path.exists():
                 continue
-            target_real = _safe_resolve(hidden_path)
-            if target_real in mounted_hidden:
-                continue
-            if target_real.is_dir():
-                bwrap_cmd.extend(["--tmpfs", str(target_real)])
-                mounted_hidden.add(target_real)
-            elif target_real.is_file():
-                bwrap_cmd.extend(["--ro-bind", "/dev/null", str(target_real)])
-                mounted_hidden.add(target_real)
-        elif hidden_path.is_dir() and hidden_path not in mounted_hidden:
-            bwrap_cmd.extend(["--tmpfs", str(hidden_path)])
-            mounted_hidden.add(hidden_path)
-        elif hidden_path.is_file() and hidden_path not in mounted_hidden:
-            bwrap_cmd.extend(["--ro-bind", "/dev/null", str(hidden_path)])
-            mounted_hidden.add(hidden_path)
+            target = _safe_resolve(hidden_path)
+        else:
+            target = hidden_path
+        if target in mounted_hidden or any(
+            is_same_or_parent(hd, target) for hd in mounted_hidden_dirs
+        ):
+            continue
+        if target.is_dir():
+            bwrap_cmd.extend(["--tmpfs", str(target)])
+            mounted_hidden.add(target)
+            mounted_hidden_dirs.append(target)
+        elif target.is_file():
+            bwrap_cmd.extend(["--ro-bind", "/dev/null", str(target)])
+            mounted_hidden.add(target)
 
     bwrap_cmd.extend(["--chdir", str(ws), "--", *command])
     return bwrap_cmd
@@ -605,6 +622,8 @@ def build_docker_command(
         "--tmpfs",
         "/tmp",
     ]
+    if hasattr(os, "getuid") and hasattr(os, "getgid"):
+        docker_cmd.extend(["--user", f"{os.getuid()}:{os.getgid()}"])
 
     if gpu_passthrough:
         docker_cmd.extend(["--gpus", "all"])
@@ -650,9 +669,14 @@ def build_docker_command(
     # mounted volumes are already isolated by the container mount namespace).
     mounted_roots = [ws, *resolved_extra_rw, *resolved_expose, *worktree_git_ro_mounts]
     mounted_hidden: set[Path] = set()
+    mounted_hidden_dirs: list[Path] = []
     for hidden_path in resolved_hidden:
         target = _safe_resolve(hidden_path) if hidden_path.is_symlink() else hidden_path
-        if not hidden_path.exists() or target in mounted_hidden:
+        if (
+            not hidden_path.exists()
+            or target in mounted_hidden
+            or any(is_same_or_parent(hd, target) for hd in mounted_hidden_dirs)
+        ):
             continue
         if not any(
             is_same_or_parent(root, hidden_path) or is_same_or_parent(root, target)
@@ -663,6 +687,7 @@ def build_docker_command(
         if target.is_dir():
             docker_cmd.extend(["--tmpfs", target_str])
             mounted_hidden.add(target)
+            mounted_hidden_dirs.append(target)
         elif target.is_file():
             docker_cmd.extend(["-v", f"/dev/null:{target_str}:ro"])
             mounted_hidden.add(target)
@@ -738,6 +763,8 @@ def run_in_sandbox(
     if not ws.is_dir():
         raise SandboxError(f"Sandbox workspace directory does not exist: {ws}")
 
+    subprocess_env: dict[str, str] | None = dict(env) if env is not None else None
+
     if sandbox == "bwrap":
         exec_cmd = build_bwrap_command(
             command,
@@ -766,12 +793,20 @@ def run_in_sandbox(
         _ensure_docker_ready(exec_cmd[0], docker_image.strip())
         if env:
             # Pass only env var names via `-e KEY` so secret values never appear in argv.
+            # Skip host-specific path vars and Docker CLI connection vars.
             image_idx = len(exec_cmd) - len(command) - 1
             env_flags: list[str] = []
             for key in sorted(env):
+                if key in _DOCKER_SKIP_CONTAINER_ENV_KEYS:
+                    continue
                 if _ENV_KEY_RE.match(key):
                     env_flags.extend(["-e", key])
             exec_cmd = [*exec_cmd[:image_idx], *env_flags, *exec_cmd[image_idx:]]
+        if subprocess_env is not None:
+            for key in _DOCKER_CLI_ENV_KEYS:
+                host_val = os.environ.get(key)
+                if host_val is not None:
+                    subprocess_env.setdefault(key, host_val)
     else:
         raise SandboxError(f"Unsupported sandbox mode: {sandbox!r}")
 
@@ -779,7 +814,7 @@ def run_in_sandbox(
         proc = subprocess.run(
             exec_cmd,
             cwd=str(ws),
-            env=env,
+            env=subprocess_env,
             capture_output=True,
             text=True,
             timeout=timeout_s,

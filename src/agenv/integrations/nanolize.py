@@ -826,12 +826,15 @@ def _extract_token_counts(
     return original_tokens, delivered_tokens, reduction_pct
 
 
-def _is_agenv_untracked_harness_line(porcelain_line: str) -> bool:
+def _is_agenv_untracked_harness_line(
+    porcelain_line: str,
+    repo_path: Path | None = None,
+) -> bool:
     """Return True iff a git status --porcelain line is an untracked agenv harness entry."""
     if not porcelain_line.startswith("?? "):
         return False
     rel = porcelain_line[3:].strip().strip('"')
-    return rel in {
+    if rel in {
         ".claude",
         ".claude/",
         ".agents",
@@ -841,7 +844,18 @@ def _is_agenv_untracked_harness_line(porcelain_line: str) -> bool:
         ".dsh",
         ".dsh/",
         ".mcp.json",
-    } or rel.startswith((".claude/", ".agents/", ".codex/", ".dsh/"))
+    } or rel.startswith((".claude/", ".agents/", ".codex/", ".dsh/")):
+        return True
+    if rel == "AGENTS.md" and repo_path is not None:
+        agents_md = repo_path / "AGENTS.md"
+        if not agents_md.is_symlink() and agents_md.is_file():
+            try:
+                content = agents_md.read_text(encoding="utf-8", errors="ignore")
+                if "<!-- BEGIN agenv -->" in content:
+                    return True
+            except OSError:
+                return False
+    return False
 
 
 def _collect_sandbox_values(
@@ -1083,7 +1097,8 @@ def verify_nanolize_job(
                 dirty_lines = [
                     line
                     for line in proc.stdout.splitlines()
-                    if line.strip() and not _is_agenv_untracked_harness_line(line)
+                    if line.strip()
+                    and not _is_agenv_untracked_harness_line(line, repo_path=repo_path)
                 ]
                 original_repo_clean = not dirty_lines
                 if not original_repo_clean:

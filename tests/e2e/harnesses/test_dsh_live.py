@@ -22,12 +22,10 @@ from agenv.runner import create_run, finish_run, freeze_run, verify_run
 from agenv.schema import load_recipe
 from tests.fixtures.multi_role_fixture import build_multi_role_fixture
 from tests.fixtures.smoke_repo import create_smoke_repo
-from tests.helpers.env import DSH_LOCAL_BIN, REPO_ROOT
+from tests.helpers.env import DSH_LOCAL_BIN, NODE24_BIN, REPO_ROOT
 from tests.helpers.env import resolve_deepseek_api_key as _resolve_deepseek_api_key
 from tests.helpers.git import git_status_porcelain as _git_status_porcelain
 from tests.helpers.guards import assert_no_secret_in_tree as _assert_no_secret_in_tree
-
-NODE24_BIN = Path("/home/antigravity/.harness/node24/bin/node")
 
 
 @pytest.mark.live_llm

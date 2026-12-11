@@ -841,3 +841,107 @@ def test_mcp_json_null_user_secret_preservation_and_multi_mount_idempotency(
     assert restore_mcp_config(codex_manifest) is True
     assert not codex_cfg.exists()
 
+
+def test_merge_mcp_json_config_fails_closed_on_invalid_or_non_dict_json_and_writes_0600(
+    tmp_path: Path,
+) -> None:
+    import stat
+
+    # 1. Malformed non-empty JSON fails closed without clobbering user file
+    bad_json_cfg = tmp_path / "bad.mcp.json"
+    bad_manifest = tmp_path / "bad-restore.json"
+    bad_json_cfg.write_text('{"mcpServers": {broken json', encoding="utf-8")
+    with pytest.raises(RecipeValidationError, match="not valid JSON"):
+        merge_mcp_json_config(bad_json_cfg, bad_manifest, {"srv": {"command": "echo", "args": []}})
+    assert bad_json_cfg.read_text(encoding="utf-8") == '{"mcpServers": {broken json'
+    assert not bad_manifest.exists()
+
+    # 2. Valid non-dict JSON (e.g. list) fails closed without clobbering user file
+    list_json_cfg = tmp_path / "list.mcp.json"
+    list_manifest = tmp_path / "list-restore.json"
+    list_json_cfg.write_text('["not", "an", "object"]\n', encoding="utf-8")
+    with pytest.raises(RecipeValidationError, match="must be a JSON object"):
+        merge_mcp_json_config(
+            list_json_cfg, list_manifest, {"srv": {"command": "echo", "args": []}}
+        )
+    assert list_json_cfg.read_text(encoding="utf-8") == '["not", "an", "object"]\n'
+    assert not list_manifest.exists()
+
+    # 3. Empty/whitespace existing file succeeds and creates 0600 restore manifest
+    empty_cfg = tmp_path / "empty.mcp.json"
+    empty_manifest = tmp_path / "empty-restore.json"
+    empty_cfg.write_text("   \n", encoding="utf-8")
+    _, manifest, created_new = merge_mcp_json_config(
+        empty_cfg, empty_manifest, {"srv": {"command": "echo", "args": []}}
+    )
+    assert created_new is False
+    assert manifest["added_servers"] == ["srv"]
+    assert stat.S_IMODE(empty_manifest.stat().st_mode) == 0o600
+
+    # 4. Overwriting existing secret-bearing entry writes restore manifest with 0600 permissions
+    secret_cfg = tmp_path / "secret.mcp.json"
+    secret_manifest = tmp_path / "secret-restore.json"
+    secret_cfg.write_text(
+        json.dumps(
+            {"mcpServers": {"shared": {"command": "orig", "env": {"TOKEN": "sk-user-keep-999999"}}}}
+        ),
+        encoding="utf-8",
+    )
+    merge_mcp_json_config(secret_cfg, secret_manifest, {"shared": {"command": "new", "args": []}})
+    assert stat.S_IMODE(secret_manifest.stat().st_mode) == 0o600
+
+
+def test_bootloader_materialize_role_skills_deduplicates_colliding_slugs(tmp_path: Path) -> None:
+    state, _, recipe_dir, run_dir = _make_run_state(
+        tmp_path,
+        run_id="run-skill-dedupe",
+        agent_name="skill-collision",
+    )
+    (recipe_dir / "group_a" / "audit").mkdir(parents=True)
+    (recipe_dir / "group_b" / "audit").mkdir(parents=True)
+    (recipe_dir / "group_c" / "audit").mkdir(parents=True)
+    (recipe_dir / "group_a" / "audit" / "SKILL.md").write_text(
+        "SKILL_ALPHA_BODY\n", encoding="utf-8"
+    )
+    (recipe_dir / "group_b" / "audit" / "SKILL.md").write_text(
+        "SKILL_BETA_BODY\n", encoding="utf-8"
+    )
+    (recipe_dir / "group_c" / "audit" / "SKILL.md").write_text(
+        "SKILL_GAMMA_BODY\n", encoding="utf-8"
+    )
+
+    recipe = Recipe(
+        agent=AgentMeta(name="skill-collision", description="Skill slug collision test"),
+        roles=[
+            RoleSpec(
+                id="auditor",
+                prompt_source="inline://Audit everything.",
+                skill_sources=[
+                    "local://group_a/audit/SKILL.md",
+                    "local://group_b/audit/SKILL.md",
+                    "local://group_c/audit/SKILL.md",
+                ],
+                readonly=True,
+            )
+        ],
+    )
+
+    boot_path = render_boot_md(
+        recipe,
+        state,
+        recipe_dir=recipe_dir,
+        role_id="auditor",
+    )
+    skills_role_dir = run_dir / "skills" / "auditor"
+    s1 = skills_role_dir / "audit" / "SKILL.md"
+    s2 = skills_role_dir / "audit-2" / "SKILL.md"
+    s3 = skills_role_dir / "audit-3" / "SKILL.md"
+    assert s1.is_file() and s1.read_text(encoding="utf-8").strip() == "SKILL_ALPHA_BODY"
+    assert s2.is_file() and s2.read_text(encoding="utf-8").strip() == "SKILL_BETA_BODY"
+    assert s3.is_file() and s3.read_text(encoding="utf-8").strip() == "SKILL_GAMMA_BODY"
+
+    boot_text = boot_path.read_text(encoding="utf-8")
+    assert str(s1) in boot_text
+    assert str(s2) in boot_text
+    assert str(s3) in boot_text
+

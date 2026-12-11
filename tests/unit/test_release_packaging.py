@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -486,6 +487,11 @@ def test_release_metadata_ci_and_moved_benchmark_reports() -> None:
     assert "uv run ruff check ." in ci_text
     assert 'uv run pytest -m "not live_llm"' in ci_text
     assert "uv build" in ci_text
+    ci_count_thresholds = [int(n) for n in re.findall(r'data\["count"\]\s*>=\s*(\d+)', ci_text)]
+    assert ci_count_thresholds, "ci.yml wheel verification must assert registry count"
+    assert all(n <= 11 for n in ci_count_thresholds), (
+        f"ci.yml asserts stale bundled registry count > 11: {ci_count_thresholds}"
+    )
 
     assert (REPO_ROOT / "docs" / "benchmarks" / "OVERNIGHT_REPORT.md").is_file()
     assert (REPO_ROOT / "docs" / "benchmarks" / "AB_BENCHMARK_REPORT.md").is_file()

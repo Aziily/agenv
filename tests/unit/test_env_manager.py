@@ -404,3 +404,33 @@ def test_create_env_cleans_up_on_failed_install_step_and_redacts_secrets(
     assert fake_secret not in str(exc_info.value)
     assert "[REDACTED]" in str(exc_info.value)
     assert not (agenv_home / "envs" / "broken-env").exists()
+
+
+def test_store_remote_prefixes_include_git_scheme_and_remove_env_handles_readonly(
+    tmp_path: Path,
+) -> None:
+    from agenv.store import _REMOTE_PREFIXES
+
+    assert "git://" in _REMOTE_PREFIXES
+    assert "file://" in _REMOTE_PREFIXES
+
+    agenv_home = tmp_path / "agenv-home"
+    recipe_path = _write_recipe(
+        tmp_path / "ro-env" / "agenv.toml",
+        name="ro-env",
+        system_bins=["git"],
+    )
+    meta = create_env(recipe_path, agenv_home=agenv_home)
+    env_dir = Path(meta.env_dir)
+
+    ro_dir = env_dir / "locked-dir"
+    ro_dir.mkdir()
+    ro_file = ro_dir / "locked.txt"
+    ro_file.write_text("readonly\n", encoding="utf-8")
+    ro_file.chmod(0o444)
+    ro_dir.chmod(0o555)
+
+    removed = remove_env("ro-env", agenv_home=agenv_home)
+    assert removed["removed"] is True
+    assert not env_dir.exists()
+

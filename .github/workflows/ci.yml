@@ -64,7 +64,7 @@ jobs:
           import json, pathlib, sys
           data = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
           assert data["ok"] is True, data
-          assert data["count"] >= 14, data["count"]
+          assert data["count"] >= 11, data["count"]
           assert all("tier" in r for r in data["recipes"])
           assert all("_bundled_recipes" in r["recipe_path"] for r in data["recipes"])
           ' "$TMP_ROOT/registry.json"

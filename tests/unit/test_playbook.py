@@ -196,8 +196,19 @@ prompt_source = "local://prompts/fixer.md"
         agenv_home=tmp_path / "home",
     )
     assert pb["coord"] == "audit::local::audit-flow::rust-sec"
+    assert pb["is_derivative"] is True
     assert "Original Audit Playbook" in pb["guide_text"]
     assert pb["recommended_flow"] == ["triage", "fixer", "verify"]
+
+    # Derivative playbook markdown MUST reference the derivative via <coord>@<role>,
+    # never the bare parent <agent_name>::<role>.
+    md = pb["markdown"]
+    assert "`audit::local::audit-flow::rust-sec@triage`" in md
+    assert "`audit::local::audit-flow::rust-sec@fixer`" in md
+    assert "agenv prepare audit::local::audit-flow::rust-sec@triage --target ." in md
+    assert "`audit-flow::triage`" not in md
+    assert "`audit-flow::fixer`" not in md
+    assert "agenv prepare audit-flow::triage" not in md
 
 
 # ---------------------------------------------------------------------------

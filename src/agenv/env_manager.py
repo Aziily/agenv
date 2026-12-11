@@ -482,9 +482,9 @@ def remove_env(name: str, agenv_home: Path | None = None) -> dict[str, object]:
     """Remove an installed environment directory under $AGENV_HOME/envs/<name>/."""
     env_name = _validate_env_name(name)
     env_dir = get_envs_dir(agenv_home) / env_name
-    if not env_dir.exists():
+    if not env_dir.exists() and not env_dir.is_symlink():
         raise AgenvError(f"Environment not found: {env_name!r}")
-    shutil.rmtree(env_dir)
+    _rmtree_force(env_dir)
     return {
         "removed": True,
         "name": env_name,

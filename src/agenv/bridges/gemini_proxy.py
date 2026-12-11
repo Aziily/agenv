@@ -24,30 +24,31 @@ Security invariants:
 
 from __future__ import annotations
 
+import http.client
 import json
-import logging
 import re
-import socket
-import threading
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
-import uuid
-from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from typing import Any
 
-from agenv.redaction import SecretRedactingFilter, redact_secrets
+from agenv.bridges._common import (
+    BaseLoopbackBridge,
+    ClientDisconnectedError,
+    LoopbackBridgeHTTPServer,
+    RequestBodyError,
+    UpstreamRequestError,
+    make_redacted_bridge_logger,
+    new_id,
+    open_upstream_chat_request,
+    read_http_request_body,
+    send_json_response,
+)
+from agenv.redaction import redact_secrets
 
-logger = logging.getLogger(__name__)
-if not any(isinstance(f, SecretRedactingFilter) for f in logger.filters):
-    logger.addFilter(SecretRedactingFilter())
-
-_LOOPBACK_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "localhost", "::1"})
-_MAX_REASONING_CACHE_SIZE = 512
+logger = make_redacted_bridge_logger(__name__)
 
 _GEMINI_TYPE_MAP: dict[str, str] = {
     "OBJECT": "object",
@@ -90,29 +91,6 @@ class GeminiBridgeConfig:
     override_model: str | None = None
     timeout_sec: float = 120.0
     include_stream_usage: bool = True
-
-
-def _new_id(prefix: str) -> str:
-    return f"{prefix}_{uuid.uuid4().hex[:20]}"
-
-
-def _validate_loopback_host(host: str) -> str:
-    cleaned = host.strip()
-    if cleaned not in _LOOPBACK_HOSTS:
-        raise ValueError(
-            f"GeminiToChatBridge only binds to loopback hosts "
-            f"({', '.join(sorted(_LOOPBACK_HOSTS))}), got {host!r}"
-        )
-    return cleaned
-
-
-def _resolve_chat_completions_url(upstream_base_url: str) -> str:
-    base = upstream_base_url.strip().rstrip("/")
-    if not base:
-        raise ValueError("upstream_base_url must be non-empty")
-    if base.endswith("/chat/completions"):
-        return base
-    return f"{base}/chat/completions"
 
 
 def parse_gemini_endpoint_path(path_with_query: str) -> tuple[str, str, bool] | None:
@@ -182,7 +160,14 @@ def normalize_gemini_schema(schema: Any) -> dict[str, Any]:
                     out[key] = {str(k): _convert(v) for k, v in value.items()}
                 else:
                     out[key] = value
-            elif key in ("minItems", "maxItems", "minLength", "maxLength", "minProperties"):
+            elif key in (
+                "minItems",
+                "maxItems",
+                "minLength",
+                "maxLength",
+                "minProperties",
+                "maxProperties",
+            ):
                 if isinstance(value, str) and value.isdigit():
                     out[key] = int(value)
                 else:
@@ -190,12 +175,26 @@ def normalize_gemini_schema(schema: Any) -> dict[str, Any]:
             else:
                 out[key] = _convert(value) if isinstance(value, (dict, list)) else value
 
-        if is_nullable and "type" in out:
-            cur_type = out["type"]
-            if isinstance(cur_type, str) and cur_type != "null":
-                out["type"] = [cur_type, "null"]
-            elif isinstance(cur_type, list) and "null" not in cur_type:
-                out["type"] = [*cur_type, "null"]
+        if is_nullable:
+            if "type" in out:
+                cur_type = out["type"]
+                if isinstance(cur_type, str) and cur_type != "null":
+                    out["type"] = [cur_type, "null"]
+                elif isinstance(cur_type, list) and "null" not in cur_type:
+                    out["type"] = [*cur_type, "null"]
+            elif "anyOf" in out and isinstance(out["anyOf"], list):
+                if not any(
+                    isinstance(sub, dict) and sub.get("type") == "null" for sub in out["anyOf"]
+                ):
+                    out["anyOf"] = [*out["anyOf"], {"type": "null"}]
+            elif (
+                "oneOf" in out
+                and isinstance(out["oneOf"], list)
+                and not any(
+                    isinstance(sub, dict) and sub.get("type") == "null" for sub in out["oneOf"]
+                )
+            ):
+                out["oneOf"] = [*out["oneOf"], {"type": "null"}]
 
         node_type = out.get("type")
         is_object = node_type == "object" or (
@@ -216,7 +215,7 @@ def normalize_gemini_schema(schema: Any) -> dict[str, Any]:
     normalized = _convert(schema)
     if not isinstance(normalized, dict):
         return {"type": "object", "properties": {}}
-    if "type" not in normalized and "anyOf" not in normalized and "oneOf" not in normalized:
+    if not any(k in normalized for k in ("type", "anyOf", "oneOf", "allOf", "$ref")):
         normalized["type"] = "object"
     if normalized.get("type") == "object" and "properties" not in normalized:
         normalized["properties"] = {}
@@ -386,6 +385,7 @@ def translate_gemini_request_to_chat(
     if isinstance(raw_contents, list):
         for entry in raw_contents:
             if isinstance(entry, str):
+                pending_calls.clear()
                 messages.append({"role": "user", "content": entry})
                 continue
             if not isinstance(entry, dict):
@@ -536,6 +536,8 @@ def translate_gemini_request_to_chat(
                 continue
 
             mapped_role = "system" if role == "system" else "user"
+            if mapped_role == "user":
+                pending_calls.clear()
             if image_blocks and mapped_role == "user":
                 content_blocks: list[dict[str, Any]] = []
                 text_joined = "\n".join(t for t in normal_texts if t)
@@ -568,8 +570,12 @@ def translate_gemini_request_to_chat(
 
     gen_cfg = payload.get("generationConfig") or payload.get("generation_config")
     if isinstance(gen_cfg, dict):
-        max_out = gen_cfg.get("maxOutputTokens") or gen_cfg.get("max_output_tokens")
-        if isinstance(max_out, int) and max_out > 0:
+        max_out = (
+            gen_cfg["maxOutputTokens"]
+            if "maxOutputTokens" in gen_cfg
+            else gen_cfg.get("max_output_tokens")
+        )
+        if isinstance(max_out, int) and not isinstance(max_out, bool) and max_out > 0:
             chat_payload["max_tokens"] = max_out
         if gen_cfg.get("temperature") is not None:
             chat_payload["temperature"] = gen_cfg["temperature"]
@@ -652,7 +658,7 @@ def translate_chat_response_to_gemini(
         for tc in tool_calls:
             if not isinstance(tc, dict):
                 continue
-            call_id = str(tc.get("id") or _new_id("call"))
+            call_id = str(tc.get("id") or new_id("call"))
             fn = tc.get("function") if isinstance(tc.get("function"), dict) else {}
             fn_name = str(fn.get("name") or "")
             args_dict = _parse_tool_args_object(fn.get("arguments"))
@@ -695,31 +701,13 @@ def _format_gemini_sse(payload: dict[str, Any]) -> bytes:
     return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n".encode()
 
 
-def _extract_error_message(raw_body: bytes, fallback: str) -> str:
-    text = raw_body.decode("utf-8", errors="replace").strip()
-    if not text:
-        return fallback
-    try:
-        parsed = json.loads(text)
-        if isinstance(parsed, dict):
-            err = parsed.get("error")
-            if isinstance(err, dict) and err.get("message"):
-                return str(err["message"])
-            if isinstance(err, str) and err:
-                return err
-            if parsed.get("message"):
-                return str(parsed["message"])
-    except ValueError:
-        pass
-    return text[:500]
-
-
 def _gemini_error_status(http_status: int) -> str:
     return {
         400: "INVALID_ARGUMENT",
         401: "UNAUTHENTICATED",
         403: "PERMISSION_DENIED",
         404: "NOT_FOUND",
+        413: "INVALID_ARGUMENT",
         429: "RESOURCE_EXHAUSTED",
         500: "INTERNAL",
         502: "UNAVAILABLE",
@@ -728,23 +716,8 @@ def _gemini_error_status(http_status: int) -> str:
     }.get(http_status, "UNKNOWN")
 
 
-class _GeminiBridgeHTTPServer(ThreadingHTTPServer):
-    allow_reuse_address = True
-    daemon_threads = True
-
-    def __init__(
-        self,
-        server_address: tuple[str, int],
-        handler_cls: type[BaseHTTPRequestHandler],
-        bridge: GeminiToChatBridge,
-    ) -> None:
-        self.address_family = socket.AF_INET6 if ":" in server_address[0] else socket.AF_INET
-        self.bridge = bridge
-        super().__init__(server_address, handler_cls)
-
-
 class _GeminiBridgeHandler(BaseHTTPRequestHandler):
-    server: _GeminiBridgeHTTPServer  # type: ignore[assignment]
+    server: LoopbackBridgeHTTPServer  # type: ignore[assignment]
     protocol_version = "HTTP/1.1"
 
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
@@ -783,14 +756,7 @@ class _GeminiBridgeHandler(BaseHTTPRequestHandler):
         return effective_api_key, extra_secrets
 
     def _send_json(self, status_code: int, payload: Any) -> None:
-        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        self.send_response(status_code)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Connection", "close")
-        self.end_headers()
-        self.wfile.write(body)
-        self.wfile.flush()
+        send_json_response(self, status_code, payload)
 
     def _send_error_json(
         self,
@@ -884,16 +850,17 @@ class _GeminiBridgeHandler(BaseHTTPRequestHandler):
         accept_hdr = self.headers.get("Accept", "").lower()
         use_sse = want_sse or ("text/event-stream" in accept_hdr)
 
+        bridge = self.server.bridge
         try:
-            content_length = int(self.headers.get("Content-Length", "0"))
-        except ValueError:
-            self._send_error_json(400, "Invalid Content-Length header", extra_secrets=extra_secrets)
-            return
-        if content_length < 0:
-            self._send_error_json(400, "Invalid Content-Length header", extra_secrets=extra_secrets)
+            raw_body = read_http_request_body(
+                self.rfile,
+                self.headers,
+                max_bytes=bridge.max_request_body_bytes,
+            )
+        except RequestBodyError as exc:
+            self._send_error_json(exc.status_code, exc.message, extra_secrets=extra_secrets)
             return
 
-        raw_body = self.rfile.read(content_length) if content_length > 0 else b""
         try:
             req_payload = json.loads(raw_body.decode("utf-8"))
         except (UnicodeDecodeError, ValueError) as exc:
@@ -912,7 +879,6 @@ class _GeminiBridgeHandler(BaseHTTPRequestHandler):
             )
             return
 
-        bridge = self.server.bridge
         chat_payload = translate_gemini_request_to_chat(
             req_payload,
             requested_model=req_model_name,
@@ -925,56 +891,22 @@ class _GeminiBridgeHandler(BaseHTTPRequestHandler):
         )
         upstream_model = str(chat_payload.get("model") or bridge.default_model)
 
-        upstream_headers = {
-            "Content-Type": "application/json",
-            "Accept": "text/event-stream" if is_stream_endpoint else "application/json",
-        }
-        if effective_api_key:
-            upstream_headers["Authorization"] = f"Bearer {effective_api_key}"
-
-        upstream_req = urllib.request.Request(
-            bridge.upstream_chat_url,
-            data=json.dumps(chat_payload, ensure_ascii=False).encode("utf-8"),
-            headers=upstream_headers,
-            method="POST",
-        )
-
         try:
-            upstream_resp = urllib.request.urlopen(upstream_req, timeout=bridge.timeout_sec)
-        except urllib.error.HTTPError as exc:
-            try:
-                err_body = exc.read()
-            except Exception:
-                err_body = b""
-            msg = _extract_error_message(err_body, f"Upstream returned HTTP {exc.code}")
-            logger.warning(
-                "Upstream HTTP %s: %s",
-                exc.code,
-                redact_secrets(msg, extra_secrets=extra_secrets),
+            upstream_resp = open_upstream_chat_request(
+                bridge.upstream_chat_url,
+                chat_payload,
+                api_key=effective_api_key,
+                stream=is_stream_endpoint,
+                timeout_sec=bridge.timeout_sec,
             )
-            self._send_error_json(exc.code, msg, extra_secrets=extra_secrets)
-            return
-        except TimeoutError as exc:
-            self._send_error_json(
-                504,
-                f"Upstream request timed out: {exc}",
-                extra_secrets=extra_secrets,
-            )
-            return
-        except urllib.error.URLError as exc:
-            status = 504 if isinstance(exc.reason, TimeoutError) else 502
-            self._send_error_json(
-                status,
-                f"Upstream connection error: {exc.reason}",
-                extra_secrets=extra_secrets,
-            )
-            return
-        except Exception as exc:
-            self._send_error_json(
-                502,
-                f"Unexpected upstream error: {exc}",
-                extra_secrets=extra_secrets,
-            )
+        except UpstreamRequestError as exc:
+            if exc.is_http_error:
+                logger.warning(
+                    "Upstream HTTP %s: %s",
+                    exc.status_code,
+                    redact_secrets(exc.message, extra_secrets=extra_secrets),
+                )
+            self._send_error_json(exc.status_code, exc.message, extra_secrets=extra_secrets)
             return
 
         with upstream_resp:
@@ -989,6 +921,7 @@ class _GeminiBridgeHandler(BaseHTTPRequestHandler):
                     upstream_resp,
                     requested_model=req_model_name or upstream_model,
                     use_sse=use_sse,
+                    extra_secrets=extra_secrets,
                 )
 
     def _handle_non_streaming(
@@ -998,7 +931,17 @@ class _GeminiBridgeHandler(BaseHTTPRequestHandler):
         requested_model: str,
         extra_secrets: tuple[str, ...],
     ) -> None:
-        raw = upstream_resp.read()
+        try:
+            raw = upstream_resp.read()
+        except (TimeoutError, http.client.HTTPException, OSError) as exc:
+            status = 504 if isinstance(exc, TimeoutError) else 502
+            self._send_error_json(
+                status,
+                f"Upstream read failed: {exc}",
+                extra_secrets=extra_secrets,
+            )
+            return
+
         try:
             chat_resp = json.loads(raw.decode("utf-8"))
         except (UnicodeDecodeError, ValueError) as exc:
@@ -1022,6 +965,7 @@ class _GeminiBridgeHandler(BaseHTTPRequestHandler):
         *,
         requested_model: str,
         use_sse: bool,
+        extra_secrets: tuple[str, ...] = (),
     ) -> None:
         resp_model = requested_model
         reasoning_parts: list[str] = []
@@ -1030,18 +974,24 @@ class _GeminiBridgeHandler(BaseHTTPRequestHandler):
         finish_reason: str | None = None
         emitted_any_part = False
         collected_chunks: list[dict[str, Any]] = []
-
-        if use_sse:
-            self.send_response(200)
-            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
-            self.send_header("Cache-Control", "no-cache")
-            self.send_header("Connection", "close")
-            self.end_headers()
+        headers_sent = False
 
         def emit_chunk(chunk_obj: dict[str, Any]) -> None:
+            nonlocal headers_sent
             if use_sse:
-                self.wfile.write(_format_gemini_sse(chunk_obj))
-                self.wfile.flush()
+                try:
+                    if not headers_sent:
+                        headers_sent = True
+                        self.close_connection = True
+                        self.send_response(200)
+                        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                        self.send_header("Cache-Control", "no-cache")
+                        self.send_header("Connection", "close")
+                        self.end_headers()
+                    self.wfile.write(_format_gemini_sse(chunk_obj))
+                    self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError) as exc:
+                    raise ClientDisconnectedError() from exc
             else:
                 collected_chunks.append(chunk_obj)
 
@@ -1113,7 +1063,11 @@ class _GeminiBridgeHandler(BaseHTTPRequestHandler):
                     for tc_delta in tc_deltas:
                         if not isinstance(tc_delta, dict):
                             continue
-                        tc_idx = int(tc_delta.get("index", 0))
+                        raw_idx = tc_delta.get("index")
+                        try:
+                            tc_idx = int(raw_idx) if raw_idx is not None else 0
+                        except (TypeError, ValueError):
+                            tc_idx = 0
                         state = tool_calls_state.get(tc_idx)
                         fn_delta = (
                             tc_delta.get("function")
@@ -1122,7 +1076,7 @@ class _GeminiBridgeHandler(BaseHTTPRequestHandler):
                         )
                         if state is None:
                             state = {
-                                "call_id": str(tc_delta.get("id") or _new_id("call")),
+                                "call_id": str(tc_delta.get("id") or new_id("call")),
                                 "name": str(fn_delta.get("name") or ""),
                                 "args_parts": [],
                             }
@@ -1178,12 +1132,27 @@ class _GeminiBridgeHandler(BaseHTTPRequestHandler):
             emit_chunk(final_chunk)
 
             if not use_sse:
+                headers_sent = True
                 self._send_json(200, collected_chunks)
-        except (BrokenPipeError, ConnectionResetError):
+        except ClientDisconnectedError:
             logger.debug("Client disconnected during Gemini SSE stream")
+        except (TimeoutError, http.client.HTTPException, OSError) as exc:
+            status = 504 if isinstance(exc, TimeoutError) else 502
+            if not headers_sent:
+                self._send_error_json(
+                    status,
+                    f"Upstream stream interrupted: {exc}",
+                    extra_secrets=extra_secrets,
+                )
+            else:
+                self.close_connection = True
+                logger.warning(
+                    "Upstream stream interrupted after headers sent: %s",
+                    redact_secrets(str(exc), extra_secrets=extra_secrets),
+                )
 
 
-class GeminiToChatBridge:
+class GeminiToChatBridge(BaseLoopbackBridge):
     """Loopback HTTP server translating Gemini REST API to OpenAI Chat Completions API.
 
     Can be used as a context manager::
@@ -1197,6 +1166,10 @@ class GeminiToChatBridge:
             ...
     """
 
+    _handler_cls = _GeminiBridgeHandler
+    _thread_name = "agenv-gemini-bridge"
+    _base_url_suffix = ""
+
     def __init__(
         self,
         upstream_base_url: str = "https://api.deepseek.com/v1",
@@ -1209,22 +1182,20 @@ class GeminiToChatBridge:
         override_model: str | None = None,
         timeout_sec: float = 120.0,
         include_stream_usage: bool = True,
+        max_request_body_bytes: int | None = None,
     ) -> None:
-        self.host = _validate_loopback_host(host)
-        self.requested_port = int(port)
-        self.upstream_base_url = upstream_base_url.strip().rstrip("/")
-        self.upstream_chat_url = _resolve_chat_completions_url(upstream_base_url)
-        self.api_key = api_key.strip() if isinstance(api_key, str) and api_key.strip() else None
-        self.default_model = default_model
-        self.model_map = dict(model_map) if model_map else {}
-        self.override_model = override_model.strip() if override_model else None
-        self.timeout_sec = float(timeout_sec)
-        self.include_stream_usage = bool(include_stream_usage)
-
-        self._server: _GeminiBridgeHTTPServer | None = None
-        self._thread: threading.Thread | None = None
-        self._cache_lock = threading.Lock()
-        self._reasoning_cache: OrderedDict[str, str] = OrderedDict()
+        super().__init__(
+            upstream_base_url=upstream_base_url,
+            api_key=api_key,
+            host=host,
+            port=port,
+            default_model=default_model,
+            model_map=model_map,
+            override_model=override_model,
+            timeout_sec=timeout_sec,
+            include_stream_usage=include_stream_usage,
+            max_request_body_bytes=max_request_body_bytes,
+        )
 
     @classmethod
     def from_config(cls, config: GeminiBridgeConfig) -> GeminiToChatBridge:
@@ -1240,70 +1211,6 @@ class GeminiToChatBridge:
             timeout_sec=config.timeout_sec,
             include_stream_usage=config.include_stream_usage,
         )
-
-    @property
-    def port(self) -> int:
-        if self._server is None:
-            raise RuntimeError("GeminiToChatBridge is not running")
-        return int(self._server.server_address[1])
-
-    @property
-    def base_url(self) -> str:
-        """Root HTTP URL suitable for ``GOOGLE_GEMINI_BASE_URL`` or ``AGY_LLM_GATEWAY_URL``."""
-        host_part = f"[{self.host}]" if ":" in self.host else self.host
-        return f"http://{host_part}:{self.port}"
-
-    def remember_reasoning(self, key: str, reasoning_content: str) -> None:
-        """Store upstream ``reasoning_content`` keyed by call ID or tool signature."""
-        if not key:
-            return
-        with self._cache_lock:
-            self._reasoning_cache[key] = reasoning_content
-            self._reasoning_cache.move_to_end(key)
-            while len(self._reasoning_cache) > _MAX_REASONING_CACHE_SIZE:
-                self._reasoning_cache.popitem(last=False)
-
-    def snapshot_reasoning_cache(self) -> dict[str, str]:
-        with self._cache_lock:
-            return dict(self._reasoning_cache)
-
-    def start(self) -> GeminiToChatBridge:
-        """Start the loopback bridge server in a background daemon thread."""
-        if self._server is not None:
-            return self
-        server = _GeminiBridgeHTTPServer(
-            (self.host, self.requested_port),
-            _GeminiBridgeHandler,
-            self,
-        )
-        thread = threading.Thread(
-            target=server.serve_forever,
-            kwargs={"poll_interval": 0.1},
-            name="agenv-gemini-bridge",
-            daemon=True,
-        )
-        thread.start()
-        self._server = server
-        self._thread = thread
-        return self
-
-    def stop(self) -> None:
-        """Stop the loopback bridge server and release its socket."""
-        server = self._server
-        thread = self._thread
-        self._server = None
-        self._thread = None
-        if server is not None:
-            server.shutdown()
-            server.server_close()
-        if thread is not None and thread.is_alive():
-            thread.join(timeout=5.0)
-
-    def __enter__(self) -> GeminiToChatBridge:
-        return self.start()
-
-    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
-        self.stop()
 
 
 def run_gemini_bridge(

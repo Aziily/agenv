@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
+import os
 import re
+import uuid
 from abc import ABC, abstractmethod
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -68,6 +71,24 @@ def guard_not_home_target(target_root: Path) -> Path:
 def _atomic_write_json_raw(path: Path, payload: dict[str, Any]) -> None:
     """Write JSON atomically without mutating pre-existing user entries/secrets."""
     atomic_write_text(path, json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
+
+
+def atomic_write_private_text(path: Path, text: str) -> None:
+    """Atomically write UTF-8 text with mode 0600 from creation (no 0644 -> 0600 window)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.parent / f".{path.name}.tmp-{os.getpid()}-{uuid.uuid4().hex[:8]}"
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(tmp_path, flags, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            os.fchmod(fh.fileno(), 0o600)
+            fh.write(text)
+        os.replace(tmp_path, path)
+    except Exception:
+        with contextlib.suppress(OSError):
+            if tmp_path.exists() or tmp_path.is_symlink():
+                tmp_path.unlink()
+        raise
 
 
 @dataclass
@@ -311,12 +332,20 @@ def merge_mcp_json_config(
     existed = config_path.exists()
     existing_doc: dict[str, Any] = {}
     if existed:
-        try:
-            loaded = json.loads(config_path.read_text(encoding="utf-8"))
-            if isinstance(loaded, dict):
-                existing_doc = loaded
-        except json.JSONDecodeError:
-            existing_doc = {}
+        raw_text = config_path.read_text(encoding="utf-8")
+        if raw_text.strip():
+            try:
+                loaded = json.loads(raw_text)
+            except json.JSONDecodeError as exc:
+                raise RecipeValidationError(
+                    f"Existing MCP JSON config at {config_path} is not valid JSON: {exc}"
+                ) from exc
+            if not isinstance(loaded, dict):
+                raise RecipeValidationError(
+                    f"Existing MCP JSON config at {config_path} must be a JSON object, "
+                    f"got {type(loaded).__name__}"
+                )
+            existing_doc = loaded
 
     raw_servers = existing_doc.get("mcpServers")
     existing_servers: dict[str, Any] = dict(raw_servers) if isinstance(raw_servers, dict) else {}
@@ -359,9 +388,8 @@ def merge_mcp_json_config(
         "added_servers": added_servers,
         "previous_servers": previous_servers,
     }
-    _atomic_write_json_raw(restore_manifest_path, manifest)
-    if previous_servers:
-        restore_manifest_path.chmod(0o600)
+    manifest_text = json.dumps(manifest, indent=2, ensure_ascii=False) + "\n"
+    atomic_write_private_text(restore_manifest_path, manifest_text)
     return config_path, manifest, not original_existed
 
 

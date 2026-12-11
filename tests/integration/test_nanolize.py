@@ -622,6 +622,32 @@ def test_verify_nanolize_job_passing_and_failing_cases(tmp_path: Path) -> None:
     assert res_with_init["ok"] is True
     assert res_with_init["original_repo_clean"] is True
 
+    # 4c. Untracked agenv-managed AGENTS.md (regular file with <!-- BEGIN agenv -->) is ignored
+    agents_md = repo / "AGENTS.md"
+    agents_md.write_text(
+        "<!-- BEGIN agenv -->\nManaged instructions\n<!-- END agenv -->\n",
+        encoding="utf-8",
+    )
+    res_with_agents_md = verify_nanolize_job(state_root, "job-pass", original_repo=repo)
+    assert res_with_agents_md["ok"] is True
+    assert res_with_agents_md["original_repo_clean"] is True
+
+    # 4d. Untracked user AGENTS.md WITHOUT agenv marker IS flagged as dirty
+    agents_md.write_text("# Custom user agents doc\n", encoding="utf-8")
+    res_user_agents_md = verify_nanolize_job(state_root, "job-pass", original_repo=repo)
+    assert res_user_agents_md["ok"] is False
+    assert res_user_agents_md["original_repo_clean"] is False
+
+    # 4e. Symlinked AGENTS.md is NEVER ignored even if target contains the marker
+    marker_outside = tmp_path / "outside-agents.md"
+    marker_outside.write_text("<!-- BEGIN agenv -->\n", encoding="utf-8")
+    agents_md.unlink()
+    agents_md.symlink_to(marker_outside)
+    res_sym_agents_md = verify_nanolize_job(state_root, "job-pass", original_repo=repo)
+    assert res_sym_agents_md["ok"] is False
+    assert res_sym_agents_md["original_repo_clean"] is False
+    agents_md.unlink()
+
     # 5. Dirty original repo must be flagged
     (repo / "untracked.txt").write_text("dirty\n", encoding="utf-8")
     res_dirty = verify_nanolize_job(state_root, "job-pass", original_repo=repo)

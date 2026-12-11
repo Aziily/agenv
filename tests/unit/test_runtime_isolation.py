@@ -902,3 +902,235 @@ def test_build_and_verify_freeze_manifest_direct(tmp_path: Path) -> None:
         roles=[RoleSpec(id="w", prompt_source="inline://hi")],
     )
     assert recipe.agent.name == "direct-check"
+
+
+def test_nested_hidden_paths_skipped_in_bwrap_and_docker(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ws = tmp_path / "ws"
+    (ws / "secret_dir" / "sub").mkdir(parents=True)
+    (ws / "secret_dir" / "nested.txt").write_text("SECRET_1\n", encoding="utf-8")
+    (ws / "secret_dir" / "sub" / "deep.txt").write_text("SECRET_2\n", encoding="utf-8")
+
+    hidden = ["secret_dir", "secret_dir/nested.txt", "secret_dir/sub/deep.txt"]
+
+    # 1. bwrap command only mounts --tmpfs on secret_dir, never --ro-bind /dev/null on children.
+    bwrap_cmd = build_bwrap_command(
+        ["true"],
+        workspace_dir=ws,
+        readonly_paths=[],
+        hidden_paths=hidden,
+    )
+    assert str((ws / "secret_dir").resolve()) in bwrap_cmd
+    assert str((ws / "secret_dir" / "nested.txt").resolve()) not in bwrap_cmd
+    assert str((ws / "secret_dir" / "sub" / "deep.txt").resolve()) not in bwrap_cmd
+
+    # Real bwrap execution sees secret_dir as completely empty (no ghost filenames created).
+    proc = run_in_sandbox(
+        ["python3", "-c", "import os; print(os.listdir('secret_dir'))"],
+        workspace_dir=ws,
+        sandbox="bwrap",
+        hidden_paths=hidden,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.strip() == "[]"
+
+    # 2. Docker command also skips deeper children under already-hidden tmpfs directories.
+    monkeypatch.setattr("agenv.sandbox.shutil.which", lambda name: f"/usr/bin/{name}")
+    docker_cmd = build_docker_command(
+        ["true"],
+        workspace_dir=ws,
+        readonly_paths=[],
+        hidden_paths=hidden,
+    )
+    assert str((ws / "secret_dir").resolve()) in docker_cmd
+    assert f"/dev/null:{(ws / 'secret_dir' / 'nested.txt').resolve()}:ro" not in docker_cmd
+    assert f"/dev/null:{(ws / 'secret_dir' / 'sub' / 'deep.txt').resolve()}:ro" not in docker_cmd
+
+
+def test_docker_user_flag_and_env_filtering_preserves_docker_cli_vars(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ws = tmp_path / "ws"
+    ws.mkdir()
+
+    monkeypatch.setattr("agenv.sandbox.shutil.which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setenv("DOCKER_HOST", "unix:///run/user/1000/docker.sock")
+    monkeypatch.setenv("DOCKER_CONFIG", "/tmp/custom-docker-cfg")
+    monkeypatch.setenv("DOCKER_TLS_VERIFY", "1")
+    monkeypatch.setenv("DOCKER_CERT_PATH", "/tmp/custom-docker-certs")
+
+    cmd = build_docker_command(["true"], workspace_dir=ws, readonly_paths=[], hidden_paths=[])
+    assert "--user" in cmd
+    assert cmd[cmd.index("--user") + 1] == f"{os.getuid()}:{os.getgid()}"
+
+    captured: list[tuple[list[str], dict[str, str] | None]] = []
+
+    def _fake_run(
+        argv: list[str],
+        **kwargs: object,
+    ) -> subprocess.CompletedProcess[str]:
+        env_arg = kwargs.get("env")
+        captured.append((list(argv), dict(env_arg) if isinstance(env_arg, dict) else None))
+        if argv[1:3] == ["info", "--format"]:
+            return subprocess.CompletedProcess(argv, 0, "29.0.0\n", "")
+        if argv[1:3] == ["image", "inspect"]:
+            return subprocess.CompletedProcess(argv, 0, "[]\n", "")
+        return subprocess.CompletedProcess(argv, 0, "OK\n", "")
+
+    monkeypatch.setattr("agenv.sandbox.subprocess.run", _fake_run)
+
+    caller_env = {
+        "PATH": "/host/venv/bin:/usr/bin",
+        "HOME": "/home/hostuser",
+        "VIRTUAL_ENV": "/host/venv",
+        "PYTHONPATH": "/host/src",
+        "AGENV_RUN_ID": "run-docker-env",
+        "CUSTOM_SAFE_VAR": "hello",
+    }
+    proc = run_in_sandbox(
+        ["python3", "-c", "print('ok')"],
+        workspace_dir=ws,
+        sandbox="docker",
+        env=caller_env,
+    )
+    assert proc.returncode == 0
+
+    run_argv, run_sub_env = captured[-1]
+    assert run_argv[1] == "run"
+    # Extract all `-e KEY` pairs before the image name.
+    forwarded_keys = [
+        run_argv[idx + 1] for idx in range(len(run_argv) - 1) if run_argv[idx] == "-e"
+    ]
+    assert "AGENV_RUN_ID" in forwarded_keys
+    assert "CUSTOM_SAFE_VAR" in forwarded_keys
+    for forbidden_in_container in (
+        "PATH",
+        "HOME",
+        "VIRTUAL_ENV",
+        "PYTHONPATH",
+        "DOCKER_HOST",
+        "DOCKER_CONFIG",
+        "DOCKER_TLS_VERIFY",
+        "DOCKER_CERT_PATH",
+    ):
+        assert forbidden_in_container not in forwarded_keys
+
+    # Docker CLI's own subprocess env MUST preserve DOCKER_* vars from os.environ.
+    assert run_sub_env is not None
+    assert run_sub_env["DOCKER_HOST"] == "unix:///run/user/1000/docker.sock"
+    assert run_sub_env["DOCKER_CONFIG"] == "/tmp/custom-docker-cfg"
+    assert run_sub_env["DOCKER_TLS_VERIFY"] == "1"
+    assert run_sub_env["DOCKER_CERT_PATH"] == "/tmp/custom-docker-certs"
+
+
+def test_worktree_of_worktree_resolve_allowed_git_root_and_exec_in_run(tmp_path: Path) -> None:
+    from agenv.runner import resolve_allowed_git_root
+
+    main_repo = _init_sample_repo(tmp_path, name="main-repo")
+    wt_target = tmp_path / "wt-target"
+    _git(main_repo, "worktree", "add", "-b", "feature-wt", str(wt_target), "HEAD")
+    assert (wt_target / ".git").is_file()
+
+    common_git = resolve_allowed_git_root(wt_target)
+    assert common_git == (main_repo / ".git").resolve()
+
+    agenv_home = tmp_path / "agenv-home"
+    recipe, recipe_path = _write_recipe_toml(tmp_path / "recipe", name="wt-of-wt-agent")
+    create_run(recipe, recipe_path, wt_target, agenv_home=agenv_home, run_id="run-wtwt")
+    try:
+        res = exec_in_run("run-wtwt", ["git", "status"], agenv_home=agenv_home)
+        assert res["returncode"] == 0, res["stderr"]
+
+        # Common .git must still be strictly read-only inside bwrap.
+        pwn = (main_repo / ".git").resolve() / "pwned"
+        ro_res = exec_in_run(
+            "run-wtwt",
+            ["sh", "-c", f"echo nope > '{pwn}'"],
+            agenv_home=agenv_home,
+        )
+        assert ro_res["returncode"] != 0
+        assert "Read-only file system" in ro_res["stderr"]
+        assert not pwn.exists()
+    finally:
+        finish_run("run-wtwt", agenv_home=agenv_home, cleanup=True)
+        _git(main_repo, "worktree", "remove", "--force", str(wt_target))
+
+
+def test_finish_run_restores_mcp_manifests_idempotently_and_prunes_empty_dirs(
+    tmp_path: Path,
+) -> None:
+    from agenv.adapters.base import merge_mcp_json_config
+
+    agenv_home = tmp_path / "agenv-home"
+    repo = _init_sample_repo(tmp_path)
+    recipe, recipe_path = _write_recipe_toml(tmp_path / "recipe", name="mcp-finish-agent")
+    state = create_run(recipe, recipe_path, repo, agenv_home=agenv_home, run_id="run-mcp-finish")
+    run_dir = get_runs_dir(agenv_home) / "run-mcp-finish"
+
+    # 1. Pre-existing .mcp.json with user's own server -> must be restored, NOT deleted!
+    existing_mcp = repo / ".mcp.json"
+    existing_mcp.write_text(
+        json.dumps({"mcpServers": {"user_srv": {"command": "echo", "args": ["keep"]}}}),
+        encoding="utf-8",
+    )
+    _, manifest_existing, created_existing = merge_mcp_json_config(
+        existing_mcp,
+        run_dir / "claude_mcp_restore.json",
+        {"agenv_srv": {"command": "demo", "args": ["serve"]}},
+    )
+    assert created_existing is False
+
+    # 2. Newly-created .agents/mcp_config.json -> must be unlinked AND empty .agents/ pruned!
+    new_agy_mcp = repo / ".agents" / "mcp_config.json"
+    _, manifest_new, created_new = merge_mcp_json_config(
+        new_agy_mcp,
+        run_dir / "agy_mcp_restore.json",
+        {"agenv_srv": {"command": "demo", "args": ["serve"]}},
+    )
+    assert created_new is True
+    assert new_agy_mcp.is_file()
+
+    state.metadata["mcp_restore_manifests"] = [manifest_existing, manifest_new]
+    save_run_state(state, agenv_home=agenv_home)
+
+    # First finish_run restores both cleanly and prunes empty .agents/.
+    summary = finish_run("run-mcp-finish", agenv_home=agenv_home, cleanup=True)
+    assert summary["status"] == "CLEANED"
+    assert str(new_agy_mcp) in summary["removed_files"]
+    assert not new_agy_mcp.exists()
+    assert not (repo / ".agents").exists()
+    assert existing_mcp.is_file()
+    restored_doc = json.loads(existing_mcp.read_text(encoding="utf-8"))
+    assert restored_doc == {"mcpServers": {"user_srv": {"command": "echo", "args": ["keep"]}}}
+
+    # Second finish_run call is idempotent and leaves user's .mcp.json intact.
+    summary_again = finish_run("run-mcp-finish", agenv_home=agenv_home, cleanup=True)
+    assert summary_again["status"] == "CLEANED"
+    assert json.loads(existing_mcp.read_text(encoding="utf-8")) == restored_doc
+
+
+def test_build_freeze_manifest_rejects_preexisting_symlinks(tmp_path: Path) -> None:
+    from agenv.errors import TamperDetectedError
+
+    ws = tmp_path / "ws"
+    (ws / "bench").mkdir(parents=True)
+    (ws / "bench" / "judge.py").write_text("EXPECTED = 1\n", encoding="utf-8")
+    outside = tmp_path / "outside.py"
+    outside.write_text("X = 2\n", encoding="utf-8")
+    (ws / "bench" / "link.py").symlink_to(outside)
+
+    with pytest.raises(TamperDetectedError, match="symlinks"):
+        build_freeze_manifest(ws, globs=["bench/**"], protected_dirs=["bench"])
+
+    # Directory symlink inside protected dir is also rejected.
+    (ws / "bench" / "link.py").unlink()
+    outside_dir = tmp_path / "outside-dir"
+    outside_dir.mkdir()
+    (ws / "bench" / "symdir").symlink_to(outside_dir)
+
+    with pytest.raises(TamperDetectedError, match="symlinks"):
+        build_freeze_manifest(ws, globs=[], protected_dirs=["bench"])
+

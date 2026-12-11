@@ -1045,6 +1045,17 @@ def _format_playbook_markdown(playbook: dict[str, Any]) -> str:
     verify_command: str = playbook["verify_command"]
     hash_protected_globs: list[str] = playbook["hash_protected_globs"]
 
+    coord_parts = coord.split("::")
+    coord_branch = coord_parts[3] if len(coord_parts) == 4 else "main"
+    is_derivative = bool(
+        playbook.get("is_derivative")
+        or playbook.get("parent")
+        or coord_branch != "main"
+    )
+
+    def _role_ref(role_id: str) -> str:
+        return f"{coord}@{role_id}" if is_derivative else f"{agent_name}::{role_id}"
+
     lines: list[str] = [
         f"# Workflow Playbook: `{agent_name}` (`{coord}`)",
         "",
@@ -1063,7 +1074,7 @@ def _format_playbook_markdown(playbook: dict[str, Any]) -> str:
             ro_label = "readonly" if role["readonly"] else "read-write"
             desc = role["description"] or "(no description)"
             lines.append(
-                f"- **`{agent_name}::{role['id']}`** (phase {role['phase']}, {ro_label}): {desc}"
+                f"- **`{_role_ref(role['id'])}`** (phase {role['phase']}, {ro_label}): {desc}"
             )
             extras: list[str] = []
             if role["skill_sources"]:
@@ -1102,7 +1113,7 @@ def _format_playbook_markdown(playbook: dict[str, Any]) -> str:
             "",
             "## Checkpoints & Flexible Orchestration",
             "",
-            f"- **Prepare role**: `agenv prepare {agent_name}::{first_role} --target . "
+            f"- **Prepare role**: `agenv prepare {_role_ref(first_role)} --target . "
             "[--run-id <run_id>] --json`",
             "- **Dispatch subagent**: invoke native `agenv-runner-ro` for `readonly: true` roles "
             "or `agenv-runner` for writable roles, passing ONLY `boot_doc_path`.",
@@ -1156,9 +1167,13 @@ def load_workflow_playbook(
         for role in sorted_roles
     ]
 
+    is_derivative = bool(recipe.lineage.parent) or recipe.lineage.branch != "main"
     playbook: dict[str, Any] = {
         "coord": recipe.canonical_coord(),
         "agent_name": recipe.agent.name,
+        "branch": recipe.lineage.branch,
+        "parent": recipe.lineage.parent,
+        "is_derivative": is_derivative,
         "tier": recipe.lineage.tier,
         "integration_mode": recipe.agent.integration_mode,
         "description": recipe.agent.description,

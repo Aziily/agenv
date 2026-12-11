@@ -28,6 +28,7 @@ from agenv._toml import toml_basic_string, toml_key, toml_value
 from agenv.adapters.base import (
     HarnessAdapter,
     MountArtifacts,
+    atomic_write_private_text,
     build_mcp_server_entries,
     build_system_prompt_body,
     dedupe_preserve_order,
@@ -60,6 +61,7 @@ _CODEX_MODEL_MAP: dict[str, dict[ModelTier, tuple[str, str]]] = {
 }
 
 _TOML_TABLE_HEADER_RE = re.compile(r"^\s*\[([^\[\]]+)\]\s*(?:#.*)?$")
+_TOML_ARRAY_TABLE_HEADER_RE = re.compile(r"^\s*\[\[.*\]\]\s*(?:#.*)?$")
 _FRONTMATTER_RE = re.compile(r"^---\s*\n(.*?)\n---\s*(?:\n|$)", re.DOTALL)
 
 _AGENV_AGENTS_MD_BEGIN = "<!-- BEGIN agenv -->"
@@ -450,13 +452,16 @@ def _extract_toml_mcp_sections(
     current_target: str | None = None
 
     for line in lines:
-        header_match = _TOML_TABLE_HEADER_RE.match(line)
-        if header_match:
-            segs = _parse_table_header_segments(header_match.group(1))
-            if len(segs) >= 2 and segs[0] == "mcp_servers" and segs[1] in target_servers:
-                current_target = segs[1]
-            else:
-                current_target = None
+        if _TOML_ARRAY_TABLE_HEADER_RE.match(line):
+            current_target = None
+        else:
+            header_match = _TOML_TABLE_HEADER_RE.match(line)
+            if header_match:
+                segs = _parse_table_header_segments(header_match.group(1))
+                if len(segs) >= 2 and segs[0] == "mcp_servers" and segs[1] in target_servers:
+                    current_target = segs[1]
+                else:
+                    current_target = None
 
         if current_target is not None:
             extracted.setdefault(current_target, []).append(line)
@@ -561,8 +566,7 @@ def merge_codex_mcp_config(
         combined_backup = (
             f"{existing_backup}\n\n{new_body}\n" if existing_backup else f"{new_body}\n"
         )
-        atomic_write_text(previous_backup_path, combined_backup)
-        previous_backup_path.chmod(0o600)
+        atomic_write_private_text(previous_backup_path, combined_backup)
 
     overwritten_servers = sorted(set(prior_overwritten) | set(new_backup_entries.keys()))
     added_servers = dedupe_preserve_order(
@@ -619,10 +623,12 @@ def restore_codex_mcp_config(manifest_or_path: dict[str, Any] | Path) -> bool:
         )
         updated_text = block_re.sub("\n", updated_text)
 
-    # Also remove any added servers if markers were manually altered.
-    added_servers = set(manifest.get("added_servers", []))
-    if added_servers:
-        updated_text, _ = _extract_toml_mcp_sections(updated_text, added_servers)
+    # Also remove any managed servers (added or overwritten) if markers were manually altered.
+    managed_servers = set(manifest.get("added_servers", [])) | set(
+        manifest.get("overwritten_servers", [])
+    )
+    if managed_servers:
+        updated_text, _ = _extract_toml_mcp_sections(updated_text, managed_servers)
 
     backup_path_str = manifest.get("previous_sections_backup")
     if backup_path_str:

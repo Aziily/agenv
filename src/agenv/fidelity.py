@@ -8,7 +8,7 @@ import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
-from agenv.errors import RecipeValidationError
+from agenv.errors import RecipeValidationError, TamperDetectedError
 from agenv.paths import has_symlink_ancestor
 from agenv.schema import FreezeManifest
 
@@ -133,7 +133,13 @@ def build_freeze_manifest(
 ) -> FreezeManifest:
     """Build a SHA-256 manifest covering all files matching globs and inside protected_dirs."""
     ws = workspace_dir.expanduser().resolve()
-    protected_files, _symlinks = _collect_protected_entries(ws, globs, protected_dirs)
+    protected_files, symlinks = _collect_protected_entries(ws, globs, protected_dirs)
+    if symlinks:
+        preview = ", ".join(sorted(symlinks)[:10])
+        raise TamperDetectedError(
+            "Refusing to freeze protected paths containing symlinks "
+            f"(symlinks cannot be frozen inside protected directories): {preview}"
+        )
     hashes = {rel: compute_sha256(abs_path) for rel, abs_path in protected_files.items()}
     return FreezeManifest(
         globs=list(globs),

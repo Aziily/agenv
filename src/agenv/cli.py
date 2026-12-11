@@ -14,7 +14,7 @@ import typer
 
 from agenv import __version__
 from agenv.adapters import get_adapter
-from agenv.adapters.base import dedupe_preserve_order, restore_mcp_config
+from agenv.adapters.base import dedupe_preserve_order
 from agenv.bootloader import init_harness, render_boot_md
 from agenv.bridges.gemini_proxy import run_gemini_bridge
 from agenv.bridges.responses_proxy import run_responses_bridge
@@ -162,13 +162,21 @@ def version() -> None:
     typer.echo(f"agenv {__version__}")
 
 
+def _discover_workspace_root() -> Path:
+    """Discover the active project/repo root from CWD safely (wheel & editable installs)."""
+    cwd = Path.cwd().resolve()
+    for candidate in (cwd, *cwd.parents):
+        if (candidate / ".git").exists() or (candidate / "pyproject.toml").is_file():
+            return candidate
+    return cwd
+
+
 @app.command()
 def doctor(
     json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON output."),
 ) -> None:
     """Verify host prerequisites and isolation invariants for agenv development."""
-    parents = Path(__file__).resolve().parents
-    workspace_root = parents[3] if len(parents) > 3 else None
+    workspace_root = _discover_workspace_root()
     home = Path.home()
     harness_probes = detect_installed_harnesses(workspace_root=workspace_root)
 
@@ -325,9 +333,10 @@ def init_cmd(
 ) -> None:
     """Initialize thin main-agent entry guidance and optional agenv-runner Bootloader."""
     harnesses = _parse_harnesses(harness)
+    target_root = target.expanduser().resolve()
     try:
         created = init_harness(
-            target.resolve(),
+            target_root,
             harnesses,
             bootloader=bootloader,
             model_profile=model_profile,
@@ -336,9 +345,9 @@ def init_cmd(
         _handle_error(exc, json_output=json_output)
         return
     if json_output:
-        _emit_json({"ok": True, "target": str(target.resolve()), "files": created})
+        _emit_json({"ok": True, "target": str(target_root), "files": created})
     else:
-        typer.echo(f"Initialized agenv entry files under {target.resolve()}")
+        typer.echo(f"Initialized agenv entry files under {target_root}")
 
 
 @app.command("roles")
@@ -425,6 +434,63 @@ def _existing_run_state(run_id: str | None) -> Any | None:
     return load_run_state(validated_id)
 
 
+def _upsert_mcp_restore_manifest(
+    restore_manifests: list[dict[str, Any]],
+    incoming: dict[str, Any],
+) -> None:
+    """Upsert an MCP restore manifest by config_path, preserving original existed/backups."""
+    cfg_path = incoming.get("config_path") if isinstance(incoming, dict) else None
+    if not cfg_path:
+        restore_manifests.append(incoming)
+        return
+
+    match_idx: int | None = None
+    for idx, existing in enumerate(restore_manifests):
+        if isinstance(existing, dict) and existing.get("config_path") == cfg_path:
+            match_idx = idx
+            break
+
+    if match_idx is None:
+        restore_manifests.append(dict(incoming))
+        return
+
+    prior = restore_manifests[match_idx]
+    merged = dict(incoming)
+    if "existed" in prior:
+        merged["existed"] = bool(prior["existed"])
+
+    for backup_key in ("backup_path", "previous_sections_backup"):
+        if backup_key in prior or backup_key in incoming:
+            merged[backup_key] = prior.get(backup_key) or incoming.get(backup_key)
+
+    prior_added = [str(s) for s in (prior.get("added_servers") or [])]
+    inc_added = [str(s) for s in (incoming.get("added_servers") or [])]
+    prior_added_set = set(prior_added)
+
+    prior_prev = prior.get("previous_servers")
+    inc_prev = incoming.get("previous_servers")
+    if isinstance(prior_prev, dict) or isinstance(inc_prev, dict):
+        combined_prev: dict[str, Any] = {}
+        if isinstance(inc_prev, dict):
+            for k, v in inc_prev.items():
+                if str(k) not in prior_added_set:
+                    combined_prev[str(k)] = v
+        if isinstance(prior_prev, dict):
+            for k, v in prior_prev.items():
+                combined_prev[str(k)] = v
+        merged["previous_servers"] = combined_prev
+
+    prior_over = prior.get("overwritten_servers")
+    inc_over = incoming.get("overwritten_servers")
+    if isinstance(prior_over, list) or isinstance(inc_over, list):
+        merged["overwritten_servers"] = dedupe_preserve_order(
+            [*(str(s) for s in (prior_over or [])), *(str(s) for s in (inc_over or []))]
+        )
+
+    merged["added_servers"] = dedupe_preserve_order([*prior_added, *inc_added])
+    restore_manifests[match_idx] = merged
+
+
 def _mount_impl(
     recipe_ref: str,
     *,
@@ -437,7 +503,7 @@ def _mount_impl(
     json_output: bool,
 ) -> None:
     harnesses = _parse_harnesses(harness_raw)
-    target_root = target.resolve()
+    target_root = target.expanduser().resolve()
 
     try:
         validated_run_id = validate_run_id(run_id) if run_id else None
@@ -545,22 +611,9 @@ def _mount_impl(
                 for p in artifacts.mcp_configs:
                     if str(p) not in mcp_configs:
                         mcp_configs.append(str(p))
-                seen_cfg_paths = {
-                    m.get("config_path")
-                    for m in restore_manifests
-                    if isinstance(m, dict) and m.get("config_path")
-                }
                 for manifest_entry in artifacts.mcp_restore_manifests.values():
-                    cfg_path = (
-                        manifest_entry.get("config_path")
-                        if isinstance(manifest_entry, dict)
-                        else None
-                    )
-                    if cfg_path and cfg_path in seen_cfg_paths:
-                        continue
-                    restore_manifests.append(manifest_entry)
-                    if cfg_path:
-                        seen_cfg_paths.add(cfg_path)
+                    if isinstance(manifest_entry, dict):
+                        _upsert_mcp_restore_manifest(restore_manifests, manifest_entry)
                 agent_names.extend(artifacts.agent_names)
 
         state.generated_files = generated_files
@@ -900,13 +953,6 @@ def finish_cmd(
                 and (get_envs_dir() / "nanolize" / "env.json").is_file()
             ):
                 cleanup_nanolize_run(inspect_env("nanolize"), state)
-
-            restore_manifests = list(state.metadata.get("mcp_restore_manifests", []))
-            for entry in restore_manifests:
-                if isinstance(entry, dict):
-                    restore_mcp_config(entry)
-                elif isinstance(entry, str) and Path(entry).is_file():
-                    restore_mcp_config(Path(entry))
 
         summary = finish_run(validated_id, cleanup=cleanup)
     except AgenvError as exc:

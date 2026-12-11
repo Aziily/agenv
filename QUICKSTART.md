@@ -67,7 +67,7 @@ Initialize agenv in this repo without touching ~/.claude: run `agenv quickstart 
 
 ### DeepSeek Harness (`dsh`)
 ```text
-Initialize agenv in this repo without touching ~/.dsh: run `agenv quickstart --target . --harness dsh --json`, inspect `agenv registry --tier verified_live --json`, read `agenv playbook deep-code-review`, prepare a run with `agenv prepare deep-code-review --target . --harness dsh --json`, natively spawn the mounted `reviewer` and `fixer` presets via `dsh`'s `subagent` tool (`--patch dsh-overlay.yml`), then verify and clean up with `agenv verify` and `agenv finish --cleanup`.
+Initialize agenv in this repo without touching ~/.dsh: run `agenv quickstart --target . --harness dsh --json` (creates `.dsh/agenv-runner.yml` with `agenv-runner-ro` and `agenv-runner` presets), inspect `agenv registry --tier verified_live --json`, read `agenv playbook deep-code-review`, prepare roles with `agenv prepare deep-code-review::reviewer --target . --harness dsh --json` and `agenv prepare deep-code-review::fixer --target . --harness dsh --run-id <run_id> --json`, spawn `agenv-runner-ro` / `agenv-runner` via `dsh`'s `subagent` tool (`--patch .dsh/agenv-runner.yml`, passing ONLY `boot_doc_path`; or use `agenv mount deep-code-review --target . --harness dsh --json` with `--patch <run_dir>/dsh-overlay.yml` for per-role presets), then verify and clean up with `agenv verify <run_id> --json` and `agenv finish <run_id> --cleanup --json`.
 ```
 
 ### OpenAI Codex CLI (`codex`) + Built-in Responses Bridge

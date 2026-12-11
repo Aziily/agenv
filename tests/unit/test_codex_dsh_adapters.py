@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import json
 import os
 import re
+import stat
 import subprocess
 import tomllib
 from pathlib import Path
@@ -43,6 +43,7 @@ from agenv.schema import (
 from tests.helpers.adapters import make_run_state
 from tests.helpers.env import CODEX_LOCAL_BIN as CODEX_LOCAL
 from tests.helpers.env import DSH_LOCAL_BIN as DSH_LOCAL
+from tests.helpers.env import parse_dsh_yaml_if_available
 
 
 def _make_run_state(
@@ -345,6 +346,73 @@ def test_codex_mcp_merge_and_restore_preserves_user_config_and_secrets(tmp_path:
     assert parsed_restored["mcp_servers"]["added_during_run"]["command"] == "later-mcp"
     assert "# User top-level comment" in restored_text
 
+    # Secret-bearing backup file must be created with strict 0600 permissions
+    backup_path = Path(manifest["previous_sections_backup"])
+    assert backup_path.is_file()
+    assert stat.S_IMODE(backup_path.stat().st_mode) == 0o600
+
+
+def test_codex_mcp_merge_and_restore_preserves_array_of_tables_headers(tmp_path: Path) -> None:
+    target_repo = tmp_path / "repo-aot"
+    run_dir = tmp_path / "run-aot"
+    run_dir.mkdir(parents=True)
+    codex_dir = target_repo / ".codex"
+    codex_dir.mkdir(parents=True)
+
+    original_toml = (
+        'model = "gpt-5.4"\n\n'
+        "[mcp_servers.shared_srv]\n"
+        'command = "orig-shared"\n'
+        'args = ["--orig"]\n\n'
+        "[[rules]]\n"
+        'pattern = "pytest*"\n'
+        'decision = "allow"\n\n'
+        "[[rules]] # second array-of-tables entry\n"
+        'pattern = "rm -rf *"\n'
+        'decision = "forbid"\n'
+    )
+    config_path = codex_dir / "config.toml"
+    config_path.write_text(original_toml, encoding="utf-8")
+
+    _, manifest, created_new = merge_codex_mcp_config(
+        target_repo,
+        run_dir,
+        {
+            "shared_srv": {"command": "/opt/shims/new-shared", "args": ["--new"]},
+            "agenv_added": {"command": "/opt/shims/added", "args": ["serve"]},
+        },
+        run_id="run-aot",
+        workspace_dir="/tmp/ws",
+    )
+    assert created_new is False
+
+    # User [[rules]] array-of-tables immediately following overwritten [mcp_servers.shared_srv]
+    # MUST survive merge intact (never swallowed into shared_srv extraction).
+    merged_parsed = tomllib.loads(config_path.read_text(encoding="utf-8"))
+    assert merged_parsed["rules"] == [
+        {"pattern": "pytest*", "decision": "allow"},
+        {"pattern": "rm -rf *", "decision": "forbid"},
+    ]
+    assert merged_parsed["mcp_servers"]["shared_srv"]["command"] == "/opt/shims/new-shared"
+    assert merged_parsed["mcp_servers"]["agenv_added"]["command"] == "/opt/shims/added"
+
+    # Also verify [[...]] placed after an agenv-added server survives marker-less restore extraction
+    with config_path.open("a", encoding="utf-8") as fh:
+        fh.write('\n[[custom_hooks]]\nevent = "post_tool"\n')
+    altered_manifest = dict(manifest)
+    altered_manifest["begin_marker"] = ""
+    altered_manifest["end_marker"] = ""
+    assert restore_codex_mcp_config(altered_manifest) is True
+
+    restored_parsed = tomllib.loads(config_path.read_text(encoding="utf-8"))
+    assert "agenv_added" not in restored_parsed["mcp_servers"]
+    assert restored_parsed["mcp_servers"]["shared_srv"]["command"] == "orig-shared"
+    assert restored_parsed["rules"] == [
+        {"pattern": "pytest*", "decision": "allow"},
+        {"pattern": "rm -rf *", "decision": "forbid"},
+    ]
+    assert restored_parsed["custom_hooks"] == [{"event": "post_tool"}]
+
 
 def test_codex_bootloader_files_and_idempotent_agents_md(tmp_path: Path) -> None:
     agents_md = tmp_path / "AGENTS.md"
@@ -450,31 +518,10 @@ def test_dsh_tool_plugins_readonly_stripping() -> None:
 
 def _parse_yaml_with_node24(yaml_text: str) -> object:
     """Validate Cordis YAML (including !!js tags) using dsh's bundled js-yaml via Node 24."""
-    node24 = Path("/home/antigravity/.harness/node24/bin/node")
-    dsh_root = Path("/home/antigravity/.harness/dsh")
-    if not (node24.is_file() and (dsh_root / "node_modules" / "js-yaml").is_dir()):
+    parsed = parse_dsh_yaml_if_available(yaml_text)
+    if parsed is None:
         pytest.skip("Isolated Node 24 / js-yaml not installed")
-
-    script = (
-        "import yaml from 'js-yaml';"
-        "const jsType = new yaml.Type('tag:yaml.org,2002:js', {"
-        "  kind: 'scalar', construct: (d) => ({ __js: d })"
-        "});"
-        "const schema = yaml.DEFAULT_SCHEMA.extend([jsType]);"
-        "const chunks = [];"
-        "for await (const c of process.stdin) chunks.push(c);"
-        "const doc = yaml.load(Buffer.concat(chunks).toString('utf8'), { schema });"
-        "process.stdout.write(JSON.stringify(doc));"
-    )
-    proc = subprocess.run(
-        [str(node24), "--input-type=module", "-e", script],
-        input=yaml_text,
-        text=True,
-        capture_output=True,
-        cwd=str(dsh_root),
-        check=True,
-    )
-    return json.loads(proc.stdout)
+    return parsed
 
 
 def test_dsh_adapter_mount_overlay_presets_mcp_and_skills(tmp_path: Path) -> None:

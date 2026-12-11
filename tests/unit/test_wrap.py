@@ -409,24 +409,56 @@ def test_wrap_remote_clone_and_zero_global_pollution(
         assert not (fake_home / forbidden).exists()
 
 
-def test_smoke_validate_rejects_illegal_view_file_in_agy_output(tmp_path: Path) -> None:
+def test_smoke_validate_scopes_view_file_to_agy_frontmatter_tools(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     agenv_home = tmp_path / "agenv-home"
-    repo_dir = tmp_path / "bad-skill-repo"
+    repo_dir = tmp_path / "prose-view-file-repo"
     _init_git_repo(
         repo_dir,
         {
-            "skills/bad/SKILL.md": "# Bad Skill\n\nCall view_file on everything.\n",
-            "README.md": "# Bad Skill Repo\n\nContains illegal tool string in skill.\n",
+            "skills/docs/SKILL.md": (
+                "# Docs Skill\n\nSome other tools call view_file in their docs.\n"
+            ),
+            "README.md": (
+                "# Prose View File Repo\n\nMentions view_file in documentation prose.\n"
+            ),
         },
     )
 
+    # 1. Mentioning `view_file` in README / skill body must NOT false-fail smoke validation.
+    summary = wrap_repository(
+        str(repo_dir),
+        out_dir=tmp_path / "recipes" / "prose-ok",
+        agenv_home=agenv_home,
+        smoke_validate=True,
+    )
+    assert summary["ok"] is True
+    assert summary["smoke_validated"] is True
+
+    # 2. If AntigravityAdapter actually emits `view_file` inside frontmatter `tools:`, reject it!
+    monkeypatch.setattr(
+        "agenv.adapters.agy.map_agy_tools",
+        lambda _caps, *, readonly=False: ["read_file", "view_file"],
+    )
     with pytest.raises(RecipeValidationError, match="view_file"):
         wrap_repository(
             str(repo_dir),
-            out_dir=tmp_path / "recipes" / "bad-out",
+            out_dir=tmp_path / "recipes" / "bad-tools-out",
             agenv_home=agenv_home,
             smoke_validate=True,
         )
+
+
+def test_wrap_recognizes_git_scheme_as_remote() -> None:
+    from agenv.wrap import _is_remote_ref
+
+    assert _is_remote_ref("git://github.com/example/agent.git") is True
+    assert _is_remote_ref("https://github.com/example/agent.git") is True
+    assert _is_remote_ref("ssh://git@github.com/example/agent.git") is True
+    assert _is_remote_ref("file:///tmp/local-repo") is True
+    assert _is_remote_ref("/tmp/local-repo") is False
 
 
 def test_wrap_node_mcp_and_smoke_validate_disabled(tmp_path: Path) -> None:

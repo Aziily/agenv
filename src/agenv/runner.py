@@ -16,7 +16,12 @@ from typing import Any, Literal
 
 from pydantic import ValidationError
 
-from agenv.adapters.base import dedupe_preserve_order as _dedup_preserve
+from agenv.adapters.base import (
+    dedupe_preserve_order as _dedup_preserve,
+)
+from agenv.adapters.base import (
+    restore_mcp_config,
+)
 from agenv.errors import AgenvError, RunStateError
 from agenv.fidelity import build_freeze_manifest, run_verify_command, verify_freeze_manifest
 from agenv.paths import (
@@ -258,6 +263,106 @@ def _build_exec_env(
     return env, exposed_env_dir
 
 
+def resolve_allowed_git_root(target_repo: Path | str) -> Path | None:
+    """Resolve the pinned common ``.git`` directory for a repo or git-worktree target.
+
+    Supports normal repositories (``<target_repo>/.git`` is a directory), worktree
+    targets (``<target_repo>/.git`` is a regular file with ``gitdir:`` and optional
+    ``commondir``), and subdirectories of a git repository via ``git rev-parse
+    --git-common-dir``. Returns ``None`` on symlinked/malformed pointers or non-git dirs.
+    """
+    try:
+        repo_path = Path(target_repo).expanduser().resolve(strict=True)
+    except OSError:
+        return None
+    if not repo_path.is_dir():
+        return None
+
+    dot_git = repo_path / ".git"
+    if dot_git.is_symlink():
+        return None
+    if dot_git.is_dir():
+        try:
+            return dot_git.resolve(strict=True)
+        except OSError:
+            return None
+
+    if dot_git.is_file():
+        try:
+            lines = dot_git.read_text(encoding="utf-8", errors="strict").splitlines()
+        except (OSError, UnicodeDecodeError):
+            return None
+        first_line = lines[0].strip() if lines else ""
+        if not first_line.startswith("gitdir:"):
+            return None
+        raw_gitdir = first_line[len("gitdir:") :].strip()
+        if not raw_gitdir or "\x00" in raw_gitdir:
+            return None
+        gitdir_raw = Path(raw_gitdir)
+        gitdir_candidate = gitdir_raw if gitdir_raw.is_absolute() else repo_path / gitdir_raw
+        try:
+            gitdir_real = gitdir_candidate.resolve(strict=True)
+        except OSError:
+            return None
+        if not gitdir_real.is_dir():
+            return None
+
+        commondir_file = gitdir_real / "commondir"
+        if commondir_file.is_symlink():
+            return None
+        if commondir_file.is_file():
+            try:
+                common_lines = commondir_file.read_text(
+                    encoding="utf-8", errors="strict"
+                ).splitlines()
+            except (OSError, UnicodeDecodeError):
+                return None
+            raw_common = common_lines[0].strip() if common_lines else ""
+            if not raw_common or "\x00" in raw_common:
+                return None
+            common_raw = Path(raw_common)
+            common_candidate = (
+                common_raw if common_raw.is_absolute() else gitdir_real / common_raw
+            )
+            try:
+                common_real = common_candidate.resolve(strict=True)
+            except OSError:
+                return None
+            return common_real if common_real.is_dir() else None
+        return gitdir_real
+
+    # Fallback for subdirectories inside a git repository / worktree.
+    try:
+        proc = subprocess.run(
+            ["git", "rev-parse", "--git-common-dir"],
+            cwd=str(repo_path),
+            env={
+                **os.environ,
+                "GIT_CONFIG_GLOBAL": os.devnull,
+                "GIT_CONFIG_NOSYSTEM": "1",
+                "GIT_TERMINAL_PROMPT": "0",
+            },
+            capture_output=True,
+            text=True,
+            timeout=10.0,
+            check=False,
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    if proc.returncode != 0:
+        return None
+    raw_common_dir = proc.stdout.strip()
+    if not raw_common_dir or "\x00" in raw_common_dir:
+        return None
+    common_path = Path(raw_common_dir)
+    candidate = common_path if common_path.is_absolute() else repo_path / common_path
+    try:
+        resolved = candidate.resolve(strict=True)
+    except OSError:
+        return None
+    return resolved if resolved.is_dir() else None
+
+
 def exec_in_run(
     run_id: str,
     command: list[str],
@@ -308,7 +413,9 @@ def exec_in_run(
 
     allowed_git_root: Path | None = None
     if state.workspace_mode == "git-worktree" and state.target_repo:
-        allowed_git_root = Path(state.target_repo).resolve() / ".git"
+        allowed_git_root = resolve_allowed_git_root(Path(state.target_repo)) or (
+            Path(state.target_repo).expanduser().resolve() / ".git"
+        )
 
     started = time.monotonic()
     proc = run_in_sandbox(
@@ -708,17 +815,66 @@ def finish_run(
             cleanup_command_rc = -1
 
     removed_files: list[str] = []
+    restored_existing_paths: set[Path] = set()
     target_repo = Path(state.target_repo)
     if cleanup:
+        restore_manifests = list(state.metadata.get("mcp_restore_manifests", []))
+        already_restored = bool(state.metadata.get("mcp_restored"))
+        for entry in restore_manifests:
+            manifest_dict: dict[str, Any] | None = None
+            manifest_path: Path | None = None
+            if isinstance(entry, dict):
+                manifest_dict = entry
+            elif isinstance(entry, (str, Path)):
+                candidate = Path(entry).expanduser()
+                if candidate.is_file():
+                    manifest_path = candidate
+                    with contextlib.suppress(OSError, json.JSONDecodeError):
+                        loaded = json.loads(candidate.read_text(encoding="utf-8"))
+                        if isinstance(loaded, dict):
+                            manifest_dict = loaded
+
+            if manifest_dict is None and manifest_path is None:
+                continue
+
+            raw_cfg = manifest_dict.get("config_path") if isinstance(manifest_dict, dict) else None
+            cfg_path = Path(raw_cfg).expanduser() if isinstance(raw_cfg, str) and raw_cfg else None
+            existed_in_manifest = bool(
+                manifest_dict.get("existed", False) if isinstance(manifest_dict, dict) else False
+            )
+            if cfg_path is not None and existed_in_manifest:
+                restored_existing_paths.add(cfg_path.resolve(strict=False))
+
+            existed_before = cfg_path is not None and (cfg_path.exists() or cfg_path.is_symlink())
+            if not already_restored:
+                with contextlib.suppress(OSError, json.JSONDecodeError, KeyError, ValueError):
+                    if manifest_path is not None:
+                        restore_mcp_config(manifest_path)
+                    elif manifest_dict is not None:
+                        restore_mcp_config(manifest_dict)
+
+            if cfg_path is not None and not cfg_path.exists() and not cfg_path.is_symlink():
+                if existed_before and str(cfg_path) not in removed_files:
+                    removed_files.append(str(cfg_path))
+                _prune_empty_harness_parents(cfg_path, target_repo)
+
+        if restore_manifests:
+            state.metadata["mcp_restored"] = True
+
         for raw_path in _dedup_preserve([*state.generated_files, *state.mcp_configs]):
             file_path = Path(raw_path).expanduser()
+            if file_path.resolve(strict=False) in restored_existing_paths:
+                continue
             if file_path.is_file() or file_path.is_symlink():
                 try:
                     file_path.unlink()
-                    removed_files.append(str(file_path))
+                    if str(file_path) not in removed_files:
+                        removed_files.append(str(file_path))
                     _prune_empty_harness_parents(file_path, target_repo)
                 except OSError:
                     pass
+            elif not file_path.exists() and not file_path.is_symlink():
+                _prune_empty_harness_parents(file_path, target_repo)
 
     workspace_cleaned = False
     if cleanup:

@@ -8,7 +8,7 @@ Refer to `../SPEC.md` for full architecture, schema, and milestone requirements.
 
 1. **Zero Global Pollution**:
    - All tests MUST redirect `AGENV_HOME` to `tmp_path` and `CLAUDE_CONFIG_DIR` to a temporary directory.
-   - Never hardcode writes to `~/.claude/`, `~/.gemini/`, or `~/.config/` unless `--scope global` is explicitly passed.
+   - Never hardcode writes to `~/.claude/`, `~/.gemini/`, `~/.codex/`, `~/.dsh/`, or `~/.config/`; keep all harness files strictly project-local or under `$AGENV_HOME`.
    - Keep all Antigravity customizations project-scoped under `.agents/`.
 
 2. **Secret Safety**:

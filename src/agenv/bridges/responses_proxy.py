@@ -12,50 +12,29 @@ Security invariants:
 
 from __future__ import annotations
 
+import http.client
 import json
-import logging
-import socket
-import threading
 import time
-import urllib.error
-import urllib.request
-import uuid
-from collections import OrderedDict
 from collections.abc import Callable
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from typing import Any
 
-from agenv.redaction import SecretRedactingFilter, redact_secrets
+from agenv._toml import toml_key
+from agenv.bridges._common import (
+    BaseLoopbackBridge,
+    ClientDisconnectedError,
+    LoopbackBridgeHTTPServer,
+    RequestBodyError,
+    UpstreamRequestError,
+    make_redacted_bridge_logger,
+    new_id,
+    open_upstream_chat_request,
+    read_http_request_body,
+    send_json_response,
+)
+from agenv.redaction import redact_secrets
 
-logger = logging.getLogger(__name__)
-if not any(isinstance(f, SecretRedactingFilter) for f in logger.filters):
-    logger.addFilter(SecretRedactingFilter())
-
-_LOOPBACK_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "localhost", "::1"})
-_MAX_REASONING_CACHE_SIZE = 512
-
-
-def _new_id(prefix: str) -> str:
-    return f"{prefix}_{uuid.uuid4().hex[:20]}"
-
-
-def _validate_loopback_host(host: str) -> str:
-    cleaned = host.strip()
-    if cleaned not in _LOOPBACK_HOSTS:
-        raise ValueError(
-            f"ResponsesToChatBridge only binds to loopback hosts "
-            f"({', '.join(sorted(_LOOPBACK_HOSTS))}), got {host!r}"
-        )
-    return cleaned
-
-
-def _resolve_chat_completions_url(upstream_base_url: str) -> str:
-    base = upstream_base_url.strip().rstrip("/")
-    if not base:
-        raise ValueError("upstream_base_url must be non-empty")
-    if base.endswith("/chat/completions"):
-        return base
-    return f"{base}/chat/completions"
+logger = make_redacted_bridge_logger(__name__)
 
 
 def _extract_text_from_parts(content: Any) -> str:
@@ -398,7 +377,7 @@ def translate_responses_request_to_chat(
                 continue
 
             if itype in ("function_call", "custom_tool_call", "local_shell_call"):
-                call_id = str(item.get("call_id") or item.get("id") or _new_id("call"))
+                call_id = str(item.get("call_id") or item.get("id") or new_id("call"))
                 if itype == "function_call":
                     fn_name = str(item.get("name", ""))
                     raw_args = item.get("arguments", "{}")
@@ -484,7 +463,11 @@ def translate_responses_request_to_chat(
             chat_payload["parallel_tool_calls"] = bool(payload["parallel_tool_calls"])
 
     max_output_tokens = payload.get("max_output_tokens")
-    if isinstance(max_output_tokens, int) and max_output_tokens > 0:
+    if (
+        isinstance(max_output_tokens, int)
+        and not isinstance(max_output_tokens, bool)
+        and max_output_tokens > 0
+    ):
         chat_payload["max_tokens"] = max_output_tokens
 
     for opt_key in ("temperature", "top_p", "stop", "user"):
@@ -581,7 +564,7 @@ def translate_chat_response_to_responses(
 ) -> dict[str, Any]:
     """Translate a non-streaming Chat Completions JSON response into a Responses API object."""
     custom_names = custom_tool_names or set()
-    resp_id = _new_id("resp")
+    resp_id = new_id("resp")
     created_at = int(chat_resp.get("created") or time.time())
     model = str(chat_resp.get("model") or requested_model or "")
 
@@ -599,7 +582,7 @@ def translate_chat_response_to_responses(
         text_parts.append(content)
         output_items.append(
             {
-                "id": _new_id("msg"),
+                "id": new_id("msg"),
                 "type": "message",
                 "status": "completed",
                 "role": "assistant",
@@ -618,7 +601,7 @@ def translate_chat_response_to_responses(
         for tc in tool_calls:
             if not isinstance(tc, dict):
                 continue
-            call_id = str(tc.get("id") or _new_id("call"))
+            call_id = str(tc.get("id") or new_id("call"))
             fn = tc.get("function") if isinstance(tc.get("function"), dict) else {}
             fn_name = str(fn.get("name") or "")
             raw_args = fn.get("arguments", "{}")
@@ -631,7 +614,7 @@ def translate_chat_response_to_responses(
                 remember_reasoning(call_id, reasoning_content)
             output_items.append(
                 _build_tool_output_item(
-                    item_id=_new_id("fc"),
+                    item_id=new_id("fc"),
                     call_id=call_id,
                     name=fn_name,
                     arguments=args_str,
@@ -661,42 +644,8 @@ def _format_sse(event_name: str, data: dict[str, Any]) -> bytes:
     return f"event: {event_name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n".encode()
 
 
-def _extract_error_message(raw_body: bytes, fallback: str) -> str:
-    text = raw_body.decode("utf-8", errors="replace").strip()
-    if not text:
-        return fallback
-    try:
-        parsed = json.loads(text)
-        if isinstance(parsed, dict):
-            err = parsed.get("error")
-            if isinstance(err, dict) and err.get("message"):
-                return str(err["message"])
-            if isinstance(err, str) and err:
-                return err
-            if parsed.get("message"):
-                return str(parsed["message"])
-    except ValueError:
-        pass
-    return text[:500]
-
-
-class _BridgeHTTPServer(ThreadingHTTPServer):
-    allow_reuse_address = True
-    daemon_threads = True
-
-    def __init__(
-        self,
-        server_address: tuple[str, int],
-        handler_cls: type[BaseHTTPRequestHandler],
-        bridge: ResponsesToChatBridge,
-    ) -> None:
-        self.address_family = socket.AF_INET6 if ":" in server_address[0] else socket.AF_INET
-        self.bridge = bridge
-        super().__init__(server_address, handler_cls)
-
-
 class _ResponsesBridgeHandler(BaseHTTPRequestHandler):
-    server: _BridgeHTTPServer  # type: ignore[assignment]
+    server: LoopbackBridgeHTTPServer  # type: ignore[assignment]
     protocol_version = "HTTP/1.1"
 
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
@@ -708,14 +657,7 @@ class _ResponsesBridgeHandler(BaseHTTPRequestHandler):
         logger.debug("responses_bridge: %s", redact_secrets(rendered))
 
     def _send_json(self, status_code: int, payload: dict[str, Any]) -> None:
-        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        self.send_response(status_code)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Connection", "close")
-        self.end_headers()
-        self.wfile.write(body)
-        self.wfile.flush()
+        send_json_response(self, status_code, payload)
 
     def _send_error_json(
         self,
@@ -773,15 +715,15 @@ class _ResponsesBridgeHandler(BaseHTTPRequestHandler):
         extra_secrets = tuple(s for s in (bridge.api_key, incoming_token) if s)
 
         try:
-            content_length = int(self.headers.get("Content-Length", "0"))
-        except ValueError:
-            self._send_error_json(400, "Invalid Content-Length header", extra_secrets=extra_secrets)
-            return
-        if content_length < 0:
-            self._send_error_json(400, "Invalid Content-Length header", extra_secrets=extra_secrets)
+            raw_body = read_http_request_body(
+                self.rfile,
+                self.headers,
+                max_bytes=bridge.max_request_body_bytes,
+            )
+        except RequestBodyError as exc:
+            self._send_error_json(exc.status_code, exc.message, extra_secrets=extra_secrets)
             return
 
-        raw_body = self.rfile.read(content_length) if content_length > 0 else b""
         try:
             req_payload = json.loads(raw_body.decode("utf-8"))
         except (UnicodeDecodeError, ValueError) as exc:
@@ -812,63 +754,26 @@ class _ResponsesBridgeHandler(BaseHTTPRequestHandler):
         )
         requested_model = str(chat_payload.get("model") or bridge.default_model)
 
-        upstream_headers = {
-            "Content-Type": "application/json",
-            "Accept": "text/event-stream" if stream else "application/json",
-        }
-        if effective_api_key:
-            upstream_headers["Authorization"] = f"Bearer {effective_api_key}"
-
-        upstream_req = urllib.request.Request(
-            bridge.upstream_chat_url,
-            data=json.dumps(chat_payload, ensure_ascii=False).encode("utf-8"),
-            headers=upstream_headers,
-            method="POST",
-        )
-
         try:
-            upstream_resp = urllib.request.urlopen(upstream_req, timeout=bridge.timeout_sec)
-        except urllib.error.HTTPError as exc:
-            try:
-                err_body = exc.read()
-            except Exception:
-                err_body = b""
-            msg = _extract_error_message(err_body, f"Upstream returned HTTP {exc.code}")
-            logger.warning(
-                "Upstream HTTP %s: %s",
-                exc.code,
-                redact_secrets(msg, extra_secrets=extra_secrets),
+            upstream_resp = open_upstream_chat_request(
+                bridge.upstream_chat_url,
+                chat_payload,
+                api_key=effective_api_key,
+                stream=stream,
+                timeout_sec=bridge.timeout_sec,
             )
+        except UpstreamRequestError as exc:
+            if exc.is_http_error:
+                logger.warning(
+                    "Upstream HTTP %s: %s",
+                    exc.status_code,
+                    redact_secrets(exc.message, extra_secrets=extra_secrets),
+                )
             self._send_error_json(
-                exc.code,
-                msg,
-                error_type="upstream_error",
-                code=str(exc.code),
-                extra_secrets=extra_secrets,
-            )
-            return
-        except TimeoutError as exc:
-            self._send_error_json(
-                504,
-                f"Upstream request timed out: {exc}",
-                error_type="upstream_timeout",
-                extra_secrets=extra_secrets,
-            )
-            return
-        except urllib.error.URLError as exc:
-            status = 504 if isinstance(exc.reason, TimeoutError) else 502
-            self._send_error_json(
-                status,
-                f"Upstream connection error: {exc.reason}",
-                error_type="upstream_connection_error",
-                extra_secrets=extra_secrets,
-            )
-            return
-        except Exception as exc:
-            self._send_error_json(
-                502,
-                f"Unexpected upstream error: {exc}",
-                error_type="upstream_error",
+                exc.status_code,
+                exc.message,
+                error_type=exc.error_type,
+                code=exc.code,
                 extra_secrets=extra_secrets,
             )
             return
@@ -888,6 +793,7 @@ class _ResponsesBridgeHandler(BaseHTTPRequestHandler):
                     requested_model=requested_model,
                     custom_tool_names=custom_tool_names,
                     tool_namespaces=tool_namespaces,
+                    extra_secrets=extra_secrets,
                 )
 
     def _handle_non_streaming(
@@ -899,7 +805,19 @@ class _ResponsesBridgeHandler(BaseHTTPRequestHandler):
         tool_namespaces: dict[str, str],
         extra_secrets: tuple[str, ...],
     ) -> None:
-        raw = upstream_resp.read()
+        try:
+            raw = upstream_resp.read()
+        except (TimeoutError, http.client.HTTPException, OSError) as exc:
+            status = 504 if isinstance(exc, TimeoutError) else 502
+            err_type = "upstream_timeout" if status == 504 else "upstream_error"
+            self._send_error_json(
+                status,
+                f"Upstream read failed: {exc}",
+                error_type=err_type,
+                extra_secrets=extra_secrets,
+            )
+            return
+
         try:
             chat_resp = json.loads(raw.decode("utf-8"))
         except (UnicodeDecodeError, ValueError) as exc:
@@ -927,24 +845,13 @@ class _ResponsesBridgeHandler(BaseHTTPRequestHandler):
         requested_model: str,
         custom_tool_names: set[str],
         tool_namespaces: dict[str, str],
+        extra_secrets: tuple[str, ...] = (),
     ) -> None:
-        resp_id = _new_id("resp")
+        resp_id = new_id("resp")
         created_at = int(time.time())
         resp_model = requested_model
         seq = 0
-
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
-        self.send_header("Cache-Control", "no-cache")
-        self.send_header("Connection", "close")
-        self.end_headers()
-
-        def emit(event_name: str, payload: dict[str, Any]) -> None:
-            nonlocal seq
-            payload["sequence_number"] = seq
-            seq += 1
-            self.wfile.write(_format_sse(event_name, payload))
-            self.wfile.flush()
+        headers_sent = False
 
         base_response = {
             "id": resp_id,
@@ -955,26 +862,51 @@ class _ResponsesBridgeHandler(BaseHTTPRequestHandler):
             "output": [],
         }
 
-        try:
+        def emit(event_name: str, payload: dict[str, Any]) -> None:
+            nonlocal seq
+            payload["sequence_number"] = seq
+            seq += 1
+            try:
+                self.wfile.write(_format_sse(event_name, payload))
+                self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError) as exc:
+                raise ClientDisconnectedError() from exc
+
+        def ensure_stream_started() -> None:
+            nonlocal headers_sent
+            if headers_sent:
+                return
+            headers_sent = True
+            self.close_connection = True
+            try:
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("Connection", "close")
+                self.end_headers()
+            except (BrokenPipeError, ConnectionResetError) as exc:
+                raise ClientDisconnectedError() from exc
             emit("response.created", {"type": "response.created", "response": dict(base_response)})
             emit(
                 "response.in_progress",
                 {"type": "response.in_progress", "response": dict(base_response)},
             )
 
+        try:
             next_output_index = 0
             msg_item_id: str | None = None
             msg_output_index: int | None = None
             msg_closed = False
             text_parts: list[str] = []
+            all_text_parts: list[str] = []
             reasoning_parts: list[str] = []
             tool_calls_state: dict[int, dict[str, Any]] = {}
-            final_output: list[dict[str, Any]] = []
+            final_output_entries: list[tuple[int, dict[str, Any]]] = []
             last_usage: dict[str, Any] | None = None
             finish_reason: str | None = None
 
             def close_text_message() -> None:
-                nonlocal msg_closed
+                nonlocal msg_item_id, msg_output_index, msg_closed, text_parts
                 if msg_item_id is None or msg_output_index is None or msg_closed:
                     return
                 full_text = "".join(text_parts)
@@ -1014,10 +946,14 @@ class _ResponsesBridgeHandler(BaseHTTPRequestHandler):
                         "item": msg_done,
                     },
                 )
-                final_output.append(msg_done)
-                msg_closed = True
+                final_output_entries.append((msg_output_index, msg_done))
+                msg_item_id = None
+                msg_output_index = None
+                text_parts = []
+                msg_closed = False
 
             for raw_line in upstream_resp:
+                ensure_stream_started()
                 line = raw_line.decode("utf-8", errors="replace").strip()
                 if not line or line.startswith(":"):
                     continue
@@ -1061,7 +997,7 @@ class _ResponsesBridgeHandler(BaseHTTPRequestHandler):
                 content_delta = delta.get("content")
                 if isinstance(content_delta, str) and content_delta:
                     if msg_item_id is None:
-                        msg_item_id = _new_id("msg")
+                        msg_item_id = new_id("msg")
                         msg_output_index = next_output_index
                         next_output_index += 1
                         emit(
@@ -1089,6 +1025,7 @@ class _ResponsesBridgeHandler(BaseHTTPRequestHandler):
                             },
                         )
                     text_parts.append(content_delta)
+                    all_text_parts.append(content_delta)
                     emit(
                         "response.output_text.delta",
                         {
@@ -1107,7 +1044,11 @@ class _ResponsesBridgeHandler(BaseHTTPRequestHandler):
                     for tc_delta in tc_deltas:
                         if not isinstance(tc_delta, dict):
                             continue
-                        tc_idx = int(tc_delta.get("index", 0))
+                        raw_idx = tc_delta.get("index")
+                        try:
+                            tc_idx = int(raw_idx) if raw_idx is not None else 0
+                        except (TypeError, ValueError):
+                            tc_idx = 0
                         state = tool_calls_state.get(tc_idx)
                         fn_delta = (
                             tc_delta.get("function")
@@ -1116,8 +1057,8 @@ class _ResponsesBridgeHandler(BaseHTTPRequestHandler):
                         )
                         if state is None:
                             state = {
-                                "item_id": _new_id("fc"),
-                                "call_id": str(tc_delta.get("id") or _new_id("call")),
+                                "item_id": new_id("fc"),
+                                "call_id": str(tc_delta.get("id") or new_id("call")),
                                 "name": str(fn_delta.get("name") or ""),
                                 "output_index": next_output_index,
                                 "args_parts": [],
@@ -1164,6 +1105,8 @@ class _ResponsesBridgeHandler(BaseHTTPRequestHandler):
                                         "delta": arg_chunk,
                                     },
                                 )
+
+            ensure_stream_started()
 
             # Finalize open text message if any.
             if msg_item_id is not None and not msg_closed:
@@ -1224,8 +1167,11 @@ class _ResponsesBridgeHandler(BaseHTTPRequestHandler):
                         "item": done_item,
                     },
                 )
-                final_output.append(done_item)
+                final_output_entries.append((state["output_index"], done_item))
 
+            final_output = [
+                item for _, item in sorted(final_output_entries, key=lambda pair: pair[0])
+            ]
             final_status = "incomplete" if finish_reason == "length" else "completed"
             completed_response: dict[str, Any] = {
                 "id": resp_id,
@@ -1234,7 +1180,7 @@ class _ResponsesBridgeHandler(BaseHTTPRequestHandler):
                 "status": final_status,
                 "model": resp_model,
                 "output": final_output,
-                "output_text": "".join(text_parts),
+                "output_text": "".join(all_text_parts),
                 "usage": _translate_usage(last_usage),
             }
             if final_status == "incomplete":
@@ -1246,11 +1192,27 @@ class _ResponsesBridgeHandler(BaseHTTPRequestHandler):
                     "response": completed_response,
                 },
             )
-        except (BrokenPipeError, ConnectionResetError):
+        except ClientDisconnectedError:
             logger.debug("Client disconnected during Responses SSE stream")
+        except (TimeoutError, http.client.HTTPException, OSError) as exc:
+            status = 504 if isinstance(exc, TimeoutError) else 502
+            err_type = "upstream_timeout" if status == 504 else "upstream_error"
+            if not headers_sent:
+                self._send_error_json(
+                    status,
+                    f"Upstream stream interrupted: {exc}",
+                    error_type=err_type,
+                    extra_secrets=extra_secrets,
+                )
+            else:
+                self.close_connection = True
+                logger.warning(
+                    "Upstream stream interrupted after headers sent: %s",
+                    redact_secrets(str(exc), extra_secrets=extra_secrets),
+                )
 
 
-class ResponsesToChatBridge:
+class ResponsesToChatBridge(BaseLoopbackBridge):
     """Loopback HTTP server translating OpenAI Responses API to Chat Completions API.
 
     Can be used as a context manager::
@@ -1259,6 +1221,10 @@ class ResponsesToChatBridge:
             # Point Codex CLI base_url to bridge.base_url (e.g. http://127.0.0.1:54321/v1)
             ...
     """
+
+    _handler_cls = _ResponsesBridgeHandler
+    _thread_name = "agenv-responses-bridge"
+    _base_url_suffix = "/v1"
 
     def __init__(
         self,
@@ -1272,82 +1238,20 @@ class ResponsesToChatBridge:
         override_model: str | None = None,
         timeout_sec: float = 120.0,
         include_stream_usage: bool = True,
+        max_request_body_bytes: int | None = None,
     ) -> None:
-        self.host = _validate_loopback_host(host)
-        self.requested_port = int(port)
-        self.upstream_base_url = upstream_base_url.strip().rstrip("/")
-        self.upstream_chat_url = _resolve_chat_completions_url(upstream_base_url)
-        self.api_key = api_key.strip() if isinstance(api_key, str) and api_key.strip() else None
-        self.default_model = default_model
-        self.model_map = dict(model_map) if model_map else {}
-        self.override_model = override_model.strip() if override_model else None
-        self.timeout_sec = float(timeout_sec)
-        self.include_stream_usage = bool(include_stream_usage)
-
-        self._server: _BridgeHTTPServer | None = None
-        self._thread: threading.Thread | None = None
-        self._cache_lock = threading.Lock()
-        self._reasoning_by_call_id: OrderedDict[str, str] = OrderedDict()
-
-    @property
-    def port(self) -> int:
-        if self._server is None:
-            raise RuntimeError("ResponsesToChatBridge is not running")
-        return int(self._server.server_address[1])
-
-    @property
-    def base_url(self) -> str:
-        """OpenAI-compatible ``/v1`` base URL suitable for Codex ``model_providers.*.base_url``."""
-        host_part = f"[{self.host}]" if ":" in self.host else self.host
-        return f"http://{host_part}:{self.port}/v1"
-
-    def remember_reasoning(self, call_id: str, reasoning_content: str) -> None:
-        """Store upstream ``reasoning_content`` keyed by ``call_id`` for multi-turn tool calls."""
-        if not call_id:
-            return
-        with self._cache_lock:
-            self._reasoning_by_call_id[call_id] = reasoning_content
-            self._reasoning_by_call_id.move_to_end(call_id)
-            while len(self._reasoning_by_call_id) > _MAX_REASONING_CACHE_SIZE:
-                self._reasoning_by_call_id.popitem(last=False)
-
-    def snapshot_reasoning_cache(self) -> dict[str, str]:
-        with self._cache_lock:
-            return dict(self._reasoning_by_call_id)
-
-    def start(self) -> ResponsesToChatBridge:
-        """Start the loopback bridge server in a background daemon thread."""
-        if self._server is not None:
-            return self
-        server = _BridgeHTTPServer((self.host, self.requested_port), _ResponsesBridgeHandler, self)
-        thread = threading.Thread(
-            target=server.serve_forever,
-            kwargs={"poll_interval": 0.1},
-            name="agenv-responses-bridge",
-            daemon=True,
+        super().__init__(
+            upstream_base_url=upstream_base_url,
+            api_key=api_key,
+            host=host,
+            port=port,
+            default_model=default_model,
+            model_map=model_map,
+            override_model=override_model,
+            timeout_sec=timeout_sec,
+            include_stream_usage=include_stream_usage,
+            max_request_body_bytes=max_request_body_bytes,
         )
-        thread.start()
-        self._server = server
-        self._thread = thread
-        return self
-
-    def stop(self) -> None:
-        """Stop the loopback bridge server and release its socket."""
-        server = self._server
-        thread = self._thread
-        self._server = None
-        self._thread = None
-        if server is not None:
-            server.shutdown()
-            server.server_close()
-        if thread is not None and thread.is_alive():
-            thread.join(timeout=5.0)
-
-    def __enter__(self) -> ResponsesToChatBridge:
-        return self.start()
-
-    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
-        self.stop()
 
 
 def render_codex_bridge_config_toml(
@@ -1363,7 +1267,7 @@ def render_codex_bridge_config_toml(
         f"model = {json.dumps(model)}\n"
         f"model_provider = {json.dumps(provider_id)}\n"
         "\n"
-        f"[model_providers.{provider_id}]\n"
+        f"[model_providers.{toml_key(provider_id)}]\n"
         f"name = {json.dumps(provider_name)}\n"
         f"base_url = {json.dumps(base_url)}\n"
         f"env_key = {json.dumps(env_key)}\n"

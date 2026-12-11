@@ -6,7 +6,7 @@ Refer to `../SPEC.md` (canonical architecture and milestone specification) for f
 
 1. **Zero Global Pollution**:
    - All tests MUST set `AGENV_HOME` to `tmp_path` and isolate `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, and `DSH_HOME` under `tmp_path`.
-   - Never hardcode writes to `~/.claude/`, `~/.gemini/`, `~/.codex/`, `~/.dsh/`, or `~/.config/` unless the user explicitly passes `--scope global`.
+   - Never hardcode writes to `~/.claude/`, `~/.gemini/`, `~/.codex/`, `~/.dsh/`, or `~/.config/`; keep all harness files strictly project-local or under `$AGENV_HOME`.
    - Use workspace-local launchers (`../bin/claude-local`, `../bin/agy-local`, `../bin/codex-local`, `../bin/dsh-local`) during development and verification.
 
 2. **Secret Safety**:

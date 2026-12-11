@@ -25,7 +25,7 @@ RUN useradd -m -s /bin/bash dev
 USER dev
 WORKDIR /workspace
 
-# Install standalone Claude Code inside /opt/agenv-harness (outside ~/.claude)
+# Install standalone Claude Code inside /home/dev/.harness/claude-code (outside ~/.claude)
 ENV CLAUDE_CONFIG_DIR=/tmp/agenv-claude-config
 ENV AGENV_HOME=/tmp/agenv-home
 

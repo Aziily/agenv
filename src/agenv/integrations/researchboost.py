@@ -27,9 +27,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from pydantic import ValidationError
+
 from agenv.adapters.base import dedupe_preserve_order as _dedup_preserve
 from agenv.errors import AgenvError, RunStateError, SandboxError
-from agenv.fidelity import compute_sha256
+from agenv.fidelity import compute_sha256, verify_freeze_manifest
 from agenv.paths import (
     get_envs_dir,
     has_symlink_ancestor,
@@ -41,13 +43,15 @@ from agenv.paths import (
 )
 from agenv.redaction import redact_secrets
 from agenv.runner import (
+    _build_exec_env,
     append_audit_log,
     freeze_run,
     load_run_state,
+    resolve_allowed_git_root,
     save_run_state,
 )
 from agenv.sandbox import run_in_sandbox
-from agenv.schema import RunState, RunStatus, load_recipe
+from agenv.schema import FreezeManifest, RunState, RunStatus, load_recipe
 from agenv.workspace import capture_git_diff
 
 RBA_UPSTREAM_SHA = "f55512babed53dbe80f81c76eebcbf94b439b44a"
@@ -416,20 +420,34 @@ def _build_rba_gate_env(
     agenv_home: Path | None,
     ws: Path,
 ) -> dict[str, str]:
-    env = os.environ.copy()
+    # Use minimal allowlisted baseline env (no ambient host secrets or LLM API keys)
+    # when executing bench.py over untrusted candidate code.
+    env, _ = _build_exec_env(state, agenv_home, env_passthrough=())
     env["AGENV_RUN_ID"] = state.run_id
     env["AGENV_WORKSPACE"] = str(ws)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
 
     existing_pypath = env.get("PYTHONPATH", "").strip()
     env["PYTHONPATH"] = f"{ws}{os.pathsep}{existing_pypath}" if existing_pypath else str(ws)
-
-    shims_dir = get_envs_dir(agenv_home) / state.agent_name / "shims"
-    if shims_dir.is_dir():
-        current_path = env.get("PATH", "")
-        env["PATH"] = f"{shims_dir}{os.pathsep}{current_path}" if current_path else str(shims_dir)
-
     return env
+
+
+def _check_all_rba_manifests(
+    ws: Path,
+    expected_rba: Mapping[str, str],
+    freeze_manifest: FreezeManifest | None,
+) -> tuple[bool, list[str], list[str], list[str]]:
+    """Verify both rba_judge_manifest.json and optional freeze_manifest.json."""
+    ok, tampered, missing, unexpected = _check_rba_manifest_strict(ws, expected_rba)
+    if freeze_manifest is not None:
+        fm_ok, fm_tampered, fm_missing, fm_unexpected = verify_freeze_manifest(
+            ws, freeze_manifest
+        )
+        ok = ok and fm_ok
+        tampered = sorted({*tampered, *fm_tampered})
+        missing = sorted({*missing, *fm_missing})
+        unexpected = sorted({*unexpected, *fm_unexpected})
+    return ok, tampered, missing, unexpected
 
 
 def _evaluate_rba_check_json(
@@ -518,12 +536,14 @@ def verify_rba_accept_gate(
     """Run the deterministic ResearchBoost Accept Gate (upstream ``judge.sh`` + ``accept.py``).
 
     Sequence:
-    1. Pre-check ``rba_judge_manifest.json`` against ``workspace_dir`` (``FAIL_TAMPERED``).
+    1. Pre-check ``rba_judge_manifest.json`` (and ``freeze_manifest.json`` if present)
+       against ``workspace_dir`` (``FAIL_TAMPERED``).
     2. Parse & validate ``ws/FINAL.json`` (``tree``, optional ``config``).
     3. Create host-side transient ``ws/task/final-evaluation`` marker outside ``bwrap``.
     4. Run ``bench/bench.py check --final`` inside ``bwrap`` with ``RBA_RO_DIRS`` ro-bound.
     5. Always remove ``ws/task/final-evaluation`` in ``finally``.
-    6. Post-check ``rba_judge_manifest.json`` against ``workspace_dir``.
+    6. Post-check ``rba_judge_manifest.json`` (and ``freeze_manifest.json`` if present)
+       against ``workspace_dir``.
     7. Parse ``<out_dir>/check.json`` and enforce ``accept.py`` verdict rules.
     8. Persist redacted ``report.json``, transition run status, and append to ``audit.jsonl``.
     """
@@ -578,7 +598,8 @@ def verify_rba_accept_gate(
             {"ok": False, "status": status, "stage": stage, "problems": problems, **extra}
         )
 
-    # 1. Load & pre-check Frozen Judge SHA-256 manifest + zero symlinks BEFORE executing bench.py.
+    # 1. Load & pre-check Frozen Judge SHA-256 manifest + optional freeze_manifest.json
+    #    + zero symlinks BEFORE executing bench.py.
     raw_manifest_path = state.metadata.get("rba_judge_manifest_path")
     manifest_path = (
         Path(raw_manifest_path) if raw_manifest_path else (run_dir / "rba_judge_manifest.json")
@@ -590,7 +611,33 @@ def verify_rba_accept_gate(
     except (OSError, json.JSONDecodeError, AgenvError) as exc:
         return _fail("FAIL_ERROR", "pre_check", [f"Failed to load RBA judge manifest: {exc}"])
 
-    pre_ok, tampered, missing, unexpected = _check_rba_manifest_strict(ws, expected_manifest)
+    freeze_manifest: FreezeManifest | None = None
+    freeze_manifest_path = (
+        Path(state.frozen_manifest_path)
+        if state.frozen_manifest_path
+        else (run_dir / "freeze_manifest.json")
+    )
+    if state.frozen_manifest_path and not freeze_manifest_path.is_file():
+        return _fail(
+            "FAIL_ERROR",
+            "pre_check",
+            [f"Freeze manifest missing: {freeze_manifest_path}"],
+        )
+    if freeze_manifest_path.is_file():
+        try:
+            freeze_manifest = FreezeManifest.model_validate(
+                json.loads(freeze_manifest_path.read_text(encoding="utf-8"))
+            )
+        except (OSError, json.JSONDecodeError, ValidationError) as exc:
+            return _fail(
+                "FAIL_ERROR",
+                "pre_check",
+                [f"Failed to load freeze manifest: {redact_secrets(str(exc))}"],
+            )
+
+    pre_ok, tampered, missing, unexpected = _check_all_rba_manifests(
+        ws, expected_manifest, freeze_manifest
+    )
     if not pre_ok:
         changed = sorted({*tampered, *missing, *unexpected})
         return _fail(
@@ -713,6 +760,11 @@ def verify_rba_accept_gate(
         existing_expose=state.extra_expose_paths,
     )
     exec_env = _build_rba_gate_env(state, agenv_home, ws)
+    allowed_git_root: Path | None = None
+    if state.workspace_mode == "git-worktree" and state.target_repo:
+        allowed_git_root = resolve_allowed_git_root(Path(state.target_repo)) or (
+            Path(state.target_repo).expanduser().resolve() / ".git"
+        )
 
     marker_path = ws / RBA_FINAL_MARKER_REL
     try:
@@ -739,6 +791,7 @@ def verify_rba_accept_gate(
                 gpu_passthrough=recipe.isolation.gpu_passthrough,
                 env=exec_env,
                 timeout_s=timeout_s,
+                allowed_git_root=allowed_git_root,
             )
         finally:
             if marker_path.exists() or marker_path.is_symlink():
@@ -769,9 +822,10 @@ def verify_rba_accept_gate(
         "stderr": redact_secrets(proc.stderr),
     }
 
-    # 6. Post-check Frozen Judge SHA-256 manifest + zero symlinks AFTER removing transient marker.
-    post_ok, post_tampered, post_missing, post_unexpected = _check_rba_manifest_strict(
-        ws, expected_manifest
+    # 6. Post-check Frozen Judge SHA-256 manifest + optional freeze_manifest.json
+    #    + zero symlinks AFTER removing transient marker.
+    post_ok, post_tampered, post_missing, post_unexpected = _check_all_rba_manifests(
+        ws, expected_manifest, freeze_manifest
     )
     if not post_ok:
         changed = sorted({*post_tampered, *post_missing, *post_unexpected})

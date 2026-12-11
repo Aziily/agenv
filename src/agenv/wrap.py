@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
 import re
-import shutil
 import tempfile
 import tomllib
 import uuid
@@ -29,6 +29,7 @@ from agenv.paths import (
 from agenv.redaction import redact_secrets
 from agenv.schema import (
     NAME_RE,
+    REMOTE_REPO_PREFIXES,
     SHA40_RE,
     IntegrationMode,
     Recipe,
@@ -37,8 +38,9 @@ from agenv.schema import (
 )
 from agenv.store import isolated_git_env as _isolated_git_env
 from agenv.store import run_git as _run_git
+from agenv.workspace import _rmtree_force
 
-_REMOTE_PREFIXES = ("http://", "https://", "git@", "ssh://", "file://")
+_REMOTE_PREFIXES = (*REMOTE_REPO_PREFIXES, "file://")
 _SKIP_DIRS = frozenset(
     {
         ".git",
@@ -129,19 +131,21 @@ def _clone_remote_for_inspection(repo_ref: str, *, agenv_home: Path | None = Non
     try:
         proc = _run_git(["clone", "--depth=1", repo_ref, str(staging_dir)], env=env)
         if proc.returncode != 0:
-            shutil.rmtree(staging_dir, ignore_errors=True)
+            with contextlib.suppress(OSError):
+                _rmtree_force(staging_dir)
             proc = _run_git(["clone", repo_ref, str(staging_dir)], env=env)
         if proc.returncode != 0:
             detail = redact_secrets((proc.stderr or proc.stdout).strip())
             raise AgenvError(
                 f"Failed to clone repository {redact_secrets(repo_ref)} for inspection: {detail}"
             )
-        if target_dir.exists():
-            shutil.rmtree(target_dir)
+        if target_dir.exists() or target_dir.is_symlink():
+            _rmtree_force(target_dir)
         staging_dir.rename(target_dir)
         return target_dir
     except Exception:
-        shutil.rmtree(staging_dir, ignore_errors=True)
+        with contextlib.suppress(OSError):
+            _rmtree_force(staging_dir)
         raise
 
 
@@ -878,6 +882,34 @@ def draft_recipe_from_inspection(
     )
 
 
+def _extract_frontmatter_tools_section(content: str) -> str:
+    """Return the YAML frontmatter ``tools:`` block text from a markdown file (or empty)."""
+    if not content.startswith("---\n"):
+        return ""
+    end_idx = content.find("\n---\n", 4)
+    if end_idx == -1:
+        if content.endswith("\n---"):
+            frontmatter = content[4:-4]
+        else:
+            return ""
+    else:
+        frontmatter = content[4:end_idx]
+
+    captured: list[str] = []
+    in_tools = False
+    for line in frontmatter.splitlines():
+        if not in_tools:
+            if re.match(r"^tools\s*:", line):
+                in_tools = True
+                captured.append(line)
+        else:
+            if line == "" or line[0].isspace() or line.lstrip().startswith("-"):
+                captured.append(line)
+            else:
+                break
+    return "\n".join(captured)
+
+
 def _smoke_validate_recipe(*, recipe_dir: Path, toml_path: Path, store_dir: Path) -> None:
     """Load agenv.toml via load_recipe and dry-render all 4 harness adapters."""
     loaded_recipe, _ = load_recipe(toml_path)
@@ -932,7 +964,9 @@ def _smoke_validate_recipe(*, recipe_dir: Path, toml_path: Path, store_dir: Path
                         raise RecipeValidationError(
                             f"Smoke validation failed: missing frontmatter in {path}"
                         )
-                    if isinstance(adapter, AntigravityAdapter) and "view_file" in content:
+                    if isinstance(adapter, AntigravityAdapter) and re.search(
+                        r"\bview_file\b", _extract_frontmatter_tools_section(content)
+                    ):
                         raise RecipeValidationError(
                             f"Smoke validation failed: illegal 'view_file' in {path}"
                         )

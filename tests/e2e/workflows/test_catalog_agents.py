@@ -25,6 +25,7 @@ import os
 import select
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -80,7 +81,6 @@ def _sha256_tree(root: Path) -> dict[str, str]:
 def _assert_zero_host_pollution(bashrc_mtime_before: int | None) -> None:
     home = Path.home()
     assert not (home / ".serena").exists(), "~/.serena was polluted!"
-    assert not (home / ".config" / "mini-swe-agent").exists(), "~/.config/mini-swe-agent polluted!"
     assert not (home / ".dsh").exists(), "~/.dsh was polluted!"
     assert not (home / ".claude").exists(), "~/.claude was polluted!"
     assert not (home / ".codex").exists(), "~/.codex was polluted!"
@@ -182,64 +182,67 @@ def test_real_create_env_serena_and_mcp_stdio_probe(tmp_path: Path) -> None:
     env["SERENA_HOME"] = str(serena_home)
     env["XDG_CACHE_HOME"] = str(tmp_path / "cache")
 
-    proc = subprocess.Popen(
-        [str(serena_shim), *args],
-        cwd=py_repo,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        env=env,
-        text=True,
-    )
     stderr_out = ""
-    try:
-        assert proc.stdin is not None and proc.stdout is not None
-        init_req = {
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "initialize",
-            "params": {
-                "protocolVersion": "2024-11-05",
-                "capabilities": {},
-                "clientInfo": {"name": "agenv-e2e-probe", "version": "0.1.0"},
-            },
-        }
-        proc.stdin.write(json.dumps(init_req) + "\n")
-        proc.stdin.flush()
-
-        init_line = _readline_with_timeout(proc.stdout, timeout_s=30.0)
-        init_resp = json.loads(init_line)
-        assert init_resp.get("id") == 1
-        assert "result" in init_resp, f"MCP initialize failed: {init_resp}"
-
-        proc.stdin.write(
-            json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n"
+    with tempfile.TemporaryFile(mode="w+t", encoding="utf-8", errors="replace") as stderr_tmp:
+        proc = subprocess.Popen(
+            [str(serena_shim), *args],
+            cwd=py_repo,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=stderr_tmp,
+            env=env,
+            text=True,
         )
-        proc.stdin.write(
-            json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}) + "\n"
-        )
-        proc.stdin.flush()
-
-        tools_line = _readline_with_timeout(proc.stdout, timeout_s=30.0)
-        tools_resp = json.loads(tools_line)
-        assert tools_resp.get("id") == 2
-        tools = tools_resp.get("result", {}).get("tools", [])
-        tool_names = [t["name"] for t in tools]
-        assert len(tool_names) >= 5, f"Expected >=5 Serena LSP tools, got {tool_names}"
-        for expected_tool in (
-            "get_symbols_overview",
-            "find_symbol",
-            "find_referencing_symbols",
-            "replace_symbol_body",
-        ):
-            assert expected_tool in tool_names, f"Missing {expected_tool} in {tool_names}"
-    finally:
-        proc.terminate()
         try:
-            _, stderr_out = proc.communicate(timeout=5)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            _, stderr_out = proc.communicate()
+            assert proc.stdin is not None and proc.stdout is not None
+            init_req = {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2024-11-05",
+                    "capabilities": {},
+                    "clientInfo": {"name": "agenv-e2e-probe", "version": "0.1.0"},
+                },
+            }
+            proc.stdin.write(json.dumps(init_req) + "\n")
+            proc.stdin.flush()
+
+            init_line = _readline_with_timeout(proc.stdout, timeout_s=30.0)
+            init_resp = json.loads(init_line)
+            assert init_resp.get("id") == 1
+            assert "result" in init_resp, f"MCP initialize failed: {init_resp}"
+
+            proc.stdin.write(
+                json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n"
+            )
+            proc.stdin.write(
+                json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}) + "\n"
+            )
+            proc.stdin.flush()
+
+            tools_line = _readline_with_timeout(proc.stdout, timeout_s=30.0)
+            tools_resp = json.loads(tools_line)
+            assert tools_resp.get("id") == 2
+            tools = tools_resp.get("result", {}).get("tools", [])
+            tool_names = [t["name"] for t in tools]
+            assert len(tool_names) >= 5, f"Expected >=5 Serena LSP tools, got {tool_names}"
+            for expected_tool in (
+                "get_symbols_overview",
+                "find_symbol",
+                "find_referencing_symbols",
+                "replace_symbol_body",
+            ):
+                assert expected_tool in tool_names, f"Missing {expected_tool} in {tool_names}"
+        finally:
+            proc.terminate()
+            try:
+                proc.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.communicate()
+        stderr_tmp.seek(0)
+        stderr_out = stderr_tmp.read()
 
     assert (serena_home / "serena_config.yml").is_file(), (
         f"Expected Serena config inside SERENA_HOME={serena_home}, stderr={stderr_out[-400:]}"

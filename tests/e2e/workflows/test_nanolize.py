@@ -33,7 +33,7 @@ from tests.helpers.git import git_status_porcelain as _git_status_porcelain
 from tests.helpers.guards import assert_host_paths_untouched as _assert_host_paths_untouched
 from tests.helpers.guards import snapshot_host_paths as _snapshot_host_paths
 
-DEFAULT_CLAUDE_BIN = Path("/home/antigravity/.harness/claude-code/node_modules/.bin/claude")
+DEFAULT_CLAUDE_BIN = Path.home() / ".harness" / "claude-code" / "node_modules" / ".bin" / "claude"
 TERMINAL_JOB_STATUSES = frozenset(
     {
         "succeeded",

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import stat
 import subprocess
@@ -36,7 +37,7 @@ from agenv.paths import (
     write_redacted_json,
     write_redacted_text,
 )
-from agenv.redaction import redact_secrets
+from agenv.redaction import SecretRedactingFilter, redact_secrets
 from agenv.runner import (
     _terminate_pid,
     create_run,
@@ -185,6 +186,54 @@ def test_redaction_preserves_valid_json_and_masks_quoted_headers_and_urls() -> N
         assert forbidden not in redacted_serialized
     assert parsed["query_url"].endswith("&ok=1")
     assert "oauth2:[REDACTED]@github.com" in parsed["git_url"]
+
+
+def test_redaction_masks_arbitrary_x_goog_api_key_in_text_and_logs() -> None:
+    arbitrary_key = "custom-gw-token-not-aiza-or-sk-998877"
+    samples = [
+        f"X-Goog-Api-Key: {arbitrary_key}",
+        f"x-goog-api-key={arbitrary_key}",
+        json.dumps({"X-Goog-Api-Key": arbitrary_key, "ok": True}),
+    ]
+    for sample in samples:
+        redacted = redact_secrets(sample)
+        assert arbitrary_key not in redacted
+        assert "[REDACTED]" in redacted
+
+    # Serialized JSON with X-Goog-Api-Key must remain valid JSON after redaction.
+    parsed_json = json.loads(redact_secrets(samples[2]))
+    assert parsed_json == {"X-Goog-Api-Key": "[REDACTED]", "ok": True}
+
+    # SecretRedactingFilter must redact X-Goog-Api-Key in msg, args, and exc_text.
+    filt = SecretRedactingFilter()
+    rec = logging.LogRecord(
+        name="test.redaction",
+        level=logging.WARNING,
+        pathname=__file__,
+        lineno=1,
+        msg="Upstream header failed: %s",
+        args=(f"X-Goog-Api-Key: {arbitrary_key}",),
+        exc_info=None,
+    )
+    rec.exc_text = f"Traceback: x-goog-api-key: {arbitrary_key}"
+    assert filt.filter(rec) is True
+    assert arbitrary_key not in rec.getMessage()
+    assert "[REDACTED]" in rec.getMessage()
+    assert arbitrary_key not in (rec.exc_text or "")
+    assert "[REDACTED]" in (rec.exc_text or "")
+
+    rec_inline = logging.LogRecord(
+        name="test.redaction",
+        level=logging.WARNING,
+        pathname=__file__,
+        lineno=2,
+        msg=f"Sent X-Goog-Api-Key: {arbitrary_key} to upstream",
+        args=(),
+        exc_info=None,
+    )
+    assert filt.filter(rec_inline) is True
+    assert arbitrary_key not in rec_inline.getMessage()
+    assert "[REDACTED]" in rec_inline.getMessage()
 
 
 # ---------------------------------------------------------------------------

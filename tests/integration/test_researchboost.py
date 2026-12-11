@@ -740,3 +740,140 @@ def test_build_clawo_goal_command(tmp_path: Path) -> None:
             contract_file=contract_file,
             max_repairs=-1,
         )
+
+
+def test_verify_rba_accept_gate_strips_ambient_secrets_and_pins_git_root(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    deepseek_secret = "sk-deepseek-ambient-secret-never-leak-1111"
+    openai_secret = "sk-openai-ambient-secret-never-leak-2222"
+    aws_secret = "aws-secret-access-key-never-leak-3333"
+    gh_token = "ghp_ambientsecrettokenneverleak4444"
+
+    monkeypatch.setenv("DEEPSEEK_API_KEY", deepseek_secret)
+    monkeypatch.setenv("OPENAI_API_KEY", openai_secret)
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", aws_secret)
+    monkeypatch.setenv("GH_TOKEN", gh_token)
+
+    frozen_state, ws, agenv_home = _prepare_frozen_rba_run(
+        tmp_path,
+        run_id="rba-env-iso-001",
+    )
+
+    # Replace bench.py before re-freezing so it inspects os.environ and checks unrelated .git.
+    unrelated_repo = _init_git_repo(tmp_path / "unrelated-repo")
+    unrelated_head = (unrelated_repo / ".git" / "HEAD").resolve()
+
+    probe_bench = f"""\
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("subcmd")
+    parser.add_argument("--final", action="store_true", dest="is_final")
+    parser.add_argument("--tree", required=True)
+    parser.add_argument("--out", required=True)
+    parser.add_argument("--config", default=None)
+    args = parser.parse_args()
+    out_dir = Path(args.out)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    payload = {{
+        "status": "PASS",
+        "final": bool(args.is_final),
+        "quick": False,
+        "n1": False,
+        "skip_timing": False,
+        "performance": {{"speedup": 1.5}},
+        "correctness": {{"passed": True}},
+        "leaked_env": {{
+            k: os.environ.get(k)
+            for k in ("DEEPSEEK_API_KEY", "OPENAI_API_KEY", "AWS_SECRET_ACCESS_KEY", "GH_TOKEN")
+        }},
+        "unrelated_git_visible": Path({str(unrelated_head)!r}).exists(),
+    }}
+    (out_dir / "check.json").write_text(json.dumps(payload), encoding="utf-8")
+    return 0
+
+if __name__ == "__main__":
+    sys.exit(main())
+"""
+    (ws / "bench" / "bench.py").write_text(probe_bench, encoding="utf-8")
+    freeze_rba_phase1(frozen_state.run_id, agenv_home=agenv_home)
+
+    # Even if <ws>/.git were hijacked to point at unrelated_repo/.git, pinned allowed_git_root
+    # refuses mounting unrelated_repo/.git inside bwrap.
+    orig_dot_git = (ws / ".git").read_text(encoding="utf-8")
+    (ws / ".git").write_text(f"gitdir: {(unrelated_repo / '.git').resolve()}\n", encoding="utf-8")
+    try:
+        verdict = verify_rba_accept_gate(
+            frozen_state.run_id,
+            agenv_home=agenv_home,
+            min_speedup=1.10,
+            python_bin=Path(sys.executable),
+        )
+    finally:
+        (ws / ".git").write_text(orig_dot_git, encoding="utf-8")
+
+    assert verdict["ok"] is True, verdict
+    assert verdict["check"]["leaked_env"] == {
+        "DEEPSEEK_API_KEY": None,
+        "OPENAI_API_KEY": None,
+        "AWS_SECRET_ACCESS_KEY": None,
+        "GH_TOKEN": None,
+    }
+    assert verdict["check"]["unrelated_git_visible"] is False
+
+
+def test_verify_rba_accept_gate_verifies_extra_protected_freeze_manifest(tmp_path: Path) -> None:
+    from agenv.runner import freeze_run
+
+    frozen_state, ws, agenv_home = _prepare_frozen_rba_run(
+        tmp_path,
+        run_id="rba-extra-protect-001",
+    )
+    extra_dir = ws / "extra_protected"
+    extra_dir.mkdir(parents=True, exist_ok=True)
+    extra_file = extra_dir / "gold.json"
+    extra_file.write_text('{"gold": 1}\n', encoding="utf-8")
+
+    # Simulate `agenv freeze <rba_run_id> --protect extra_protected` updating freeze_manifest.json.
+    freeze_run(
+        frozen_state.run_id,
+        agenv_home=agenv_home,
+        extra_protect=["extra_protected"],
+    )
+
+    # 1. Untouched extra-protected file passes accept gate.
+    verdict_ok = verify_rba_accept_gate(
+        frozen_state.run_id,
+        agenv_home=agenv_home,
+        min_speedup=1.10,
+        python_bin=Path(sys.executable),
+    )
+    assert verdict_ok["ok"] is True, verdict_ok
+    assert verdict_ok["status"] == "PASS"
+
+    # 2. Tampering with extra_protected/gold.json MUST fail pre_check with FAIL_TAMPERED
+    #    before bench.py runs!
+    sentinel = ws / "bench_executed.sentinel"
+    if sentinel.exists():
+        sentinel.unlink()
+    extra_file.write_text('{"gold": 999}\n', encoding="utf-8")
+
+    verdict_tampered = verify_rba_accept_gate(
+        frozen_state.run_id,
+        agenv_home=agenv_home,
+        min_speedup=1.10,
+        python_bin=Path(sys.executable),
+    )
+    assert verdict_tampered["ok"] is False
+    assert verdict_tampered["status"] == "FAIL_TAMPERED"
+    assert verdict_tampered["stage"] == "pre_check"
+    assert "extra_protected/gold.json" in verdict_tampered["tampered_files"]
+    assert not sentinel.exists()
+

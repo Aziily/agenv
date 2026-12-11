@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import re
 import shutil
 import subprocess
@@ -24,6 +23,7 @@ from agenv.env_manager import create_env, inspect_env
 from agenv.lineage import get_lineage_tree, list_registry, load_workflow_playbook
 from agenv.schema import SHA40_RE, Recipe, RunState, load_recipe
 from tests.helpers.env import REPO_ROOT
+from tests.helpers.env import parse_dsh_yaml_if_available as _parse_dsh_yaml_if_available
 
 RECIPES_DIR = REPO_ROOT / "recipes"
 TOOLS_DIR = REPO_ROOT / "tools"
@@ -210,35 +210,6 @@ def _build_store_dir(slug: str, recipe: Recipe, tmp_path: Path) -> Path:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(f"# Placeholder upstream content for {slug}/{rel}\n", encoding="utf-8")
     return stub
-
-
-def _parse_dsh_yaml_if_available(yaml_text: str) -> object | None:
-    """Validate Cordis YAML (including !!js tags) using dsh's bundled js-yaml when installed."""
-    node24 = Path("/home/antigravity/.harness/node24/bin/node")
-    dsh_root = Path("/home/antigravity/.harness/dsh")
-    if not (node24.is_file() and (dsh_root / "node_modules" / "js-yaml").is_dir()):
-        return None
-
-    script = (
-        "import yaml from 'js-yaml';"
-        "const jsType = new yaml.Type('tag:yaml.org,2002:js', {"
-        "  kind: 'scalar', construct: (d) => ({ __js: d })"
-        "});"
-        "const schema = yaml.DEFAULT_SCHEMA.extend([jsType]);"
-        "const chunks = [];"
-        "for await (const c of process.stdin) chunks.push(c);"
-        "const doc = yaml.load(Buffer.concat(chunks).toString('utf8'), { schema });"
-        "process.stdout.write(JSON.stringify(doc));"
-    )
-    proc = subprocess.run(
-        [str(node24), "--input-type=module", "-e", script],
-        input=yaml_text,
-        text=True,
-        capture_output=True,
-        cwd=str(dsh_root),
-        check=True,
-    )
-    return json.loads(proc.stdout)
 
 
 def _assert_all_4_adapters_dry_render(

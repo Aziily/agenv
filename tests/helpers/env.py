@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -10,12 +12,42 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 ENV_LOCAL_FILE = REPO_ROOT / ".env.local"
-CLAUDE_LOCAL_BIN = Path("/home/antigravity/bin/claude-local")
-CODEX_LOCAL_BIN = Path("/home/antigravity/bin/codex-local")
-DSH_LOCAL_BIN = Path("/home/antigravity/bin/dsh-local")
+CLAUDE_LOCAL_BIN = Path.home() / "bin" / "claude-local"
+AGY_LOCAL_BIN = Path.home() / "bin" / "agy-local"
+CODEX_LOCAL_BIN = Path.home() / "bin" / "codex-local"
+DSH_LOCAL_BIN = Path.home() / "bin" / "dsh-local"
+NODE24_BIN = Path.home() / ".harness" / "node24" / "bin" / "node"
+DSH_HARNESS_ROOT = Path.home() / ".harness" / "dsh"
 
 DEFAULT_DEEPSEEK_BASE_URL = "https://api.deepseek.com"
 DEFAULT_DEEPSEEK_MODEL = "deepseek-flash"
+
+
+def parse_dsh_yaml_if_available(yaml_text: str) -> object | None:
+    """Validate Cordis YAML (including !!js tags) using dsh's bundled js-yaml when installed."""
+    if not (NODE24_BIN.is_file() and (DSH_HARNESS_ROOT / "node_modules" / "js-yaml").is_dir()):
+        return None
+
+    script = (
+        "import yaml from 'js-yaml';"
+        "const jsType = new yaml.Type('tag:yaml.org,2002:js', {"
+        "  kind: 'scalar', construct: (d) => ({ __js: d })"
+        "});"
+        "const schema = yaml.DEFAULT_SCHEMA.extend([jsType]);"
+        "const chunks = [];"
+        "for await (const c of process.stdin) chunks.push(c);"
+        "const doc = yaml.load(Buffer.concat(chunks).toString('utf8'), { schema });"
+        "process.stdout.write(JSON.stringify(doc));"
+    )
+    proc = subprocess.run(
+        [str(NODE24_BIN), "--input-type=module", "-e", script],
+        input=yaml_text,
+        text=True,
+        capture_output=True,
+        cwd=str(DSH_HARNESS_ROOT),
+        check=True,
+    )
+    return json.loads(proc.stdout)
 
 
 def load_env_file_vars(path: Path = ENV_LOCAL_FILE) -> dict[str, str]:

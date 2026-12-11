@@ -260,13 +260,20 @@ def _materialize_role_skills(
 ) -> list[tuple[str, Path, str]]:
     """Copy role skill_sources into run-scoped skills/<role>/<slug>/SKILL.md."""
     materialized: list[tuple[str, Path, str]] = []
+    seen_slugs: set[str] = set()
     for idx, skill_src in enumerate(role.skill_sources, start=1):
         skill_text = resolve_prompt_source(
             skill_src,
             recipe_dir=recipe_dir,
             store_dir=store_dir,
         ).strip()
-        slug = skill_slug(skill_src, idx)
+        base_slug = skill_slug(skill_src, idx)
+        slug = base_slug
+        suffix = 2
+        while slug in seen_slugs:
+            slug = f"{base_slug}-{suffix}"
+            suffix += 1
+        seen_slugs.add(slug)
         dest = run_dir / "skills" / role.id / slug / "SKILL.md"
         write_redacted_text(dest, skill_text + "\n")
         materialized.append((skill_src, dest, skill_text))

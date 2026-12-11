@@ -989,3 +989,124 @@ skill_sources = ["local://skills/perf-card/SKILL.md"]
     assert fin.exit_code == 0, fin.output
     assert not ws1.exists()
 
+
+def test_mount_remount_upserts_mcp_manifests_and_finish_prunes_empty_harness_dirs(
+    tmp_path: Path,
+) -> None:
+    repo = tmp_path / "repo-mcp-upsert"
+    _init_git_repo(repo)
+    agenv_home = tmp_path / "agenv-home"
+    env = {"AGENV_HOME": str(agenv_home)}
+
+    # Pre-existing user .agents/mcp_config.json with user server; .codex/ does NOT exist yet.
+    (repo / ".agents").mkdir()
+    agy_cfg = repo / ".agents" / "mcp_config.json"
+    agy_cfg.write_text(
+        json.dumps({"mcpServers": {"user_keep": {"command": "/usr/bin/user-mcp", "args": []}}}),
+        encoding="utf-8",
+    )
+
+    recipe_v1 = tmp_path / "mcp-v1"
+    recipe_v1.mkdir()
+    (recipe_v1 / "agenv.toml").write_text(
+        """\
+schema_version = "1.1"
+
+[agent]
+name = "mcp-upsert-demo"
+description = "MCP upsert mount 1"
+integration_mode = "mcp_orchestrated"
+
+[[mcp]]
+name = "srv_one"
+command = "demo-one"
+args = ["serve"]
+
+[[roles]]
+id = "worker"
+prompt_source = "inline://Mount 1."
+allowed_tools = ["file_read", "mcp"]
+""",
+        encoding="utf-8",
+    )
+
+    # Mount 1: adds srv_one to existing .agents/mcp_config.json and creates .codex/config.toml
+    m1 = runner.invoke(
+        app,
+        [
+            "mount",
+            str(recipe_v1 / "agenv.toml"),
+            "--target",
+            str(repo),
+            "--harness",
+            "agy,codex",
+            "--json",
+        ],
+        env=env,
+    )
+    assert m1.exit_code == 0, m1.output
+    run_id = json.loads(m1.output)["run_id"]
+    codex_cfg = repo / ".codex" / "config.toml"
+    assert codex_cfg.is_file()
+    assert "srv_one" in json.loads(agy_cfg.read_text(encoding="utf-8"))["mcpServers"]
+
+    # Update recipe to add srv_two and re-mount onto the SAME run_id
+    (recipe_v1 / "agenv.toml").write_text(
+        """\
+schema_version = "1.1"
+
+[agent]
+name = "mcp-upsert-demo"
+description = "MCP upsert mount 2"
+integration_mode = "mcp_orchestrated"
+
+[[mcp]]
+name = "srv_two"
+command = "demo-two"
+args = ["serve"]
+
+[[roles]]
+id = "worker"
+prompt_source = "inline://Mount 2."
+allowed_tools = ["file_read", "mcp"]
+""",
+        encoding="utf-8",
+    )
+    m2 = runner.invoke(
+        app,
+        [
+            "mount",
+            str(recipe_v1 / "agenv.toml"),
+            "--target",
+            str(repo),
+            "--harness",
+            "agy,codex",
+            "--run-id",
+            run_id,
+            "--json",
+        ],
+        env=env,
+    )
+    assert m2.exit_code == 0, m2.output
+
+    # Verify state.metadata["mcp_restore_manifests"] upserted by config_path (no duplicates),
+    # preserving original existed flags and merging added_servers across both mounts!
+    state_path = agenv_home / "runs" / run_id / "state.json"
+    state_doc = json.loads(state_path.read_text(encoding="utf-8"))
+    manifests = state_doc["metadata"]["mcp_restore_manifests"]
+    by_cfg = {m["config_path"]: m for m in manifests}
+    assert len(manifests) == len(by_cfg)
+    assert by_cfg[str(agy_cfg)]["existed"] is True
+    assert set(by_cfg[str(agy_cfg)]["added_servers"]) == {"srv_one", "srv_two"}
+    assert by_cfg[str(codex_cfg)]["existed"] is False
+    assert set(by_cfg[str(codex_cfg)]["added_servers"]) == {"srv_one", "srv_two"}
+
+    # Finish --cleanup must restore .agents/mcp_config.json removing BOTH srv_one & srv_two,
+    # delete freshly created .codex/config.toml, and prune the now-empty .codex/ directory!
+    fin = runner.invoke(app, ["finish", run_id, "--cleanup", "--json"], env=env)
+    assert fin.exit_code == 0, fin.output
+    restored_agy = json.loads(agy_cfg.read_text(encoding="utf-8"))
+    assert list(restored_agy["mcpServers"].keys()) == ["user_keep"]
+    assert not codex_cfg.exists()
+    assert not (repo / ".codex").exists(), "finish --cleanup should prune empty .codex/ dir"
+

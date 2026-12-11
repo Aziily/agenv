@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import http.client
 import json
+import logging
 import threading
+import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
@@ -727,3 +731,405 @@ def test_cli_bridge_gemini_help_and_loopback_rejection() -> None:
     bad_host_res = runner.invoke(app, ["bridge", "gemini", "--host", "0.0.0.0"])
     assert bad_host_res.exit_code == 2
     assert "loopback" in bad_host_res.output.lower()
+
+
+def test_normalize_gemini_schema_max_properties_nullable_unions_and_allof_ref() -> None:
+    schema_with_props = {
+        "type": "OBJECT",
+        "minProperties": "1",
+        "maxProperties": "12",
+        "properties": {
+            "choice_any": {
+                "anyOf": [{"type": "STRING"}, {"type": "INTEGER"}],
+                "nullable": True,
+            },
+            "choice_any_already_null": {
+                "anyOf": [{"type": "STRING"}, {"type": "NULL"}],
+                "nullable": True,
+            },
+            "choice_one": {
+                "oneOf": [{"type": "BOOLEAN"}],
+                "nullable": True,
+            },
+        },
+    }
+    norm = normalize_gemini_schema(schema_with_props)
+    assert norm["minProperties"] == 1
+    assert norm["maxProperties"] == 12
+    assert norm["properties"]["choice_any"] == {
+        "anyOf": [{"type": "string"}, {"type": "integer"}, {"type": "null"}]
+    }
+    assert norm["properties"]["choice_any_already_null"] == {
+        "anyOf": [{"type": "string"}, {"type": "null"}]
+    }
+    assert norm["properties"]["choice_one"] == {
+        "oneOf": [{"type": "boolean"}, {"type": "null"}]
+    }
+
+    all_of_norm = normalize_gemini_schema(
+        {"allOf": [{"type": "OBJECT", "properties": {"a": {"type": "STRING"}}}]}
+    )
+    assert "type" not in all_of_norm
+    assert all_of_norm["allOf"][0]["type"] == "object"
+
+    ref_norm = normalize_gemini_schema(
+        {"$ref": "#/$defs/Item", "$defs": {"Item": {"type": "STRING"}}}
+    )
+    assert "type" not in ref_norm
+    assert ref_norm["$ref"] == "#/$defs/Item"
+    assert ref_norm["$defs"]["Item"] == {"type": "string"}
+
+
+def test_translate_gemini_request_ignores_bool_max_tokens_and_clears_stale_pending_calls() -> None:
+    chat_bool_camel = translate_gemini_request_to_chat(
+        {
+            "contents": [{"role": "user", "parts": [{"text": "hi"}]}],
+            "generationConfig": {"maxOutputTokens": True},
+        }
+    )
+    assert "max_tokens" not in chat_bool_camel
+
+    chat_bool_snake = translate_gemini_request_to_chat(
+        {
+            "contents": [{"role": "user", "parts": [{"text": "hi"}]}],
+            "generation_config": {"max_output_tokens": True},
+        }
+    )
+    assert "max_tokens" not in chat_bool_snake
+
+    # Turn 1 calls read_file (never answered), Turn 2 is a normal user turn (clears pending_calls),
+    # Turn 3 calls read_file again, Turn 4 responds without an ID -> MUST match Turn 3, not Turn 1!
+    chat_turns = translate_gemini_request_to_chat(
+        {
+            "contents": [
+                {"role": "user", "parts": [{"text": "First request"}]},
+                {
+                    "role": "model",
+                    "parts": [{"functionCall": {"name": "read_file", "args": {"Path": "/old"}}}],
+                },
+                {"role": "user", "parts": [{"text": "Actually never mind, check /new instead"}]},
+                {
+                    "role": "model",
+                    "parts": [{"functionCall": {"name": "read_file", "args": {"Path": "/new"}}}],
+                },
+                {
+                    "role": "user",
+                    "parts": [
+                        {"functionResponse": {"name": "read_file", "response": {"ok": True}}}
+                    ],
+                },
+            ]
+        }
+    )
+    msgs = chat_turns["messages"]
+    old_call_id = msgs[1]["tool_calls"][0]["id"]
+    new_call_id = msgs[3]["tool_calls"][0]["id"]
+    assert old_call_id != new_call_id
+    assert msgs[4]["role"] == "tool"
+    assert msgs[4]["tool_call_id"] == new_call_id
+
+
+def test_gemini_bridge_streaming_handles_null_tool_call_index() -> None:
+    def upstream_handler(
+        handler: BaseHTTPRequestHandler, _payload: dict[str, Any], _idx: int
+    ) -> None:
+        handler.send_response(200)
+        handler.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        handler.end_headers()
+        chunks = [
+            {
+                "model": "deepseek-flash",
+                "choices": [
+                    {
+                        "index": 0,
+                        "delta": {
+                            "tool_calls": [
+                                {
+                                    "index": None,
+                                    "id": "call_null_idx",
+                                    "type": "function",
+                                    "function": {"name": "read_file", "arguments": '{"p":"x"}'},
+                                }
+                            ]
+                        },
+                        "finish_reason": "tool_calls",
+                    }
+                ],
+            }
+        ]
+        for ch in chunks:
+            handler.wfile.write(f"data: {json.dumps(ch)}\n\n".encode())
+        handler.wfile.write(b"data: [DONE]\n\n")
+        handler.wfile.flush()
+
+    with (
+        _MockUpstreamServer(upstream_handler) as upstream,
+        GeminiToChatBridge(upstream.base_url, override_model="deepseek-flash") as bridge,
+    ):
+        status, _, raw = _http_post_raw(
+            f"{bridge.base_url}/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse",
+            {"contents": [{"role": "user", "parts": [{"text": "call tool"}]}]},
+        )
+        assert status == 200
+        frames = _parse_sse_frames(raw)
+        fc = frames[-1]["candidates"][0]["content"]["parts"][0]["functionCall"]
+        assert fc == {"id": "call_null_idx", "name": "read_file", "args": {"p": "x"}}
+
+
+def test_gemini_bridge_413_oversized_body_and_chunked_transfer_encoding() -> None:
+    def upstream_handler(
+        handler: BaseHTTPRequestHandler, payload: dict[str, Any], _idx: int
+    ) -> None:
+        user_text = payload["messages"][-1]["content"]
+        body = json.dumps(
+            {
+                "model": payload["model"],
+                "choices": [
+                    {
+                        "index": 0,
+                        "finish_reason": "stop",
+                        "message": {"role": "assistant", "content": f"echo:{user_text}"},
+                    }
+                ],
+            }
+        ).encode("utf-8")
+        handler.send_response(200)
+        handler.send_header("Content-Type", "application/json")
+        handler.send_header("Content-Length", str(len(body)))
+        handler.end_headers()
+        handler.wfile.write(body)
+
+    with (
+        _MockUpstreamServer(upstream_handler) as upstream,
+        GeminiToChatBridge(
+            upstream.base_url,
+            override_model="deepseek-flash",
+            max_request_body_bytes=256,
+        ) as bridge,
+    ):
+        # 1. Oversized Content-Length returns HTTP 413.
+        big_payload = {"contents": [{"role": "user", "parts": [{"text": "x" * 400}]}]}
+        status_413, _, raw_413 = _http_post_raw(
+            f"{bridge.base_url}/v1beta/models/gemini-2.5-flash:generateContent",
+            big_payload,
+        )
+        assert status_413 == 413
+        assert "exceeds maximum" in json.loads(raw_413)["error"]["message"].lower()
+
+        # 2. Valid Transfer-Encoding: chunked request succeeds.
+        small_body = json.dumps(
+            {"contents": [{"role": "user", "parts": [{"text": "chunked_ok"}]}]}
+        ).encode("utf-8")
+        part1, part2 = small_body[:15], small_body[15:]
+        chunked_wire = (
+            f"{len(part1):x}\r\n".encode()
+            + part1
+            + b"\r\n"
+            + f"{len(part2):x}\r\n".encode()
+            + part2
+            + b"\r\n0\r\n\r\n"
+        )
+        conn = http.client.HTTPConnection(bridge.host, bridge.port, timeout=10)
+        try:
+            conn.putrequest("POST", "/v1beta/models/gemini-2.5-flash:generateContent")
+            conn.putheader("Content-Type", "application/json")
+            conn.putheader("Transfer-Encoding", "chunked")
+            conn.endheaders()
+            conn.send(chunked_wire)
+            resp = conn.getresponse()
+            resp_data = json.loads(resp.read().decode("utf-8"))
+            assert resp.status == 200
+            assert resp_data["candidates"][0]["content"]["parts"][0]["text"] == "echo:chunked_ok"
+        finally:
+            conn.close()
+
+        # 3. Oversized Transfer-Encoding: chunked request returns HTTP 413.
+        big_chunk = b"a" * 300
+        big_wire = f"{len(big_chunk):x}\r\n".encode() + big_chunk + b"\r\n0\r\n\r\n"
+        conn2 = http.client.HTTPConnection(bridge.host, bridge.port, timeout=10)
+        try:
+            conn2.putrequest("POST", "/v1beta/models/gemini-2.5-flash:generateContent")
+            conn2.putheader("Content-Type", "application/json")
+            conn2.putheader("Transfer-Encoding", "chunked")
+            conn2.endheaders()
+            conn2.send(big_wire)
+            resp2 = conn2.getresponse()
+            resp2.read()
+            assert resp2.status == 413
+        finally:
+            conn2.close()
+
+
+def test_gemini_bridge_midstream_upstream_disconnect_and_timeout(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def upstream_handler(
+        handler: BaseHTTPRequestHandler, payload: dict[str, Any], _idx: int
+    ) -> None:
+        prompt = payload["messages"][-1]["content"]
+        if prompt == "pre_header_timeout":
+            handler.send_response(200)
+            handler.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            handler.end_headers()
+            handler.wfile.flush()
+            time.sleep(0.5)
+            return
+        if prompt == "json_array_disconnect":
+            handler.send_response(200)
+            handler.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            handler.send_header("Transfer-Encoding", "chunked")
+            handler.end_headers()
+            ch = {"model": "deepseek-flash", "choices": [{"index": 0, "delta": {"content": "hi"}}]}
+            frame = f"data: {json.dumps(ch)}\n\n".encode()
+            handler.wfile.write(f"{len(frame):x}\r\n".encode() + frame + b"\r\nff\r\npartial")
+            handler.wfile.flush()
+            # Abruptly drop socket mid-chunk -> http.client.IncompleteRead!
+            handler.close_connection = True
+            return
+        if prompt == "mid_sse_timeout":
+            handler.send_response(200)
+            handler.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            handler.end_headers()
+            ch = {
+                "model": "deepseek-flash",
+                "choices": [{"index": 0, "delta": {"content": "partial"}}],
+            }
+            handler.wfile.write(f"data: {json.dumps(ch)}\n\n".encode())
+            handler.wfile.flush()
+            time.sleep(0.5)
+            return
+        body = json.dumps(
+            {
+                "model": "deepseek-flash",
+                "choices": [
+                    {
+                        "index": 0,
+                        "finish_reason": "stop",
+                        "message": {"role": "assistant", "content": "recovered_ok"},
+                    }
+                ],
+            }
+        ).encode("utf-8")
+        handler.send_response(200)
+        handler.send_header("Content-Type", "application/json")
+        handler.send_header("Content-Length", str(len(body)))
+        handler.end_headers()
+        handler.wfile.write(body)
+
+    caplog.set_level(logging.WARNING, logger="agenv.bridges.gemini_proxy")
+    with (
+        _MockUpstreamServer(upstream_handler) as upstream,
+        GeminiToChatBridge(
+            upstream.base_url,
+            override_model="deepseek-flash",
+            timeout_sec=0.2,
+        ) as bridge,
+    ):
+        # 1. Timeout before first SSE chunk -> clean 504 JSON error.
+        status_to, _, raw_to = _http_post_raw(
+            f"{bridge.base_url}/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse",
+            {"contents": [{"role": "user", "parts": [{"text": "pre_header_timeout"}]}]},
+        )
+        assert status_to == 504
+        assert json.loads(raw_to)["error"]["status"] == "DEADLINE_EXCEEDED"
+
+        # 2. Mid-stream IncompleteRead in JSON-array mode (headers not sent) -> clean 502 JSON.
+        status_inc, _, raw_inc = _http_post_raw(
+            f"{bridge.base_url}/v1beta/models/gemini-2.5-flash:streamGenerateContent",
+            {"contents": [{"role": "user", "parts": [{"text": "json_array_disconnect"}]}]},
+        )
+        assert status_inc == 502
+        assert json.loads(raw_inc)["error"]["status"] == "UNAVAILABLE"
+
+        # 3. Mid-stream timeout AFTER SSE headers sent -> logs warning, closes cleanly.
+        status_mid, ctype_mid, raw_mid = _http_post_raw(
+            f"{bridge.base_url}/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse",
+            {"contents": [{"role": "user", "parts": [{"text": "mid_sse_timeout"}]}]},
+        )
+        assert status_mid == 200
+        assert "text/event-stream" in ctype_mid
+        frames_mid = _parse_sse_frames(raw_mid)
+        assert frames_mid[0]["candidates"][0]["content"]["parts"][0]["text"] == "partial"
+
+        # 4. Bridge remains completely healthy afterwards.
+        status_ok, _, raw_ok = _http_post_raw(
+            f"{bridge.base_url}/v1beta/models/gemini-2.5-flash:generateContent",
+            {"contents": [{"role": "user", "parts": [{"text": "healthy"}]}]},
+        )
+        assert status_ok == 200
+        assert (
+            json.loads(raw_ok)["candidates"][0]["content"]["parts"][0]["text"] == "recovered_ok"
+        )
+
+
+def test_gemini_bridge_concurrent_multithreaded_requests() -> None:
+    def upstream_handler(
+        handler: BaseHTTPRequestHandler, payload: dict[str, Any], _idx: int
+    ) -> None:
+        token = payload["messages"][-1]["content"]
+        if payload.get("stream"):
+            handler.send_response(200)
+            handler.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            handler.end_headers()
+            ch = {
+                "model": "deepseek-flash",
+                "choices": [{"index": 0, "delta": {"content": f"sse:{token}"}}],
+            }
+            done = {
+                "model": "deepseek-flash",
+                "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+            }
+            handler.wfile.write(f"data: {json.dumps(ch)}\n\n".encode())
+            handler.wfile.write(f"data: {json.dumps(done)}\n\n".encode())
+            handler.wfile.write(b"data: [DONE]\n\n")
+            handler.wfile.flush()
+            return
+        body = json.dumps(
+            {
+                "model": "deepseek-flash",
+                "choices": [
+                    {
+                        "index": 0,
+                        "finish_reason": "stop",
+                        "message": {"role": "assistant", "content": f"json:{token}"},
+                    }
+                ],
+            }
+        ).encode("utf-8")
+        handler.send_response(200)
+        handler.send_header("Content-Type", "application/json")
+        handler.send_header("Content-Length", str(len(body)))
+        handler.end_headers()
+        handler.wfile.write(body)
+
+    with (
+        _MockUpstreamServer(upstream_handler) as upstream,
+        GeminiToChatBridge(upstream.base_url, override_model="deepseek-flash") as bridge,
+    ):
+        def _worker(i: int) -> tuple[int, str]:
+            if i % 2 == 0:
+                st, _, raw = _http_post_raw(
+                    f"{bridge.base_url}/v1beta/models/gemini-2.5-flash:generateContent",
+                    {"contents": [{"role": "user", "parts": [{"text": f"req-{i}"}]}]},
+                )
+                return st, json.loads(raw)["candidates"][0]["content"]["parts"][0]["text"]
+            st, _, raw = _http_post_raw(
+                f"{bridge.base_url}/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse",
+                {"contents": [{"role": "user", "parts": [{"text": f"req-{i}"}]}]},
+            )
+            frames = _parse_sse_frames(raw)
+            text = "".join(
+                p.get("text", "")
+                for fr in frames
+                for p in fr["candidates"][0].get("content", {}).get("parts", [])
+            )
+            return st, text
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            results = list(pool.map(_worker, range(8)))
+
+        for i, (st, text) in enumerate(results):
+            assert st == 200
+            expected_prefix = "json" if i % 2 == 0 else "sse"
+            assert text == f"{expected_prefix}:req-{i}"
+

@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import logging
 import os
 import subprocess
 import threading
+import time
 import tomllib
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -22,8 +25,8 @@ from agenv.bridges import (
     translate_chat_response_to_responses,
     translate_responses_request_to_chat,
 )
-
-CODEX_LOCAL_BIN = Path("/home/antigravity/bin/codex-local")
+from agenv.bridges._common import ReasoningCache
+from tests.helpers.env import CODEX_LOCAL_BIN
 
 
 class _MockChatUpstream:
@@ -868,4 +871,399 @@ def test_bridge_preserves_namespace_on_function_calls_streaming_and_non_streamin
             and ev.get("item", {}).get("type") == "function_call"
         ]
         assert added_items and added_items[0]["namespace"] == "multi_agent_v1"
+
+
+def test_render_codex_bridge_config_toml_quotes_non_bare_provider_id() -> None:
+    rendered = render_codex_bridge_config_toml(
+        "http://127.0.0.1:41234/v1",
+        model="deepseek-flash",
+        provider_id="my.custom provider/v1",
+        provider_name="Custom Bridge",
+    )
+    assert '[model_providers."my.custom provider/v1"]' in rendered
+    parsed = tomllib.loads(rendered)
+    assert parsed["model_provider"] == "my.custom provider/v1"
+    provider = parsed["model_providers"]["my.custom provider/v1"]
+    assert provider["base_url"] == "http://127.0.0.1:41234/v1"
+    assert provider["wire_api"] == "responses"
+
+
+def test_request_translation_ignores_bool_max_output_tokens() -> None:
+    chat_req, _ = translate_responses_request_to_chat(
+        {"model": "deepseek-chat", "input": "hello", "max_output_tokens": True}
+    )
+    assert "max_tokens" not in chat_req
+
+
+def test_streaming_text_after_tool_call_opens_and_closes_second_message_item() -> None:
+    def upstream_fn(handler: BaseHTTPRequestHandler, _rec: dict[str, Any], _turn: int) -> None:
+        _send_sse_chunks(
+            handler,
+            [
+                {
+                    "id": "cmpl-t2",
+                    "model": "deepseek-flash",
+                    "choices": [{"index": 0, "delta": {"content": "Checking files. "}}],
+                },
+                {
+                    "id": "cmpl-t2",
+                    "model": "deepseek-flash",
+                    "choices": [
+                        {
+                            "index": 0,
+                            "delta": {
+                                "tool_calls": [
+                                    {
+                                        "index": 0,
+                                        "id": "call_mid_1",
+                                        "type": "function",
+                                        "function": {
+                                            "name": "exec_command",
+                                            "arguments": '{"cmd":"ls"}',
+                                        },
+                                    }
+                                ]
+                            },
+                        }
+                    ],
+                },
+                {
+                    "id": "cmpl-t2",
+                    "model": "deepseek-flash",
+                    "choices": [
+                        {
+                            "index": 0,
+                            "delta": {"content": "Trailing summary."},
+                            "finish_reason": "stop",
+                        }
+                    ],
+                },
+                "[DONE]",
+            ],
+        )
+
+    with (
+        _MockChatUpstream(upstream_fn) as upstream,
+        ResponsesToChatBridge(upstream.base_url) as bridge,
+    ):
+        status, _, body = _post_responses(
+            bridge.base_url,
+            {"model": "deepseek-flash", "input": "Check", "stream": True},
+        )
+        assert status == 200
+        events = _parse_sse_events(body)
+
+        msg_done_events = [
+            ev
+            for name, ev in events
+            if name == "response.output_item.done" and ev["item"]["type"] == "message"
+        ]
+        assert len(msg_done_events) == 2
+        assert msg_done_events[0]["output_index"] == 0
+        assert msg_done_events[0]["item"]["content"][0]["text"] == "Checking files. "
+        assert msg_done_events[1]["output_index"] == 2
+        assert msg_done_events[1]["item"]["content"][0]["text"] == "Trailing summary."
+        assert msg_done_events[0]["item"]["id"] != msg_done_events[1]["item"]["id"]
+
+        completed = events[-1][1]["response"]
+        assert completed["output_text"] == "Checking files. Trailing summary."
+        assert [item["type"] for item in completed["output"]] == [
+            "message",
+            "function_call",
+            "message",
+        ]
+        assert completed["output"][0]["content"][0]["text"] == "Checking files. "
+        assert completed["output"][1]["call_id"] == "call_mid_1"
+        assert completed["output"][2]["content"][0]["text"] == "Trailing summary."
+
+
+def test_streaming_handles_null_tool_call_index() -> None:
+    def upstream_fn(handler: BaseHTTPRequestHandler, _rec: dict[str, Any], _turn: int) -> None:
+        _send_sse_chunks(
+            handler,
+            [
+                {
+                    "id": "cmpl-null",
+                    "model": "deepseek-flash",
+                    "choices": [
+                        {
+                            "index": 0,
+                            "delta": {
+                                "tool_calls": [
+                                    {
+                                        "index": None,
+                                        "id": "call_null_0",
+                                        "type": "function",
+                                        "function": {
+                                            "name": "exec_command",
+                                            "arguments": '{"cmd":"pwd"}',
+                                        },
+                                    }
+                                ]
+                            },
+                            "finish_reason": "tool_calls",
+                        }
+                    ],
+                },
+                "[DONE]",
+            ],
+        )
+
+    with (
+        _MockChatUpstream(upstream_fn) as upstream,
+        ResponsesToChatBridge(upstream.base_url) as bridge,
+    ):
+        status, _, body = _post_responses(
+            bridge.base_url,
+            {"model": "deepseek-flash", "input": "pwd", "stream": True},
+        )
+        assert status == 200
+        events = _parse_sse_events(body)
+        completed = events[-1][1]["response"]
+        assert completed["output"][0]["call_id"] == "call_null_0"
+        assert json.loads(completed["output"][0]["arguments"]) == {"cmd": "pwd"}
+
+
+def test_responses_bridge_413_oversized_body_and_chunked_transfer_encoding() -> None:
+    def upstream_fn(handler: BaseHTTPRequestHandler, rec: dict[str, Any], _turn: int) -> None:
+        msg = rec["body"]["messages"][-1]["content"]
+        _send_json_response(
+            handler,
+            200,
+            {
+                "id": "chatcmpl-c",
+                "model": "deepseek-chat",
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {"role": "assistant", "content": f"ok:{msg}"},
+                        "finish_reason": "stop",
+                    }
+                ],
+            },
+        )
+
+    with (
+        _MockChatUpstream(upstream_fn) as upstream,
+        ResponsesToChatBridge(
+            upstream.base_url,
+            default_model="deepseek-chat",
+            max_request_body_bytes=256,
+        ) as bridge,
+    ):
+        # 1. Oversized Content-Length returns HTTP 413.
+        status_413, _, body_413 = _post_responses(
+            bridge.base_url,
+            {"input": "z" * 400, "stream": False},
+        )
+        assert status_413 == 413
+        assert "exceeds maximum" in json.loads(body_413.decode("utf-8"))["error"]["message"].lower()
+
+        # 2. Valid Transfer-Encoding: chunked request succeeds.
+        small = json.dumps({"input": "chunked_resp", "stream": False}).encode("utf-8")
+        p1, p2 = small[:12], small[12:]
+        wire = f"{len(p1):x}\r\n".encode() + p1 + b"\r\n" + f"{len(p2):x}\r\n".encode() + p2
+        wire += b"\r\n0\r\n\r\n"
+        conn = http.client.HTTPConnection(bridge.host, bridge.port, timeout=10)
+        try:
+            conn.putrequest("POST", "/v1/responses")
+            conn.putheader("Content-Type", "application/json")
+            conn.putheader("Transfer-Encoding", "chunked")
+            conn.endheaders()
+            conn.send(wire)
+            resp = conn.getresponse()
+            data = json.loads(resp.read().decode("utf-8"))
+            assert resp.status == 200
+            assert data["output_text"] == "ok:chunked_resp"
+        finally:
+            conn.close()
+
+        # 3. Oversized Transfer-Encoding: chunked request returns HTTP 413.
+        big_chunk = b"b" * 300
+        big_wire = f"{len(big_chunk):x}\r\n".encode() + big_chunk + b"\r\n0\r\n\r\n"
+        conn2 = http.client.HTTPConnection(bridge.host, bridge.port, timeout=10)
+        try:
+            conn2.putrequest("POST", "/v1/responses")
+            conn2.putheader("Content-Type", "application/json")
+            conn2.putheader("Transfer-Encoding", "chunked")
+            conn2.endheaders()
+            conn2.send(big_wire)
+            resp2 = conn2.getresponse()
+            resp2.read()
+            assert resp2.status == 413
+        finally:
+            conn2.close()
+
+
+def test_responses_bridge_midstream_upstream_disconnect_and_timeout(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def upstream_fn(handler: BaseHTTPRequestHandler, rec: dict[str, Any], _turn: int) -> None:
+        prompt = rec["body"]["messages"][-1]["content"]
+        if prompt == "pre_header_timeout":
+            handler.send_response(200)
+            handler.send_header("Content-Type", "text/event-stream")
+            handler.end_headers()
+            handler.wfile.flush()
+            time.sleep(0.5)
+            return
+        if prompt == "mid_stream_timeout":
+            handler.send_response(200)
+            handler.send_header("Content-Type", "text/event-stream")
+            handler.end_headers()
+            ch = {
+                "id": "cmpl-part",
+                "model": "deepseek-flash",
+                "choices": [{"index": 0, "delta": {"content": "halfway"}}],
+            }
+            handler.wfile.write(f"data: {json.dumps(ch)}\n\n".encode())
+            handler.wfile.flush()
+            time.sleep(0.5)
+            return
+        if prompt == "mid_stream_disconnect":
+            handler.send_response(200)
+            handler.send_header("Content-Type", "text/event-stream")
+            handler.send_header("Transfer-Encoding", "chunked")
+            handler.end_headers()
+            ch = {
+                "id": "cmpl-disc",
+                "model": "deepseek-flash",
+                "choices": [{"index": 0, "delta": {"content": "dropped"}}],
+            }
+            frame = f"data: {json.dumps(ch)}\n\n".encode()
+            handler.wfile.write(f"{len(frame):x}\r\n".encode() + frame + b"\r\nff\r\npartial")
+            handler.wfile.flush()
+            handler.close_connection = True
+            return
+        _send_json_response(
+            handler,
+            200,
+            {
+                "id": "cmpl-ok",
+                "model": "deepseek-flash",
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {"role": "assistant", "content": "bridge_alive"},
+                        "finish_reason": "stop",
+                    }
+                ],
+            },
+        )
+
+    caplog.set_level(logging.WARNING, logger="agenv.bridges.responses_proxy")
+    with (
+        _MockChatUpstream(upstream_fn) as upstream,
+        ResponsesToChatBridge(upstream.base_url, timeout_sec=0.2) as bridge,
+    ):
+        # 1. Timeout before first upstream SSE line -> clean 504 JSON error.
+        st_to, _, body_to = _post_responses(
+            bridge.base_url,
+            {"model": "deepseek-flash", "input": "pre_header_timeout", "stream": True},
+        )
+        assert st_to == 504
+        assert json.loads(body_to.decode("utf-8"))["error"]["type"] == "upstream_timeout"
+
+        # 2. Timeout AFTER headers and first delta sent -> clean close without crashing server.
+        st_mid, ctype_mid, body_mid = _post_responses(
+            bridge.base_url,
+            {"model": "deepseek-flash", "input": "mid_stream_timeout", "stream": True},
+        )
+        assert st_mid == 200
+        assert "text/event-stream" in ctype_mid
+        events_mid = _parse_sse_events(body_mid)
+        deltas = [ev["delta"] for name, ev in events_mid if name == "response.output_text.delta"]
+        assert deltas == ["halfway"]
+
+        # 3. Mid-stream chunked IncompleteRead AFTER headers -> clean close and warning logged.
+        st_disc, _, body_disc = _post_responses(
+            bridge.base_url,
+            {"model": "deepseek-flash", "input": "mid_stream_disconnect", "stream": True},
+        )
+        assert st_disc == 200
+        events_disc = _parse_sse_events(body_disc)
+        deltas_disc = [
+            ev["delta"] for name, ev in events_disc if name == "response.output_text.delta"
+        ]
+        assert deltas_disc == ["dropped"]
+        assert any("Upstream stream interrupted" in rec.getMessage() for rec in caplog.records)
+
+        # 4. Subsequent request still succeeds.
+        st_ok, _, body_ok = _post_responses(
+            bridge.base_url,
+            {"model": "deepseek-flash", "input": "alive", "stream": False},
+        )
+        assert st_ok == 200
+        assert json.loads(body_ok.decode("utf-8"))["output_text"] == "bridge_alive"
+
+
+def test_responses_bridge_concurrent_multithreaded_requests_and_reasoning_cache() -> None:
+    cache = ReasoningCache(max_size=2)
+    cache.remember("k1", "r1")
+    cache.remember("k2", "r2")
+    assert cache.get("k1") == "r1"  # Refreshes k1 as most-recently-used
+    cache.remember("k3", "r3")  # Evicts k2
+    assert cache.get("k2") is None
+    assert cache.snapshot() == {"k1": "r1", "k3": "r3"}
+
+    def upstream_fn(handler: BaseHTTPRequestHandler, rec: dict[str, Any], _turn: int) -> None:
+        token = rec["body"]["messages"][-1]["content"]
+        if rec["body"].get("stream"):
+            _send_sse_chunks(
+                handler,
+                [
+                    {
+                        "id": f"cmpl-{token}",
+                        "model": "deepseek-flash",
+                        "choices": [
+                            {
+                                "index": 0,
+                                "delta": {"content": f"sse:{token}"},
+                                "finish_reason": "stop",
+                            }
+                        ],
+                    },
+                    "[DONE]",
+                ],
+            )
+            return
+        _send_json_response(
+            handler,
+            200,
+            {
+                "id": f"cmpl-{token}",
+                "model": "deepseek-flash",
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {"role": "assistant", "content": f"json:{token}"},
+                        "finish_reason": "stop",
+                    }
+                ],
+            },
+        )
+
+    with (
+        _MockChatUpstream(upstream_fn) as upstream,
+        ResponsesToChatBridge(upstream.base_url) as bridge,
+    ):
+        def _worker(i: int) -> tuple[int, str]:
+            is_stream = bool(i % 2)
+            st, _, raw = _post_responses(
+                bridge.base_url,
+                {"model": "deepseek-flash", "input": f"req-{i}", "stream": is_stream},
+            )
+            if is_stream:
+                events = _parse_sse_events(raw)
+                return st, events[-1][1]["response"]["output_text"]
+            return st, json.loads(raw.decode("utf-8"))["output_text"]
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            results = list(pool.map(_worker, range(8)))
+
+        for i, (st, text) in enumerate(results):
+            assert st == 200
+            prefix = "sse" if i % 2 else "json"
+            assert text == f"{prefix}:req-{i}"
+
 

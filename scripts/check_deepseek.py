@@ -63,8 +63,11 @@ def _http_json(
             body = json.loads(resp.read().decode("utf-8"))
             return resp.status, body, round((time.perf_counter() - t0) * 1000, 1)
     except urllib.error.HTTPError as err:
-        raw = err.read().decode("utf-8", errors="replace")
+        with err:
+            raw = err.read().decode("utf-8", errors="replace")
         return err.code, {"error": redact_secrets(raw)}, round((time.perf_counter() - t0) * 1000, 1)
+    except (urllib.error.URLError, TimeoutError) as err:
+        return 0, {"error": redact_secrets(str(err))}, round((time.perf_counter() - t0) * 1000, 1)
 
 
 def main() -> int:
@@ -133,8 +136,16 @@ def main() -> int:
         },
     )
     openai_reply = None
-    if status_o == 200 and isinstance(body_o.get("choices"), list) and body_o["choices"]:
-        openai_reply = body_o["choices"][0].get("message", {}).get("content", "").strip()
+    if (
+        status_o == 200
+        and isinstance(body_o, dict)
+        and isinstance(body_o.get("choices"), list)
+        and body_o["choices"]
+    ):
+        first_choice = body_o["choices"][0]
+        msg = first_choice.get("message") if isinstance(first_choice, dict) else None
+        if isinstance(msg, dict):
+            openai_reply = (msg.get("content") or "").strip()
     results["checks"]["openai_compat"] = {
         "endpoint": f"{openai_base}/chat/completions",
         "http_status": status_o,
@@ -158,9 +169,9 @@ def main() -> int:
         },
     )
     anthropic_reply = None
-    if status_a == 200 and isinstance(body_a.get("content"), list):
+    if status_a == 200 and isinstance(body_a, dict) and isinstance(body_a.get("content"), list):
         text_parts = [
-            block.get("text", "")
+            block.get("text") or ""
             for block in body_a["content"]
             if isinstance(block, dict) and block.get("type") == "text"
         ]

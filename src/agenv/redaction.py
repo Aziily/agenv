@@ -38,14 +38,16 @@ _KEY_PATTERNS: tuple[re.Pattern[str], ...] = (
 )
 
 _PREFIXED_SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
-    # Match plain, JSON-quoted, and JSON-escaped-quoted Authorization / x-api-key headers,
-    # stopping before quotes/backslashes/delimiters so serialized JSON is never corrupted.
+    # Match plain, JSON-quoted, and JSON-escaped-quoted Authorization / x-api-key /
+    # x-goog-api-key headers, stopping before quotes/backslashes/delimiters so
+    # serialized JSON is never corrupted.
     re.compile(
         r"""(?i)((?:\\?["'])?authorization(?:\\?["'])?\s*[:=]\s*(?:\\?["'])?bearer\s+)"""
         r"""([^\s"'\\,}\]]+)"""
     ),
     re.compile(
-        r"""(?i)((?:\\?["'])?x-api-key(?:\\?["'])?\s*[:=]\s*(?:\\?["'])?)([^\s"'\\,}\]]+)"""
+        r"""(?i)((?:\\?["'])?(?:x-api-key|x-goog-api-key)(?:\\?["'])?\s*[:=]\s*(?:\\?["'])?)"""
+        r"""([^\s"'\\,}\]]+)"""
     ),
     # URL-embedded credentials: https://user:secret@host/...
     re.compile(r"""((?:https?|ssh|ftp)://[^/\s:@"'<>]+:)([^/\s@"'<>\\]+)(?=@)"""),
