@@ -1572,6 +1572,10 @@ def test_doctor_cross_platform_darwin_seatbelt_and_failure_cases(
         lambda: {"ok": False, "detail": "bwrap binary not found"},
     )
     monkeypatch.setattr(
+        "agenv.cli._probe_seatbelt_ro_isolation",
+        lambda: {"ok": True, "detail": "ok"},
+    )
+    monkeypatch.setattr(
         "agenv.cli._probe_binary",
         lambda name: (
             {"available": True, "path": f"/usr/bin/{name}"}
@@ -1587,16 +1591,31 @@ def test_doctor_cross_platform_darwin_seatbelt_and_failure_cases(
     assert mac_doc["ok"] is True
     assert mac_doc["platform"] == "darwin"
     assert mac_doc["bwrap_sandbox"] == {"ok": False, "detail": "bwrap binary not found"}
+    assert mac_doc["seatbelt_sandbox"] == {"ok": True, "detail": "ok"}
     assert mac_doc["sandbox_backends"]["seatbelt"]["available"] is True
     assert mac_doc["sandbox_backends"]["recommended"] == "seatbelt"
 
-    # Human output on macOS shows N/A for bwrap and OK for sandbox backends
+    # Human output on macOS shows N/A for bwrap, OK for seatbelt probe & sandbox backends
     r_mac_human = runner.invoke(app, ["doctor"])
     assert r_mac_human.exit_code == 0, r_mac_human.output
     assert "[N/A] bwrap sandbox" in r_mac_human.output
+    assert "[OK] seatbelt sandbox: ok" in r_mac_human.output
     assert "recommended=seatbelt" in r_mac_human.output
 
-    # 2. On macOS with NEITHER seatbelt NOR docker ready, doctor fails closed (exit 1, ok=False)
+    # 2. On macOS when seatbelt kernel probe fails and Docker is unavailable, fail closed!
+    monkeypatch.setattr(
+        "agenv.cli._probe_seatbelt_ro_isolation",
+        lambda: {"ok": False, "detail": "sandbox-exec: Operation not permitted"},
+    )
+    r_mac_probe_fail = runner.invoke(app, ["doctor", "--json"])
+    assert r_mac_probe_fail.exit_code == 1
+    assert json.loads(r_mac_probe_fail.output)["ok"] is False
+    monkeypatch.setattr(
+        "agenv.cli._probe_seatbelt_ro_isolation",
+        lambda: {"ok": True, "detail": "ok"},
+    )
+
+    # 3. On macOS with NEITHER seatbelt NOR docker ready, doctor fails closed (exit 1, ok=False)
     darwin_none = {
         **darwin_seatbelt,
         "seatbelt": {"available": False, "supported_on_platform": True, "path": None},

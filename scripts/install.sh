@@ -200,7 +200,8 @@ check_prereqs() {
         echo "  [optional] docker (not found; Seatbelt handles default sandboxing on macOS)"
       fi
       if [[ "${has_seatbelt}" -eq 0 && "${has_docker}" -eq 0 ]]; then
-        echo "  [warn]    No macOS sandbox backend found. Ensure /usr/bin/sandbox-exec is available or install Docker (Docker Desktop / Colima)."
+        echo "  [error]   No macOS sandbox backend found. Ensure /usr/bin/sandbox-exec is available or install Docker (Docker Desktop / Colima)."
+        missing+=("sandbox(seatbelt|docker)")
       fi
       ;;
     Linux)
@@ -218,6 +219,9 @@ check_prereqs() {
       fi
       if [[ "${has_bwrap}" -eq 0 ]]; then
         echo "  [hint]    Install bubblewrap on Linux (e.g. 'sudo apt-get install -y bubblewrap', 'sudo dnf install -y bubblewrap', or 'sudo pacman -S bubblewrap'), or use '--sandbox docker'."
+        if ! command -v docker >/dev/null 2>&1; then
+          missing+=("sandbox(bwrap|docker)")
+        fi
       fi
       ;;
     *)

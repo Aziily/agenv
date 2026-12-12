@@ -20,8 +20,9 @@ from agenv.adapters.base import (
 )
 from agenv.adapters.codex import render_codex_bootloader_files
 from agenv.adapters.dsh import render_dsh_bootloader_files
-from agenv.errors import RecipeValidationError
+from agenv.errors import RecipeValidationError, SandboxError
 from agenv.paths import write_redacted_text
+from agenv.sandbox import resolve_effective_sandbox
 from agenv.schema import HarnessName, Recipe, RoleSpec, RunState
 
 _SKILL_INLINE_LIMIT = 4000
@@ -68,8 +69,8 @@ You are the reusable isolated execution subagent for `agenv`.
    `target_repo` directly or write to `~/.claude`, `~/.gemini`, `~/.codex`, `~/.dsh`,
    or `~/.config`.
 4. Execute ALL shell commands through `agenv exec <run_id> [--role <role>] -- <cmd>` as specified
-   in `BOOT*.md` so `bwrap` isolation, read-only binds, hidden-path firewalls,
-   shims, and audit logging are enforced.
+   in `BOOT*.md` so OS sandbox isolation (`bwrap` on Linux, Seatbelt `sandbox-exec` on macOS, or
+   Docker), read-only binds, hidden-path firewalls, shims, and audit logging are enforced.
 5. NEVER modify read-only or SHA-256 protected files, and NEVER attempt to access
    hidden or firewalled paths.
 6. Read any materialized Skill Cards listed in `BOOT*.md` when relevant to your task.
@@ -93,8 +94,9 @@ such as `reviewer`, `triage`, `localizer`, and `auditor`).
    `workspace_dir`, `target_repo`, or any host path (`~/.claude`, `~/.gemini`, `~/.codex`,
    `~/.dsh`, `~/.config`).
 4. Execute ALL read-only inspection commands through
-   `agenv exec <run_id> --role <role> -- <cmd>` as specified in `BOOT*.md` so `bwrap`
-   read-only isolation, hidden-path firewalls, shims, and audit logging are enforced.
+   `agenv exec <run_id> --role <role> -- <cmd>` as specified in `BOOT*.md` so OS sandbox
+   (`bwrap`/`seatbelt`/`docker`) read-only isolation, hidden-path firewalls, shims, and audit
+   logging are enforced.
 5. NEVER attempt to access hidden or firewalled paths.
 6. Read any materialized Skill Cards listed in `BOOT*.md` when relevant to your task.
 7. When finished, return a concise structured report (findings, citations, metrics, and
@@ -327,6 +329,16 @@ def render_boot_md(
     recommended_runner = "agenv-runner-ro" if all_roles_readonly else "agenv-runner"
     ws_label = "READ-ONLY for this role" if all_roles_readonly else "ONLY writable directory"
 
+    try:
+        effective_sb, _ = resolve_effective_sandbox(run_state.sandbox)
+        sandbox_display = (
+            f"{effective_sb} (mapped from {run_state.sandbox})"
+            if effective_sb != run_state.sandbox
+            else effective_sb
+        )
+    except SandboxError:
+        sandbox_display = run_state.sandbox
+
     lines: list[str] = [
         f"# agenv BOOT Contract — `{role_label}` (`{run_state.run_id}`)",
         "",
@@ -344,7 +356,7 @@ def render_boot_md(
         f"- **Workspace Path ({ws_label})**: `{run_state.workspace_dir}`",
         f"- **Target Repo (DO NOT mutate directly)**: `{run_state.target_repo}`",
         f"- **Workspace Mode**: `{run_state.workspace_mode}`",
-        f"- **Sandbox Mode**: `{run_state.sandbox}`",
+        f"- **Sandbox Mode**: `{sandbox_display}`",
     ]
 
     if shims_dir is not None:

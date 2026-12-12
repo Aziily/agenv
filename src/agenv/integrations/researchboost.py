@@ -20,6 +20,7 @@ import math
 import os
 import shutil
 import sys
+import tempfile
 import time
 import uuid
 from collections.abc import Mapping, Sequence
@@ -61,7 +62,19 @@ RBA_FINAL_MARKER_REL = "task/final-evaluation"
 CLAWO_SERVE_TTL_MINUTES = "100000"
 
 _VALID_CLAWO_ENGINES: frozenset[str] = frozenset({"claude", "agy", "codex"})
-_TMP_ROOT = Path("/tmp")
+_TMP_ROOTS: tuple[Path, ...] = tuple(
+    dict.fromkeys(
+        [
+            Path("/tmp"),
+            Path("/private/tmp"),
+            Path(tempfile.gettempdir()).expanduser().resolve(),
+        ]
+    )
+)
+
+
+def _is_under_temp_root(cand: Path) -> bool:
+    return any(is_same_or_parent(root, cand) and cand != root for root in _TMP_ROOTS)
 
 
 def _find_protected_symlinks(
@@ -400,8 +413,8 @@ def _collect_safe_expose_paths(
     for cand in candidates:
         if not cand.exists():
             continue
-        # Paths outside /tmp are already visible via `--ro-bind / /` in build_bwrap_command.
-        if not is_same_or_parent(_TMP_ROOT, cand) or cand == _TMP_ROOT:
+        # Paths outside system temp roots are already visible via `--ro-bind / /` in bwrap.
+        if not _is_under_temp_root(cand):
             continue
         # Never ro-bind ws or any ancestor of ws (that would overwrite ws as read-only).
         if is_same_or_parent(cand, ws) or is_same_or_parent(ws, cand):

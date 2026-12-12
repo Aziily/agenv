@@ -75,8 +75,8 @@ description: "Manage isolated agent envs and dispatch <pkg>::<role> subagents vi
 # agenv Control Plane
 
 Use `agenv` to dispatch specialized agents (`<pkg>::<role>` or 4-level
-`<kind>::<source>::<agent_name>::<branch>[@<role>]`) in isolated worktrees and `bwrap`
-sandboxes with zero global pollution.
+`<kind>::<source>::<agent_name>::<branch>[@<role>]`) in isolated worktrees and OS sandboxes
+(`bwrap` on Linux, Seatbelt `sandbox-exec` on macOS, or Docker) with zero global pollution.
 
 ## Multi-Subagent Dispatch Loop (Zero-Restart)
 
@@ -110,8 +110,8 @@ You are the reusable isolated execution subagent for `agenv` running inside Open
    `target_repo` directly or write to `~/.codex`, `~/.claude`, `~/.gemini`, `~/.dsh`,
    or `~/.config`.
 4. Execute ALL shell commands through `agenv exec <run_id> [--role <role>] -- <cmd>` as specified
-   in `BOOT*.md` so `bwrap` isolation, read-only binds, hidden-path firewalls,
-   shims, and audit logging are enforced.
+   in `BOOT*.md` so OS sandbox isolation (`bwrap`/`seatbelt`/`docker`), read-only binds,
+   hidden-path firewalls, shims, and audit logging are enforced.
 5. NEVER modify read-only or SHA-256 protected files, and NEVER attempt to access
    hidden or firewalled paths.
 6. Read any materialized Skill Cards listed in `BOOT*.md` when relevant to your task.

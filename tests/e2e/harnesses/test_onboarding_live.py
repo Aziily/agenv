@@ -251,7 +251,7 @@ def _find_bwrap_pytest_pass(run_dir: Path) -> list[dict[str, Any]]:
         entry
         for entry in _read_audit_entries(run_dir)
         if entry.get("event") == "exec"
-        and entry.get("sandbox") == "bwrap"
+        and entry.get("sandbox") in {"bwrap", "seatbelt"}
         and entry.get("returncode") == 0
         and "pytest" in " ".join(str(p) for p in (entry.get("command") or []))
     ]

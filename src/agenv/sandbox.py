@@ -17,13 +17,24 @@ from typing import Any
 from agenv.errors import SandboxError
 from agenv.paths import has_symlink_ancestor, is_same_or_parent
 from agenv.schema import SandboxMode
+from agenv.workspace import _rmtree_force
 
 DEFAULT_SEATBELT_BIN = "/usr/bin/sandbox-exec"
 VALID_SANDBOX_MODES: frozenset[str] = frozenset(
     {"bwrap", "seatbelt", "docker", "auto", "none"}
 )
 _FORBIDDEN_EXPOSE_PATHS: frozenset[Path] = frozenset(
-    {Path("/"), Path("/tmp"), Path("/private/tmp")}
+    {
+        Path("/"),
+        Path("/tmp"),
+        Path("/private/tmp"),
+        Path("/var/tmp"),
+        Path("/private/var/tmp"),
+        Path("/var/folders"),
+        Path("/private/var/folders"),
+        Path("/Users"),
+        Path("/home"),
+    }
 )
 _HOST_HIDDEN_DOTDIRS: tuple[str, ...] = (
     ".claude",
@@ -34,6 +45,21 @@ _HOST_HIDDEN_DOTDIRS: tuple[str, ...] = (
     ".gnupg",
     ".aws",
     ".kube",
+)
+_SEATBELT_EXTRA_SENSITIVE_HOME_PATHS: tuple[str, ...] = (
+    "Library/Keychains",
+    ".netrc",
+    ".git-credentials",
+    ".npmrc",
+    ".pypirc",
+    ".docker",
+)
+_SEATBELT_DENIED_MACH_SERVICES: tuple[str, ...] = (
+    "com.apple.SecurityServer",
+    "com.apple.securityd.xpc",
+    "com.apple.pasteboard.1",
+    "com.apple.coreservices.launchservicesd",
+    "com.apple.lsd.mapdb",
 )
 _SENSITIVE_HOST_DOTDIRS: tuple[str, ...] = (
     *_HOST_HIDDEN_DOTDIRS,
@@ -171,6 +197,21 @@ def _is_safe_worktree_git_mount(
     return True
 
 
+def _normalize_macos_os_root_symlink(path: Path) -> Path:
+    """Resolve only macOS top-level OS symlinks (/tmp, /var, /etc -> /private/*)."""
+    parts = path.parts
+    if len(parts) >= 2 and parts[0] == "/" and parts[1] in ("tmp", "var", "etc"):
+        top = Path("/") / parts[1]
+        if top.is_symlink():
+            try:
+                resolved_top = top.resolve(strict=True)
+            except OSError:
+                return path
+            if str(resolved_top) == f"/private/{parts[1]}":
+                return resolved_top.joinpath(*parts[2:])
+    return path
+
+
 def _resolve_worktree_git_ro_binds(
     ws: Path,
     *,
@@ -195,7 +236,9 @@ def _resolve_worktree_git_ro_binds(
     """
     pinned_git_root: Path | None = None
     if allowed_git_root is not None:
-        allowed_abs = Path(os.path.abspath(str(allowed_git_root.expanduser())))
+        allowed_abs = _normalize_macos_os_root_symlink(
+            Path(os.path.abspath(str(allowed_git_root.expanduser())))
+        )
         if has_symlink_ancestor(Path("/"), allowed_abs):
             return []
         try:
@@ -222,7 +265,7 @@ def _resolve_worktree_git_ro_binds(
 
     gitdir_raw = Path(raw_gitdir)
     gitdir_candidate = gitdir_raw if gitdir_raw.is_absolute() else ws / gitdir_raw
-    gitdir_norm = Path(os.path.normpath(str(gitdir_candidate)))
+    gitdir_norm = _normalize_macos_os_root_symlink(Path(os.path.normpath(str(gitdir_candidate))))
     if has_symlink_ancestor(Path("/"), gitdir_norm):
         return []
     try:
@@ -267,7 +310,9 @@ def _resolve_worktree_git_ro_binds(
         common_candidate = (
             common_raw if common_raw.is_absolute() else gitdir_real / common_raw
         )
-        common_norm = Path(os.path.normpath(str(common_candidate)))
+        common_norm = _normalize_macos_os_root_symlink(
+            Path(os.path.normpath(str(common_candidate)))
+        )
         if has_symlink_ancestor(Path("/"), common_norm):
             return []
         try:
@@ -920,13 +965,16 @@ def build_seatbelt_profile(
     allow_write_filters: list[str] = [
         _sbpl_subpath(ws),
         _sbpl_literal("/dev/null"),
+        _sbpl_literal("/dev/stdout"),
+        _sbpl_literal("/dev/stderr"),
+        _sbpl_subpath("/dev/fd"),
     ]
     if temp_dir is not None:
         td = Path(temp_dir).expanduser().resolve()
         if td in _FORBIDDEN_EXPOSE_PATHS:
             raise SandboxError(
                 f"Refusing to bind {temp_dir!r} as Seatbelt scratch temp_dir: "
-                "'/', '/tmp', and '/private/tmp' cannot be bound read-write."
+                "system root and shared temp directories cannot be bound read-write."
             )
         for hp, hp_real in hidden_real_pairs:
             if is_same_or_parent(td, hp) or is_same_or_parent(td, hp_real):
@@ -939,14 +987,32 @@ def build_seatbelt_profile(
         allow_write_filters.append(_sbpl_rule_for_path(rw_path))
     allow_write_filters = _dedup_strs(allow_write_filters)
 
+    # Prevent renaming/unlinking writable ancestor directories inside workspace that contain
+    # nested readonly_paths or hidden_paths (otherwise `mv tests tests2` could evade literal/subpath
+    # path guards while sibling file creation inside `tests/` remains allowed).
+    deny_ancestor_unlink_filters: list[str] = []
+    for protected_path in (*resolved_readonly, *resolved_hidden):
+        for candidate_path in (protected_path, _safe_resolve(protected_path)):
+            if not is_same_or_parent(ws, candidate_path) or candidate_path == ws:
+                continue
+            cur = candidate_path.parent
+            while cur != ws and is_same_or_parent(ws, cur):
+                rule = _sbpl_literal(cur)
+                if rule not in deny_ancestor_unlink_filters:
+                    deny_ancestor_unlink_filters.append(rule)
+                cur = cur.parent
+    deny_ancestor_unlink_filters = _dedup_strs(deny_ancestor_unlink_filters)
+
     deny_write_filters: list[str] = []
     ws_dot_git = ws / ".git"
     if not ws_dot_git.is_symlink() and ws_dot_git.is_file():
         deny_write_filters.append(_sbpl_literal(ws_dot_git))
 
     git_ro_dirs: list[Path] = list(worktree_git_ro_mounts)
+    resolved_allowed_git_root: Path | None = None
     if allowed_git_root is not None:
-        git_ro_dirs.append(_safe_resolve(allowed_git_root.expanduser()))
+        resolved_allowed_git_root = _safe_resolve(allowed_git_root.expanduser())
+        git_ro_dirs.append(resolved_allowed_git_root)
     for git_dir in _dedup_sorted_by_depth(git_ro_dirs):
         deny_write_filters.append(_sbpl_subpath(git_dir))
 
@@ -964,11 +1030,50 @@ def build_seatbelt_profile(
         *worktree_git_ro_mounts,
     ]
     deny_rw_filters: list[str] = []
+    allow_hidden_dir_stat_filters: list[str] = []
     for hidden_path in resolved_hidden:
         _append_sbpl_deny_rules(deny_rw_filters, hidden_path)
+        if (
+            is_same_or_parent(ws, hidden_path)
+            and hidden_path != ws
+            and not hidden_path.is_symlink()
+            and hidden_path.is_dir()
+        ):
+            stat_rule = _sbpl_literal(hidden_path)
+            if stat_rule not in allow_hidden_dir_stat_filters:
+                allow_hidden_dir_stat_filters.append(stat_rule)
+
+    # Mirror workspace-relative hidden_paths onto target_repo (derived from allowed_git_root) so a
+    # sandboxed process reading <ws>/.git cannot bypass hidden_paths via <target_repo>/<hidden>.
+    if resolved_allowed_git_root is not None and resolved_allowed_git_root.name == ".git":
+        target_repo_root = resolved_allowed_git_root.parent
+        for raw_hp in hidden_paths:
+            hp_str = str(raw_hp).strip()
+            if not hp_str:
+                continue
+            hp_candidate = Path(hp_str).expanduser()
+            if hp_candidate.is_absolute():
+                continue
+            mirrored_hidden = Path(os.path.normpath(str(target_repo_root / hp_candidate)))
+            if is_same_or_parent(target_repo_root, mirrored_hidden) and (
+                mirrored_hidden != target_repo_root
+            ):
+                _append_sbpl_deny_rules(deny_rw_filters, mirrored_hidden)
+
+    # Unconditionally deny sibling run-scoped secret/restore files in ws.parent (even if created
+    # concurrently after profile generation, closing the TOCTOU window).
+    for secret_filename in sorted(_FORBIDDEN_SECRET_FILENAMES):
+        sibling_secret = ws.parent / secret_filename
+        if not any(
+            is_same_or_parent(sibling_secret, t) or is_same_or_parent(t, sibling_secret)
+            for t in protected_mount_targets
+        ):
+            rule = _sbpl_literal(sibling_secret)
+            if rule not in deny_rw_filters:
+                deny_rw_filters.append(rule)
 
     for home_dir in home_dirs:
-        for dirname in _HOST_HIDDEN_DOTDIRS:
+        for dirname in (*_HOST_HIDDEN_DOTDIRS, *_SEATBELT_EXTRA_SENSITIVE_HOME_PATHS):
             host_cfg = home_dir / dirname
             target_cfg = _safe_resolve(host_cfg)
             if any(
@@ -986,16 +1091,37 @@ def build_seatbelt_profile(
         "(version 1)",
         ";; agenv macOS Seatbelt (sandbox-exec) fail-closed isolation policy",
         "(allow default)",
-        "(allow process-exec process-fork sysctl-read mach-lookup)",
+        "",
+        ";; Isolate signals to processes inside this sandbox only (protect parent/harness/bridges)",
+        "(deny signal)",
+        "(allow signal (target same-sandbox))",
+        "",
+        ";; Block high-risk macOS IPC (Keychain, clipboard, LaunchServices escape)",
+        "(deny mach-lookup",
+        *[f'    (global-name "{svc}")' for svc in _SEATBELT_DENIED_MACH_SERVICES],
+        ")",
+        "",
+        ";; Block hardlink creation (prevents mutating read-only/host inodes via writable links)",
+        "(deny file-link)",
         "",
         ";; Deny all filesystem writes by default outside explicit allowlist",
         "(deny file-write*)",
         "",
-        ";; Allow writes strictly inside workspace, /dev/null, extra_rw_paths, and scratch dir",
+        ";; Allow writes strictly inside workspace, /dev std streams, extra_rw_paths & scratch dir",
         "(allow file-write*",
         *[f"    {rule}" for rule in allow_write_filters],
         ")",
     ]
+    if deny_ancestor_unlink_filters:
+        lines.extend(
+            [
+                "",
+                ";; Prevent renaming/unlinking ancestors of nested readonly/hidden paths",
+                "(deny file-write-unlink",
+                *[f"    {rule}" for rule in deny_ancestor_unlink_filters],
+                ")",
+            ]
+        )
     if deny_write_filters:
         lines.extend(
             [
@@ -1013,6 +1139,17 @@ def build_seatbelt_profile(
                 ";; Explicit hidden denials (hidden_paths, sibling secrets, host dotdirs)",
                 "(deny file-read* file-write*",
                 *[f"    {rule}" for rule in deny_rw_filters],
+                ")",
+            ]
+        )
+    if allow_hidden_dir_stat_filters:
+        lines.extend(
+            [
+                "",
+                ";; Allow stat() only on workspace hidden dir mountpoint (matches bwrap --tmpfs;",
+                ";; directory listing, child reads/stat, writes, and renames remain denied)",
+                "(allow file-read-metadata",
+                *[f"    {rule}" for rule in allow_hidden_dir_stat_filters],
                 ")",
             ]
         )
@@ -1215,11 +1352,22 @@ def run_in_sandbox(
         elif effective_sandbox == "seatbelt":
             seatbelt_tmp_dir = Path(tempfile.mkdtemp(prefix="agenv-seatbelt-tmp-")).resolve()
             os.chmod(seatbelt_tmp_dir, 0o700)
+            seatbelt_cache_dir = seatbelt_tmp_dir / "cache"
+            seatbelt_cache_dir.mkdir(mode=0o700, exist_ok=True)
             if subprocess_env is None:
                 subprocess_env = dict(os.environ)
             subprocess_env["TMPDIR"] = str(seatbelt_tmp_dir)
             subprocess_env["TEMP"] = str(seatbelt_tmp_dir)
             subprocess_env["TMP"] = str(seatbelt_tmp_dir)
+            # Route tool caches into the writable per-invocation scratch dir unless the caller
+            # already pointed XDG_CACHE_HOME inside workspace_dir or extra_rw_paths.
+            existing_xdg = subprocess_env.get("XDG_CACHE_HOME", "").strip()
+            rw_roots = [ws, *(Path(p).expanduser().resolve() for p in extra_rw_paths)]
+            if not existing_xdg or not any(
+                is_same_or_parent(root, _safe_resolve(Path(existing_xdg).expanduser()))
+                for root in rw_roots
+            ):
+                subprocess_env["XDG_CACHE_HOME"] = str(seatbelt_cache_dir)
             profile_text = build_seatbelt_profile(
                 workspace_dir=ws,
                 readonly_paths=readonly_paths,
@@ -1297,12 +1445,22 @@ def run_in_sandbox(
             with contextlib.suppress(OSError):
                 seatbelt_profile_path.unlink()
         if seatbelt_tmp_dir is not None:
-            shutil.rmtree(seatbelt_tmp_dir, ignore_errors=True)
+            with contextlib.suppress(OSError):
+                _rmtree_force(seatbelt_tmp_dir)
 
     if effective_sandbox == "docker" and proc.returncode == 125:
         detail = (proc.stderr or proc.stdout).strip()
         raise SandboxError(
             f"Docker sandbox failed to launch container (exit 125): {detail}"
+        )
+    if (
+        effective_sandbox == "seatbelt"
+        and proc.returncode in (65, 71)
+        and "sandbox-exec:" in (proc.stderr or "")
+    ):
+        detail = (proc.stderr or proc.stdout).strip()
+        raise SandboxError(
+            f"macOS Seatbelt sandbox failed to apply profile (exit {proc.returncode}): {detail}"
         )
 
     return proc

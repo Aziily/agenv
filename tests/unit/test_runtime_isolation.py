@@ -1616,9 +1616,127 @@ def test_macos_seatbelt_real_kernel_enforcement(tmp_path: Path) -> None:
         )
         assert sec_proc.returncode != 0
         assert "CANARY_SIBLING_SECRET_TOKEN" not in sec_proc.stdout
+
+        # 6. Red-team negative: hardlink bypass against readonly file rejected by (deny file-link)
+        hl_proc = run_in_sandbox(
+            ["sh", "-c", "ln tests/test_contract.py evil_hl && echo evil >> evil_hl"],
+            workspace_dir=ws,
+            sandbox="bwrap",
+            readonly_paths=["tests/test_contract.py"],
+            hidden_paths=["link_hidden/secret.txt"],
+            allowed_git_root=target_dot_git,
+        )
+        assert hl_proc.returncode != 0
+        assert "Operation not permitted" in hl_proc.stderr
+        assert (ws / "tests" / "test_contract.py").read_text(encoding="utf-8") == "assert True\n"
+
+        # 7. Red-team negative: ancestor directory rename bypass blocked for nested ro/hidden paths
+        for mv_src in ("tests", "real_hidden"):
+            mv_proc = run_in_sandbox(
+                ["mv", mv_src, f"{mv_src}_renamed"],
+                workspace_dir=ws,
+                sandbox="bwrap",
+                readonly_paths=["tests/test_contract.py"],
+                hidden_paths=["link_hidden/secret.txt"],
+                allowed_git_root=target_dot_git,
+            )
+            assert mv_proc.returncode != 0, f"mv {mv_src} should be denied"
+            assert "Operation not permitted" in mv_proc.stderr
+
+        # 8. Red-team negative: cross-process signal to external host process blocked
+        sleeper = subprocess.Popen(["sleep", "30"])
+        try:
+            sig_proc = run_in_sandbox(
+                ["kill", "-TERM", str(sleeper.pid)],
+                workspace_dir=ws,
+                sandbox="bwrap",
+                readonly_paths=["tests/test_contract.py"],
+                hidden_paths=["link_hidden/secret.txt"],
+                allowed_git_root=target_dot_git,
+            )
+            assert sig_proc.returncode != 0
+            assert sleeper.poll() is None, "Sandboxed process must not kill external host process"
+        finally:
+            sleeper.terminate()
+            sleeper.wait()
+
+        # 9. Red-team negative: mirrored hidden_paths on target_repo cannot be read directly
+        target_hidden = repo / "secret_notes" / "formulator.md"
+        assert target_hidden.is_file()
+        mirror_proc = run_in_sandbox(
+            ["cat", str(target_hidden)],
+            workspace_dir=ws,
+            sandbox="bwrap",
+            readonly_paths=["tests/test_contract.py"],
+            hidden_paths=["secret_notes"],
+            allowed_git_root=target_dot_git,
+        )
+        assert mirror_proc.returncode != 0
+        assert "Operation not permitted" in mirror_proc.stderr
+
+        # 10. Positive: /dev/stderr redirection & XDG_CACHE_HOME inside scratch dir work cleanly
+        std_proc = run_in_sandbox(
+            [
+                "sh",
+                "-c",
+                'echo err_stream > /dev/stderr && touch "$XDG_CACHE_HOME/cache.ok" && echo ok',
+            ],
+            workspace_dir=ws,
+            sandbox="bwrap",
+            readonly_paths=["tests/test_contract.py"],
+            hidden_paths=["link_hidden/secret.txt"],
+            allowed_git_root=target_dot_git,
+        )
+        assert std_proc.returncode == 0, std_proc.stderr
+        assert std_proc.stdout.strip() == "ok"
+        assert "err_stream" in std_proc.stderr
     finally:
         escape_target.unlink(missing_ok=True)
         cleanup_workspace(repo, ws, "git-worktree", branch)
+
+
+def test_verify_run_preserves_extra_expose_paths_and_scopes_env_dir(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    agenv_home = tmp_path / "agenv-home"
+    repo = _init_sample_repo(tmp_path, name="verify-expose-repo")
+    recipe, recipe_path = _write_recipe_toml(
+        tmp_path / "recipe",
+        name="verify-expose-agent",
+        verify_command="echo ok",
+    )
+    extra_dir = (tmp_path / "custom-expose").resolve()
+    extra_dir.mkdir()
+    agent_env_dir = (agenv_home / "envs" / "verify-expose-agent").resolve()
+    (agent_env_dir / "shims").mkdir(parents=True)
+
+    state = create_run(
+        recipe,
+        recipe_path,
+        repo,
+        agenv_home=agenv_home,
+        run_id="verify-expose-1",
+    )
+    state.extra_expose_paths = [str(extra_dir)]
+    save_run_state(state, agenv_home=agenv_home)
+
+    captured: dict[str, list[str]] = {}
+
+    def _spy_run_in_sandbox(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        captured["cmd"] = cmd
+        raw_expose = kwargs.get("extra_expose_paths")
+        captured["extra_expose_paths"] = (
+            [str(p) for p in raw_expose] if isinstance(raw_expose, list | tuple) else []
+        )
+        return subprocess.CompletedProcess(cmd, 0, "ok\n", "")
+
+    monkeypatch.setattr("agenv.runner.run_in_sandbox", _spy_run_in_sandbox)
+    res = verify_run("verify-expose-1", agenv_home=agenv_home)
+    assert res.ok is True
+    assert str(extra_dir) in captured["extra_expose_paths"]
+    assert str(agent_env_dir) in captured["extra_expose_paths"]
+    assert str(agent_env_dir.parent) not in captured["extra_expose_paths"]
 
 
 def test_resolve_effective_sandbox_linux_and_macos_matrix() -> None:

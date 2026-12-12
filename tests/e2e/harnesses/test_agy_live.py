@@ -446,7 +446,7 @@ def test_agy_real_catalog_deep_code_review_with_bwrap_live(tmp_path: Path) -> No
             entry
             for entry in audit_entries
             if entry.get("event") == "exec"
-            and entry.get("sandbox") == "bwrap"
+            and entry.get("sandbox") in {"bwrap", "seatbelt"}
             and entry.get("role_id") == "fixer"
             and entry.get("returncode") == 0
             and "pytest" in " ".join(str(p) for p in (entry.get("command") or []))

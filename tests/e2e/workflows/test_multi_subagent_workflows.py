@@ -316,7 +316,7 @@ def test_deep_code_review_multi_subagent_live(tmp_path: Path) -> None:
         entry
         for entry in audit_entries
         if entry.get("event") == "exec"
-        and entry.get("sandbox") == "bwrap"
+        and entry.get("sandbox") in {"bwrap", "seatbelt"}
         and entry.get("returncode") == 0
     ]
     reviewer_bwrap_git = [

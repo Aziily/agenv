@@ -164,7 +164,18 @@ def clamp(value: float, low: float, high: float) -> float:
     return value
 PYEOF
 
-VERIFY_OUT="$(agenv verify "${RUN_ID}" --json)"
+# Default `agenv verify` must fail closed in a container without nested bwrap;
+# passing explicit `--sandbox none` relies on the outer Docker container boundary.
+set +e
+VERIFY_FAIL_CLOSED_OUT="$(agenv verify "${RUN_ID}" --json)"
+VERIFY_FAIL_CLOSED_RC=$?
+set -e
+if [[ "${VERIFY_FAIL_CLOSED_RC}" -eq 0 ]]; then
+  echo "ERROR: agenv verify silently degraded without bwrap!" >&2
+  exit 1
+fi
+
+VERIFY_OUT="$(agenv verify "${RUN_ID}" --sandbox none --json)"
 FINISH_OUT="$(agenv finish "${RUN_ID}" --cleanup --json)"
 
 # Confirm worktree was removed and tracked files in /work/demo are untouched

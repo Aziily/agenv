@@ -169,6 +169,34 @@ def _probe_bwrap_ro_isolation() -> dict[str, object]:
         return {"ok": False, "detail": str(exc)}
 
 
+def _probe_seatbelt_ro_isolation() -> dict[str, object]:
+    seatbelt = shutil.which("/usr/bin/sandbox-exec") or shutil.which("sandbox-exec")
+    if not seatbelt:
+        return {"ok": False, "detail": "sandbox-exec binary not found"}
+    if not sys.platform.startswith("darwin"):
+        return {"ok": False, "detail": "seatbelt is macOS-only"}
+    try:
+        proc = subprocess.run(
+            [
+                seatbelt,
+                "-p",
+                "(version 1)(allow default)(deny file-write*)",
+                "--",
+                "/usr/bin/true",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        return {
+            "ok": proc.returncode == 0,
+            "detail": "ok" if proc.returncode == 0 else proc.stderr.strip(),
+        }
+    except Exception as exc:  # pragma: no cover - defensive
+        return {"ok": False, "detail": str(exc)}
+
+
 @app.command()
 def version() -> None:
     """Show the agenv version."""
@@ -195,6 +223,11 @@ def doctor(
     sandbox_backends = probe_sandbox_backends()
     platform = str(sandbox_backends["platform"])
     bwrap_sandbox = _probe_bwrap_ro_isolation()
+    seatbelt_sandbox = (
+        _probe_seatbelt_ro_isolation()
+        if platform.startswith("darwin")
+        else {"ok": False, "detail": "seatbelt is macOS-only"}
+    )
 
     checks: dict[str, Any] = {
         "agenv_version": __version__,
@@ -217,6 +250,7 @@ def doctor(
             },
         },
         "bwrap_sandbox": bwrap_sandbox,
+        "seatbelt_sandbox": seatbelt_sandbox,
         "sandbox_backends": sandbox_backends,
         "global_pollution_guard": {
             "host_dot_claude_exists": (home / ".claude").exists(),
@@ -231,9 +265,10 @@ def doctor(
 
     if platform.startswith("darwin"):
         required_bins: tuple[str, ...] = ("git", "uv")
-        sandbox_ok = bool(sandbox_backends["seatbelt"]["available"]) or bool(
-            sandbox_backends["docker"]["available"]
+        seatbelt_ready = bool(sandbox_backends["seatbelt"]["available"]) and bool(
+            seatbelt_sandbox["ok"]
         )
+        sandbox_ok = seatbelt_ready or bool(sandbox_backends["docker"]["available"])
     elif platform.startswith("linux"):
         required_bins = ("git", "uv", "node", "bwrap", "rg")
         sandbox_ok = bool(bwrap_sandbox["ok"])
@@ -260,6 +295,11 @@ def doctor(
         else:
             bwrap_state = "FAIL"
         typer.echo(f"  [{bwrap_state}] bwrap sandbox: {bwrap_sandbox['detail']}")
+        if platform.startswith("darwin"):
+            sb_probe_state = "OK" if seatbelt_sandbox["ok"] else "FAIL"
+            typer.echo(
+                f"  [{sb_probe_state}] seatbelt sandbox: {seatbelt_sandbox['detail']}"
+            )
         rec = sandbox_backends.get("recommended") or "none"
         sb_parts = ", ".join(
             f"{k}={'OK' if sandbox_backends[k]['available'] else 'NO'}"
@@ -1071,9 +1111,23 @@ def verify_cmd(
     min_speedup: float = typer.Option(
         1.10, "--min-speedup", help="Minimum speedup threshold for ResearchBoost accept gate."
     ),
+    sandbox: str | None = typer.Option(
+        None,
+        "--sandbox",
+        help="Override sandbox backend: auto | bwrap | seatbelt | docker | none.",
+    ),
     json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON output."),
 ) -> None:
     """Run independent SHA-256 anti-tamper checks and deterministic recipe verification."""
+    sandbox_clean: str | None = None
+    if sandbox is not None:
+        sandbox_clean = sandbox.strip()
+        if sandbox_clean not in VALID_SANDBOX_MODES:
+            allowed = ", ".join(sorted(VALID_SANDBOX_MODES))
+            raise typer.BadParameter(
+                f"Unsupported sandbox {sandbox!r}; expected one of: {allowed}.",
+                param_hint="'--sandbox'",
+            )
     try:
         validated_id = validate_run_id(run_id)
         state = load_run_state(validated_id)
@@ -1128,7 +1182,7 @@ def verify_cmd(
                 raise typer.Exit(code=1)
             return
 
-        result = verify_run(validated_id)
+        result = verify_run(validated_id, sandbox_override=sandbox_clean)
     except AgenvError as exc:
         _handle_error(exc, json_output=json_output)
         return

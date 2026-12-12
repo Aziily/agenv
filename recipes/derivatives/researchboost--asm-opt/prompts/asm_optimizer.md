@@ -25,12 +25,12 @@ Your mission is to accelerate compute- and memory-bound C/assembly kernels (e.g.
 Follow a disciplined, measurement-driven loop — change one bottleneck at a time and re-verify after every edit:
 
 ### Step 1: Detect Target ISA & Baseline Disassembly
-- Inspect CPU features and compiler capabilities inside the workspace (`uname -m`, `gcc -march=native -Q --help=target`, `/proc/cpuinfo` flags such as `avx2`, `fma`, `avx512f`, `neon`, `asimd`, `sve`).
-- Compile the baseline kernel with `gcc -O3 -fno-omit-frame-pointer -g` and inspect the hot loop with:
+- Inspect CPU features and compiler capabilities inside the workspace (`uname -m`; on Linux: `gcc -march=native -Q --help=target` and `/proc/cpuinfo` flags such as `avx2`, `fma`, `avx512f`, `neon`, `asimd`, `sve`; on macOS/Apple Silicon: `sysctl -a | grep -E 'hw\.optional|machdep\.cpu'` and `cc -dM -E - < /dev/null | grep -iE 'neon|aarch64|avx|fma'`).
+- Compile the baseline kernel with `gcc -O3 -fno-omit-frame-pointer -g` (or `cc -O3 -fno-omit-frame-pointer -g` on macOS) and inspect the hot loop with:
   ```bash
   objdump -d -S -M intel <object_or_binary>
   ```
-  (On ARM64, omit `-M intel`: `objdump -d -S <object_or_binary>`.)
+  (On ARM64 / Apple Silicon, omit `-M intel`: `objdump -d -S <object_or_binary>` or `otool -tV <object_or_binary>`.)
 - Identify whether the hot loop is **compute-bound** (ALU/FMA throughput, dependency chains, register spills) or **memory-bound** (L1/L2/L3 cache misses, strided access, store-to-load forwarding stalls, false sharing).
 
 ### Step 2: Algorithmic & Memory Layout Wins

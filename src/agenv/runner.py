@@ -22,7 +22,7 @@ from agenv.adapters.base import (
 from agenv.adapters.base import (
     restore_mcp_config,
 )
-from agenv.errors import AgenvError, RunStateError
+from agenv.errors import AgenvError, RunStateError, SandboxError
 from agenv.fidelity import build_freeze_manifest, run_verify_command, verify_freeze_manifest
 from agenv.paths import (
     ensure_agenv_layout,
@@ -508,6 +508,7 @@ def verify_run(
     *,
     agenv_home: Path | None = None,
     pre_verify_hook: Callable[[RunState, Path], None] | None = None,
+    sandbox_override: str | None = None,
 ) -> VerifyResult:
     """Independently verify freeze manifest integrity and run recipe verify_command."""
     validated_id = validate_run_id(run_id)
@@ -600,11 +601,23 @@ def verify_run(
         pre_verify_hook(state, workspace_dir)
 
     # 3. Execute recipe verify_command independently outside any subagent.
+    # Resolve sandbox fail-closed (supports explicit sandbox_override / AGENV_SANDBOX just like
+    # exec_in_run) and pass minimal baseline env (no ambient LLM API keys) when sandboxed.
+    if sandbox_override is not None:
+        requested_verify_sandbox = sandbox_override.strip()
+    else:
+        env_sandbox = os.environ.get("AGENV_SANDBOX", "").strip()
+        requested_verify_sandbox = (
+            env_sandbox if env_sandbox in VALID_SANDBOX_MODES else state.sandbox
+        )
+
     verify_cmd = recipe.fidelity.verify_command.strip()
-    verify_env, _ = _build_exec_env(
+    verify_env, exposed_env_dir = _build_exec_env(
         state,
         agenv_home,
-        env_passthrough=recipe.runtime.env_passthrough,
+        env_passthrough=(
+            () if requested_verify_sandbox != "none" else recipe.runtime.env_passthrough
+        ),
     )
     verify_env.setdefault("PYTHONDONTWRITEBYTECODE", "1")
 
@@ -617,13 +630,30 @@ def verify_run(
 
     if verify_cmd:
         try:
-            proc = run_verify_command(verify_cmd, workspace_dir, env=verify_env)
+            if requested_verify_sandbox == "none":
+                proc = run_verify_command(verify_cmd, workspace_dir, env=verify_env)
+            else:
+                extra_expose = list(state.extra_expose_paths)
+                if exposed_env_dir is not None and str(exposed_env_dir) not in extra_expose:
+                    extra_expose.append(str(exposed_env_dir))
+                target_dot_git = resolve_allowed_git_root(state.target_repo)
+                proc = run_in_sandbox(
+                    ["/bin/sh", "-c", verify_cmd],
+                    workspace_dir=workspace_dir,
+                    sandbox=requested_verify_sandbox,  # type: ignore[arg-type]
+                    readonly_paths=state.readonly_paths,
+                    hidden_paths=state.hidden_paths,
+                    extra_expose_paths=extra_expose,
+                    gpu_passthrough=recipe.isolation.gpu_passthrough,
+                    env=verify_env,
+                    allowed_git_root=target_dot_git,
+                )
             verify_returncode = proc.returncode
             verify_stdout = redact_secrets(proc.stdout)
             verify_stderr = redact_secrets(proc.stderr)
             cmd_ok = proc.returncode == 0
             status = "PASS" if cmd_ok else "FAIL_VERIFY_CMD"
-        except (subprocess.TimeoutExpired, OSError) as exc:
+        except (subprocess.TimeoutExpired, OSError, SandboxError) as exc:
             cmd_ok = False
             verify_returncode = None
             status = "FAIL_ERROR"
@@ -682,6 +712,22 @@ def _is_pid_alive(pid: int) -> bool:
                     return False
         except OSError:
             pass
+    elif not Path("/proc").is_dir():
+        # macOS / BSD fallback: detect zombie processes when /proc is absent.
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            ps_proc = subprocess.run(
+                ["ps", "-o", "stat=", "-p", str(pid)],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=3.0,
+                check=False,
+            )
+            ps_state = ps_proc.stdout.strip()
+            if ps_proc.returncode == 0 and ps_state.startswith("Z"):
+                with contextlib.suppress(ChildProcessError, ProcessLookupError):
+                    os.waitpid(pid, os.WNOHANG)
+                return False
 
     try:
         os.kill(pid, 0)
