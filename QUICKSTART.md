@@ -1,6 +1,7 @@
 # agenv Quickstart — Start in 1 Prompt / 一句话快速上手
 
 > **Zero Global Pollution Guarantee:** `agenv` never edits `~/.claude`, `~/.gemini`, `~/.codex`, `~/.dsh`, or `~/.bashrc`. Core dependencies stay minimal (`pydantic` + `typer` only), every environment lives under `$AGENV_HOME`, and every workflow runs inside an isolated git worktree / snapshot + fail-closed `bwrap` (Linux), `seatbelt` (macOS), or `docker` (cross-platform) sandbox.
+> **Interactive Docs:** [https://aziily.github.io/agenv/](https://aziily.github.io/agenv/) (or `python3 -m http.server 8000 --directory site`).
 
 ---
 
@@ -60,7 +61,7 @@ uv tool install /path/to/agenv
 bash scripts/install.sh --check
 bash scripts/install.sh --editable /path/to/agenv --init-target /path/to/your-repo --harness auto
 
-# Confirm macOS Seatbelt / Docker readiness (ok: true when seatbelt or docker is available)
+# Confirm macOS Seatbelt kernel probe (`seatbelt_sandbox.ok: true`) / Docker readiness
 agenv doctor --json
 ```
 
@@ -93,9 +94,9 @@ agenv recipe list --json
 agenv recipe rm my-flow --json
 ```
 
-### 2. Override Sandbox Backend Per Exec (`agenv exec --sandbox`)
+### 2. Override Sandbox Backend Per Exec or Verify (`--sandbox`)
 
-Override a recipe's default sandbox backend on any `agenv exec` call (or globally via `export AGENV_SANDBOX=docker`):
+Override a recipe's default sandbox backend on any `agenv exec` or `agenv verify` call (or globally via `export AGENV_SANDBOX=docker`):
 
 ```bash
 # Auto-select the best host sandbox (Linux: bwrap -> docker; macOS: seatbelt -> docker)
@@ -104,6 +105,9 @@ agenv exec <run_id> --role fixer --sandbox auto -- pytest -q
 # Explicitly force macOS Seatbelt, Linux bwrap, or cross-platform Docker
 agenv exec <run_id> --role fixer --sandbox seatbelt -- pytest -q
 agenv exec <run_id> --role fixer --sandbox docker -- pytest -q
+
+# Explicit container-outer override when verifying inside a non-privileged Docker cleanroom
+agenv verify <run_id> --sandbox none --json
 ```
 
 > **Fail-closed guarantee:** Requesting `bwrap`, `seatbelt`, `docker`, or `auto` raises `SandboxError` if no compatible backend is available — `agenv` never silently degrades to `none`.

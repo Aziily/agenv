@@ -5,6 +5,9 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
 [![Platforms: Linux | macOS](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS-brightgreen.svg)](SECURITY.md)
+[![Interactive Docs](https://img.shields.io/badge/docs-Interactive%20Site-6366f1.svg)](https://aziily.github.io/agenv/)
+
+> **Interactive Architecture & Workflow Docs (SGLang-style):** Explore animated dual-layer diagrams of how all **11 curated agents + 2 MCP tools** work upstream and how `agenv` integrates them at **[https://aziily.github.io/agenv/](https://aziily.github.io/agenv/)** (or locally via `python3 -m http.server 8000 --directory site`).
 
 ---
 
@@ -20,6 +23,15 @@ Great open-source AI workflows (`NVlabs/nanolize`, `ResearchBoost-Agent`, `OpenE
 4. **Deterministic SHA-256 Frozen Judge** — locks tests/benchmarks between phases (`agenv freeze`) and catches any modification, deletion, or symlink injection (`agenv verify` -> `FAIL_TAMPERED`).
 5. **Decoupled community recipe channel** — install third-party workflows from any GitHub repo or local directory with `agenv recipe add`, inspect run telemetry with `agenv inspect-run`, and derive/rebase your own variants with `agenv derive` & `agenv rebase`.
 
+### Mental Model: `conda` for AI Agent Workflows (and Why OS Sandboxing Still Matters)
+
+| Concern | Python (`conda` / `uv`) | AI Agent Workflows (`agenv`) |
+|---|---|---|
+| Environment & Version Pinning | Isolated `.venv` + lockfile | Isolated `$AGENV_HOME/envs/` + exact 40-char Git SHA `$AGENV_HOME/store/` |
+| Reasoning & Subagent Loop | N/A | **100% inherited from your host harness** (`claude`, `codex`, `dsh`, `agy`) — zero Python agent loop |
+| Per-Path Enforcement Inside a Workspace | N/A | **Why `agenv exec` exists:** Host harness defaults cannot lock `bench/`/`tests/` read-only while `candidate/` stays writable, nor hide `formulation/`/`prep/` across phases. `agenv exec` enforces those path-level contracts at the OS kernel level (and explicitly skips double-wrapping workflows like `NVlabs/nanolize` that run their own internal sandbox). |
+| Deterministic Acceptance | Unit tests | `agenv freeze` (SHA-256) + sandboxed, zero-API-key `agenv verify` (`FAIL_TAMPERED` on 1-byte mutation) |
+
 ---
 
 ## Cross-Platform Sandbox Matrix (Linux & macOS)
@@ -29,9 +41,9 @@ Recipes can request `sandbox = "auto"`, `"bwrap"`, `"seatbelt"`, `"docker"`, or 
 | Platform | Default (`auto` / `bwrap` recipe) | Native Backend | Container Fallback | Doctor Check |
 |---|---|---|---|---|
 | **Linux** | `bwrap` (Bubblewrap) | `bwrap` (`--unshare-pid`, `--die-with-parent`, `--ro-bind`, `--tmpfs`, pinned worktree `.git`, real passwd home dotdir hiding) | `docker` (`--read-only`, host `uid:gid`, `:ro` / `--tmpfs`, deduplicated mounts, optional `--gpus all`) | `agenv doctor --json` verifies `bwrap` + `sandbox_backends` |
-| **macOS (`darwin`)** | `seatbelt` (maps Linux `bwrap` recipes automatically) | `/usr/bin/sandbox-exec` (audited SBPL profile with `0600` atomic temp cleanup, `deny file-write*`, read-only `.git` & protected paths, hidden secrets & dotdirs) | `docker` (Docker Desktop / Colima / OrbStack with full mount parity) | `agenv doctor --json` passes when `seatbelt` or `docker` is ready |
+| **macOS (`darwin`)** | `seatbelt` (maps Linux `bwrap` recipes automatically) | `/usr/bin/sandbox-exec` (hardened SBPL: `0600` atomic profile, `0700` per-invocation scratch dir — no blanket `/tmp` writes, `deny file-link`, ancestor `file-write-unlink` rename guard, `same-sandbox` signal isolation, Keychain/clipboard Mach deny, mirrored `<target_repo>` hidden paths & `0600` secret denial) | `docker` (Docker Desktop / Colima / OrbStack with full mount parity) | `agenv doctor --json` kernel-probes `seatbelt_sandbox.ok` + `sandbox_backends` |
 
-> **Fail-closed guarantee:** If no compatible sandbox backend is available on the host, `agenv` raises `SandboxError` and **never** silently falls back to `sandbox = "none"`.
+> **Fail-closed guarantee:** If no compatible sandbox backend is available on the host, `agenv` raises `SandboxError` and **never** silently falls back to `sandbox = "none"`. `agenv verify` also executes `verify_command` inside the active OS sandbox with zero ambient LLM API keys (supports explicit `--sandbox` / `AGENV_SANDBOX` override when already inside an outer container).
 
 ---
 
@@ -128,8 +140,8 @@ Every bundled workflow ships a `workflow.md` playbook (`[workflow]`), pins exact
 | # | Canonical 4-Level Coordinate | Mode | Roles / Phases | Verified Live Evidence |
 |---|---|---|---|---|
 | 1 | `simplify::nvlabs::nanolize::main` | `mcp_orchestrated` | `orchestrator`, `discover`, `run`, `verify` (ro) | Real `hukkin/tomli` (**-50.42%** tokens) & `capability_project` (**-58.56%** tokens, 4-role firewall + `bwrap`) |
-| 2 | `optimize::dagroup-pku::researchboost::main` | `multi_phase_subagent` | `formulator` -> `optimizer` | CPU 3-layer MLP **21.94x** A-B-A speedup (`N1`, Frozen Judge 4-Gate, 0 tampering) |
-| 3 | `optimize::local::researchboost::asm-opt` *(derivative)* | `multi_phase_subagent` | `formulator` -> `optimizer` | x86-64/ARM64 C + inline ASM (`gcc`/`objdump`/SIMD) **34.91x** AVX2+FMA SGEMM speedup |
+| 2 | `optimize::dagroup-pku::researchboost::main` | `multi_phase_subagent` | `formulator` -> `optimizer` | CPU 3-layer MLP **19.73x–22.65x** (Linux `bwrap`) & **27.74x** (Apple Silicon macOS Seatbelt, `N1`, 26–30 frozen files, 0 tampering) |
+| 3 | `optimize::local::researchboost::asm-opt` *(derivative)* | `multi_phase_subagent` | `formulator` -> `optimizer` | x86-64 AVX2+FMA (**34.91x**, Linux) & Apple Silicon ARM64 `fmla` (**11.67x**, macOS Seatbelt) |
 | 4 | `evolve::codelion::openevolve::main` | `hybrid` | `evolver`, `evaluator_auditor` (ro) | Evolutionary coding with hash-locked `evaluator.py` (**448.48x** speedup) |
 | 5 | `repair::openautocoder::agentless::main` | `multi_phase_subagent` | `localizer` (ro) -> `repairer` -> `validator` (ro) | Multi-file SWE localization & patching (`tests/` ro + SHA-256 frozen, `verify: PASS`) |
 | 6 | `review::local::deep-code-review::main` | `multi_phase_subagent` | `triage` (ro) -> `reviewer` (ro) -> `fixer` | Zero-dep 3-phase review; live native multi-subagent + `bwrap` across **all 4/4 harnesses** (`claude`, `dsh`, `codex`, `agy`) |
@@ -160,11 +172,13 @@ Full methodology, logs, and per-run artifacts live in [docs/benchmarks/AB_BENCHM
 We document exact threat boundaries transparently in [SECURITY.md](SECURITY.md):
 
 - **Kernel vs. host-process boundary:** `agenv exec` isolates shell commands inside Linux `bwrap`, macOS Seatbelt (`sandbox-exec`), or `docker`, and `agenv verify` deterministically catches protected-path tampering via SHA-256 (`FAIL_TAMPERED`). However, a host harness's own built-in file-read/edit tools run inside the host harness process unless the harness itself is launched inside a sandbox. Always pair `agenv-runner-ro` (read-only roles) and role-scoped `agenv exec` with `agenv freeze` + `agenv verify`.
-- **Remaining verification scope:** `tools/browser-use` is TOML-only (`experimental`, not yet live-executed); `codex` live E2E was verified via `agenv bridge responses` -> DeepSeek rather than `api.openai.com`; `agy` live E2E was verified via `agenv bridge gemini` -> DeepSeek rather than Google OAuth.
+- **Remaining verification scope & platform notes:** `NVlabs/nanolize` CLI (`count-tokens`) and its 51-tool stdio MCP server run on both Linux and macOS, while its internal 4-role unattended execution jobs require Linux `bwrap` (run on Linux or inside a Linux Docker container); `tools/browser-use` is TOML-only (`experimental`, not yet live-executed); `codex` live E2E was verified via `agenv bridge responses` -> DeepSeek rather than `api.openai.com`; `agy` live E2E was verified via `agenv bridge gemini` -> DeepSeek rather than Google OAuth.
 
 ---
 
 ## Documentation & Community
+
+- **[Interactive Docs Site](https://aziily.github.io/agenv/)** ([`site/`](site/index.html)) — SGLang-style 3-column portal with animated architecture diagrams, `Why OS Sandbox` comparator, and interactive dual-layer workflow visualizers for all 11 curated agents + 2 MCP tools (preview locally: `python3 -m http.server 8000 --directory site`; AI-readable index: [`site/llms.txt`](site/llms.txt))
 
 - [QUICKSTART.md](QUICKSTART.md) — Linux & macOS install, 1-prompt onboarding, per-harness snippets, `agenv recipe add`, `agenv inspect-run`, and loopback bridges (`agenv bridge responses` / `agenv bridge gemini`)
 - [CONTRIBUTING.md](CONTRIBUTING.md) — Local dev setup, authoring new recipes (`agenv wrap`), and maintaining derivatives (`agenv derive` / `agenv rebase`)
