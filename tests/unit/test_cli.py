@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import shutil
 import subprocess
 import sys
@@ -669,10 +670,15 @@ tier = "{tier}"
 
 
 def test_bridge_responses_cli_help_and_dispatch(monkeypatch) -> None:
-    r_help = runner.invoke(app, ["bridge", "responses", "--help"])
+    r_help = runner.invoke(
+        app,
+        ["bridge", "responses", "--help"],
+        env={"NO_COLOR": "1", "COLUMNS": "140"},
+    )
     assert r_help.exit_code == 0, r_help.output
+    plain_help = re.sub(r"\x1b\[[0-9;]*m", "", r_help.output)
     for flag in ("--upstream-base-url", "--host", "--port", "--model"):
-        assert flag in r_help.output
+        assert flag in plain_help
 
     captured: dict[str, object] = {}
 

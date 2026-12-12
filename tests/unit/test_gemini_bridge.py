@@ -5,6 +5,7 @@ from __future__ import annotations
 import http.client
 import json
 import logging
+import re
 import threading
 import time
 import urllib.error
@@ -722,11 +723,16 @@ def test_bridge_secret_redaction_on_upstream_errors() -> None:
 
 def test_cli_bridge_gemini_help_and_loopback_rejection() -> None:
     runner = CliRunner()
-    help_res = runner.invoke(app, ["bridge", "gemini", "--help"])
+    help_res = runner.invoke(
+        app,
+        ["bridge", "gemini", "--help"],
+        env={"NO_COLOR": "1", "COLUMNS": "140"},
+    )
     assert help_res.exit_code == 0
-    assert "--upstream-base-url" in help_res.output
-    assert "--model" in help_res.output
-    assert "--api-key-env" in help_res.output
+    plain_help = re.sub(r"\x1b\[[0-9;]*m", "", help_res.output)
+    assert "--upstream-base-url" in plain_help
+    assert "--model" in plain_help
+    assert "--api-key-env" in plain_help
 
     bad_host_res = runner.invoke(app, ["bridge", "gemini", "--host", "0.0.0.0"])
     assert bad_host_res.exit_code == 2

@@ -300,8 +300,8 @@ def doctor(
         )
         sandbox_ok = seatbelt_ready or bool(sandbox_backends["docker"]["available"])
     elif platform.startswith("linux"):
-        required_bins = ("git", "uv", "node", "bwrap", "rg")
-        sandbox_ok = bool(bwrap_sandbox["ok"])
+        required_bins = ("git", "uv")
+        sandbox_ok = bool(bwrap_sandbox["ok"]) or bool(sandbox_backends["docker"]["available"])
     else:
         required_bins = ("git", "uv")
         sandbox_ok = bool(sandbox_backends["docker"]["available"])
