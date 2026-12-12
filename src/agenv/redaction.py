@@ -49,8 +49,11 @@ _PREFIXED_SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
         r"""(?i)((?:\\?["'])?(?:x-api-key|x-goog-api-key)(?:\\?["'])?\s*[:=]\s*(?:\\?["'])?)"""
         r"""([^\s"'\\,}\]]+)"""
     ),
-    # URL-embedded credentials: https://user:secret@host/...
-    re.compile(r"""((?:https?|ssh|ftp)://[^/\s:@"'<>]+:)([^/\s@"'<>\\]+)(?=@)"""),
+    # URL-embedded credentials:
+    # 1. user:secret@, empty-username :secret@, and git:// schemes
+    re.compile(r"""((?:https?|ssh|ftp|git)://[^/\s:@"'<>]*:)([^/\s@"'<>\\]+)(?=@)"""),
+    # 2. Single-token HTTP(S) PAT URLs: https://token@host/... (preserves ssh://git@host/...)
+    re.compile(r"""(https?://)([^/\s:@"'<>\\]+)(?=@)"""),
     # URL query parameters carrying API keys or tokens
     re.compile(
         r"""(?i)([?&](?:api_key|apikey|key|token|access_token|auth_token|secret)=)"""

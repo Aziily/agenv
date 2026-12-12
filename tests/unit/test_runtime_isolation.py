@@ -1408,6 +1408,50 @@ def test_build_seatbelt_profile_rules_worktree_secrets_host_dotdirs_and_escaping
         cleanup_workspace(repo, ws, "git-worktree", branch)
 
 
+def test_build_seatbelt_profile_denies_symlink_ancestor_and_canonical_paths(
+    tmp_path: Path,
+) -> None:
+    ws = (tmp_path / "ws").resolve()
+    real_dir = ws / "real_dir"
+    real_dir.mkdir(parents=True)
+    (real_dir / "judge.py").write_text("EXPECTED = 1\n", encoding="utf-8")
+    (real_dir / "secret.txt").write_text("CANARY_SECRET\n", encoding="utf-8")
+    link_dir = ws / "link_dir"
+    link_dir.symlink_to(real_dir)
+
+    profile = build_seatbelt_profile(
+        workspace_dir=ws,
+        readonly_paths=["link_dir/judge.py", "link_dir/missing_judge.py"],
+        hidden_paths=["link_dir/secret.txt", "link_dir/missing_secret.txt"],
+    )
+
+    idx_explicit_deny_write = profile.index("(deny file-write*\n")
+    idx_deny_rw = profile.index("(deny file-read* file-write*")
+    deny_write_section = profile[idx_explicit_deny_write:idx_deny_rw]
+    deny_rw_section = profile[idx_deny_rw:]
+
+    # Existing readonly leaf under symlinked ancestor: BOTH link path and canonical target denied.
+    assert f'(literal "{link_dir / "judge.py"}")' in deny_write_section
+    assert f'(literal "{real_dir / "judge.py"}")' in deny_write_section
+
+    # Non-existent readonly leaf under symlinked ancestor: BOTH link and canonical target denied.
+    assert f'(subpath "{link_dir / "missing_judge.py"}")' in deny_write_section
+    assert f'(subpath "{real_dir / "missing_judge.py"}")' in deny_write_section
+
+    # Existing hidden leaf under symlinked ancestor: BOTH link path and canonical target denied.
+    assert f'(literal "{link_dir / "secret.txt"}")' in deny_rw_section
+    assert f'(literal "{real_dir / "secret.txt"}")' in deny_rw_section
+
+    # Non-existent hidden leaf under symlinked ancestor: BOTH link path and canonical target denied.
+    assert f'(subpath "{link_dir / "missing_secret.txt"}")' in deny_rw_section
+    assert f'(subpath "{real_dir / "missing_secret.txt"}")' in deny_rw_section
+
+    # Verify rules inside each deny section are cleanly deduplicated.
+    for section in (deny_write_section, deny_rw_section):
+        rule_lines = [line.strip() for line in section.splitlines() if line.startswith("    (")]
+        assert len(rule_lines) == len(set(rule_lines)), f"Duplicate SBPL rules: {rule_lines}"
+
+
 def test_build_seatbelt_command_and_run_in_sandbox_temp_profile_cleanup(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

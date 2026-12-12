@@ -111,13 +111,15 @@ jobs:
       - name: Create GitHub Release with dist artifacts
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          PRERELEASE_FLAG=""
+          PRERELEASE_ARGS=()
           if [[ "${GITHUB_REF_NAME}" == *-* ]]; then
-            PRERELEASE_FLAG="--prerelease"
+            PRERELEASE_ARGS=(--prerelease)
           fi
           gh release create "${GITHUB_REF_NAME}" dist/* \
+            --repo "${GITHUB_REPOSITORY}" \
             --title "${GITHUB_REF_NAME}" \
             --generate-notes \
             --verify-tag \
-            ${PRERELEASE_FLAG}
+            "${PRERELEASE_ARGS[@]}"

@@ -191,6 +191,13 @@ def test_parse_recipe_source_local_github_and_git_urls(tmp_path: Path) -> None:
         "file:///tmp/repo///etc/passwd",
         "file:////etc/passwd",
         "git@github.com:owner/repo.git//../escape",
+        "git@-oProxyCommand=evil:owner/repo.git",
+        "git@-evil.example.com:owner/repo.git",
+        "git@:owner/repo.git",
+        "ssh://-oProxyCommand=evil/owner/repo.git",
+        "ssh://git@-oProxyCommand=evil/owner/repo.git",
+        "ssh://git@-evil.example.com:22/owner/repo.git",
+        "ssh://git@/owner/repo.git",
         "ftp://example.com/recipes/foo",
     ],
 )
@@ -519,3 +526,99 @@ def test_search_priority_and_missing_source_json_fallback(
     assert listed[0].name == "prio-alias"
     assert listed[0].coord == record.coord
     assert listed[0].recipe_path == record.recipe_path
+
+
+@pytest.mark.parametrize(
+    ("cred_url", "secret", "expected_redacted"),
+    [
+        (
+            "https://glpat-secretToken123456@gitlab.com/org/repo.git",
+            "glpat-secretToken123456",
+            "https://[REDACTED]@gitlab.com/org/repo.git",
+        ),
+        (
+            "https://:emptyUserSecret987@example.com/org/repo.git",
+            "emptyUserSecret987",
+            "https://:[REDACTED]@example.com/org/repo.git",
+        ),
+        (
+            "https://oauth2:passSecret654@example.com/org/repo.git",
+            "passSecret654",
+            "https://oauth2:[REDACTED]@example.com/org/repo.git",
+        ),
+        (
+            "git://bot:gitSecret321@git.example.com/org/repo.git",
+            "gitSecret321",
+            "git://bot:[REDACTED]@git.example.com/org/repo.git",
+        ),
+    ],
+)
+def test_install_recipe_redacts_all_git_url_credentials_in_record_and_source_json(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    cred_url: str,
+    secret: str,
+    expected_redacted: str,
+) -> None:
+    agenv_home = tmp_path / "agenv-home"
+    repo_dir = tmp_path / "local-git-origin"
+    repo_dir.mkdir()
+    _git_checked(["init", "-b", "main"], cwd=repo_dir, agenv_home=agenv_home)
+    _write_valid_recipe_dir(repo_dir, name="cred-flow", version="1.0.0")
+    _git_checked(["add", "."], cwd=repo_dir, agenv_home=agenv_home)
+    _git_checked(["commit", "-m", "init"], cwd=repo_dir, agenv_home=agenv_home)
+
+    real_run_git = run_git
+    local_file_url = f"file://{repo_dir.resolve()}"
+
+    def _redirect_clone(args: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        rewritten = [local_file_url if arg == cred_url else arg for arg in args]
+        return real_run_git(rewritten, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr("agenv.recipe_store.run_git", _redirect_clone)
+
+    rec = install_recipe(cred_url, name="cred-flow", agenv_home=agenv_home)
+    assert secret not in rec.source
+    assert rec.source == expected_redacted
+
+    source_json_path = installed_recipes_dir(agenv_home) / "cred-flow" / "source.json"
+    raw_source_json = source_json_path.read_text(encoding="utf-8")
+    assert secret not in raw_source_json
+    meta = json.loads(raw_source_json)
+    assert meta["source"] == expected_redacted
+
+
+def test_install_recipe_force_replaces_symlink_without_dereferencing_recipe_path(
+    tmp_path: Path,
+) -> None:
+    agenv_home = tmp_path / "agenv-home"
+    installed_root = installed_recipes_dir(agenv_home).resolve()
+    installed_root.mkdir(parents=True, exist_ok=True)
+
+    outside_decoy = tmp_path / "outside-decoy"
+    outside_decoy.mkdir()
+    decoy_marker = outside_decoy / "keep.txt"
+    decoy_marker.write_text("DO_NOT_DELETE\n", encoding="utf-8")
+
+    # Pre-existing symlink at installed_recipes_dir / "demo" pointing outside
+    existing_link = installed_root / "demo"
+    existing_link.symlink_to(outside_decoy)
+
+    src_dir = _write_valid_recipe_dir(tmp_path / "src-demo", name="demo", version="1.0.0")
+    rec = install_recipe(str(src_dir), name="demo", force=True, agenv_home=agenv_home)
+
+    expected_recipe_path = str(installed_root / "demo" / "agenv.toml")
+    assert rec.recipe_path == expected_recipe_path
+    assert str(outside_decoy) not in rec.recipe_path
+
+    installed_dir = installed_root / "demo"
+    assert installed_dir.is_dir() and not installed_dir.is_symlink()
+    assert (installed_dir / "agenv.toml").is_file()
+
+    meta = json.loads((installed_dir / "source.json").read_text(encoding="utf-8"))
+    assert meta["recipe_path"] == expected_recipe_path
+    assert str(outside_decoy) not in meta["recipe_path"]
+
+    # Outside decoy directory was unlinked as a symlink, never deleted.
+    assert decoy_marker.read_text(encoding="utf-8") == "DO_NOT_DELETE\n"
+

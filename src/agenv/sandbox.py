@@ -824,6 +824,18 @@ def _sbpl_rule_for_path(path: Path) -> str:
     return _sbpl_subpath(path)
 
 
+def _append_sbpl_deny_rules(filters: list[str], path: Path) -> None:
+    """Append SBPL deny rules for ``path`` and its canonical target (handling symlink ancestors)."""
+    primary = _sbpl_literal(path) if path.is_symlink() else _sbpl_rule_for_path(path)
+    if primary not in filters:
+        filters.append(primary)
+    resolved = _safe_resolve(path)
+    if resolved != path:
+        resolved_rule = _sbpl_rule_for_path(resolved)
+        if resolved_rule not in filters:
+            filters.append(resolved_rule)
+
+
 def _dedup_strs(items: Sequence[str]) -> list[str]:
     seen: set[str] = set()
     out: list[str] = []
@@ -922,20 +934,10 @@ def build_seatbelt_profile(
         deny_write_filters.append(_sbpl_subpath(git_dir))
 
     for ep in resolved_expose:
-        if ep.is_symlink():
-            deny_write_filters.append(_sbpl_literal(ep))
-            if ep.exists():
-                deny_write_filters.append(_sbpl_rule_for_path(_safe_resolve(ep)))
-        else:
-            deny_write_filters.append(_sbpl_rule_for_path(ep))
+        _append_sbpl_deny_rules(deny_write_filters, ep)
 
     for ro_path in resolved_readonly:
-        if ro_path.is_symlink():
-            deny_write_filters.append(_sbpl_literal(ro_path))
-            if ro_path.exists():
-                deny_write_filters.append(_sbpl_rule_for_path(_safe_resolve(ro_path)))
-        else:
-            deny_write_filters.append(_sbpl_rule_for_path(ro_path))
+        _append_sbpl_deny_rules(deny_write_filters, ro_path)
     deny_write_filters = _dedup_strs(deny_write_filters)
 
     protected_mount_targets = [
@@ -946,21 +948,12 @@ def build_seatbelt_profile(
     ]
     deny_rw_filters: list[str] = []
     for hidden_path in resolved_hidden:
-        if hidden_path.is_symlink():
-            deny_rw_filters.append(_sbpl_literal(hidden_path))
-            if hidden_path.exists():
-                deny_rw_filters.append(_sbpl_rule_for_path(_safe_resolve(hidden_path)))
-        else:
-            deny_rw_filters.append(_sbpl_rule_for_path(hidden_path))
+        _append_sbpl_deny_rules(deny_rw_filters, hidden_path)
 
     for home_dir in home_dirs:
         for dirname in _HOST_HIDDEN_DOTDIRS:
             host_cfg = home_dir / dirname
-            target_cfg = (
-                _safe_resolve(host_cfg)
-                if (host_cfg.exists() or host_cfg.is_symlink())
-                else host_cfg
-            )
+            target_cfg = _safe_resolve(host_cfg)
             if any(
                 is_same_or_parent(host_cfg, t)
                 or is_same_or_parent(t, host_cfg)
@@ -969,14 +962,7 @@ def build_seatbelt_profile(
                 for t in protected_mount_targets
             ):
                 continue
-            if host_cfg.is_symlink():
-                deny_rw_filters.append(_sbpl_literal(host_cfg))
-                if host_cfg.exists():
-                    deny_rw_filters.append(_sbpl_rule_for_path(target_cfg))
-            elif host_cfg.is_file():
-                deny_rw_filters.append(_sbpl_literal(host_cfg))
-            else:
-                deny_rw_filters.append(_sbpl_subpath(host_cfg))
+            _append_sbpl_deny_rules(deny_rw_filters, host_cfg)
     deny_rw_filters = _dedup_strs(deny_rw_filters)
 
     lines: list[str] = [

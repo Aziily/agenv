@@ -189,6 +189,36 @@ def test_redaction_preserves_valid_json_and_masks_quoted_headers_and_urls() -> N
     assert "oauth2:[REDACTED]@github.com" in parsed["git_url"]
 
 
+def test_redaction_masks_all_git_url_credential_formats_and_preserves_ssh_git_user() -> None:
+    payload = {
+        "https_user_pass": "https://alice:topSecretPass123@example.com/org/repo.git",
+        "https_empty_user": "https://:emptyUserToken456@example.com/org/repo.git",
+        "https_single_pat": "https://glpat-secretToken123456@gitlab.com/org/repo.git",
+        "git_user_pass": "git://bot:gitProtocolSecret789@git.example.com/org/repo.git",
+        "ssh_user_pass": "ssh://deploy:sshSecretPass321@git.example.com/org/repo.git",
+        "benign_ssh_git": "ssh://git@github.com/org/repo.git",
+    }
+    serialized = json.dumps(payload)
+    redacted_serialized = redact_secrets(serialized)
+    parsed = json.loads(redacted_serialized)
+
+    for forbidden in (
+        "topSecretPass123",
+        "emptyUserToken456",
+        "glpat-secretToken123456",
+        "gitProtocolSecret789",
+        "sshSecretPass321",
+    ):
+        assert forbidden not in redacted_serialized
+
+    assert parsed["https_user_pass"] == "https://alice:[REDACTED]@example.com/org/repo.git"
+    assert parsed["https_empty_user"] == "https://:[REDACTED]@example.com/org/repo.git"
+    assert parsed["https_single_pat"] == "https://[REDACTED]@gitlab.com/org/repo.git"
+    assert parsed["git_user_pass"] == "git://bot:[REDACTED]@git.example.com/org/repo.git"
+    assert parsed["ssh_user_pass"] == "ssh://deploy:[REDACTED]@git.example.com/org/repo.git"
+    assert parsed["benign_ssh_git"] == "ssh://git@github.com/org/repo.git"
+
+
 def test_redaction_masks_arbitrary_x_goog_api_key_in_text_and_logs() -> None:
     arbitrary_key = "custom-gw-token-not-aiza-or-sk-998877"
     samples = [

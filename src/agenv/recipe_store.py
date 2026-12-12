@@ -224,6 +224,19 @@ def parse_recipe_source(source: str) -> ParsedRecipeSource:
                 raise RecipeValidationError(
                     f"Invalid Git recipe source {redact_secrets(raw)!r}: whitespace not allowed"
                 )
+            if prefix == "ssh://":
+                authority = repo_part.split("/", 1)[0]
+                host_port = authority.rsplit("@", 1)[-1]
+                hostname = (
+                    host_port.split("]", 1)[0] + "]"
+                    if host_port.startswith("[")
+                    else host_port.split(":", 1)[0]
+                )
+                if not hostname or hostname.startswith("-"):
+                    raise RecipeValidationError(
+                        f"Invalid SSH Git recipe source {redact_secrets(raw)!r}: "
+                        "hostname must not be empty or start with '-'"
+                    )
             url = f"{prefix}{repo_part}"
             return ParsedRecipeSource(
                 kind="git",
@@ -248,10 +261,11 @@ def parse_recipe_source(source: str) -> ParsedRecipeSource:
                 "expected 'git@host:owner/repo[.git][//sub/path]'"
             )
         host_part, path_part = repo_url.split(":", 1)
-        if len(host_part) <= len("git@") or not path_part.strip("/"):
+        hostname = host_part[len("git@") :]
+        if not hostname or hostname.startswith("-") or not path_part.strip("/"):
             raise RecipeValidationError(
                 f"Invalid SSH Git recipe source {redact_secrets(raw)!r}: "
-                "expected 'git@host:owner/repo[.git][//sub/path]'"
+                "expected 'git@host:owner/repo[.git][//sub/path]' without leading '-' on host"
             )
         return ParsedRecipeSource(
             kind="git",
@@ -609,7 +623,7 @@ def install_recipe(
             subpath=parsed.subpath,
             source_commit=source_commit,
             installed_at=datetime.now(UTC).isoformat(),
-            recipe_path=str((target_dir / "agenv.toml").resolve()),
+            recipe_path=str(installed_root / target_name / "agenv.toml"),
         )
         atomic_write_text(
             staging_dir / _SOURCE_METADATA_FILE,
@@ -629,7 +643,9 @@ def install_recipe(
                 staging_dir = None
             except Exception:
                 with contextlib.suppress(OSError):
-                    if backup_dir.exists() and not target_dir.exists():
+                    if (backup_dir.exists() or backup_dir.is_symlink()) and not (
+                        target_dir.exists() or target_dir.is_symlink()
+                    ):
                         backup_dir.rename(target_dir)
                 raise
             with contextlib.suppress(OSError):
