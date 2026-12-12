@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import json
 from pathlib import Path
 from typing import Any
@@ -26,6 +27,107 @@ from agenv.sandbox import resolve_effective_sandbox
 from agenv.schema import HarnessName, Recipe, RoleSpec, RunState
 
 _SKILL_INLINE_LIMIT = 4000
+_SKILL_SUMMARY_LIMIT = 1600
+
+
+def _clip_summary(lines: list[str], max_chars: int) -> str:
+    out: list[str] = []
+    used = 0
+    for line in lines:
+        extra = len(line) + (1 if out else 0)
+        if used + extra > max_chars:
+            remaining = max_chars - used
+            if remaining > 24:
+                out.append(line[: remaining - 3].rstrip() + "...")
+            break
+        out.append(line)
+        used += extra
+    return "\n".join(out).strip()
+
+
+def _extract_oversized_skill_summary(
+    skill_src: str,
+    skill_text: str,
+    *,
+    max_chars: int = _SKILL_SUMMARY_LIMIT,
+) -> str:
+    """Distill oversized (>4KB) upstream skill files into a compact, actionable BOOT summary.
+
+    Supports Python modules (AST module docstring + top-level classes/functions), Markdown
+    headings + opening lines, and TOML section headers; falls back to clean head excerpt.
+    """
+    lower_src = skill_src.lower()
+    if lower_src.endswith(".py"):
+        try:
+            tree = ast.parse(skill_text)
+        except (SyntaxError, ValueError, RecursionError):
+            tree = None
+        if tree is not None:
+            summary_lines: list[str] = []
+            mod_doc = ast.get_docstring(tree)
+            if mod_doc:
+                first_para = mod_doc.strip().splitlines()[0].strip()
+                if first_para:
+                    summary_lines.append(f"- **Module**: {first_para}")
+            for node in tree.body:
+                if isinstance(node, ast.ClassDef):
+                    doc = ast.get_docstring(node) or ""
+                    doc_first = doc.strip().splitlines()[0].strip() if doc.strip() else ""
+                    suffix = f" — {doc_first}" if doc_first else ""
+                    summary_lines.append(f"- `class {node.name}`{suffix}")
+                elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    if node.name.startswith("_"):
+                        continue
+                    args = [a.arg for a in node.args.args[:6]]
+                    sig = ", ".join(args) + (", ..." if len(node.args.args) > 6 else "")
+                    doc = ast.get_docstring(node) or ""
+                    doc_first = doc.strip().splitlines()[0].strip() if doc.strip() else ""
+                    suffix = f" — {doc_first}" if doc_first else ""
+                    prefix = "async def" if isinstance(node, ast.AsyncFunctionDef) else "def"
+                    summary_lines.append(f"- `{prefix} {node.name}({sig})`{suffix}")
+            if summary_lines:
+                return _clip_summary(summary_lines, max_chars)
+
+    if lower_src.endswith((".md", ".markdown")):
+        md_lines: list[str] = []
+        raw_lines = skill_text.splitlines()
+        in_fence = False
+        for idx, raw in enumerate(raw_lines):
+            stripped = raw.strip()
+            if stripped.startswith(("```", "~~~")):
+                in_fence = not in_fence
+                continue
+            if in_fence:
+                continue
+            if stripped.startswith("#"):
+                md_lines.append(f"- {stripped}")
+                for nxt in raw_lines[idx + 1 : idx + 5]:
+                    nxt_s = nxt.strip()
+                    if nxt_s.startswith(("```", "~~~")):
+                        break
+                    if nxt_s and not nxt_s.startswith("#"):
+                        md_lines.append(f"  {nxt_s[:160]}")
+                        break
+        if md_lines:
+            return _clip_summary(md_lines, max_chars)
+
+    if lower_src.endswith(".toml"):
+        toml_lines: list[str] = []
+        for raw in skill_text.splitlines():
+            stripped = raw.strip()
+            if stripped.startswith("[") and stripped.endswith("]"):
+                toml_lines.append(f"- `{stripped}`")
+            elif "=" in stripped and not stripped.startswith("#"):
+                key = stripped.split("=", 1)[0].strip()
+                if key:
+                    toml_lines.append(f"  - `{key}`")
+        if toml_lines:
+            return _clip_summary(toml_lines, max_chars)
+
+    excerpt = skill_text[:max_chars]
+    if "\n" in excerpt:
+        excerpt = excerpt.rsplit("\n", 1)[0]
+    return excerpt.strip() + "\n\n_(truncated — inspect full materialized file on disk)_"
 
 _THIN_SKILL_TEMPLATE = """---
 name: agenv
@@ -105,8 +207,8 @@ such as `reviewer`, `triage`, `localizer`, and `auditor`).
 """
 
 
-def _render_claude_runner(model_profile: str) -> str:
-    model = resolve_model("balanced", "claude", model_profile)
+def _render_claude_runner(model_profile: str, *, agenv_home: Path | None = None) -> str:
+    model = resolve_model("balanced", "claude", model_profile, agenv_home=agenv_home)
     frontmatter = render_yaml_frontmatter(
         {
             "name": "agenv-runner",
@@ -122,8 +224,8 @@ def _render_claude_runner(model_profile: str) -> str:
     return f"{frontmatter}\n\n{_RUNNER_BODY}"
 
 
-def _render_claude_runner_ro(model_profile: str) -> str:
-    model = resolve_model("balanced", "claude", model_profile)
+def _render_claude_runner_ro(model_profile: str, *, agenv_home: Path | None = None) -> str:
+    model = resolve_model("balanced", "claude", model_profile, agenv_home=agenv_home)
     frontmatter = render_yaml_frontmatter(
         {
             "name": "agenv-runner-ro",
@@ -139,8 +241,8 @@ def _render_claude_runner_ro(model_profile: str) -> str:
     return f"{frontmatter}\n\n{_RUNNER_RO_BODY}"
 
 
-def _render_agy_runner(model_profile: str) -> str:
-    model = resolve_model("balanced", "agy", model_profile)
+def _render_agy_runner(model_profile: str, *, agenv_home: Path | None = None) -> str:
+    model = resolve_model("balanced", "agy", model_profile, agenv_home=agenv_home)
     if model not in LEGAL_AGY_MODELS:
         raise RecipeValidationError(f"Illegal Antigravity model: {model!r}")
     tools = ["read_file", "edit_file", "write_file", "run_command", "send_message"]
@@ -164,8 +266,8 @@ def _render_agy_runner(model_profile: str) -> str:
     return f"{frontmatter}\n\n{_RUNNER_BODY}"
 
 
-def _render_agy_runner_ro(model_profile: str) -> str:
-    model = resolve_model("balanced", "agy", model_profile)
+def _render_agy_runner_ro(model_profile: str, *, agenv_home: Path | None = None) -> str:
+    model = resolve_model("balanced", "agy", model_profile, agenv_home=agenv_home)
     if model not in LEGAL_AGY_MODELS:
         raise RecipeValidationError(f"Illegal Antigravity model: {model!r}")
     tools = ["read_file", "run_command", "send_message"]
@@ -195,6 +297,7 @@ def init_harness(
     *,
     bootloader: bool = True,
     model_profile: str = "default",
+    agenv_home: Path | None = None,
 ) -> dict[str, list[str]]:
     """Generate thin project-local agenv entrypoints and optional agenv-runner bootloaders.
 
@@ -216,11 +319,17 @@ def init_harness(
 
             if bootloader:
                 runner_path = root / ".claude" / "agents" / "agenv-runner.md"
-                write_redacted_text(runner_path, _render_claude_runner(model_profile))
+                write_redacted_text(
+                    runner_path,
+                    _render_claude_runner(model_profile, agenv_home=agenv_home),
+                )
                 harness_files.append(runner_path)
 
                 runner_ro_path = root / ".claude" / "agents" / "agenv-runner-ro.md"
-                write_redacted_text(runner_ro_path, _render_claude_runner_ro(model_profile))
+                write_redacted_text(
+                    runner_ro_path,
+                    _render_claude_runner_ro(model_profile, agenv_home=agenv_home),
+                )
                 harness_files.append(runner_ro_path)
         elif harness == "agy":
             skill_path = root / ".agents" / "skills" / "agenv" / "SKILL.md"
@@ -229,23 +338,31 @@ def init_harness(
 
             if bootloader:
                 runner_path = root / ".agents" / "agents" / "agenv-runner" / "agent.md"
-                write_redacted_text(runner_path, _render_agy_runner(model_profile))
+                write_redacted_text(
+                    runner_path,
+                    _render_agy_runner(model_profile, agenv_home=agenv_home),
+                )
                 harness_files.append(runner_path)
 
                 runner_ro_path = root / ".agents" / "agents" / "agenv-runner-ro" / "agent.md"
-                write_redacted_text(runner_ro_path, _render_agy_runner_ro(model_profile))
+                write_redacted_text(
+                    runner_ro_path,
+                    _render_agy_runner_ro(model_profile, agenv_home=agenv_home),
+                )
                 harness_files.append(runner_ro_path)
         elif harness == "codex":
             harness_files = render_codex_bootloader_files(
                 root,
                 model_profile=model_profile,
                 bootloader=bootloader,
+                agenv_home=agenv_home,
             )
         else:
             harness_files = render_dsh_bootloader_files(
                 root,
                 model_profile=model_profile,
                 bootloader=bootloader,
+                agenv_home=agenv_home,
             )
 
         generated[harness] = [str(p) for p in harness_files]
@@ -503,6 +620,20 @@ def render_boot_md(
                 lines.append(f"- `{skill_src}` -> `{dest_path}`")
                 if len(skill_text) <= _SKILL_INLINE_LIMIT:
                     lines.extend(["", f"##### Skill Card (`{skill_src}`)", "", skill_text, ""])
+                else:
+                    summary = _extract_oversized_skill_summary(skill_src, skill_text)
+                    lines.extend(
+                        [
+                            "",
+                            (
+                                f"##### Skill Summary (`{skill_src}`, "
+                                f"{len(skill_text)} chars — full file at `{dest_path}`)"
+                            ),
+                            "",
+                            summary,
+                            "",
+                        ]
+                    )
 
     lines.extend(
         [

@@ -137,7 +137,12 @@ class AntigravityAdapter(HarnessAdapter):
             description = role.description.strip() or recipe.agent.description.strip()
             tools = map_agy_tools(role.allowed_tools, readonly=role.readonly)
             tier = role.model_tier or recipe.harness.model_tier
-            model = resolve_model(tier, "agy", run_state.model_profile)
+            model = resolve_model(
+                tier,
+                "agy",
+                run_state.model_profile,
+                agenv_home=run_dir.parent.parent,
+            )
             if model not in LEGAL_AGY_MODELS:
                 valid_models = sorted(LEGAL_AGY_MODELS)
                 raise RecipeValidationError(

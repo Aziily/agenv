@@ -58,6 +58,7 @@ packages = ["src/agenv"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "recipes" = "agenv/_bundled_recipes"
+"tools" = "agenv/_bundled_tools"
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

@@ -24,7 +24,7 @@ _HARNESS_PROBES: dict[HarnessName, dict[str, Any]] = {
             "bin/claude-local",
             ".harness/claude-code/node_modules/.bin/claude",
         ),
-        "bootloader_marker": ".claude/skills/agenv/SKILL.md",
+        "bootloader_marker": ".claude/agents/agenv-runner.md",
     },
     "agy": {
         "path_bins": ("agy", "agy-local"),
@@ -32,7 +32,7 @@ _HARNESS_PROBES: dict[HarnessName, dict[str, Any]] = {
             "bin/agy-local",
             ".harness/agy-bin/agy",
         ),
-        "bootloader_marker": ".agents/skills/agenv/SKILL.md",
+        "bootloader_marker": ".agents/agents/agenv-runner/agent.md",
     },
     "codex": {
         "path_bins": ("codex", "codex-local"),
@@ -40,7 +40,7 @@ _HARNESS_PROBES: dict[HarnessName, dict[str, Any]] = {
             "bin/codex-local",
             ".harness/codex/node_modules/.bin/codex",
         ),
-        "bootloader_marker": ".codex/skills/agenv/SKILL.md",
+        "bootloader_marker": ".codex/agents/agenv-runner.toml",
     },
     "dsh": {
         "path_bins": ("dsh", "dsh-local"),
@@ -48,7 +48,7 @@ _HARNESS_PROBES: dict[HarnessName, dict[str, Any]] = {
             "bin/dsh-local",
             ".harness/dsh/node_modules/.bin/dsh",
         ),
-        "bootloader_marker": ".dsh/skills/agenv/SKILL.md",
+        "bootloader_marker": ".dsh/agenv-runner.yml",
     },
 }
 
@@ -265,6 +265,7 @@ def run_quickstart(
         selected,
         bootloader=bootloader,
         model_profile=model_profile,
+        agenv_home=resolved_home,
     )
 
     registry = list_registry(recipes_dir=recipes_dir, agenv_home=resolved_home)

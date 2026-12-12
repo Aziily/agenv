@@ -110,7 +110,12 @@ class ClaudeCodeAdapter(HarnessAdapter):
                 mcp_server_names=mcp_server_names,
             )
             tier = role.model_tier or recipe.harness.model_tier
-            model = resolve_model(tier, "claude", run_state.model_profile)
+            model = resolve_model(
+                tier,
+                "claude",
+                run_state.model_profile,
+                agenv_home=run_dir.parent.parent,
+            )
             max_turns = role.max_turns or recipe.harness.max_turns
 
             frontmatter_fields: dict[str, Any] = {

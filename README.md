@@ -27,10 +27,46 @@ Great open-source AI workflows (`NVlabs/nanolize`, `ResearchBoost-Agent`, `OpenE
 
 | Concern | Python (`conda` / `uv`) | AI Agent Workflows (`agenv`) |
 |---|---|---|
-| Environment & Version Pinning | Isolated `.venv` + lockfile | Isolated `$AGENV_HOME/envs/` + exact 40-char Git SHA `$AGENV_HOME/store/` |
+| Declarative Project Manifest & Lockfile | `environment.yml` / `pyproject.toml` + `uv.lock` | `agenv.project.toml` (`agenv project init`) + deterministic `agenv.lock.json` (`agenv sync` / `agenv sync --frozen` with full recipe-tree SHA-256 & collision checks) |
+| Environment Activation & Export | `conda activate` / `conda deactivate` / `conda env export` | `eval "$(agenv env activate <name>)"` / `eval "$(agenv env deactivate)"` (POSIX & Fish, zero `~/.zshrc` mutation) + `agenv env export` |
+| Safe Model / Provider Profiles | `.condarc` channels | `agenv profile add / use / check / list / rm` (`$AGENV_HOME/profiles.json` — stores env var *names* only, rejects raw API keys & URL credentials) |
+| One-Command Execution & Status | `conda run` / `conda info` | `agenv run <ref> --target . --task "..."` (`--dry-run`, `--auto-env`, `--strict-platform`) + `agenv status` |
 | Reasoning & Subagent Loop | N/A | **100% inherited from your host harness** (`claude`, `codex`, `dsh`, `agy`) — zero Python agent loop |
 | Per-Path Enforcement Inside a Workspace | N/A | **Why `agenv exec` exists:** Host harness defaults cannot lock `bench/`/`tests/` read-only while `candidate/` stays writable, nor hide `formulation/`/`prep/` across phases. `agenv exec` enforces those path-level contracts at the OS kernel level (and explicitly skips double-wrapping workflows like `NVlabs/nanolize` that run their own internal sandbox). |
 | Deterministic Acceptance | Unit tests | `agenv freeze` (SHA-256) + sandboxed, zero-API-key `agenv verify` (`FAIL_TAMPERED` on 1-byte mutation) |
+
+---
+
+## Conda-Style Project Environment Workflow (`project init` -> `sync --frozen` -> `profile` -> `run`)
+
+Manage all workflows, reusable MCP tools, model profiles, and lockfiles for a repository declaratively — with strict composition conflict checks (shim/MCP/duplicate-coord collisions) and zero global dotfile pollution:
+
+```bash
+# 1. Configure a safe non-secret model routing profile (stores env var NAME, never key value)
+agenv profile add local-sglang --provider openai-compatible \
+  --base-url http://127.0.0.1:30000/v1 --api-key-env SGLANG_API_KEY \
+  --fast qwen3-8b --balanced qwen3-32b --strong qwen3-235b
+agenv profile use local-sglang
+agenv profile check
+
+# 2. Declare a reproducible project stack (workflows + reusable MCP tools)
+agenv project init --target . --harness claude,codex \
+  -w deep-code-review -w trailofbits-skills -w researchboost -t tools/serena
+
+# 3. Sync bootloaders & generate deterministic agenv.lock.json (full recipe-tree SHA-256)
+agenv sync --target . --json
+agenv sync --target . --frozen --json   # CI / teammate drift gate (fails closed on 1-byte prompt/manifest drift)
+agenv status --target .                 # Single-glance manifest, lock, env, sandbox & recent runs dashboard
+
+# 4. One-command isolated orchestration (prepare -> freeze -> harness -> verify -> finish)
+agenv run deep-code-review::reviewer --target . --task "Audit auth module" --dry-run --json
+agenv run deep-code-review::reviewer --target . --task "Audit auth module"
+
+# 5. Subshell env activation & reproducible export (never edits ~/.zshrc or ~/.bashrc)
+eval "$(agenv env activate researchboost)"
+eval "$(agenv env deactivate)"
+agenv env export > agenv.project.toml
+```
 
 ---
 

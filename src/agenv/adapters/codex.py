@@ -166,18 +166,37 @@ role without polluting global configs or the main branch:
 """
 
 
-def resolve_codex_model(tier: ModelTier, model_profile: str) -> tuple[str, str]:
+_CODEX_TIER_EFFORT: dict[ModelTier, str] = {
+    "fast": "low",
+    "balanced": "medium",
+    "strong": "high",
+}
+
+
+def resolve_codex_model(
+    tier: ModelTier,
+    model_profile: str,
+    *,
+    agenv_home: Path | None = None,
+) -> tuple[str, str]:
     """Return ``(model, model_reasoning_effort)`` for a Codex model profile and tier."""
-    if model_profile not in _CODEX_MODEL_MAP:
-        valid = ", ".join(sorted(_CODEX_MODEL_MAP))
-        raise RecipeValidationError(
-            f"Unknown model_profile {model_profile!r} for harness 'codex' "
-            f"(expected one of: {valid})"
-        )
-    mapping = _CODEX_MODEL_MAP[model_profile]
-    if tier not in mapping:
-        raise RecipeValidationError(f"Unknown model tier {tier!r}")
-    return mapping[tier]
+    if model_profile in _CODEX_MODEL_MAP:
+        mapping = _CODEX_MODEL_MAP[model_profile]
+        if tier not in mapping:
+            raise RecipeValidationError(f"Unknown model tier {tier!r}")
+        return mapping[tier]
+
+    from agenv.profiles import resolve_custom_profile_model
+
+    custom_model = resolve_custom_profile_model(tier, model_profile, agenv_home=agenv_home)
+    if custom_model is not None:
+        return custom_model, _CODEX_TIER_EFFORT[tier]
+
+    valid = ", ".join(sorted(_CODEX_MODEL_MAP))
+    raise RecipeValidationError(
+        f"Unknown model_profile {model_profile!r} for harness 'codex' "
+        f"(expected one of: {valid}, or a profile configured via `agenv profile add`)"
+    )
 
 
 def _toml_multiline_string(value: str) -> str:
@@ -676,6 +695,7 @@ def render_codex_bootloader_files(
     model_profile: str = "default",
     *,
     bootloader: bool = True,
+    agenv_home: Path | None = None,
 ) -> list[Path]:
     """Generate thin Codex project-local entrypoints (skill, runner role TOMLs, AGENTS.md)."""
     root = guard_not_home_target(target_root)
@@ -686,7 +706,7 @@ def render_codex_bootloader_files(
     written.append(skill_path)
 
     if bootloader:
-        model, effort = resolve_codex_model("balanced", model_profile)
+        model, effort = resolve_codex_model("balanced", model_profile, agenv_home=agenv_home)
         runner_toml = render_codex_role_toml(
             name="agenv-runner",
             description=(
@@ -875,7 +895,11 @@ class CodexAdapter(HarnessAdapter):
             agent_name = format_agent_name(recipe, role, explicit_role=explicit_role)
             description = role.description.strip() or recipe.agent.description.strip()
             tier = role.model_tier or recipe.harness.model_tier
-            model, effort = resolve_codex_model(tier, run_state.model_profile)
+            model, effort = resolve_codex_model(
+                tier,
+                run_state.model_profile,
+                agenv_home=run_dir.parent.parent,
+            )
 
             body = build_system_prompt_body(
                 recipe=recipe,

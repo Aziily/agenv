@@ -37,6 +37,7 @@ from agenv.lineage import (
     load_workflow_playbook,
     rebase_derivative,
 )
+from agenv.orchestrator import execute_agent_run
 from agenv.paths import (
     get_agenv_home,
     get_envs_dir,
@@ -44,6 +45,23 @@ from agenv.paths import (
     sanitize_json_value,
     validate_run_id,
     write_redacted_json,
+)
+from agenv.profiles import (
+    ProviderKind,
+    add_profile,
+    check_profile,
+    get_active_profile_name,
+    list_profiles,
+    remove_profile,
+    use_profile,
+)
+from agenv.project import (
+    export_env_manifest,
+    init_project_manifest,
+    project_status,
+    render_env_activate_script,
+    render_env_deactivate_script,
+    sync_project,
 )
 from agenv.quickstart import ALL_HARNESSES, detect_installed_harnesses, run_quickstart
 from agenv.recipe_store import (
@@ -89,9 +107,21 @@ bridge_app = typer.Typer(
     help="Run local loopback API compatibility bridges.",
     no_args_is_help=True,
 )
+profile_app = typer.Typer(
+    name="profile",
+    help="Manage non-secret model & provider routing profiles under $AGENV_HOME/profiles.json.",
+    no_args_is_help=True,
+)
+project_app = typer.Typer(
+    name="project",
+    help="Initialize and manage conda-style declarative project manifests (agenv.project.toml).",
+    no_args_is_help=True,
+)
 app.add_typer(env_app, name="env")
 app.add_typer(recipe_app, name="recipe")
 app.add_typer(bridge_app, name="bridge")
+app.add_typer(profile_app, name="profile")
+app.add_typer(project_app, name="project")
 
 
 def _emit_json(payload: Any) -> None:
@@ -388,6 +418,281 @@ def env_rm_cmd(
         typer.echo(f"Removed env {name!r}")
 
 
+@env_app.command("activate")
+def env_activate_cmd(
+    name: str = typer.Argument(..., help="Installed environment name to activate in subshell."),
+    shell: Literal["posix", "fish"] = typer.Option(
+        "posix",
+        "--shell",
+        help="Target shell syntax: posix (bash/zsh/sh) or fish.",
+    ),
+) -> None:
+    """Print zero-pollution shell export commands (`eval \"$(agenv env activate <name>)\"`)."""
+    try:
+        script = render_env_activate_script(name, shell=shell)
+    except AgenvError as exc:
+        _handle_error(exc, json_output=False)
+        return
+    typer.echo(script, nl=False)
+
+
+@env_app.command("deactivate")
+def env_deactivate_cmd(
+    shell: Literal["posix", "fish"] = typer.Option(
+        "posix",
+        "--shell",
+        help="Target shell syntax: posix (bash/zsh/sh) or fish.",
+    ),
+) -> None:
+    """Print shell commands restoring PATH & VIRTUAL_ENV (`eval \"$(agenv env deactivate)\"`)."""
+    try:
+        script = render_env_deactivate_script(shell=shell)
+    except AgenvError as exc:
+        _handle_error(exc, json_output=False)
+        return
+    typer.echo(script, nl=False)
+
+
+@env_app.command("export")
+def env_export_cmd(
+    name: Annotated[
+        list[str] | None,
+        typer.Option("--name", help="Optional specific installed env name(s) to export."),
+    ] = None,
+    project_name: str = typer.Option(
+        "exported-agenv-stack",
+        "--project-name",
+        help="Project name metadata for the exported agenv.project.toml.",
+    ),
+    json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON output."),
+) -> None:
+    """Export installed $AGENV_HOME environments to a reproducible agenv.project.toml manifest."""
+    try:
+        result = export_env_manifest(
+            env_names=list(name) if name else None,
+            project_name=project_name,
+        )
+    except AgenvError as exc:
+        _handle_error(exc, json_output=json_output)
+        return
+    if json_output:
+        _emit_json(result)
+    else:
+        typer.echo(result["toml"], nl=False)
+
+
+# ---------------------------------------------------------------------------
+# agenv profile {add, list, use, rm, check}
+# ---------------------------------------------------------------------------
+
+
+@profile_app.command("add")
+def profile_add_cmd(
+    name: str = typer.Argument(..., help="Profile name (e.g. local-sglang, company-claude)."),
+    provider: Annotated[
+        ProviderKind,
+        typer.Option(
+            "--provider",
+            help=(
+                "Provider kind: anthropic | openai | deepseek | gemini | "
+                "openai-compatible | ollama."
+            ),
+        ),
+    ] = "openai-compatible",
+    fast: str = typer.Option(..., "--fast", help="Model ID for the 'fast' tier."),
+    balanced: str = typer.Option(..., "--balanced", help="Model ID for the 'balanced' tier."),
+    strong: str = typer.Option(..., "--strong", help="Model ID for the 'strong' tier."),
+    base_url: str = typer.Option(
+        "",
+        "--base-url",
+        help="Optional non-secret API base URL (never embed credentials).",
+    ),
+    api_key_env: str = typer.Option(
+        "",
+        "--api-key-env",
+        help="Environment variable NAME holding the API key (e.g. DEEPSEEK_API_KEY), never value.",
+    ),
+    description: str = typer.Option("", "--description", help="Optional human-readable note."),
+    force: bool = typer.Option(False, "--force", help="Overwrite an existing profile."),
+    json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON output."),
+) -> None:
+    """Create or update a non-secret model & provider routing profile."""
+    try:
+        spec = add_profile(
+            name,
+            provider=provider,
+            fast_model=fast,
+            balanced_model=balanced,
+            strong_model=strong,
+            base_url=base_url,
+            api_key_env=api_key_env,
+            description=description,
+            force=force,
+        )
+    except AgenvError as exc:
+        _handle_error(exc, json_output=json_output)
+        return
+    if json_output:
+        _emit_json({"ok": True, **spec.model_dump(mode="json")})
+    else:
+        typer.echo(
+            f"Saved profile {spec.name!r} (provider={spec.provider}, "
+            f"tiers={spec.fast_model}/{spec.balanced_model}/{spec.strong_model})"
+        )
+
+
+@profile_app.command("list")
+def profile_list_cmd(
+    json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON output."),
+) -> None:
+    """List built-in and custom model routing profiles."""
+    try:
+        result = list_profiles()
+    except AgenvError as exc:
+        _handle_error(exc, json_output=json_output)
+        return
+    if json_output:
+        _emit_json(result)
+    else:
+        for item in result["profiles"]:
+            marker = "*" if item["active"] else " "
+            kind = "builtin" if item["builtin"] else item["provider"]
+            typer.echo(f"{marker} {item['name']}\t({kind})\t{item.get('description', '')}")
+
+
+@profile_app.command("use")
+def profile_use_cmd(
+    name: str = typer.Argument(..., help="Profile name to set as active default."),
+    json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON output."),
+) -> None:
+    """Set the active default model profile under $AGENV_HOME/profiles.json."""
+    try:
+        active = use_profile(name)
+    except AgenvError as exc:
+        _handle_error(exc, json_output=json_output)
+        return
+    if json_output:
+        _emit_json({"ok": True, "active_profile": active})
+    else:
+        typer.echo(f"Active model profile set to {active!r}")
+
+
+@profile_app.command("rm")
+def profile_rm_cmd(
+    name: str = typer.Argument(..., help="Custom profile name to remove."),
+    json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON output."),
+) -> None:
+    """Remove a custom model profile."""
+    cleaned = name.strip()
+    try:
+        remove_profile(cleaned)
+    except AgenvError as exc:
+        _handle_error(exc, json_output=json_output)
+        return
+    if json_output:
+        _emit_json({"ok": True, "removed": cleaned})
+    else:
+        typer.echo(f"Removed profile {cleaned!r}")
+
+
+@profile_app.command("check")
+def profile_check_cmd(
+    name: str | None = typer.Argument(
+        None, help="Optional profile name to check (defaults to active profile)."
+    ),
+    json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON output."),
+) -> None:
+    """Verify a profile's referenced API key env var is present (never prints secrets)."""
+    try:
+        result = check_profile(name)
+    except AgenvError as exc:
+        _handle_error(exc, json_output=json_output)
+        return
+    if json_output:
+        _emit_json(result)
+    else:
+        status = "OK" if result["ok"] else "MISSING_ENV"
+        typer.echo(
+            f"[{status}] profile={result['profile']} ({result['provider']}): {result['detail']}"
+        )
+    if not result["ok"]:
+        raise typer.Exit(code=1)
+
+
+# ---------------------------------------------------------------------------
+# agenv project init / agenv sync / agenv status / agenv run
+# ---------------------------------------------------------------------------
+
+
+@project_app.command("init")
+def project_init_cmd(
+    target: Annotated[
+        Path,
+        typer.Option("--target", help="Target project directory (refuses $HOME)."),
+    ] = Path("."),
+    name: str | None = typer.Option(None, "--name", help="Optional project name."),
+    description: str = typer.Option(
+        "Declarative agenv workspace environment",
+        "--description",
+        help="Project description.",
+    ),
+    harness: str | None = typer.Option(
+        None,
+        "--harness",
+        help="Optional comma-separated harnesses (claude,agy,codex,dsh or 'all').",
+    ),
+    workflow: Annotated[
+        list[str] | None,
+        typer.Option("--workflow", "-w", help="Workflow ref(s) to declare (repeatable)."),
+    ] = None,
+    tool: Annotated[
+        list[str] | None,
+        typer.Option("--tool", "-t", help="Reusable MCP tool ref(s) to declare (repeatable)."),
+    ] = None,
+    recipe_source: Annotated[
+        list[str] | None,
+        typer.Option("--recipe", help="Optional community recipe source(s) to sync (repeatable)."),
+    ] = None,
+    model_profile: str | None = typer.Option(
+        None,
+        "--model-profile",
+        help="Default model profile (defaults to active profile).",
+    ),
+    sandbox: Literal["auto", "bwrap", "seatbelt", "docker", "none"] = typer.Option(
+        "auto",
+        "--sandbox",
+        help="Default sandbox backend (auto | bwrap | seatbelt | docker | none).",
+    ),
+    force: bool = typer.Option(False, "--force", help="Overwrite existing agenv.project.toml."),
+    json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON output."),
+) -> None:
+    """Scaffold a conda-style declarative `agenv.project.toml` manifest in a project."""
+    harnesses = _parse_harnesses(harness) if harness else None
+    try:
+        result = init_project_manifest(
+            target,
+            name=name,
+            description=description,
+            harnesses=harnesses,
+            workflows=list(workflow) if workflow is not None else None,
+            tools=list(tool) if tool is not None else None,
+            recipes=list(recipe_source) if recipe_source is not None else None,
+            model_profile=model_profile,
+            sandbox=sandbox,
+            force=force,
+        )
+    except AgenvError as exc:
+        _handle_error(exc, json_output=json_output)
+        return
+    if json_output:
+        _emit_json(result)
+    else:
+        typer.echo(
+            f"Created {result['manifest_path']} "
+            f"(workflows={len(result['workflows'])}, tools={len(result['tools'])})"
+        )
+
+
 # ---------------------------------------------------------------------------
 # agenv recipe {add, list, rm}
 # ---------------------------------------------------------------------------
@@ -498,8 +803,10 @@ def init_cmd(
     bootloader: bool = typer.Option(
         True, "--bootloader/--no-bootloader", help="Also generate reusable agenv-runner subagent."
     ),
-    model_profile: str = typer.Option(
-        "default", "--model-profile", help="Model mapping profile (default | deepseek-test)."
+    model_profile: str | None = typer.Option(
+        None,
+        "--model-profile",
+        help="Model profile (defaults to active profile from `agenv profile use`).",
     ),
     json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON output."),
 ) -> None:
@@ -507,11 +814,12 @@ def init_cmd(
     harnesses = _parse_harnesses(harness)
     target_root = target.expanduser().resolve()
     try:
+        effective_profile = model_profile or get_active_profile_name()
         created = init_harness(
             target_root,
             harnesses,
             bootloader=bootloader,
-            model_profile=model_profile,
+            model_profile=effective_profile,
         )
     except AgenvError as exc:
         _handle_error(exc, json_output=json_output)
@@ -679,7 +987,7 @@ def _mount_impl(
     *,
     target: Path,
     harness_raw: str,
-    model_profile: str,
+    model_profile: str | None,
     mode: Literal["static", "bootloader"],
     run_id: str | None,
     phase: int | None,
@@ -689,6 +997,7 @@ def _mount_impl(
     target_root = target.expanduser().resolve()
 
     try:
+        effective_profile = model_profile or get_active_profile_name()
         validated_run_id = validate_run_id(run_id) if run_id else None
         pkg_ref, role_id, _ = parse_agent_coord(recipe_ref)
         recipe, recipe_path = load_recipe(pkg_ref)
@@ -720,7 +1029,7 @@ def _mount_impl(
                 )
             state = existing_state
             state.active_phase = effective_phase
-            if model_profile != "default":
+            if model_profile is not None:
                 state.model_profile = model_profile
         else:
             state = create_run(
@@ -729,7 +1038,7 @@ def _mount_impl(
                 target_root,
                 run_id=validated_run_id,
                 harness=harnesses,
-                model_profile=model_profile,
+                model_profile=effective_profile,
                 mode=mode,
                 phase=effective_phase,
             )
@@ -847,8 +1156,10 @@ def mount_cmd(
         "--harness",
         help="Comma-separated harnesses: claude,agy,codex,dsh or 'all'.",
     ),
-    model_profile: str = typer.Option(
-        "default", "--model-profile", help="Model mapping profile (default | deepseek-test)."
+    model_profile: str | None = typer.Option(
+        None,
+        "--model-profile",
+        help="Model profile (defaults to active profile from `agenv profile use`).",
     ),
     mode: Literal["static", "bootloader"] = typer.Option(
         "static", "--mode", help="Mount mode: static (native subagent files) or bootloader."
@@ -886,8 +1197,10 @@ def prepare_cmd(
         "--harness",
         help="Comma-separated harnesses: claude,agy,codex,dsh or 'all'.",
     ),
-    model_profile: str = typer.Option(
-        "default", "--model-profile", help="Model mapping profile (default | deepseek-test)."
+    model_profile: str | None = typer.Option(
+        None,
+        "--model-profile",
+        help="Model profile (defaults to active profile from `agenv profile use`).",
     ),
     run_id: str | None = typer.Option(
         None, "--run-id", help="Optional explicit or existing run_id to attach a new phase/role."
@@ -1329,9 +1642,15 @@ def registry_cmd(
             return
         for entry in entries:
             tag = " [derivative]" if entry.is_derivative else ""
+            plat_tag = (
+                f" [{'/'.join(entry.platforms)}-only]"
+                if not entry.platform_supported
+                else ""
+            )
             roles = ",".join(entry.roles) or "worker"
             typer.echo(
-                f"{entry.coord} [{entry.tier}]{tag}\t({entry.integration_mode}; roles={roles})"
+                f"{entry.coord} [{entry.tier}]{tag}{plat_tag}\t"
+                f"({entry.integration_mode}; roles={roles})"
             )
 
 
@@ -1623,8 +1942,10 @@ def quickstart_cmd(
         "--harness",
         help="Harness selection: auto | all | comma-separated (claude,agy,codex,dsh).",
     ),
-    model_profile: str = typer.Option(
-        "default", "--model-profile", help="Model mapping profile (default | deepseek-test)."
+    model_profile: str | None = typer.Option(
+        None,
+        "--model-profile",
+        help="Model profile (defaults to active profile from `agenv profile use`).",
     ),
     bootloader: bool = typer.Option(
         True,
@@ -1645,10 +1966,11 @@ def quickstart_cmd(
         explicit_harnesses = _parse_harnesses(harness)
 
     try:
+        effective_profile = model_profile or get_active_profile_name()
         result = run_quickstart(
             target,
             harnesses=explicit_harnesses,
-            model_profile=model_profile,
+            model_profile=effective_profile,
             bootloader=bootloader,
             all_harnesses=all_harnesses,
         )
@@ -1666,3 +1988,254 @@ def quickstart_cmd(
         )
         typer.echo("\n--- Copy-Paste 1-Prompt Starter (universal) ---")
         typer.echo(result["one_prompt_templates"]["universal"])
+
+
+@app.command("sync")
+def sync_cmd(
+    target: Annotated[
+        Path | None,
+        typer.Option("--target", help="Target project directory containing agenv.project.toml."),
+    ] = None,
+    manifest: Annotated[
+        Path | None,
+        typer.Option("--manifest", help="Optional explicit path to agenv.project.toml."),
+    ] = None,
+    frozen: bool = typer.Option(
+        False,
+        "--frozen",
+        help="Fail closed if workspace drifted from agenv.lock.json (never rewrites lockfile).",
+    ),
+    install_envs: bool = typer.Option(
+        False,
+        "--install-envs",
+        help="Also provision missing upstream environments under $AGENV_HOME/envs.",
+    ),
+    bootloaders: bool = typer.Option(
+        True,
+        "--bootloaders/--no-bootloaders",
+        help="Sync project-local harness bootloaders declared in [defaults].harnesses.",
+    ),
+    dry_run: bool = typer.Option(
+        False,
+        "--dry-run",
+        help="Validate manifest, collisions, and lock parity without writing files.",
+    ),
+    recipes_dir: Annotated[
+        Path | None,
+        typer.Option("--recipes-dir", help="Optional override for recipes/ root directory."),
+    ] = None,
+    json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON output."),
+) -> None:
+    """Reconcile project agent environment against agenv.project.toml & agenv.lock.json."""
+    effective_target = (
+        target
+        if target is not None
+        else (manifest.expanduser().resolve().parent if manifest is not None else Path("."))
+    )
+    try:
+        result = sync_project(
+            effective_target,
+            manifest_path=manifest,
+            frozen=frozen,
+            install_envs=install_envs,
+            init_bootloaders=bootloaders,
+            dry_run=dry_run,
+            recipes_dir=recipes_dir,
+        )
+    except AgenvError as exc:
+        _handle_error(exc, json_output=json_output)
+        return
+    if json_output:
+        _emit_json(result)
+    else:
+        mode_tag = " [DRY-RUN]" if dry_run else (" [FROZEN]" if frozen else "")
+        typer.echo(
+            f"Synced project {result['project_name']!r}{mode_tag}: "
+            f"{result['entry_count']} entry(s) -> {result['lock_path']}"
+        )
+        for warn in result.get("platform_warnings", []):
+            typer.echo(f"  [WARN] {warn['coord']}: {warn['note']}", err=True)
+
+
+@app.command("status")
+def status_cmd(
+    target: Annotated[
+        Path,
+        typer.Option("--target", help="Target project directory to inspect."),
+    ] = Path("."),
+    manifest: Annotated[
+        Path | None,
+        typer.Option("--manifest", help="Optional explicit path to agenv.project.toml."),
+    ] = None,
+    recipes_dir: Annotated[
+        Path | None,
+        typer.Option("--recipes-dir", help="Optional override for recipes/ root directory."),
+    ] = None,
+    json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON output."),
+) -> None:
+    """Show a single-glance status dashboard of project manifest, lock, envs, and recent runs."""
+    try:
+        result = project_status(
+            target,
+            manifest_path=manifest,
+            recipes_dir=recipes_dir,
+        )
+    except AgenvError as exc:
+        _handle_error(exc, json_output=json_output)
+        return
+    if json_output:
+        _emit_json(result)
+    else:
+        man = result["manifest"]
+        rec_sb = result["sandbox_backends"].get("recommended") or "none"
+        typer.echo(
+            f"agenv status ({result['target_root']}) | "
+            f"profile={result['active_profile']} | sandbox={rec_sb}"
+        )
+        typer.echo(f"  manifest: {man['lock_state']} ({man['manifest_path']})")
+        if man.get("drifts"):
+            for drift in man["drifts"]:
+                typer.echo(f"    drift: {drift}", err=True)
+        typer.echo(f"  installed envs: {len(result['installed_envs'])}")
+        for env_item in result["installed_envs"]:
+            typer.echo(f"    - {env_item['name']} ({env_item['version']})")
+        typer.echo(f"  recent runs: {len(result['recent_runs'])}")
+        for run_item in result["recent_runs"][:5]:
+            typer.echo(
+                f"    - {run_item['run_id']} [{run_item['status']}] "
+                f"{run_item['agent_name']} ({run_item['sandbox']})"
+            )
+
+
+@app.command("run")
+def run_cmd(
+    ref: str = typer.Argument(
+        ...,
+        help="Workflow ref (<pkg>, <pkg>::<role>, 4-part coord[@<role>], or agenv.toml).",
+    ),
+    target: Annotated[
+        Path,
+        typer.Option("--target", help="Target project directory (refuses $HOME)."),
+    ] = Path("."),
+    task: str = typer.Option(
+        "",
+        "--task",
+        help="Task prompt forwarded to the isolated harness subagent.",
+    ),
+    harness: str | None = typer.Option(
+        None,
+        "--harness",
+        help="Harness CLI to invoke: claude | agy | codex | dsh (auto-detected if omitted).",
+    ),
+    model_profile: str | None = typer.Option(
+        None,
+        "--model-profile",
+        help="Model profile (defaults to agenv.project.toml or active profile).",
+    ),
+    sandbox: str | None = typer.Option(
+        None,
+        "--sandbox",
+        help="Sandbox override: auto | bwrap | seatbelt | docker | none.",
+    ),
+    auto_env: bool = typer.Option(
+        False,
+        "--auto-env",
+        help="Automatically install missing upstream env before running.",
+    ),
+    no_freeze: bool = typer.Option(
+        False,
+        "--no-freeze",
+        help="Skip pre-execution SHA-256 freeze checkpoint.",
+    ),
+    no_verify: bool = typer.Option(
+        False,
+        "--no-verify",
+        help="Skip post-execution deterministic verification gate.",
+    ),
+    keep_workspace: bool = typer.Option(
+        False,
+        "--keep-workspace",
+        help="Keep isolated worktree and artifacts after finishing.",
+    ),
+    strict_platform: bool = typer.Option(
+        False,
+        "--strict-platform",
+        help="Fail closed if recipe platforms do not include the current host OS.",
+    ),
+    timeout: float = typer.Option(
+        600.0,
+        "--timeout",
+        help="Harness execution timeout in seconds.",
+    ),
+    dry_run: bool = typer.Option(
+        False,
+        "--dry-run",
+        help="Compute and display full isolated execution plan without running anything.",
+    ),
+    run_id: str | None = typer.Option(
+        None,
+        "--run-id",
+        help="Optional explicit run ID.",
+    ),
+    recipes_dir: Annotated[
+        Path | None,
+        typer.Option("--recipes-dir", help="Optional override for recipes/ root directory."),
+    ] = None,
+    json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON output."),
+) -> None:
+    """Run an isolated agent workflow (prepare -> freeze -> harness -> verify -> finish)."""
+    try:
+        result = execute_agent_run(
+            ref,
+            target_root=target,
+            task=task,
+            harness=harness,
+            model_profile=model_profile,
+            sandbox=sandbox,
+            auto_env=auto_env,
+            no_freeze=no_freeze,
+            no_verify=no_verify,
+            keep_workspace=keep_workspace,
+            strict_platform=strict_platform,
+            timeout_s=timeout,
+            dry_run=dry_run,
+            run_id=run_id,
+            recipes_dir=recipes_dir,
+        )
+    except AgenvError as exc:
+        _handle_error(exc, json_output=json_output)
+        return
+
+    if json_output:
+        _emit_json(result)
+    elif dry_run:
+        typer.echo(
+            f"[DRY-RUN] {result['coord']} "
+            f"(harness={result['harness']}, model={result['resolved_model']}, "
+            f"sandbox={result['effective_sandbox']})"
+        )
+        typer.echo(f"  steps: {' -> '.join(result['steps'])}")
+        for warn in result.get("platform_warnings", []):
+            typer.echo(f"  [WARN] {warn['note']}", err=True)
+    else:
+        for warn in result.get("platform_warnings", []):
+            typer.echo(f"[WARN] {warn['note']}", err=True)
+        status = "PASS" if result["ok"] else "FAIL"
+        typer.echo(
+            f"[{status}] run={result['run_id']} ({result['coord']}, "
+            f"harness={result['harness']}, rc={result['harness_returncode']})"
+        )
+        stdout_excerpt = str(result.get("stdout_excerpt") or "").strip()
+        if stdout_excerpt:
+            typer.echo(stdout_excerpt)
+        if not result["ok"]:
+            stderr_excerpt = str(result.get("stderr_excerpt") or "").strip()
+            if stderr_excerpt:
+                typer.echo(stderr_excerpt, err=True)
+            ver = result.get("verification")
+            if isinstance(ver, dict) and not ver.get("ok"):
+                detail = ver.get("detail") or ver.get("status") or "verification failed"
+                typer.echo(f"[VERIFY] {ver.get('status')}: {detail}", err=True)
+
+    if not dry_run and not result.get("ok"):
+        raise typer.Exit(code=1)

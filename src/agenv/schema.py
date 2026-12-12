@@ -128,6 +128,9 @@ class LineageSpec(BaseModel):
         return v
 
 
+PlatformName = Literal["linux", "darwin"]
+
+
 class RuntimeSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -137,6 +140,23 @@ class RuntimeSpec(BaseModel):
     install_steps: list[str] = Field(default_factory=list)
     shims: list[str] = Field(default_factory=list)
     env_passthrough: list[str] = Field(default_factory=list)
+    platforms: list[PlatformName] = Field(
+        default_factory=lambda: ["linux", "darwin"],
+        min_length=1,
+    )
+    requires_linux_bwrap_internal: bool = False
+    platform_notes: str = ""
+
+    @field_validator("platforms")
+    @classmethod
+    def _dedupe_platforms(cls, v: list[PlatformName]) -> list[PlatformName]:
+        seen: list[PlatformName] = []
+        for item in v:
+            if item not in seen:
+                seen.append(item)
+        if not seen:
+            raise ValueError("runtime.platforms must declare at least one platform")
+        return seen
 
 
 class IsolationSpec(BaseModel):

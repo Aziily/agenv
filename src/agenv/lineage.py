@@ -13,7 +13,13 @@ from pydantic import BaseModel, Field
 from agenv._toml import toml_value
 from agenv.adapters.base import resolve_prompt_source
 from agenv.errors import RecipeValidationError
-from agenv.paths import atomic_write_text, get_agenv_home, get_envs_dir, installed_recipes_dir
+from agenv.paths import (
+    atomic_write_text,
+    current_host_platform,
+    get_agenv_home,
+    get_envs_dir,
+    installed_recipes_dir,
+)
 from agenv.schema import (
     NAME_RE,
     AgentMeta,
@@ -49,6 +55,10 @@ class RegistryEntry(BaseModel):
     parent_upstream_ref: str = ""
     overlay_notes: str = ""
     roles: list[str] = Field(default_factory=list)
+    platforms: list[str] = Field(default_factory=lambda: ["linux", "darwin"])
+    requires_linux_bwrap_internal: bool = False
+    platform_notes: str = ""
+    platform_supported: bool = True
     is_derivative: bool = False
     recipe_path: str
 
@@ -182,18 +192,23 @@ def render_recipe_toml(recipe: Recipe) -> str:
                 ("notes", recipe.workflow.notes or None),
             ],
         )
-    _emit_section(
-        lines,
-        "[runtime]",
-        [
-            ("python", recipe.runtime.python),
-            ("node", recipe.runtime.node),
-            ("system_bins", recipe.runtime.system_bins),
-            ("install_steps", recipe.runtime.install_steps),
-            ("shims", recipe.runtime.shims),
-            ("env_passthrough", recipe.runtime.env_passthrough),
-        ],
-    )
+    runtime_fields: list[tuple[str, Any]] = [
+        ("python", recipe.runtime.python),
+        ("node", recipe.runtime.node),
+        ("system_bins", recipe.runtime.system_bins),
+        ("install_steps", recipe.runtime.install_steps),
+        ("shims", recipe.runtime.shims),
+        ("env_passthrough", recipe.runtime.env_passthrough),
+    ]
+    if list(recipe.runtime.platforms) != ["linux", "darwin"]:
+        runtime_fields.append(("platforms", list(recipe.runtime.platforms)))
+    if recipe.runtime.requires_linux_bwrap_internal:
+        runtime_fields.append(
+            ("requires_linux_bwrap_internal", recipe.runtime.requires_linux_bwrap_internal)
+        )
+    if recipe.runtime.platform_notes:
+        runtime_fields.append(("platform_notes", recipe.runtime.platform_notes))
+    _emit_section(lines, "[runtime]", runtime_fields)
     _emit_section(
         lines,
         "[isolation]",
@@ -265,6 +280,8 @@ def render_recipe_toml(recipe: Recipe) -> str:
 def _entry_from_recipe(recipe: Recipe, toml_path: Path) -> RegistryEntry:
     resolved = toml_path.resolve()
     is_derivative = (resolved.parent.parent.name == "derivatives") or bool(recipe.lineage.parent)
+    host_plat = current_host_platform()
+    platforms = list(recipe.runtime.platforms)
     return RegistryEntry(
         coord=recipe.canonical_coord(),
         kind=recipe.lineage.kind,
@@ -281,6 +298,10 @@ def _entry_from_recipe(recipe: Recipe, toml_path: Path) -> RegistryEntry:
         parent_upstream_ref=recipe.lineage.parent_upstream_ref,
         overlay_notes=recipe.lineage.overlay_notes,
         roles=recipe.role_ids(),
+        platforms=platforms,
+        requires_linux_bwrap_internal=recipe.runtime.requires_linux_bwrap_internal,
+        platform_notes=recipe.runtime.platform_notes,
+        platform_supported=host_plat in platforms,
         is_derivative=is_derivative,
         recipe_path=str(resolved),
     )
@@ -1161,7 +1182,15 @@ def _format_playbook_markdown(playbook: dict[str, Any]) -> str:
         "",
         f"- **Tier**: `{tier}` | **Integration Mode**: `{integration_mode}`",
         f"- **Description**: {description}",
+        f"- **Supported Platforms**: `{', '.join(playbook.get('platforms', ['linux', 'darwin']))}`",
     ]
+    if not playbook.get("platform_supported", True):
+        plat_note = playbook.get("platform_notes") or (
+            "This workflow declares platform restrictions that do not include the current host OS."
+        )
+        lines.append(f"- **Platform Compatibility Warning**: {plat_note}")
+    elif playbook.get("platform_notes"):
+        lines.append(f"- **Platform Notes**: {playbook['platform_notes']}")
     if recommended_flow:
         flow_fmt = " -> ".join(f"`{step}`" for step in recommended_flow)
         lines.append(f"- **Recommended Flow (advisory — adapt flexibly)**: {flow_fmt}")
@@ -1269,6 +1298,8 @@ def load_workflow_playbook(
     ]
 
     is_derivative = bool(recipe.lineage.parent) or recipe.lineage.branch != "main"
+    host_plat = current_host_platform()
+    platforms = list(recipe.runtime.platforms)
     playbook: dict[str, Any] = {
         "coord": recipe.canonical_coord(),
         "agent_name": recipe.agent.name,
@@ -1278,6 +1309,10 @@ def load_workflow_playbook(
         "tier": recipe.lineage.tier,
         "integration_mode": recipe.agent.integration_mode,
         "description": recipe.agent.description,
+        "platforms": platforms,
+        "requires_linux_bwrap_internal": recipe.runtime.requires_linux_bwrap_internal,
+        "platform_notes": recipe.runtime.platform_notes,
+        "platform_supported": host_plat in platforms,
         "recommended_flow": list(recipe.workflow.recommended_flow),
         "notes": recipe.workflow.notes,
         "guide_source": guide_source,

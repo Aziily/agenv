@@ -137,18 +137,31 @@ class CordisJsExpr:
         self.expression = expression
 
 
-def resolve_dsh_model(tier: ModelTier, model_profile: str) -> tuple[str, str]:
+def resolve_dsh_model(
+    tier: ModelTier,
+    model_profile: str,
+    *,
+    agenv_home: Path | None = None,
+) -> tuple[str, str]:
     """Return ``(provider, model)`` for DeepSeek Harness."""
-    if model_profile not in _DSH_MODEL_MAP:
-        valid = ", ".join(sorted(_DSH_MODEL_MAP))
-        raise RecipeValidationError(
-            f"Unknown model_profile {model_profile!r} for harness 'dsh' "
-            f"(expected one of: {valid})"
-        )
-    mapping = _DSH_MODEL_MAP[model_profile]
-    if tier not in mapping:
-        raise RecipeValidationError(f"Unknown model tier {tier!r}")
-    return mapping[tier]
+    if model_profile in _DSH_MODEL_MAP:
+        mapping = _DSH_MODEL_MAP[model_profile]
+        if tier not in mapping:
+            raise RecipeValidationError(f"Unknown model tier {tier!r}")
+        return mapping[tier]
+
+    from agenv.profiles import resolve_custom_profile_spec
+
+    custom = resolve_custom_profile_spec(model_profile, agenv_home=agenv_home)
+    if custom is not None:
+        provider_id = DSH_PROVIDER_ID if custom.provider == "deepseek" else custom.provider
+        return provider_id, custom.model_for_tier(tier)
+
+    valid = ", ".join(sorted(_DSH_MODEL_MAP))
+    raise RecipeValidationError(
+        f"Unknown model_profile {model_profile!r} for harness 'dsh' "
+        f"(expected one of: {valid}, or a profile configured via `agenv profile add`)"
+    )
 
 
 def sanitize_dsh_kebab_name(raw: str) -> str:
@@ -410,11 +423,123 @@ def build_dsh_headless_command(
     return argv
 
 
+def render_dsh_runner_overlay_yaml(
+    model_profile: str = "default",
+    *,
+    tier: ModelTier = "balanced",
+    default_preset: str = "agenv-runner",
+    agenv_home: Path | None = None,
+) -> str:
+    """Render the reusable dsh Cordis runner overlay YAML for the given model profile & preset."""
+    provider, model = resolve_dsh_model(tier, model_profile, agenv_home=agenv_home)
+    runner_plugins: list[dict[str, Any]] = [
+        {
+            "id": "persona",
+            "name": "@deepseek-ai/dsh-persona",
+            "config": {
+                "prefix": _DSH_RUNNER_PERSONA.strip(),
+                "complete": True,
+                "includeRuntimeContext": False,
+            },
+        },
+        *map_dsh_tool_plugins(
+            ["file_read", "file_write", "search", "shell_exec"],
+            readonly=False,
+        ),
+    ]
+    runner_ro_plugins: list[dict[str, Any]] = [
+        {
+            "id": "persona",
+            "name": "@deepseek-ai/dsh-persona",
+            "config": {
+                "prefix": _DSH_RUNNER_RO_PERSONA.strip(),
+                "complete": True,
+                "includeRuntimeContext": False,
+            },
+        },
+        *map_dsh_tool_plugins(
+            ["file_read", "search"],
+            readonly=True,
+        ),
+    ]
+    patch_items: list[dict[str, Any]] = [
+        {
+            "insert": [
+                {
+                    "id": "preset-agenv-runner",
+                    "name": "@deepseek-ai/dsh-agent-preset",
+                    "config": {
+                        "id": "agenv-runner",
+                        "name": "agenv-runner",
+                        "description": (
+                            "Reusable agenv bootloader subagent executing run-scoped BOOT*.md."
+                        ),
+                        "order": 90,
+                        "plugins": runner_plugins,
+                    },
+                },
+                {
+                    "id": "preset-agenv-runner-ro",
+                    "name": "@deepseek-ai/dsh-agent-preset",
+                    "config": {
+                        "id": "agenv-runner-ro",
+                        "name": "agenv-runner-ro",
+                        "description": (
+                            "Reusable read-only agenv bootloader subagent for readonly: true "
+                            "roles (write/edit disabled, no bash tool)."
+                        ),
+                        "order": 95,
+                        "plugins": runner_ro_plugins,
+                    },
+                },
+                {
+                    "id": "agent-preset-registry",
+                    "name": "@deepseek-ai/dsh-agent-preset-registry",
+                    "config": {
+                        "default": default_preset,
+                    },
+                },
+            ]
+        },
+        {
+            "id": "tool-subagent",
+            "name": "@deepseek-ai/dsh-tool-subagent",
+            "inject": ["agentPresets"],
+            "config": {
+                "provider": "spawn",
+                "toolName": "subagent",
+                "allowedAgentPresets": ["agenv-runner", "agenv-runner-ro"],
+                "agentOptions": {
+                    "provider": provider,
+                    "model": model,
+                },
+                "maxDepth": 1,
+            },
+        },
+        {
+            "id": "agent-default-model",
+            "name": "@deepseek-ai/dsh-agent-default-model",
+            "config": {
+                "provider": provider,
+                "model": model,
+            },
+        },
+    ]
+    return render_cordis_overlay_yaml(
+        patch_items,
+        header_comment=(
+            "agenv reusable bootloader preset overlay for DeepSeek Harness (dsh).\n"
+            "Launch with: dsh headless --patch .dsh/agenv-runner.yml ..."
+        ),
+    )
+
+
 def render_dsh_bootloader_files(
     target_root: Path,
     model_profile: str = "default",
     *,
     bootloader: bool = True,
+    agenv_home: Path | None = None,
 ) -> list[Path]:
     """Generate thin dsh project-local entrypoints (skill, preset overlay, AGENTS.md block)."""
     root = guard_not_home_target(target_root)
@@ -425,106 +550,10 @@ def render_dsh_bootloader_files(
     written.append(skill_path)
 
     if bootloader:
-        provider, model = resolve_dsh_model("balanced", model_profile)
-        runner_plugins: list[dict[str, Any]] = [
-            {
-                "id": "persona",
-                "name": "@deepseek-ai/dsh-persona",
-                "config": {
-                    "prefix": _DSH_RUNNER_PERSONA.strip(),
-                    "complete": True,
-                    "includeRuntimeContext": False,
-                },
-            },
-            *map_dsh_tool_plugins(
-                ["file_read", "file_write", "search", "shell_exec"],
-                readonly=False,
-            ),
-        ]
-        runner_ro_plugins: list[dict[str, Any]] = [
-            {
-                "id": "persona",
-                "name": "@deepseek-ai/dsh-persona",
-                "config": {
-                    "prefix": _DSH_RUNNER_RO_PERSONA.strip(),
-                    "complete": True,
-                    "includeRuntimeContext": False,
-                },
-            },
-            *map_dsh_tool_plugins(
-                ["file_read", "search"],
-                readonly=True,
-            ),
-        ]
-        patch_items: list[dict[str, Any]] = [
-            {
-                "insert": [
-                    {
-                        "id": "preset-agenv-runner",
-                        "name": "@deepseek-ai/dsh-agent-preset",
-                        "config": {
-                            "id": "agenv-runner",
-                            "name": "agenv-runner",
-                            "description": (
-                                "Reusable agenv bootloader subagent executing run-scoped BOOT*.md."
-                            ),
-                            "order": 90,
-                            "plugins": runner_plugins,
-                        },
-                    },
-                    {
-                        "id": "preset-agenv-runner-ro",
-                        "name": "@deepseek-ai/dsh-agent-preset",
-                        "config": {
-                            "id": "agenv-runner-ro",
-                            "name": "agenv-runner-ro",
-                            "description": (
-                                "Reusable read-only agenv bootloader subagent for readonly: true "
-                                "roles (write/edit disabled, no bash tool)."
-                            ),
-                            "order": 95,
-                            "plugins": runner_ro_plugins,
-                        },
-                    },
-                    {
-                        "id": "agent-preset-registry",
-                        "name": "@deepseek-ai/dsh-agent-preset-registry",
-                        "config": {
-                            "default": "agenv-runner",
-                        },
-                    },
-                ]
-            },
-            {
-                "id": "tool-subagent",
-                "name": "@deepseek-ai/dsh-tool-subagent",
-                "inject": ["agentPresets"],
-                "config": {
-                    "provider": "spawn",
-                    "toolName": "subagent",
-                    "allowedAgentPresets": ["agenv-runner", "agenv-runner-ro"],
-                    "agentOptions": {
-                        "provider": provider,
-                        "model": model,
-                    },
-                    "maxDepth": 1,
-                },
-            },
-            {
-                "id": "agent-default-model",
-                "name": "@deepseek-ai/dsh-agent-default-model",
-                "config": {
-                    "provider": provider,
-                    "model": model,
-                },
-            },
-        ]
-        overlay_yaml = render_cordis_overlay_yaml(
-            patch_items,
-            header_comment=(
-                "agenv reusable bootloader preset overlay for DeepSeek Harness (dsh).\n"
-                "Launch with: dsh headless --patch .dsh/agenv-runner.yml ..."
-            ),
+        overlay_yaml = render_dsh_runner_overlay_yaml(
+            model_profile=model_profile,
+            default_preset="agenv-runner",
+            agenv_home=agenv_home,
         )
         overlay_path = root / ".dsh" / "agenv-runner.yml"
         write_redacted_text(overlay_path, overlay_yaml)
@@ -651,7 +680,11 @@ class DshAdapter(HarnessAdapter):
             if len(roles) == 1
             else recipe.harness.model_tier
         )
-        default_provider, default_model = resolve_dsh_model(default_tier, run_state.model_profile)
+        default_provider, default_model = resolve_dsh_model(
+            default_tier,
+            run_state.model_profile,
+            agenv_home=run_dir.parent.parent,
+        )
 
         if preset_ids:
             insert_rows.append(

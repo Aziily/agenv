@@ -22,6 +22,9 @@ notes = "Preserve upstream 4-role Author/Test Designer/Controller/Verifier firew
 [runtime]
 python = ">=3.11"
 system_bins = ["git", "bwrap"]
+platforms = ["linux"]
+requires_linux_bwrap_internal = true
+platform_notes = "Upstream NVlabs/nanolize CLI (count-tokens) and 51-tool stdio MCP server run on Linux and macOS, while unattended 4-role execution jobs internally invoke Linux bubblewrap (run on Linux or inside a Linux Docker container)."
 install_steps = [
   "uv venv .venv --python 3.12",
   "uv pip install --python .venv/bin/python {store_dir}",

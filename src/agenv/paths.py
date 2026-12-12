@@ -6,6 +6,7 @@ import contextlib
 import json
 import os
 import re
+import sys
 import uuid
 from pathlib import Path
 from typing import Any
@@ -139,6 +140,15 @@ def write_redacted_json(path: Path, data: Any) -> None:
     sanitized = sanitize_json_value(data)
     payload = json.dumps(sanitized, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
     atomic_write_text(path, payload)
+
+
+def current_host_platform() -> str:
+    """Return normalized host platform identifier ('darwin', 'linux', or sys.platform.lower())."""
+    if sys.platform.startswith("darwin"):
+        return "darwin"
+    if sys.platform.startswith("linux"):
+        return "linux"
+    return sys.platform.lower()
 
 
 def write_redacted_text(path: Path, content: str) -> None:

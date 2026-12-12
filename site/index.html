@@ -264,8 +264,31 @@
 
       <!-- 7. Quickstart & CLI Reference -->
       <section class="doc-section" id="quickstart">
-        <h2>1-Prompt Quickstart &amp; CLI Reference</h2>
-        <p>只需把下面一段指令直接发给当前项目里的 Claude Code / Codex / DSH / Antigravity，即可零全局污染完成初始化、工作流发现与多子代理执行：</p>
+        <h2>Conda-Style Project Workflow, 1-Prompt Quickstart &amp; CLI Reference</h2>
+        <p>像使用 <code>conda</code> / <code>uv</code> 管理 Python 环境一样，用 <code>agenv.project.toml</code> + <code>agenv.lock.json</code> 声明、锁定并一键运行多 Agent 工作流（零全局 dotfile 污染、零明文密钥落盘）：</p>
+        <div class="code-box">
+          <button class="copy-btn" data-copy-target="condaFlowCode">Copy</button>
+          <pre class="mono" id="condaFlowCode"># 1. 配置无密钥模型路由 Profile（仅存环境变量名，拒绝原始 API Key 落盘）
+agenv profile add local-sglang --provider openai-compatible \
+  --base-url http://127.0.0.1:30000/v1 --api-key-env SGLANG_API_KEY \
+  --fast qwen3-8b --balanced qwen3-32b --strong qwen3-235b
+agenv profile use local-sglang &amp;&amp; agenv profile check
+
+# 2. 声明项目级 Agent + MCP 工具栈并生成确定性锁文件（含完整 recipe 树 SHA-256 + 冲突检查）
+agenv project init --target . --harness claude,codex \
+  -w deep-code-review -w trailofbits-skills -w researchboost -t tools/serena
+agenv sync --target . --json
+agenv sync --target . --frozen --json
+agenv status --target .
+
+# 3. 一键隔离编排（prepare -&gt; freeze -&gt; harness -&gt; verify -&gt; finish）与子 Shell 激活
+agenv run deep-code-review::reviewer --target . --task "Audit auth flow" --dry-run --json
+eval "$(agenv env activate researchboost)"
+eval "$(agenv env deactivate)"
+agenv env export &gt; agenv.project.toml</pre>
+        </div>
+
+        <p style="margin-top:16px;">或者直接把下方 1-Prompt 流程交给当前项目里的 Claude Code / Codex / DSH / Antigravity：</p>
         <div class="code-box">
           <button class="copy-btn" data-copy-target="onePromptCode">Copy</button>
           <pre class="mono" id="onePromptCode">agenv quickstart --target . --harness auto --json

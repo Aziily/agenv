@@ -73,6 +73,36 @@ bash scripts/install.sh --dry-run --init-target /path/to/your-repo --harness aut
 
 ---
 
+## Conda-Style Project Manifests, Profiles & One-Command Runs
+
+For repeatable team setups (like `conda` / `uv` for AI agent workflows):
+
+```bash
+# 1. Add & activate a non-secret model routing profile (refuses raw API keys / URL credentials)
+agenv profile add team-router --provider openai-compatible \
+  --base-url https://router.internal/v1 --api-key-env TEAM_ROUTER_KEY \
+  --fast qwen3-8b --balanced qwen3-32b --strong qwen3-235b
+agenv profile use team-router && agenv profile check
+
+# 2. Declare workflows + reusable MCP tools in agenv.project.toml and lock them deterministically
+agenv project init --target . --harness claude,codex \
+  -w deep-code-review -w trailofbits-skills -t tools/serena
+agenv sync --target . --json
+agenv sync --target . --frozen --json    # Fails closed if manifest, prompts, or skills drift
+agenv status --target .
+
+# 3. Preview or execute a full isolated run in one command
+agenv run deep-code-review::reviewer --target . --task "Audit auth flow" --dry-run --json
+agenv run deep-code-review::reviewer --target . --task "Audit auth flow"
+
+# 4. Zero-pollution subshell activation & export (POSIX bash/zsh & Fish)
+eval "$(agenv env activate researchboost)"
+eval "$(agenv env deactivate)"
+agenv env export > agenv.project.toml
+```
+
+---
+
 ## Community Recipes (`agenv recipe add`), Sandbox Overrides & Run Inspection
 
 ### 1. Install, List, and Remove Community / Local Recipes

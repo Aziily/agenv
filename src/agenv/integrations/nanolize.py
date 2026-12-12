@@ -1138,11 +1138,16 @@ def verify_nanolize_run(
 ) -> dict[str, Any]:
     """Deterministically verify a nanolize run's receipt, job artifacts, and state persistence."""
     validated_id = validate_run_id(run_id)
-    run_state = state if state is not None else load_run_state(validated_id, agenv_home=agenv_home)
+    effective_home = agenv_home
+    if effective_home is None and state is not None and state.audit_log_path:
+        effective_home = Path(state.audit_log_path).expanduser().resolve().parent.parent.parent
+    run_state = (
+        state if state is not None else load_run_state(validated_id, agenv_home=effective_home)
+    )
     if run_state.status == RunStatus.CLEANED:
         raise RunStateError(f"Cannot verify cleaned run {validated_id!r}")
 
-    run_dir = run_dir_for(validated_id, agenv_home).resolve()
+    run_dir = run_dir_for(validated_id, effective_home).resolve()
     report_path = run_dir / "report.json"
 
     def _fail_receipt(detail: str, event: str) -> dict[str, Any]:
@@ -1155,7 +1160,7 @@ def verify_nanolize_run(
         write_redacted_json(report_path, payload)
         run_state.status = RunStatus.FAILED
         run_state.report_path = str(report_path)
-        save_run_state(run_state, agenv_home=agenv_home)
+        save_run_state(run_state, agenv_home=effective_home)
         append_audit_log(
             run_state,
             {
@@ -1230,7 +1235,7 @@ def verify_nanolize_run(
     write_redacted_json(report_path, nano_payload)
     run_state.status = RunStatus.COMPLETED if nano_verdict["ok"] else RunStatus.FAILED
     run_state.report_path = str(report_path)
-    save_run_state(run_state, agenv_home=agenv_home)
+    save_run_state(run_state, agenv_home=effective_home)
     append_audit_log(
         run_state,
         {

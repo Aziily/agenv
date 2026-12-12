@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import pwd
 import re
 import uuid
 from abc import ABC, abstractmethod
@@ -57,13 +58,17 @@ _AGY_MODEL_MAP: dict[str, dict[ModelTier, str]] = {
 
 
 def guard_not_home_target(target_root: Path) -> Path:
-    """Refuse mounting or initializing project-local harness files directly in ``$HOME``."""
+    """Refuse mounting or initializing project-local harness files in ``$HOME`` or ``/``."""
     resolved = target_root.expanduser().resolve()
-    home = Path.home().resolve()
-    if resolved == home:
+    forbidden: list[Path] = [Path.home().resolve(), Path("/").resolve()]
+    with contextlib.suppress(KeyError, OSError):
+        pw_home = Path(pwd.getpwuid(os.getuid()).pw_dir).expanduser().resolve()
+        if pw_home not in forbidden:
+            forbidden.append(pw_home)
+    if resolved in forbidden:
         raise RecipeValidationError(
-            f"Refusing to write project-local harness files into host home directory ($HOME): "
-            f"{home}. Pass a project directory via --target."
+            "Refusing to write project-local harness files into host home directory ($HOME) "
+            f"or filesystem root (/): {resolved}. Pass a project directory via --target."
         )
     return resolved
 
@@ -153,7 +158,13 @@ def resolve_prompt_source(
     )
 
 
-def resolve_model(tier: ModelTier, harness: HarnessName, model_profile: str) -> str:
+def resolve_model(
+    tier: ModelTier,
+    harness: HarnessName,
+    model_profile: str,
+    *,
+    agenv_home: Path | None = None,
+) -> str:
     """Map an abstract agenv ModelTier to a harness-specific model name."""
     if harness == "claude":
         profiles = _CLAUDE_MODEL_MAP
@@ -162,27 +173,39 @@ def resolve_model(tier: ModelTier, harness: HarnessName, model_profile: str) -> 
     elif harness == "codex":
         from agenv.adapters.codex import resolve_codex_model
 
-        model, _effort = resolve_codex_model(tier, model_profile)
+        model, _effort = resolve_codex_model(tier, model_profile, agenv_home=agenv_home)
         return model
     elif harness == "dsh":
         from agenv.adapters.dsh import resolve_dsh_model
 
-        _provider, model = resolve_dsh_model(tier, model_profile)
+        _provider, model = resolve_dsh_model(tier, model_profile, agenv_home=agenv_home)
         return model
     else:
         raise RecipeValidationError(f"Unsupported harness: {harness!r}")
 
-    if model_profile not in profiles:
-        valid = ", ".join(sorted(profiles))
-        raise RecipeValidationError(
-            f"Unknown model_profile {model_profile!r} for harness {harness!r} "
-            f"(expected one of: {valid})"
-        )
+    if model_profile in profiles:
+        mapping = profiles[model_profile]
+        if tier not in mapping:
+            raise RecipeValidationError(f"Unknown model tier {tier!r}")
+        return mapping[tier]
 
-    mapping = profiles[model_profile]
-    if tier not in mapping:
-        raise RecipeValidationError(f"Unknown model tier {tier!r}")
-    return mapping[tier]
+    from agenv.profiles import resolve_custom_profile_spec
+
+    custom = resolve_custom_profile_spec(model_profile, agenv_home=agenv_home)
+    if custom is not None:
+        custom_model = custom.model_for_tier(tier)
+        if harness == "agy":
+            # Antigravity frontmatter strictly accepts only {"inherit", "flash", "pro"}.
+            if custom_model in ("inherit", "flash", "pro"):
+                return custom_model
+            return _AGY_MODEL_MAP["default"][tier]
+        return custom_model
+
+    valid = ", ".join(sorted(profiles))
+    raise RecipeValidationError(
+        f"Unknown model_profile {model_profile!r} for harness {harness!r} "
+        f"(expected one of: {valid}, or a profile configured via `agenv profile add`)"
+    )
 
 
 def dedupe_preserve_order(items: Iterable[str]) -> list[str]:
