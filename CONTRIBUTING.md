@@ -11,7 +11,7 @@ Please read our [Code of Conduct](CODE_OF_CONDUCT.md) and [Security Policy](SECU
 `agenv` targets Python 3.11+ and uses [`uv`](https://docs.astral.sh/uv/) for environment and dependency management.
 
 ```bash
-git clone https://github.com/agenv-dev/agenv.git
+git clone https://github.com/Aziily/agenv.git
 cd agenv
 
 # Create/sync virtual environment with dev dependencies (pytest, ruff)

@@ -34,7 +34,7 @@ AGENV_SANDBOX=docker uv run agenv exec <run_id> -- pytest -q
 ### Bootstrap Repository
 
 ```bash
-git clone https://github.com/agenv-dev/agenv.git
+git clone https://github.com/Aziily/agenv.git
 cd agenv
 uv sync --dev
 bash scripts/install.sh --check

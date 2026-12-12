@@ -35,10 +35,10 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/agenv-dev/agenv"
-Repository = "https://github.com/agenv-dev/agenv"
-Issues = "https://github.com/agenv-dev/agenv/issues"
-Changelog = "https://github.com/agenv-dev/agenv/blob/master/CHANGELOG.md"
+Homepage = "https://github.com/Aziily/agenv"
+Repository = "https://github.com/Aziily/agenv"
+Issues = "https://github.com/Aziily/agenv/issues"
+Changelog = "https://github.com/Aziily/agenv/blob/main/CHANGELOG.md"
 
 [project.scripts]
 agenv = "agenv.cli:app"

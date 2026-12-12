@@ -75,7 +75,7 @@ We want operators to understand **exact** enforcement boundaries rather than rel
 
 Instead, report vulnerabilities privately using **GitHub Security Advisories**:
 
-- [Open a Private Security Advisory](https://github.com/agenv-dev/agenv/security/advisories/new)
+- [Open a Private Security Advisory](https://github.com/Aziily/agenv/security/advisories/new)
 
 ### What to Include
 

@@ -1,6 +1,6 @@
 # `agenv` Workspace Instructions
 
-See `CLAUDE.md`, `.agents/rules/agenv-dev.md`, and `../SPEC.md` for full architecture and hard invariants.
+See `CLAUDE.md`, `.agents/rules/agenv-dev.md`, and `docs/DEVELOPMENT.md` for full architecture and hard invariants.
 
 Quick local commands:
 - Run offline test suite: `uv run pytest -m "not live_llm"`
