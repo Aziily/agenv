@@ -34,7 +34,7 @@ from agenv.paths import (
     write_redacted_json,
 )
 from agenv.redaction import redact_secrets
-from agenv.sandbox import run_in_sandbox
+from agenv.sandbox import VALID_SANDBOX_MODES, resolve_effective_sandbox, run_in_sandbox
 from agenv.schema import (
     FreezeManifest,
     HarnessName,
@@ -371,6 +371,7 @@ def exec_in_run(
     role_id: str | None = None,
     timeout_s: float = 180.0,
     extra_env: dict[str, str] | None = None,
+    sandbox_override: str | None = None,
 ) -> dict[str, Any]:
     """Execute a command inside the run's sandbox and record redacted audit logs."""
     validated_id = validate_run_id(run_id)
@@ -397,6 +398,14 @@ def exec_in_run(
         if role.readonly:
             readonly_paths = _dedup_preserve([".", *readonly_paths])
 
+    if sandbox_override is not None:
+        requested_sandbox = sandbox_override.strip()
+    else:
+        env_sandbox = os.environ.get("AGENV_SANDBOX", "").strip()
+        requested_sandbox = env_sandbox if env_sandbox in VALID_SANDBOX_MODES else state.sandbox
+
+    effective_sandbox, sandbox_note = resolve_effective_sandbox(requested_sandbox)
+
     if state.status == RunStatus.PREPARED:
         state.status = RunStatus.RUNNING
         save_run_state(state, agenv_home=agenv_home)
@@ -421,7 +430,7 @@ def exec_in_run(
     proc = run_in_sandbox(
         command,
         workspace_dir=Path(state.workspace_dir),
-        sandbox=state.sandbox,
+        sandbox=effective_sandbox,
         readonly_paths=readonly_paths,
         hidden_paths=hidden_paths,
         extra_expose_paths=extra_expose,
@@ -436,12 +445,16 @@ def exec_in_run(
         "run_id": state.run_id,
         "role_id": role_id,
         "command": [redact_secrets(part) for part in command],
-        "sandbox": state.sandbox,
+        "sandbox": effective_sandbox,
         "returncode": proc.returncode,
         "duration_s": duration_s,
         "stdout": redact_secrets(proc.stdout),
         "stderr": redact_secrets(proc.stderr),
     }
+    if requested_sandbox != effective_sandbox or requested_sandbox != state.sandbox:
+        result["sandbox_requested"] = requested_sandbox
+    if sandbox_note is not None:
+        result["sandbox_note"] = sandbox_note
     append_audit_log(state, {"event": "exec", **result})
     return result
 
@@ -911,3 +924,112 @@ def finish_run(
     }
     append_audit_log(state, {"event": "finish", **summary})
     return summary
+
+
+def inspect_run(
+    run_id: str,
+    *,
+    agenv_home: Path | None = None,
+) -> dict[str, Any]:
+    """Read state.json, audit.jsonl, freeze manifest, and report.json into a redacted summary."""
+    validated_id = validate_run_id(run_id)
+    state = load_run_state(validated_id, agenv_home=agenv_home)
+    run_dir = run_dir_for(validated_id, agenv_home)
+
+    total_calls = 0
+    succeeded = 0
+    failed = 0
+    by_role: dict[str, dict[str, int]] = {}
+    sandboxes_raw: list[str] = []
+
+    audit_path = Path(state.audit_log_path)
+    if audit_path.is_file():
+        with contextlib.suppress(OSError):
+            for raw_line in audit_path.read_text(encoding="utf-8", errors="replace").splitlines():
+                line = raw_line.strip()
+                if not line:
+                    continue
+                try:
+                    entry = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(entry, dict) or entry.get("event") != "exec":
+                    continue
+                total_calls += 1
+                is_ok = entry.get("returncode") == 0
+                if is_ok:
+                    succeeded += 1
+                else:
+                    failed += 1
+                raw_role = entry.get("role_id")
+                role_key = str(raw_role) if raw_role else "default"
+                bucket = by_role.setdefault(
+                    role_key, {"calls": 0, "succeeded": 0, "failed": 0}
+                )
+                bucket["calls"] += 1
+                if is_ok:
+                    bucket["succeeded"] += 1
+                else:
+                    bucket["failed"] += 1
+                sandbox_used = entry.get("sandbox")
+                if isinstance(sandbox_used, str) and sandbox_used.strip():
+                    sandboxes_raw.append(sandbox_used.strip())
+
+    protected_files_count = 0
+    manifest_candidates: list[Path] = []
+    if state.frozen_manifest_path:
+        manifest_candidates.append(Path(state.frozen_manifest_path))
+    else:
+        manifest_candidates.append(run_dir / "freeze_manifest.json")
+    for manifest_path in manifest_candidates:
+        if manifest_path.is_file():
+            with contextlib.suppress(OSError, json.JSONDecodeError):
+                manifest_data = json.loads(manifest_path.read_text(encoding="utf-8"))
+                if isinstance(manifest_data, dict):
+                    files_map = manifest_data.get("files")
+                    if isinstance(files_map, dict):
+                        protected_files_count = len(files_map)
+            break
+
+    verification: dict[str, Any] | None = None
+    report_path = (
+        Path(state.report_path) if state.report_path else (run_dir / "report.json")
+    )
+    if report_path.is_file():
+        with contextlib.suppress(OSError, json.JSONDecodeError):
+            report_data = json.loads(report_path.read_text(encoding="utf-8"))
+            if isinstance(report_data, dict):
+                tampered_list = report_data.get("tampered_files")
+                tampered_count = (
+                    len(tampered_list) if isinstance(tampered_list, list) else 0
+                )
+                verification = {
+                    "status": report_data.get("status"),
+                    "ok": bool(report_data.get("ok", False)),
+                    "tampered_files_count": tampered_count,
+                    "verify_returncode": report_data.get("verify_returncode"),
+                }
+
+    summary: dict[str, Any] = {
+        "run_id": state.run_id,
+        "agent_name": state.agent_name,
+        "status": state.status.value,
+        "sandbox": state.sandbox,
+        "workspace_mode": state.workspace_mode,
+        "workspace_dir": state.workspace_dir,
+        "created_at": state.created_at,
+        "updated_at": state.updated_at,
+        "exec_summary": {
+            "total_calls": total_calls,
+            "succeeded": succeeded,
+            "failed": failed,
+            "by_role": by_role,
+            "sandboxes_used": _dedup_preserve(sandboxes_raw),
+        },
+        "protected_files_count": protected_files_count,
+        "verification": verification,
+        "generated_files_count": len(state.generated_files),
+        "mcp_configs_count": len(state.mcp_configs),
+    }
+    return sanitize_json_value(summary)
+

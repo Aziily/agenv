@@ -8,6 +8,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- **Cross-Platform macOS Seatbelt (`sandbox-exec`) & Docker Sandbox Parity (`src/agenv/sandbox.py`, `src/agenv/schema.py`, `src/agenv/runner.py`, `src/agenv/cli.py`)**:
+  - Extended `SandboxMode` (`IsolationSpec.sandbox` & `RunState.sandbox`) to `bwrap | seatbelt | docker | auto | none`.
+  - Added audited macOS Seatbelt SBPL profile generator (`build_seatbelt_profile`, `build_seatbelt_command`) with atomic `0600` temp profile cleanup, default-deny writes outside workspace/tmp, explicit read-only denials on `.git`/protected paths, and explicit read+write denials on hidden paths, sibling secret backups, and host dotdirs.
+  - Added fail-closed `resolve_effective_sandbox()` (mapping Linux `bwrap` / `auto` recipes cleanly to `seatbelt` or `docker` on macOS, never silently degrading to `none`) and `probe_sandbox_backends()`.
+  - Added `--sandbox <auto|bwrap|seatbelt|docker|none>` flag to `agenv exec` (and `AGENV_SANDBOX` env override) and upgraded `agenv doctor [--json]` with `platform` and `sandbox_backends` (preserving `bwrap_sandbox` for backwards compatibility and passing on macOS when `seatbelt` or `docker` is ready).
+  - Added live Docker sandbox E2E verification (`tests/e2e/harnesses/test_docker_sandbox_e2e.py`) and a **`macos-latest`** test job in `.github/workflows/ci.yml` + `"Operating System :: MacOS"` classifier in `pyproject.toml`.
+- **Decoupled Community Recipe Channel (`agenv recipe add / list / rm`) (`src/agenv/recipe_store.py`, `src/agenv/paths.py`, `src/agenv/schema.py`, `src/agenv/lineage.py`, `src/agenv/cli.py`)**:
+  - Added `install_recipe()`, `list_installed_recipes()`, and `remove_installed_recipe()` supporting local paths, `github:owner/repo[//subpath]`, and Git URLs (`https://`, `http://`, `file://`, `ssh://`, `git://`, `git@...`) with optional `--ref <sha_or_tag>`, `--name <alias>`, and `--force` atomic swaps into `$AGENV_HOME/recipes/installed/`.
+  - Wired `$AGENV_HOME/recipes/installed` into `schema.get_recipe_search_roots()` and `lineage` discovery so installed recipes resolve automatically across `agenv registry`, `agenv playbook`, `agenv prepare`, `agenv mount`, `agenv env create`, and `agenv derive`.
+- **Run Observability (`agenv inspect-run <run_id> [--json]`) (`src/agenv/runner.py`, `src/agenv/cli.py`)**:
+  - Added `inspect_run()` and CLI `agenv inspect-run` aggregating `state.json`, `audit.jsonl`, `freeze_manifest.json`, and `report.json` into a secret-redacted summary (`exec_summary` by role & sandboxes used, `protected_files_count`, `verification`, `generated_files_count`, `mcp_configs_count`).
+- **Open-Source Community Governance, PyPI Release Automation & Guides**:
+  - Added `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `.github/ISSUE_TEMPLATE/{bug_report,recipe_request}.yml`, `.github/PULL_REQUEST_TEMPLATE.md`, `.github/workflows/release.yml` (OIDC PyPI Trusted Publishing + GitHub Release), `docs/ADAPTER_GUIDE.md`, `docs/DEVELOPMENT.md`, and PEP 561 `src/agenv/py.typed`.
+  - Upgraded `scripts/install.sh` with first-class macOS (`Darwin`) Seatbelt/Docker detection and sanitized developer docs (`CLAUDE.md`, `.agents/rules/agenv-dev.md`) to remove machine-specific paths.
 - **Thin Workflow Playbook Engine (`agenv playbook`)**:
   - Added optional `WorkflowSpec` (`[workflow]` with `guide`, `recommended_flow`, `notes`) on `Recipe` (`src/agenv/schema.py`), preserved through `render_recipe_toml` and `derive_recipe` (including copying `local://` guide assets).
   - Added `load_workflow_playbook(...)` (`src/agenv/lineage.py`) and CLI command `agenv playbook <ref> [--recipes-dir ...] [--json]` (`src/agenv/cli.py`) so the main agent reads each workflow's original guide, role topology, firewalls, and checkpoints to orchestrate subagents flexibly without rigid hardcoded state machines.
@@ -27,6 +41,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Fixed
 
+- **Docker Duplicate Mount Point Fix for Read-Only Roles & Overlapping Hidden Paths (`src/agenv/sandbox.py`)**:
+  - Fixed `build_docker_command()` exit 125 (`Duplicate mount point`) whenever a read-only role (`role.readonly=True` -> `readonly_paths=["."]`) or overlapping `readonly_paths`/`hidden_paths` targeted the same container path by mounting `workspace_dir` directly `:ro` when covered and deduplicating all mount targets with strict `hidden > readonly > rw` precedence.
 - **Antigravity (`agy`) Read-Only `run_command` Leak (`src/agenv/adapters/agy.py`)**:
   - Updated `map_agy_tools()` so `readonly=True` roles without `"shell_exec"` never emit `"run_command"` from `"search"` (emitting only `"read_file"` while stripping `"file_write"`).
 - **Sandbox & Worktree `.git` Audit Hardening (`src/agenv/sandbox.py`, `src/agenv/runner.py`)**:

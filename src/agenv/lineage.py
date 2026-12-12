@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from agenv._toml import toml_value
 from agenv.adapters.base import resolve_prompt_source
 from agenv.errors import RecipeValidationError
-from agenv.paths import atomic_write_text, get_agenv_home, get_envs_dir
+from agenv.paths import atomic_write_text, get_agenv_home, get_envs_dir, installed_recipes_dir
 from agenv.schema import (
     NAME_RE,
     AgentMeta,
@@ -22,6 +22,7 @@ from agenv.schema import (
     RecipeTier,
     RoleSpec,
     _iter_recipe_toml_paths,
+    _read_recipe_coord_tuple,
     get_recipe_search_roots,
     load_recipe,
     parse_agent_coord,
@@ -285,6 +286,48 @@ def _entry_from_recipe(recipe: Recipe, toml_path: Path) -> RegistryEntry:
     )
 
 
+def _effective_search_roots(
+    recipes_dir: Path | None = None,
+    *,
+    agenv_home: Path | None = None,
+) -> list[Path]:
+    """Return deduplicated recipe search roots including ``$AGENV_HOME/recipes/installed``.
+
+    Priority order when ``recipes_dir`` is omitted:
+      1. ``$AGENV_HOME/recipes`` (user overrides & derivatives)
+      2. ``$AGENV_HOME/recipes/installed`` (installed remote/third-party recipes)
+      3. Repo-local ``<repo>/recipes``
+      4. ``Path.cwd() / "recipes"``
+      5. Wheel-bundled ``agenv/_bundled_recipes``
+    """
+    if recipes_dir is not None:
+        base = Path(recipes_dir).resolve()
+        roots = [base]
+        installed_sub = (base / "installed").resolve()
+        if installed_sub.is_dir() and installed_sub not in roots:
+            roots.append(installed_sub)
+        return roots
+
+    base_roots = get_recipe_search_roots(recipes_dir=None, agenv_home=agenv_home)
+    home_recipes = (get_agenv_home(agenv_home) / "recipes").resolve()
+    installed_root = installed_recipes_dir(agenv_home).resolve()
+
+    ordered: list[Path] = []
+    seen: set[Path] = set()
+    for root in base_roots:
+        resolved = root.resolve()
+        if resolved not in seen:
+            seen.add(resolved)
+            ordered.append(resolved)
+        if resolved == home_recipes and installed_root not in seen:
+            seen.add(installed_root)
+            ordered.append(installed_root)
+    if installed_root not in seen:
+        seen.add(installed_root)
+        ordered.append(installed_root)
+    return ordered
+
+
 def list_registry(
     recipes_dir: Path | None = None,
     *,
@@ -292,16 +335,14 @@ def list_registry(
 ) -> list[RegistryEntry]:
     """Scan recipe search roots and return canonical 4-level registry entries.
 
-    When ``recipes_dir`` is explicitly provided, only that root is scanned.
-    Otherwise all default search roots (``$AGENV_HOME/recipes``, repo ``recipes/``,
+    When ``recipes_dir`` is explicitly provided, only that root (and its ``installed/``
+    subdirectory if present) is scanned. Otherwise all default search roots
+    (``$AGENV_HOME/recipes``, ``$AGENV_HOME/recipes/installed``, repo ``recipes/``,
     ``Path.cwd() / "recipes"``, and wheel-bundled ``agenv/_bundled_recipes``)
     are scanned in priority order and deduplicated by canonical coordinate so
     higher-priority roots override lower-priority ones.
     """
-    if recipes_dir is not None:
-        roots = [Path(recipes_dir).resolve()]
-    else:
-        roots = get_recipe_search_roots(recipes_dir=None, agenv_home=agenv_home)
+    roots = _effective_search_roots(recipes_dir=recipes_dir, agenv_home=agenv_home)
 
     entries: list[RegistryEntry] = []
     seen_coords: set[str] = set()
@@ -317,6 +358,15 @@ def list_registry(
         seen_coords.update(root_coords)
     entries.sort(key=lambda e: (e.is_derivative, e.coord, e.recipe_path))
     return entries
+
+
+def discover_recipes(
+    recipes_dir: Path | None = None,
+    *,
+    agenv_home: Path | None = None,
+) -> list[RegistryEntry]:
+    """Discover all recipes across search roots including ``$AGENV_HOME/recipes/installed``."""
+    return list_registry(recipes_dir=recipes_dir, agenv_home=agenv_home)
 
 
 def _require_unique(matches: list[RegistryEntry], ref: str) -> RegistryEntry:
@@ -384,6 +434,56 @@ def resolve_coord(
         return _require_unique(by_agent_name, raw)
 
     raise RecipeValidationError(f"Agent recipe not found: {raw!r}")
+
+
+def resolve_recipe_ref(
+    ref: str | Path,
+    recipes_dir: Path | None = None,
+    *,
+    agenv_home: Path | None = None,
+) -> Path:
+    """Resolve a recipe name, coord, derivative/installed slug, or path to agenv.toml."""
+    candidate = Path(ref)
+    if candidate.is_file():
+        return candidate.resolve()
+    if candidate.is_dir() and (candidate / "agenv.toml").is_file():
+        return (candidate / "agenv.toml").resolve()
+
+    raw = str(ref).strip()
+    if not raw:
+        raise RecipeValidationError(f"Invalid empty agent reference: {ref!r}")
+
+    pkg_ref, _role_id, coord = parse_agent_coord(raw) if "::" in raw else (raw, None, None)
+    search_roots = _effective_search_roots(recipes_dir=recipes_dir, agenv_home=agenv_home)
+
+    if coord is not None:
+        target = (coord.kind, coord.source, coord.agent_name, coord.branch)
+        for root in search_roots:
+            matches = [
+                toml_path.resolve()
+                for toml_path in _iter_recipe_toml_paths(root)
+                if _read_recipe_coord_tuple(toml_path) == target
+            ]
+            if len(matches) == 1:
+                return matches[0]
+            if len(matches) > 1:
+                joined = ", ".join(str(m) for m in matches)
+                raise RecipeValidationError(
+                    f"Ambiguous agent coordinate {coord.canonical!r}: matched {joined}"
+                )
+        raise RecipeValidationError(f"Recipe not found for coordinate: {coord.canonical!r}")
+
+    for root in search_roots:
+        toml_path = root / pkg_ref / "agenv.toml"
+        if toml_path.is_file() and toml_path.resolve().is_relative_to(root):
+            return toml_path.resolve()
+        deriv_path = root / "derivatives" / pkg_ref / "agenv.toml"
+        if deriv_path.is_file() and deriv_path.resolve().is_relative_to(root):
+            return deriv_path.resolve()
+
+    # Fallback: resolve by unique agent_name or '<agent>--<branch>' (e.g. aliased installed recipe)
+    entry = resolve_coord(pkg_ref, recipes_dir=recipes_dir, agenv_home=agenv_home)
+    return Path(entry.recipe_path).resolve()
 
 
 def _copy_local_asset(
@@ -1136,11 +1236,12 @@ def load_workflow_playbook(
 ) -> dict[str, Any]:
     """Load a recipe's workflow playbook, role topology, and orchestration checkpoints."""
     pkg_ref, role_id, _ = parse_agent_coord(ref)
-    recipe, recipe_path = load_recipe(
+    resolved_toml = resolve_recipe_ref(
         pkg_ref,
         recipes_dir=recipes_dir,
         agenv_home=agenv_home,
     )
+    recipe, recipe_path = load_recipe(resolved_toml)
     if role_id is not None:
         recipe.get_role(role_id)
 

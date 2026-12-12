@@ -479,10 +479,29 @@ def test_release_metadata_ci_and_moved_benchmark_reports() -> None:
     assert (REPO_ROOT / "CHANGELOG.md").is_file()
     assert "0.1.0" in (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
 
+    # Open-source governance, templates, release workflow, guides, and PEP 561 marker
+    for rel_path in (
+        "CONTRIBUTING.md",
+        "SECURITY.md",
+        "CODE_OF_CONDUCT.md",
+        ".github/workflows/release.yml",
+        ".github/ISSUE_TEMPLATE/bug_report.yml",
+        ".github/ISSUE_TEMPLATE/recipe_request.yml",
+        ".github/PULL_REQUEST_TEMPLATE.md",
+        "docs/ADAPTER_GUIDE.md",
+        "docs/DEVELOPMENT.md",
+        "src/agenv/py.typed",
+    ):
+        assert (REPO_ROOT / rel_path).is_file(), f"Missing expected OSS file: {rel_path}"
+
+    pyproject_text = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert "Operating System :: MacOS" in pyproject_text
+
     ci_yml = REPO_ROOT / ".github" / "workflows" / "ci.yml"
     assert ci_yml.is_file()
     ci_text = ci_yml.read_text(encoding="utf-8")
     assert "3.11" in ci_text and "3.12" in ci_text
+    assert "macos-latest" in ci_text
     assert "bubblewrap" in ci_text
     assert "uv run ruff check ." in ci_text
     assert 'uv run pytest -m "not live_llm and not docker_cleanroom"' in ci_text
@@ -523,9 +542,10 @@ def test_real_wheel_build_and_isolated_venv_outside_repo(tmp_path: Path) -> None
     assert len(wheels) == 1, f"Expected 1 wheel in {dist_dir}, found {wheels}"
     wheel_path = wheels[0]
 
-    # Verify recipes & derivative prompts are bundled cleanly inside agenv/_bundled_recipes/
+    # Verify py.typed and bundled recipes/derivative prompts are included cleanly in the wheel
     with zipfile.ZipFile(wheel_path) as zf:
         names = set(zf.namelist())
+    assert "agenv/py.typed" in names
     assert "agenv/_bundled_recipes/smoke-refactor/agenv.toml" in names
     assert "agenv/_bundled_recipes/smoke-refactor/prompts/worker.md" in names
     assert "agenv/_bundled_recipes/researchboost/agenv.toml" in names

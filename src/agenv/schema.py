@@ -13,7 +13,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from agenv.errors import RecipeValidationError
-from agenv.paths import get_agenv_home
+from agenv.paths import get_agenv_home, installed_recipes_dir
 
 SHA40_RE = re.compile(r"^[0-9a-fA-F]{40}$")
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
@@ -28,7 +28,7 @@ IntegrationMode = Literal[
     "hybrid",
 ]
 WorkspaceMode = Literal["git-worktree", "ro-snapshot", "dedicated-dir"]
-SandboxMode = Literal["none", "bwrap", "docker"]
+SandboxMode = Literal["bwrap", "seatbelt", "docker", "auto", "none"]
 ModelTier = Literal["fast", "balanced", "strong"]
 HarnessName = Literal["claude", "agy", "codex", "dsh"]
 RecipeTier = Literal["verified_live", "install_tested", "experimental"]
@@ -515,15 +515,17 @@ def get_recipe_search_roots(
     Search order:
       1. Explicit ``recipes_dir`` if passed
       2. User-writable ``$AGENV_HOME/recipes``
-      3. Repo-local ``<repo>/recipes``
-      4. ``Path.cwd() / "recipes"``
-      5. Wheel-bundled ``agenv/_bundled_recipes``
+      3. User-installed third-party recipes ``$AGENV_HOME/recipes/installed``
+      4. Repo-local ``<repo>/recipes``
+      5. ``Path.cwd() / "recipes"``
+      6. Wheel-bundled ``agenv/_bundled_recipes``
     """
     parents = Path(__file__).resolve().parents
     repo_recipes = (parents[2] / "recipes") if len(parents) > 2 else None
     candidates: list[Path | None] = [
         recipes_dir,
         get_agenv_home(agenv_home) / "recipes",
+        installed_recipes_dir(agenv_home),
         repo_recipes,
         Path.cwd() / "recipes",
         get_bundled_recipes_dir(),

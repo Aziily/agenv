@@ -46,6 +46,11 @@ from agenv.paths import (
     write_redacted_json,
 )
 from agenv.quickstart import ALL_HARNESSES, detect_installed_harnesses, run_quickstart
+from agenv.recipe_store import (
+    install_recipe,
+    list_installed_recipes,
+    remove_installed_recipe,
+)
 from agenv.redaction import redact_secrets
 from agenv.runner import (
     append_audit_log,
@@ -53,10 +58,12 @@ from agenv.runner import (
     exec_in_run,
     finish_run,
     freeze_run,
+    inspect_run,
     load_run_state,
     save_run_state,
     verify_run,
 )
+from agenv.sandbox import VALID_SANDBOX_MODES, probe_sandbox_backends
 from agenv.schema import HarnessName, RunStatus, load_recipe, parse_agent_coord
 from agenv.wrap import wrap_repository
 
@@ -72,12 +79,18 @@ env_app = typer.Typer(
     help="Manage isolated agent environments under $AGENV_HOME.",
     no_args_is_help=True,
 )
+recipe_app = typer.Typer(
+    name="recipe",
+    help="Install, list, and remove community/local recipes under $AGENV_HOME/recipes/installed.",
+    no_args_is_help=True,
+)
 bridge_app = typer.Typer(
     name="bridge",
     help="Run local loopback API compatibility bridges.",
     no_args_is_help=True,
 )
 app.add_typer(env_app, name="env")
+app.add_typer(recipe_app, name="recipe")
 app.add_typer(bridge_app, name="bridge")
 
 
@@ -179,10 +192,14 @@ def doctor(
     workspace_root = _discover_workspace_root()
     home = Path.home()
     harness_probes = detect_installed_harnesses(workspace_root=workspace_root)
+    sandbox_backends = probe_sandbox_backends()
+    platform = str(sandbox_backends["platform"])
+    bwrap_sandbox = _probe_bwrap_ro_isolation()
 
-    checks = {
+    checks: dict[str, Any] = {
         "agenv_version": __version__,
         "python_version": sys.version.split()[0],
+        "platform": platform,
         "agenv_home": str(get_agenv_home()),
         "claude_config_dir": os.environ.get("CLAUDE_CONFIG_DIR"),
         "binaries": {
@@ -199,7 +216,8 @@ def doctor(
                 for h in ALL_HARNESSES
             },
         },
-        "bwrap_sandbox": _probe_bwrap_ro_isolation(),
+        "bwrap_sandbox": bwrap_sandbox,
+        "sandbox_backends": sandbox_backends,
         "global_pollution_guard": {
             "host_dot_claude_exists": (home / ".claude").exists(),
             "host_gemini_config_exists": (home / ".gemini" / "config").exists(),
@@ -211,21 +229,44 @@ def doctor(
         },
     }
 
-    required_bins = ("git", "uv", "node", "bwrap", "rg")
-    all_ok = all(checks["binaries"][b]["available"] for b in required_bins) and bool(
-        checks["bwrap_sandbox"]["ok"]
+    if platform.startswith("darwin"):
+        required_bins: tuple[str, ...] = ("git", "uv")
+        sandbox_ok = bool(sandbox_backends["seatbelt"]["available"]) or bool(
+            sandbox_backends["docker"]["available"]
+        )
+    elif platform.startswith("linux"):
+        required_bins = ("git", "uv", "node", "bwrap", "rg")
+        sandbox_ok = bool(bwrap_sandbox["ok"])
+    else:
+        required_bins = ("git", "uv")
+        sandbox_ok = bool(sandbox_backends["docker"]["available"])
+
+    all_ok = (
+        all(checks["binaries"][b]["available"] for b in required_bins) and sandbox_ok
     )
     checks["ok"] = all_ok
 
     if json_output:
         _emit_json(checks)
     else:
-        typer.echo(f"agenv {__version__} (Python {checks['python_version']})")
+        typer.echo(f"agenv {__version__} (Python {checks['python_version']}, {platform})")
         for name, info in checks["binaries"].items():
             status = "OK" if info["available"] else "MISSING"
             typer.echo(f"  [{status}] {name}: {info['path'] or '-'}")
-        bwrap_state = "OK" if checks["bwrap_sandbox"]["ok"] else "FAIL"
-        typer.echo(f"  [{bwrap_state}] bwrap sandbox: {checks['bwrap_sandbox']['detail']}")
+        if bwrap_sandbox["ok"]:
+            bwrap_state = "OK"
+        elif not platform.startswith("linux"):
+            bwrap_state = "N/A"
+        else:
+            bwrap_state = "FAIL"
+        typer.echo(f"  [{bwrap_state}] bwrap sandbox: {bwrap_sandbox['detail']}")
+        rec = sandbox_backends.get("recommended") or "none"
+        sb_parts = ", ".join(
+            f"{k}={'OK' if sandbox_backends[k]['available'] else 'NO'}"
+            for k in ("bwrap", "seatbelt", "docker")
+        )
+        sb_state = "OK" if sandbox_ok else "FAIL"
+        typer.echo(f"  [{sb_state}] sandbox backends ({sb_parts}; recommended={rec})")
 
     if not all_ok:
         raise typer.Exit(code=1)
@@ -308,7 +349,98 @@ def env_rm_cmd(
 
 
 # ---------------------------------------------------------------------------
-# agenv init / mount / prepare / exec / freeze / verify / finish
+# agenv recipe {add, list, rm}
+# ---------------------------------------------------------------------------
+
+
+@recipe_app.command("add")
+def recipe_add_cmd(
+    source: str = typer.Argument(
+        ...,
+        help=(
+            "Recipe source: local dir/agenv.toml, github:owner/repo[//sub], "
+            "or Git URL[//sub]."
+        ),
+    ),
+    ref: str | None = typer.Option(
+        None,
+        "--ref",
+        help="Optional Git commit SHA, tag, or branch to checkout (Git sources only).",
+    ),
+    name: str | None = typer.Option(
+        None,
+        "--name",
+        help="Optional target alias name under $AGENV_HOME/recipes/installed/<name>.",
+    ),
+    force: bool = typer.Option(
+        False,
+        "--force",
+        help="Overwrite an already-installed recipe with the same name.",
+    ),
+    json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON output."),
+) -> None:
+    """Validate and install a local or remote recipe under $AGENV_HOME/recipes/installed."""
+    try:
+        record = install_recipe(source, ref=ref, name=name, force=force)
+    except AgenvError as exc:
+        _handle_error(exc, json_output=json_output)
+        return
+    if json_output:
+        _emit_json({"ok": True, **record.model_dump(mode="json")})
+    else:
+        commit_suffix = f" @{record.source_commit[:12]}" if record.source_commit else ""
+        typer.echo(
+            f"Installed recipe {record.name!r} [{record.coord}]{commit_suffix} "
+            f"-> {record.recipe_path}"
+        )
+
+
+@recipe_app.command("list")
+def recipe_list_cmd(
+    json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON output."),
+) -> None:
+    """List user-installed recipes under $AGENV_HOME/recipes/installed."""
+    try:
+        records = list_installed_recipes()
+    except AgenvError as exc:
+        _handle_error(exc, json_output=json_output)
+        return
+    if json_output:
+        _emit_json(
+            {
+                "ok": True,
+                "count": len(records),
+                "recipes": [r.model_dump(mode="json") for r in records],
+            }
+        )
+    else:
+        if not records:
+            typer.echo("No installed recipes found.")
+            return
+        for rec in records:
+            sha = f"\t{rec.source_commit[:12]}" if rec.source_commit else ""
+            typer.echo(f"{rec.name}\t{rec.coord}\t{rec.source}{sha}")
+
+
+@recipe_app.command("rm")
+def recipe_rm_cmd(
+    name: str = typer.Argument(..., help="Installed recipe name to remove."),
+    json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON output."),
+) -> None:
+    """Remove an installed recipe from $AGENV_HOME/recipes/installed."""
+    try:
+        result = remove_installed_recipe(name)
+    except AgenvError as exc:
+        _handle_error(exc, json_output=json_output)
+        return
+    if json_output:
+        _emit_json(result)
+    else:
+        typer.echo(f"Removed installed recipe {result['name']!r}")
+
+
+# ---------------------------------------------------------------------------
+# agenv init / mount / prepare / exec / inspect-run / freeze / verify / finish
 # ---------------------------------------------------------------------------
 
 
@@ -744,10 +876,25 @@ def exec_cmd(
     ctx: typer.Context,
     run_id: str = typer.Argument(..., help="Run ID to execute command inside."),
     role: str | None = typer.Option(None, "--role", help="Optional role ID for role-scoped rules."),
+    sandbox: str | None = typer.Option(
+        None,
+        "--sandbox",
+        help="Override sandbox backend: auto | bwrap | seatbelt | docker | none.",
+    ),
     timeout: float = typer.Option(180.0, "--timeout", help="Command timeout in seconds."),
     json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON output."),
 ) -> None:
     """Run a command inside the run's isolated workspace & sandbox with audit logging."""
+    sandbox_clean: str | None = None
+    if sandbox is not None:
+        sandbox_clean = sandbox.strip()
+        if sandbox_clean not in VALID_SANDBOX_MODES:
+            allowed = ", ".join(VALID_SANDBOX_MODES)
+            raise typer.BadParameter(
+                f"Unsupported sandbox {sandbox!r}; expected one of: {allowed}.",
+                param_hint="'--sandbox'",
+            )
+
     cmd = list(ctx.args)
     if cmd and cmd[0] == "--":
         cmd = cmd[1:]
@@ -757,7 +904,13 @@ def exec_cmd(
 
     try:
         validated_id = validate_run_id(run_id)
-        result = exec_in_run(validated_id, cmd, role_id=role, timeout_s=timeout)
+        result = exec_in_run(
+            validated_id,
+            cmd,
+            role_id=role,
+            timeout_s=timeout,
+            sandbox_override=sandbox_clean,
+        )
     except AgenvError as exc:
         _handle_error(exc, json_output=json_output)
         return
@@ -772,6 +925,55 @@ def exec_cmd(
 
     if result["returncode"] != 0:
         raise typer.Exit(code=int(result["returncode"]))
+
+
+@app.command("inspect-run")
+def inspect_run_cmd(
+    run_id: str = typer.Argument(..., help="Run ID to inspect."),
+    json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON output."),
+) -> None:
+    """Inspect a run's state, sandboxed exec audit summary, protected files, and verdict."""
+    try:
+        validated_id = validate_run_id(run_id)
+        summary = inspect_run(validated_id)
+    except AgenvError as exc:
+        _handle_error(exc, json_output=json_output)
+        return
+
+    if json_output:
+        _emit_json({"ok": True, **summary})
+    else:
+        ex = summary["exec_summary"]
+        sandboxes = ", ".join(ex["sandboxes_used"]) or "none"
+        typer.echo(
+            f"Run {summary['run_id']} ({summary['agent_name']}) "
+            f"status={summary['status']} sandbox={summary['sandbox']} "
+            f"mode={summary['workspace_mode']}"
+        )
+        typer.echo(f"  workspace: {summary['workspace_dir']}")
+        typer.echo(
+            f"  exec: {ex['total_calls']} call(s) "
+            f"({ex['succeeded']} ok, {ex['failed']} failed; sandboxes={sandboxes})"
+        )
+        if ex["by_role"]:
+            role_parts = ", ".join(
+                f"{r}={counts['calls']}({counts['succeeded']}/{counts['failed']})"
+                for r, counts in ex["by_role"].items()
+            )
+            typer.echo(f"  roles: {role_parts}")
+        typer.echo(
+            f"  protected_files: {summary['protected_files_count']}  "
+            f"generated_files: {summary['generated_files_count']}  "
+            f"mcp_configs: {summary['mcp_configs_count']}"
+        )
+        ver = summary.get("verification")
+        if isinstance(ver, dict):
+            typer.echo(
+                f"  verification: {ver.get('status')} "
+                f"(ok={ver.get('ok')}, tampered={ver.get('tampered_files_count', 0)})"
+            )
+        else:
+            typer.echo("  verification: (not yet run)")
 
 
 @app.command("freeze")

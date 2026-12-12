@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import logging
+import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -758,11 +760,21 @@ def test_doctor_json_with_isolated_env(tmp_path: Path, monkeypatch) -> None:
     assert payload["ok"] is True
     assert payload["agenv_home"] == str(agenv_home)
     assert payload["claude_config_dir"] == str(claude_cfg)
-    assert payload["bwrap_sandbox"]["ok"] is True
+    assert payload["platform"] == sys.platform
+    assert "bwrap_sandbox" in payload
+    assert "sandbox_backends" in payload
+    if sys.platform.startswith("linux"):
+        assert payload["bwrap_sandbox"]["ok"] is True
+    elif sys.platform.startswith("darwin"):
+        assert (
+            payload["sandbox_backends"]["seatbelt"]["available"]
+            or payload["sandbox_backends"]["docker"]["available"]
+        )
     assert payload["global_pollution_guard"]["host_dot_claude_exists"] is False
     assert payload["global_pollution_guard"]["host_gemini_config_exists"] is False
 
 
+@pytest.mark.skipif(shutil.which("bwrap") is None, reason="requires Linux bubblewrap (bwrap)")
 def test_bwrap_readonly_and_hidden_isolation(tmp_path: Path) -> None:
     ro_dir = tmp_path / "judge"
     hidden_dir = tmp_path / "hidden"
@@ -1278,5 +1290,318 @@ allowed_tools = ["file_read", "mcp"]
     assert "[REDACTED_KEY]" not in restored_codex_text
     assert user_secret in restored_codex_text
     assert "srv_two" not in restored_codex_text
+
+
+def test_recipe_add_list_rm_and_prepare_end_to_end(tmp_path: Path) -> None:
+    agenv_home = tmp_path / "agenv-home"
+    env = {"AGENV_HOME": str(agenv_home)}
+
+    # 1. Empty recipe list initially
+    r_empty = runner.invoke(app, ["recipe", "list", "--json"], env=env)
+    assert r_empty.exit_code == 0, r_empty.output
+    assert json.loads(r_empty.output) == {"ok": True, "count": 0, "recipes": []}
+
+    # 2. Build a local third-party recipe directory outside repo recipes/
+    ext_recipe_dir = tmp_path / "ext-flow-src"
+    (ext_recipe_dir / "prompts").mkdir(parents=True)
+    (ext_recipe_dir / "prompts" / "auditor.md").write_text(
+        "Audit carefully without mutating files.\n", encoding="utf-8"
+    )
+    (ext_recipe_dir / "workflow.md").write_text("# External Flow Playbook\n", encoding="utf-8")
+    (ext_recipe_dir / "agenv.toml").write_text(
+        """\
+schema_version = "1.1"
+
+[agent]
+name = "ext-audit-flow"
+version = "0.2.0"
+description = "Third-party installed audit workflow"
+
+[lineage]
+kind = "audit"
+source = "community"
+branch = "main"
+tier = "experimental"
+
+[workflow]
+guide = "local://workflow.md"
+recommended_flow = ["auditor"]
+
+[isolation]
+workspace_mode = "git-worktree"
+sandbox = "auto"
+
+[[roles]]
+id = "auditor"
+phase = 1
+readonly = true
+description = "Read-only auditor"
+prompt_source = "local://prompts/auditor.md"
+allowed_tools = ["file_read", "search"]
+""",
+        encoding="utf-8",
+    )
+
+    r_add = runner.invoke(
+        app, ["recipe", "add", str(ext_recipe_dir), "--json"], env=env
+    )
+    assert r_add.exit_code == 0, r_add.output
+    added = json.loads(r_add.output)
+    assert added["ok"] is True
+    assert added["name"] == "ext-audit-flow"
+    assert added["coord"] == "audit::community::ext-audit-flow::main"
+    assert Path(added["recipe_path"]).is_file()
+
+    # Duplicate install without --force fails closed
+    r_dup = runner.invoke(
+        app, ["recipe", "add", str(ext_recipe_dir), "--json"], env=env
+    )
+    assert r_dup.exit_code != 0
+    assert json.loads(r_dup.output)["ok"] is False
+
+    # 3. `agenv recipe list --json` & `agenv registry --json` discover the installed recipe
+    r_list = runner.invoke(app, ["recipe", "list", "--json"], env=env)
+    assert r_list.exit_code == 0, r_list.output
+    listed = json.loads(r_list.output)
+    assert listed["ok"] is True
+    assert listed["count"] == 1
+    assert listed["recipes"][0]["name"] == "ext-audit-flow"
+
+    # 4. End-to-end `agenv prepare` resolves installed recipe via schema.get_recipe_search_roots()!
+    target_repo = tmp_path / "target-repo"
+    _init_git_repo(target_repo)
+
+    r_prep = runner.invoke(
+        app,
+        ["prepare", "ext-audit-flow::auditor", "--target", str(target_repo), "--json"],
+        env=env,
+    )
+    assert r_prep.exit_code == 0, r_prep.output
+    prep = json.loads(r_prep.output)
+    assert prep["ok"] is True
+    assert prep["agent_name"] == "ext-audit-flow"
+    assert prep["coord"] == "audit::community::ext-audit-flow::main"
+    assert prep["role"] == "auditor"
+    assert prep["agent_names"] == ["agenv-runner-ro"]
+    assert "Audit carefully without mutating files." in Path(prep["boot_doc_path"]).read_text(
+        encoding="utf-8"
+    )
+    r_fin = runner.invoke(app, ["finish", prep["run_id"], "--cleanup", "--json"], env=env)
+    assert r_fin.exit_code == 0, r_fin.output
+
+    # 5. Also test Git `file://` source with `//subpath`, `--ref <sha>`, `--name`, and `--force`
+    git_src_repo = tmp_path / "community-recipes-git"
+    init_git_repo(
+        git_src_repo,
+        files={
+            "recipes/sub-flow/agenv.toml": (ext_recipe_dir / "agenv.toml").read_text(
+                encoding="utf-8"
+            ),
+            "recipes/sub-flow/prompts/auditor.md": "Git-backed auditor prompt.\n",
+            "recipes/sub-flow/workflow.md": "# Git Playbook\n",
+        },
+        message="add sub-flow",
+    )
+    head_sha = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=str(git_src_repo),
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+
+    git_source = f"file://{git_src_repo.resolve()}//recipes/sub-flow"
+    r_git_add = runner.invoke(
+        app,
+        [
+            "recipe",
+            "add",
+            git_source,
+            "--ref",
+            head_sha,
+            "--name",
+            "git-audit-alias",
+            "--json",
+        ],
+        env=env,
+    )
+    assert r_git_add.exit_code == 0, r_git_add.output
+    git_added = json.loads(r_git_add.output)
+    assert git_added["ok"] is True
+    assert git_added["name"] == "git-audit-alias"
+    assert git_added["source_commit"] == head_sha
+
+    # Overwrite with --force succeeds cleanly
+    r_force = runner.invoke(
+        app,
+        [
+            "recipe",
+            "add",
+            git_source,
+            "--ref",
+            head_sha,
+            "--name",
+            "git-audit-alias",
+            "--force",
+            "--json",
+        ],
+        env=env,
+    )
+    assert r_force.exit_code == 0, r_force.output
+
+    # 6. `agenv recipe rm` removes installed recipes cleanly
+    r_rm = runner.invoke(app, ["recipe", "rm", "git-audit-alias", "--json"], env=env)
+    assert r_rm.exit_code == 0, r_rm.output
+    rm_doc = json.loads(r_rm.output)
+    assert rm_doc["ok"] is True
+    assert rm_doc["removed"] is True
+    assert rm_doc["name"] == "git-audit-alias"
+
+    r_rm2 = runner.invoke(app, ["recipe", "rm", "ext-audit-flow", "--json"], env=env)
+    assert r_rm2.exit_code == 0, r_rm2.output
+
+    r_list_after = runner.invoke(app, ["recipe", "list", "--json"], env=env)
+    assert r_list_after.exit_code == 0, r_list_after.output
+    assert json.loads(r_list_after.output)["count"] == 0
+
+
+def test_exec_sandbox_override_and_inspect_run_cli(tmp_path: Path) -> None:
+    repo = tmp_path / "repo-inspect-cli"
+    _init_git_repo(repo)
+    agenv_home = tmp_path / "agenv-home"
+    env = {"AGENV_HOME": str(agenv_home)}
+
+    # Traversal run_id rejected by inspect-run
+    r_bad_id = runner.invoke(app, ["inspect-run", "../evil", "--json"], env=env)
+    assert r_bad_id.exit_code != 0
+
+    r_prep = runner.invoke(
+        app,
+        ["prepare", "smoke-refactor::worker", "--target", str(repo), "--json"],
+        env=env,
+    )
+    assert r_prep.exit_code == 0, r_prep.output
+    run_id = json.loads(r_prep.output)["run_id"]
+
+    # Invalid --sandbox option rejected cleanly (exit code 2)
+    r_bad_sb = runner.invoke(
+        app,
+        ["exec", run_id, "--sandbox", "invalid-backend", "--", "true"],
+        env=env,
+    )
+    assert r_bad_sb.exit_code == 2
+
+    # Valid --sandbox none executes and records sandbox + sandbox_requested in audit
+    r_exec = runner.invoke(
+        app,
+        [
+            "exec",
+            run_id,
+            "--role",
+            "worker",
+            "--sandbox",
+            "none",
+            "--json",
+            "--",
+            "echo",
+            "SANDBOX_OVERRIDE_OK",
+        ],
+        env=env,
+    )
+    assert r_exec.exit_code == 0, r_exec.output
+    exec_doc = json.loads(r_exec.output)
+    assert exec_doc["ok"] is True
+    assert exec_doc["sandbox"] == "none"
+    assert exec_doc["sandbox_requested"] == "none"
+    assert "SANDBOX_OVERRIDE_OK" in exec_doc["stdout"]
+
+    # inspect-run --json before verify
+    r_insp = runner.invoke(app, ["inspect-run", run_id, "--json"], env=env)
+    assert r_insp.exit_code == 0, r_insp.output
+    insp = json.loads(r_insp.output)
+    assert insp["ok"] is True
+    assert insp["run_id"] == run_id
+    assert insp["agent_name"] == "smoke-refactor"
+    assert insp["status"] == "RUNNING"
+    assert insp["verification"] is None
+    assert insp["exec_summary"]["total_calls"] == 1
+    assert insp["exec_summary"]["succeeded"] == 1
+    assert insp["exec_summary"]["failed"] == 0
+    assert insp["exec_summary"]["sandboxes_used"] == ["none"]
+    assert insp["exec_summary"]["by_role"]["worker"]["calls"] == 1
+
+    # Human output of inspect-run renders concise readable summary
+    r_insp_human = runner.invoke(app, ["inspect-run", run_id], env=env)
+    assert r_insp_human.exit_code == 0, r_insp_human.output
+    assert run_id in r_insp_human.output
+    assert "smoke-refactor" in r_insp_human.output
+    assert "1 call(s)" in r_insp_human.output
+
+    # Clean up
+    r_fin = runner.invoke(app, ["finish", run_id, "--cleanup", "--json"], env=env)
+    assert r_fin.exit_code == 0, r_fin.output
+
+
+def test_doctor_cross_platform_darwin_seatbelt_and_failure_cases(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    darwin_seatbelt = {
+        "platform": "darwin",
+        "bwrap": {"available": False, "supported_on_platform": False, "path": None},
+        "seatbelt": {
+            "available": True,
+            "supported_on_platform": True,
+            "path": "/usr/bin/sandbox-exec",
+        },
+        "docker": {
+            "available": False,
+            "supported_on_platform": True,
+            "path": None,
+            "daemon_ready": False,
+        },
+        "recommended": "seatbelt",
+    }
+
+    monkeypatch.setattr("agenv.cli.probe_sandbox_backends", lambda: darwin_seatbelt)
+    monkeypatch.setattr(
+        "agenv.cli._probe_bwrap_ro_isolation",
+        lambda: {"ok": False, "detail": "bwrap binary not found"},
+    )
+    monkeypatch.setattr(
+        "agenv.cli._probe_binary",
+        lambda name: (
+            {"available": True, "path": f"/usr/bin/{name}"}
+            if name in ("git", "uv")
+            else {"available": False, "path": None}
+        ),
+    )
+
+    # 1. On macOS with Seatbelt ready, doctor returns ok=True & preserves bwrap_sandbox key!
+    r_mac = runner.invoke(app, ["doctor", "--json"])
+    assert r_mac.exit_code == 0, r_mac.output
+    mac_doc = json.loads(r_mac.output)
+    assert mac_doc["ok"] is True
+    assert mac_doc["platform"] == "darwin"
+    assert mac_doc["bwrap_sandbox"] == {"ok": False, "detail": "bwrap binary not found"}
+    assert mac_doc["sandbox_backends"]["seatbelt"]["available"] is True
+    assert mac_doc["sandbox_backends"]["recommended"] == "seatbelt"
+
+    # Human output on macOS shows N/A for bwrap and OK for sandbox backends
+    r_mac_human = runner.invoke(app, ["doctor"])
+    assert r_mac_human.exit_code == 0, r_mac_human.output
+    assert "[N/A] bwrap sandbox" in r_mac_human.output
+    assert "recommended=seatbelt" in r_mac_human.output
+
+    # 2. On macOS with NEITHER seatbelt NOR docker ready, doctor fails closed (exit 1, ok=False)
+    darwin_none = {
+        **darwin_seatbelt,
+        "seatbelt": {"available": False, "supported_on_platform": True, "path": None},
+        "recommended": None,
+    }
+    monkeypatch.setattr("agenv.cli.probe_sandbox_backends", lambda: darwin_none)
+    r_mac_fail = runner.invoke(app, ["doctor", "--json"])
+    assert r_mac_fail.exit_code == 1
+    assert json.loads(r_mac_fail.output)["ok"] is False
+
 
 

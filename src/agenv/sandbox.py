@@ -1,4 +1,4 @@
-"""Bubblewrap (bwrap) and Docker sandbox execution wrappers with strict fail-closed isolation."""
+"""Bubblewrap (bwrap), macOS Seatbelt (sandbox-exec), and Docker sandbox wrappers."""
 
 from __future__ import annotations
 
@@ -8,13 +8,20 @@ import pwd
 import re
 import shutil
 import subprocess
-from collections.abc import Sequence
+import sys
+import tempfile
+from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import Any
 
 from agenv.errors import SandboxError
 from agenv.paths import has_symlink_ancestor, is_same_or_parent
 from agenv.schema import SandboxMode
 
+DEFAULT_SEATBELT_BIN = "/usr/bin/sandbox-exec"
+VALID_SANDBOX_MODES: frozenset[str] = frozenset(
+    {"bwrap", "seatbelt", "docker", "auto", "none"}
+)
 _FORBIDDEN_EXPOSE_PATHS: frozenset[Path] = frozenset({Path("/"), Path("/tmp")})
 _HOST_HIDDEN_DOTDIRS: tuple[str, ...] = (
     ".claude",
@@ -638,54 +645,19 @@ def build_docker_command(
     if gpu_passthrough:
         docker_cmd.extend(["--gpus", "all"])
 
-    # Expose extra read-only paths and validated git-worktree metadata dirs BEFORE workspace rw.
-    seen_ro_expose: set[Path] = set()
-    for expose_path in (*resolved_expose, *worktree_git_ro_mounts):
-        if expose_path not in seen_ro_expose and expose_path.exists():
-            ep_str = _validate_docker_mount_path(expose_path)
-            docker_cmd.extend(["-v", f"{ep_str}:{ep_str}:ro"])
-            seen_ro_expose.add(expose_path)
-
-    # Mount workspace read-write and set container working directory.
-    docker_cmd.extend(["-v", f"{ws_str}:{ws_str}:rw", "-w", ws_str])
-
-    for rw_path in resolved_extra_rw:
-        if rw_path.exists():
-            rw_str = _validate_docker_mount_path(rw_path)
-            docker_cmd.extend(["-v", f"{rw_str}:{rw_str}:rw"])
-
-    # Overlay <ws>/.git read-only when it is a regular worktree pointer file, then readonly_paths.
-    mounted_ro_overlays: set[Path] = set()
-    ws_dot_git = ws / ".git"
-    if not ws_dot_git.is_symlink() and ws_dot_git.is_file():
-        dot_git_str = _validate_docker_mount_path(ws_dot_git)
-        docker_cmd.extend(["-v", f"{dot_git_str}:{dot_git_str}:ro"])
-        mounted_ro_overlays.add(ws_dot_git)
-
-    for ro_path in resolved_readonly:
-        if ro_path.is_symlink():
-            if ro_path.exists():
-                target_real = _safe_resolve(ro_path)
-                if target_real not in mounted_ro_overlays:
-                    ro_str = _validate_docker_mount_path(target_real)
-                    docker_cmd.extend(["-v", f"{ro_str}:{ro_str}:ro"])
-                    mounted_ro_overlays.add(target_real)
-        elif ro_path.exists() and ro_path not in mounted_ro_overlays:
-            ro_str = _validate_docker_mount_path(ro_path)
-            docker_cmd.extend(["-v", f"{ro_str}:{ro_str}:ro"])
-            mounted_ro_overlays.add(ro_path)
-
-    # Overlay hidden paths LAST for targets within mounted roots (host paths outside
-    # mounted volumes are already isolated by the container mount namespace).
+    # Precompute effective hidden and readonly targets so Docker never receives duplicate
+    # mount points (e.g. `readonly_paths=["."]` for readonly roles, or overlapping
+    # readonly_paths and hidden_paths), while preserving hidden > readonly > rw precedence.
     mounted_roots = [ws, *resolved_extra_rw, *resolved_expose, *worktree_git_ro_mounts]
-    mounted_hidden: set[Path] = set()
-    mounted_hidden_dirs: list[Path] = []
+    hidden_dirs: list[Path] = []
+    hidden_files: list[Path] = []
+    hidden_targets: set[Path] = set()
     for hidden_path in resolved_hidden:
         target = _safe_resolve(hidden_path) if hidden_path.is_symlink() else hidden_path
         if (
             not hidden_path.exists()
-            or target in mounted_hidden
-            or any(is_same_or_parent(hd, target) for hd in mounted_hidden_dirs)
+            or target in hidden_targets
+            or any(is_same_or_parent(hd, target) for hd in hidden_dirs)
         ):
             continue
         if not any(
@@ -693,14 +665,92 @@ def build_docker_command(
             for root in mounted_roots
         ):
             continue
-        target_str = _validate_docker_mount_path(target)
         if target.is_dir():
-            docker_cmd.extend(["--tmpfs", target_str])
-            mounted_hidden.add(target)
-            mounted_hidden_dirs.append(target)
+            hidden_dirs.append(target)
+            hidden_targets.add(target)
         elif target.is_file():
+            hidden_files.append(target)
+            hidden_targets.add(target)
+
+    resolved_ro_targets: list[Path] = []
+    seen_ro_targets: set[Path] = set()
+    for ro_path in resolved_readonly:
+        target = _safe_resolve(ro_path) if ro_path.is_symlink() else ro_path
+        if ro_path.exists() and target not in seen_ro_targets:
+            resolved_ro_targets.append(target)
+            seen_ro_targets.add(target)
+
+    used_mount_targets: set[Path] = {Path("/tmp")}
+
+    # Expose extra read-only paths and validated git-worktree metadata dirs BEFORE workspace.
+    for expose_path in (*resolved_expose, *worktree_git_ro_mounts):
+        if (
+            expose_path.exists()
+            and expose_path not in used_mount_targets
+            and expose_path not in hidden_targets
+        ):
+            ep_str = _validate_docker_mount_path(expose_path)
+            docker_cmd.extend(["-v", f"{ep_str}:{ep_str}:ro"])
+            used_mount_targets.add(expose_path)
+
+    # Mount workspace (:ro when covered by readonly_paths such as readonly roles, else :rw)
+    # and set container working directory.
+    ws_is_readonly = any(is_same_or_parent(ro, ws) for ro in resolved_ro_targets)
+    ws_mount_mode = "ro" if ws_is_readonly else "rw"
+    docker_cmd.extend(["-v", f"{ws_str}:{ws_str}:{ws_mount_mode}", "-w", ws_str])
+    used_mount_targets.add(ws)
+
+    for rw_path in resolved_extra_rw:
+        if (
+            rw_path.exists()
+            and rw_path not in used_mount_targets
+            and rw_path not in hidden_targets
+        ):
+            rw_str = _validate_docker_mount_path(rw_path)
+            rw_mode = (
+                "ro"
+                if any(is_same_or_parent(ro, rw_path) for ro in resolved_ro_targets)
+                else "rw"
+            )
+            docker_cmd.extend(["-v", f"{rw_str}:{rw_str}:{rw_mode}"])
+            used_mount_targets.add(rw_path)
+
+    # Overlay <ws>/.git read-only when it is a regular worktree pointer file, then readonly_paths.
+    ws_dot_git = ws / ".git"
+    if (
+        not ws_dot_git.is_symlink()
+        and ws_dot_git.is_file()
+        and ws_dot_git not in used_mount_targets
+        and ws_dot_git not in hidden_targets
+        and not any(is_same_or_parent(hd, ws_dot_git) for hd in hidden_dirs)
+    ):
+        dot_git_str = _validate_docker_mount_path(ws_dot_git)
+        docker_cmd.extend(["-v", f"{dot_git_str}:{dot_git_str}:ro"])
+        used_mount_targets.add(ws_dot_git)
+
+    for ro_target in resolved_ro_targets:
+        if (
+            ro_target in used_mount_targets
+            or ro_target in hidden_targets
+            or any(is_same_or_parent(hd, ro_target) for hd in hidden_dirs)
+        ):
+            continue
+        ro_str = _validate_docker_mount_path(ro_target)
+        docker_cmd.extend(["-v", f"{ro_str}:{ro_str}:ro"])
+        used_mount_targets.add(ro_target)
+
+    # Overlay hidden paths LAST for targets within mounted roots (host paths outside
+    # mounted volumes are already isolated by the container mount namespace).
+    for hidden_dir in hidden_dirs:
+        if hidden_dir not in used_mount_targets:
+            target_str = _validate_docker_mount_path(hidden_dir)
+            docker_cmd.extend(["--tmpfs", target_str])
+            used_mount_targets.add(hidden_dir)
+    for hidden_file in hidden_files:
+        if hidden_file not in used_mount_targets:
+            target_str = _validate_docker_mount_path(hidden_file)
             docker_cmd.extend(["-v", f"/dev/null:{target_str}:ro"])
-            mounted_hidden.add(target)
+            used_mount_targets.add(hidden_file)
 
     docker_cmd.extend([image_clean, *command])
     return docker_cmd
@@ -750,6 +800,375 @@ def _ensure_docker_ready(docker_bin: str, image: str) -> None:
         )
 
 
+def _escape_sbpl_string(value: str) -> str:
+    """Escape a path string for macOS Seatbelt Policy Language (SBPL) string literals."""
+    if "\x00" in value or "\n" in value or "\r" in value:
+        raise SandboxError(
+            f"Refusing to encode unsafe path {value!r} in Seatbelt profile: "
+            "path contains NUL or newline."
+        )
+    return value.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def _sbpl_literal(path: Path | str) -> str:
+    return f'(literal "{_escape_sbpl_string(str(path))}")'
+
+
+def _sbpl_subpath(path: Path | str) -> str:
+    return f'(subpath "{_escape_sbpl_string(str(path))}")'
+
+
+def _sbpl_rule_for_path(path: Path) -> str:
+    if not path.is_symlink() and path.is_file():
+        return _sbpl_literal(path)
+    return _sbpl_subpath(path)
+
+
+def _dedup_strs(items: Sequence[str]) -> list[str]:
+    seen: set[str] = set()
+    out: list[str] = []
+    for item in items:
+        if item not in seen:
+            seen.add(item)
+            out.append(item)
+    return out
+
+
+def _find_seatbelt_bin(
+    which_fn: Callable[[str], str | None] | None = None,
+) -> str | None:
+    """Locate macOS sandbox-exec binary (/usr/bin/sandbox-exec or via PATH)."""
+    lookup = which_fn if which_fn is not None else shutil.which
+    return lookup(DEFAULT_SEATBELT_BIN) or lookup("sandbox-exec")
+
+
+def _is_docker_daemon_ready(docker_bin: str) -> bool:
+    """Return True iff the Docker CLI can talk to a live Docker daemon."""
+    try:
+        proc = subprocess.run(
+            [docker_bin, "info", "--format", "{{.ServerVersion}}"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=5.0,
+            check=False,
+        )
+        return proc.returncode == 0 and bool(proc.stdout.strip())
+    except (subprocess.TimeoutExpired, OSError):
+        return False
+
+
+def build_seatbelt_profile(
+    *,
+    workspace_dir: Path,
+    readonly_paths: Sequence[str] = (),
+    hidden_paths: Sequence[str] = (),
+    extra_expose_paths: Sequence[str] = (),
+    extra_rw_paths: Sequence[Path] = (),
+    allowed_git_root: Path | None = None,
+) -> str:
+    """Generate an audited macOS Seatbelt SBPL ((version 1)) isolation profile.
+
+    SBPL uses last-match-wins semantics:
+      1. Allow default reads & process/mach/sysctl essentials, then deny all file-write*.
+      2. Allow file-write* strictly inside workspace_dir, /private/tmp, /tmp, /dev/null,
+         and validated extra_rw_paths.
+      3. Explicitly deny file-write* on <ws>/.git, pinned worktree git roots,
+         extra_expose_paths, and every readonly_paths entry.
+      4. Explicitly deny BOTH file-read* and file-write* on every hidden_paths entry,
+         every existing sibling secret/restore file in ws.parent, and every sensitive
+         host dotdir across both $HOME and real OS passwd home.
+    """
+    ws, resolved_readonly, resolved_hidden, resolved_expose, resolved_extra_rw = (
+        _resolve_and_validate_sandbox_paths(
+            workspace_dir=workspace_dir,
+            readonly_paths=readonly_paths,
+            hidden_paths=hidden_paths,
+            extra_expose_paths=extra_expose_paths,
+            extra_rw_paths=extra_rw_paths,
+            sandbox_label="seatbelt",
+        )
+    )
+
+    home_dirs = _protected_home_dirs()
+    hidden_real_pairs = [(hp, _safe_resolve(hp)) for hp in resolved_hidden]
+    worktree_git_ro_mounts = _resolve_worktree_git_ro_binds(
+        ws,
+        home_dirs=home_dirs,
+        hidden_real_pairs=hidden_real_pairs,
+        extra_rw_paths=resolved_extra_rw,
+        allowed_git_root=allowed_git_root,
+    )
+
+    allow_write_filters: list[str] = [
+        _sbpl_subpath(ws),
+        _sbpl_subpath("/private/tmp"),
+        _sbpl_subpath("/tmp"),
+        _sbpl_literal("/dev/null"),
+    ]
+    for rw_path in resolved_extra_rw:
+        allow_write_filters.append(_sbpl_rule_for_path(rw_path))
+    allow_write_filters = _dedup_strs(allow_write_filters)
+
+    deny_write_filters: list[str] = []
+    ws_dot_git = ws / ".git"
+    if not ws_dot_git.is_symlink() and ws_dot_git.is_file():
+        deny_write_filters.append(_sbpl_literal(ws_dot_git))
+
+    git_ro_dirs: list[Path] = list(worktree_git_ro_mounts)
+    if allowed_git_root is not None:
+        git_ro_dirs.append(_safe_resolve(allowed_git_root.expanduser()))
+    for git_dir in _dedup_sorted_by_depth(git_ro_dirs):
+        deny_write_filters.append(_sbpl_subpath(git_dir))
+
+    for ep in resolved_expose:
+        if ep.is_symlink():
+            deny_write_filters.append(_sbpl_literal(ep))
+            if ep.exists():
+                deny_write_filters.append(_sbpl_rule_for_path(_safe_resolve(ep)))
+        else:
+            deny_write_filters.append(_sbpl_rule_for_path(ep))
+
+    for ro_path in resolved_readonly:
+        if ro_path.is_symlink():
+            deny_write_filters.append(_sbpl_literal(ro_path))
+            if ro_path.exists():
+                deny_write_filters.append(_sbpl_rule_for_path(_safe_resolve(ro_path)))
+        else:
+            deny_write_filters.append(_sbpl_rule_for_path(ro_path))
+    deny_write_filters = _dedup_strs(deny_write_filters)
+
+    protected_mount_targets = [
+        ws,
+        *resolved_extra_rw,
+        *resolved_expose,
+        *worktree_git_ro_mounts,
+    ]
+    deny_rw_filters: list[str] = []
+    for hidden_path in resolved_hidden:
+        if hidden_path.is_symlink():
+            deny_rw_filters.append(_sbpl_literal(hidden_path))
+            if hidden_path.exists():
+                deny_rw_filters.append(_sbpl_rule_for_path(_safe_resolve(hidden_path)))
+        else:
+            deny_rw_filters.append(_sbpl_rule_for_path(hidden_path))
+
+    for home_dir in home_dirs:
+        for dirname in _HOST_HIDDEN_DOTDIRS:
+            host_cfg = home_dir / dirname
+            target_cfg = (
+                _safe_resolve(host_cfg)
+                if (host_cfg.exists() or host_cfg.is_symlink())
+                else host_cfg
+            )
+            if any(
+                is_same_or_parent(host_cfg, t)
+                or is_same_or_parent(t, host_cfg)
+                or is_same_or_parent(target_cfg, t)
+                or is_same_or_parent(t, target_cfg)
+                for t in protected_mount_targets
+            ):
+                continue
+            if host_cfg.is_symlink():
+                deny_rw_filters.append(_sbpl_literal(host_cfg))
+                if host_cfg.exists():
+                    deny_rw_filters.append(_sbpl_rule_for_path(target_cfg))
+            elif host_cfg.is_file():
+                deny_rw_filters.append(_sbpl_literal(host_cfg))
+            else:
+                deny_rw_filters.append(_sbpl_subpath(host_cfg))
+    deny_rw_filters = _dedup_strs(deny_rw_filters)
+
+    lines: list[str] = [
+        "(version 1)",
+        ";; agenv macOS Seatbelt (sandbox-exec) fail-closed isolation policy",
+        "(allow default)",
+        "(allow process-exec process-fork sysctl-read mach-lookup)",
+        "",
+        ";; Deny all filesystem writes by default outside explicit allowlist",
+        "(deny file-write*)",
+        "",
+        ";; Allow writes strictly inside workspace, temp dirs, /dev/null, and extra_rw_paths",
+        "(allow file-write*",
+        *[f"    {rule}" for rule in allow_write_filters],
+        ")",
+    ]
+    if deny_write_filters:
+        lines.extend(
+            [
+                "",
+                ";; Explicit read-only denials (readonly_paths, worktree .git, allowed_git_root)",
+                "(deny file-write*",
+                *[f"    {rule}" for rule in deny_write_filters],
+                ")",
+            ]
+        )
+    if deny_rw_filters:
+        lines.extend(
+            [
+                "",
+                ";; Explicit hidden denials (hidden_paths, sibling secrets, host dotdirs)",
+                "(deny file-read* file-write*",
+                *[f"    {rule}" for rule in deny_rw_filters],
+                ")",
+            ]
+        )
+    lines.append("")
+    return "\n".join(lines)
+
+
+def build_seatbelt_command(
+    command: list[str],
+    *,
+    profile_path: Path,
+    sandbox_exec_bin: str | None = None,
+    which_fn: Callable[[str], str | None] | None = None,
+) -> list[str]:
+    """Construct a fail-closed macOS sandbox-exec command for a generated SBPL profile."""
+    if not command:
+        raise SandboxError("Cannot build Seatbelt command: command is empty.")
+
+    resolved_bin = sandbox_exec_bin or _find_seatbelt_bin(which_fn)
+    if not resolved_bin:
+        raise SandboxError(
+            "Required macOS Seatbelt binary '/usr/bin/sandbox-exec' not found. "
+            "Refusing to silently degrade to unsandboxed execution."
+        )
+
+    return [resolved_bin, "-f", str(Path(profile_path)), "--", *command]
+
+
+def resolve_effective_sandbox(
+    requested: str,
+    *,
+    platform: str | None = None,
+    which_fn: Callable[[str], str | None] | None = None,
+    docker_ready_fn: Callable[[], bool] | None = None,
+) -> tuple[SandboxMode, str | None]:
+    """Resolve a requested sandbox mode for the current (or specified) OS platform.
+
+    Never silently degrades to ``"none"``: fails closed with ``SandboxError`` when no
+    compatible isolation backend is available.
+    """
+    mode = requested.strip()
+    if mode not in VALID_SANDBOX_MODES:
+        raise SandboxError(f"Unsupported sandbox mode: {requested!r}")
+
+    if mode == "none":
+        return "none", None
+    if mode == "docker":
+        return "docker", None
+
+    plat = (platform if platform is not None else sys.platform).strip().lower()
+    lookup = which_fn if which_fn is not None else shutil.which
+
+    def _docker_available() -> bool:
+        if docker_ready_fn is not None:
+            return bool(docker_ready_fn())
+        docker_bin = lookup("docker")
+        return bool(docker_bin and _is_docker_daemon_ready(docker_bin))
+
+    if plat.startswith("linux"):
+        if mode == "bwrap":
+            return "bwrap", None
+        if mode == "seatbelt":
+            raise SandboxError("Seatbelt sandbox is macOS-only (cannot run on linux).")
+        # mode == "auto"
+        if lookup("bwrap"):
+            return "bwrap", "auto-resolved to Linux bwrap"
+        if _docker_available():
+            return "docker", "auto-resolved to docker (bwrap unavailable)"
+        raise SandboxError(
+            "No sandbox backend available on linux (tried bwrap, docker). "
+            "Refusing to silently degrade to unsandboxed execution."
+        )
+
+    if plat.startswith("darwin"):
+        if mode == "seatbelt":
+            return "seatbelt", None
+        # mode in ("auto", "bwrap"): map portable/Linux bwrap recipes cleanly on macOS.
+        if _find_seatbelt_bin(lookup):
+            note = (
+                "mapped Linux bwrap recipe to macOS seatbelt"
+                if mode == "bwrap"
+                else "auto-resolved to macOS seatbelt"
+            )
+            return "seatbelt", note
+        if _docker_available():
+            note = (
+                "mapped Linux bwrap recipe to macOS docker"
+                if mode == "bwrap"
+                else "auto-resolved to macOS docker"
+            )
+            return "docker", note
+        raise SandboxError(
+            "No sandbox backend available on macOS (tried seatbelt, docker). "
+            "Refusing to silently degrade to unsandboxed execution."
+        )
+
+    if mode == "seatbelt":
+        raise SandboxError(f"Seatbelt sandbox is macOS-only (cannot run on {plat}).")
+    if mode == "bwrap":
+        raise SandboxError(f"Bubblewrap (bwrap) sandbox is Linux-only (cannot run on {plat}).")
+    if _docker_available():
+        return "docker", f"auto-resolved to docker on {plat}"
+    raise SandboxError(
+        f"No sandbox backend available on {plat} (tried docker). "
+        "Refusing to silently degrade to unsandboxed execution."
+    )
+
+
+def probe_sandbox_backends(
+    platform: str | None = None,
+    *,
+    which_fn: Callable[[str], str | None] | None = None,
+    docker_ready_fn: Callable[[], bool] | None = None,
+) -> dict[str, Any]:
+    """Probe available sandbox backends and recommended backend for doctor/diagnostics."""
+    plat = (platform if platform is not None else sys.platform).strip().lower()
+    lookup = which_fn if which_fn is not None else shutil.which
+
+    bwrap_path = lookup("bwrap")
+    seatbelt_path = _find_seatbelt_bin(lookup)
+    docker_path = lookup("docker")
+    if docker_ready_fn is not None:
+        docker_ready = bool(docker_ready_fn())
+    else:
+        docker_ready = bool(docker_path and _is_docker_daemon_ready(docker_path))
+
+    recommended: str | None
+    try:
+        recommended, _ = resolve_effective_sandbox(
+            "auto",
+            platform=plat,
+            which_fn=lookup,
+            docker_ready_fn=lambda: docker_ready,
+        )
+    except SandboxError:
+        recommended = None
+
+    return {
+        "platform": plat,
+        "bwrap": {
+            "available": bool(bwrap_path) and plat.startswith("linux"),
+            "supported_on_platform": plat.startswith("linux"),
+            "path": bwrap_path,
+        },
+        "seatbelt": {
+            "available": bool(seatbelt_path) and plat.startswith("darwin"),
+            "supported_on_platform": plat.startswith("darwin"),
+            "path": seatbelt_path,
+        },
+        "docker": {
+            "available": docker_ready,
+            "supported_on_platform": True,
+            "path": docker_path,
+            "daemon_ready": docker_ready,
+        },
+        "recommended": recommended,
+    }
+
+
 def run_in_sandbox(
     command: list[str],
     *,
@@ -773,69 +1192,100 @@ def run_in_sandbox(
     if not ws.is_dir():
         raise SandboxError(f"Sandbox workspace directory does not exist: {ws}")
 
+    effective_sandbox, _ = resolve_effective_sandbox(sandbox)
     subprocess_env: dict[str, str] | None = dict(env) if env is not None else None
-
-    if sandbox == "bwrap":
-        exec_cmd = build_bwrap_command(
-            command,
-            workspace_dir=ws,
-            readonly_paths=readonly_paths,
-            hidden_paths=hidden_paths,
-            extra_expose_paths=extra_expose_paths,
-            gpu_passthrough=gpu_passthrough,
-            extra_rw_paths=extra_rw_paths,
-            allowed_git_root=allowed_git_root,
-        )
-    elif sandbox == "none":
-        exec_cmd = list(command)
-    elif sandbox == "docker":
-        exec_cmd = build_docker_command(
-            command,
-            workspace_dir=ws,
-            readonly_paths=readonly_paths,
-            hidden_paths=hidden_paths,
-            extra_expose_paths=extra_expose_paths,
-            gpu_passthrough=gpu_passthrough,
-            extra_rw_paths=extra_rw_paths,
-            image=docker_image,
-            allowed_git_root=allowed_git_root,
-        )
-        _ensure_docker_ready(exec_cmd[0], docker_image.strip())
-        if env:
-            # Pass only env var names via `-e KEY` so secret values never appear in argv.
-            # Skip host-specific path vars and Docker CLI connection vars.
-            image_idx = len(exec_cmd) - len(command) - 1
-            env_flags: list[str] = []
-            for key in sorted(env):
-                if key in _DOCKER_SKIP_CONTAINER_ENV_KEYS:
-                    continue
-                if _ENV_KEY_RE.match(key):
-                    env_flags.extend(["-e", key])
-            exec_cmd = [*exec_cmd[:image_idx], *env_flags, *exec_cmd[image_idx:]]
-        if subprocess_env is not None:
-            for key in _DOCKER_CLI_ENV_KEYS:
-                host_val = os.environ.get(key)
-                if host_val is not None:
-                    subprocess_env.setdefault(key, host_val)
-    else:
-        raise SandboxError(f"Unsupported sandbox mode: {sandbox!r}")
+    seatbelt_profile_path: Path | None = None
 
     try:
-        proc = subprocess.run(
-            exec_cmd,
-            cwd=str(ws),
-            env=subprocess_env,
-            capture_output=True,
-            text=True,
-            timeout=timeout_s,
-            check=False,
-        )
-    except subprocess.TimeoutExpired as exc:
-        raise SandboxError(f"Sandboxed command timed out after {timeout_s}s.") from exc
-    except OSError as exc:
-        raise SandboxError(f"Failed to execute sandboxed command: {exc}") from exc
+        if effective_sandbox == "bwrap":
+            exec_cmd = build_bwrap_command(
+                command,
+                workspace_dir=ws,
+                readonly_paths=readonly_paths,
+                hidden_paths=hidden_paths,
+                extra_expose_paths=extra_expose_paths,
+                gpu_passthrough=gpu_passthrough,
+                extra_rw_paths=extra_rw_paths,
+                allowed_git_root=allowed_git_root,
+            )
+        elif effective_sandbox == "seatbelt":
+            profile_text = build_seatbelt_profile(
+                workspace_dir=ws,
+                readonly_paths=readonly_paths,
+                hidden_paths=hidden_paths,
+                extra_expose_paths=extra_expose_paths,
+                extra_rw_paths=extra_rw_paths,
+                allowed_git_root=allowed_git_root,
+            )
+            fd, tmp_name = tempfile.mkstemp(prefix="agenv-seatbelt-", suffix=".sb")
+            seatbelt_profile_path = Path(tmp_name)
+            fd_owned = True
+            try:
+                os.chmod(seatbelt_profile_path, 0o600)
+                fh = os.fdopen(fd, "w", encoding="utf-8")
+                fd_owned = False
+                with fh:
+                    fh.write(profile_text)
+            except BaseException:
+                if fd_owned:
+                    with contextlib.suppress(OSError):
+                        os.close(fd)
+                raise
+            exec_cmd = build_seatbelt_command(command, profile_path=seatbelt_profile_path)
+        elif effective_sandbox == "none":
+            exec_cmd = list(command)
+        elif effective_sandbox == "docker":
+            exec_cmd = build_docker_command(
+                command,
+                workspace_dir=ws,
+                readonly_paths=readonly_paths,
+                hidden_paths=hidden_paths,
+                extra_expose_paths=extra_expose_paths,
+                gpu_passthrough=gpu_passthrough,
+                extra_rw_paths=extra_rw_paths,
+                image=docker_image,
+                allowed_git_root=allowed_git_root,
+            )
+            _ensure_docker_ready(exec_cmd[0], docker_image.strip())
+            if env:
+                # Pass only env var names via `-e KEY` so secret values never appear in argv.
+                # Skip host-specific path vars and Docker CLI connection vars.
+                image_idx = len(exec_cmd) - len(command) - 1
+                env_flags: list[str] = []
+                for key in sorted(env):
+                    if key in _DOCKER_SKIP_CONTAINER_ENV_KEYS:
+                        continue
+                    if _ENV_KEY_RE.match(key):
+                        env_flags.extend(["-e", key])
+                exec_cmd = [*exec_cmd[:image_idx], *env_flags, *exec_cmd[image_idx:]]
+            if subprocess_env is not None:
+                for key in _DOCKER_CLI_ENV_KEYS:
+                    host_val = os.environ.get(key)
+                    if host_val is not None:
+                        subprocess_env.setdefault(key, host_val)
+        else:
+            raise SandboxError(f"Unsupported sandbox mode: {effective_sandbox!r}")
 
-    if sandbox == "docker" and proc.returncode == 125:
+        try:
+            proc = subprocess.run(
+                exec_cmd,
+                cwd=str(ws),
+                env=subprocess_env,
+                capture_output=True,
+                text=True,
+                timeout=timeout_s,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise SandboxError(f"Sandboxed command timed out after {timeout_s}s.") from exc
+        except OSError as exc:
+            raise SandboxError(f"Failed to execute sandboxed command: {exc}") from exc
+    finally:
+        if seatbelt_profile_path is not None:
+            with contextlib.suppress(OSError):
+                seatbelt_profile_path.unlink()
+
+    if effective_sandbox == "docker" and proc.returncode == 125:
         detail = (proc.stderr or proc.stdout).strip()
         raise SandboxError(
             f"Docker sandbox failed to launch container (exit 125): {detail}"

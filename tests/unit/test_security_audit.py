@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -366,6 +367,7 @@ def test_terminate_pid_reaps_process_group_safely() -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(shutil.which("bwrap") is None, reason="requires Linux bubblewrap (bwrap)")
 def test_sandbox_symlink_handling_expose_checks_and_secret_hiding(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

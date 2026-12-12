@@ -1,0 +1,123 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      publish_to_pypi:
+        description: "Publish built distributions to PyPI (requires OIDC Trusted Publisher)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-smoke:
+    name: Build sdist/wheel and run wheel smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv and Python 3.12
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          python-version: "3.12"
+
+      - name: Verify tag matches package version (on tag push)
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          PKG_VERSION="$(uv run python -c 'import tomllib, pathlib; print(tomllib.loads(pathlib.Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["version"])')"
+          if [[ "${TAG_VERSION}" != "${PKG_VERSION}" ]]; then
+            echo "Error: Git tag '${GITHUB_REF_NAME}' (${TAG_VERSION}) does not match pyproject.toml version (${PKG_VERSION})" >&2
+            exit 1
+          fi
+
+      - name: Build sdist and wheel
+        run: uv build
+
+      - name: Smoke test wheel in isolated venv outside repository
+        run: |
+          WHEEL_PATH="$(ls -1 dist/agenv-*.whl | head -n 1)"
+          WHEEL_ABS="$(realpath "${WHEEL_PATH}")"
+          TMP_ROOT="$(mktemp -d)"
+          trap 'rm -rf "${TMP_ROOT}"' EXIT
+
+          cd /tmp
+          uv venv "${TMP_ROOT}/venv" --python "3.12"
+          uv pip install --python "${TMP_ROOT}/venv/bin/python" "${WHEEL_ABS}"
+
+          export AGENV_HOME="${TMP_ROOT}/agenv-home"
+          "${TMP_ROOT}/venv/bin/agenv" version
+          "${TMP_ROOT}/venv/bin/agenv" registry --json > "${TMP_ROOT}/registry.json"
+          "${TMP_ROOT}/venv/bin/python" -c '
+          import importlib.resources, json, pathlib, sys
+          data = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          assert data["ok"] is True, data
+          assert data["count"] >= 11, data["count"]
+          assert all("_bundled_recipes" in r["recipe_path"] for r in data["recipes"])
+          assert importlib.resources.files("agenv").joinpath("py.typed").is_file()
+          ' "${TMP_ROOT}/registry.json"
+
+      - name: Upload built distributions
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-dists
+          path: dist/
+
+  publish-pypi:
+    name: Publish to PyPI (OIDC Trusted Publishing)
+    needs: build-and-smoke
+    if: >-
+      startsWith(github.ref, 'refs/tags/v') ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish_to_pypi == true)
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/agenv
+    permissions:
+      id-token: write
+    steps:
+      - name: Download built distributions
+        uses: actions/download-artifact@v4
+        with:
+          name: release-dists
+          path: dist/
+
+      - name: Publish distributions to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+
+  github-release:
+    name: Create GitHub Release
+    needs:
+      - build-and-smoke
+      - publish-pypi
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download built distributions
+        uses: actions/download-artifact@v4
+        with:
+          name: release-dists
+          path: dist/
+
+      - name: Create GitHub Release with dist artifacts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          PRERELEASE_FLAG=""
+          if [[ "${GITHUB_REF_NAME}" == *-* ]]; then
+            PRERELEASE_FLAG="--prerelease"
+          fi
+          gh release create "${GITHUB_REF_NAME}" dist/* \
+            --title "${GITHUB_REF_NAME}" \
+            --generate-notes \
+            --verify-tag \
+            ${PRERELEASE_FLAG}

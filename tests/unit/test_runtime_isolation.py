@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import stat
 import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -19,11 +21,20 @@ from agenv.runner import (
     exec_in_run,
     finish_run,
     freeze_run,
+    inspect_run,
     load_run_state,
     save_run_state,
     verify_run,
 )
-from agenv.sandbox import build_bwrap_command, build_docker_command, run_in_sandbox
+from agenv.sandbox import (
+    build_bwrap_command,
+    build_docker_command,
+    build_seatbelt_command,
+    build_seatbelt_profile,
+    probe_sandbox_backends,
+    resolve_effective_sandbox,
+    run_in_sandbox,
+)
 from agenv.schema import (
     AgentMeta,
     FidelitySpec,
@@ -36,6 +47,15 @@ from agenv.schema import (
 )
 from agenv.workspace import capture_git_diff, cleanup_workspace, prepare_workspace
 from tests.helpers.git import git as _git
+
+_REQUIRES_BWRAP = pytest.mark.skipif(
+    shutil.which("bwrap") is None,
+    reason="requires Linux bubblewrap (bwrap)",
+)
+_REQUIRES_NATIVE_SANDBOX = pytest.mark.skipif(
+    shutil.which("bwrap") is None and not Path("/usr/bin/sandbox-exec").is_file(),
+    reason="requires Linux bwrap or macOS Seatbelt (/usr/bin/sandbox-exec)",
+)
 
 
 def _init_sample_repo(base_dir: Path, name: str = "sample-repo") -> Path:
@@ -174,6 +194,7 @@ def test_workspace_ro_snapshot_and_dedicated_dir(tmp_path: Path) -> None:
         prepare_workspace(plain_dir, tmp_path / "bad-run", "git-worktree", "bad")
 
 
+@_REQUIRES_BWRAP
 def test_bwrap_readonly_hidden_and_tmp_workspace_isolation(tmp_path: Path) -> None:
     # Ensure workspace is under /tmp (standard pytest tmp_path on Linux).
     assert str(tmp_path.resolve()).startswith("/tmp")
@@ -247,6 +268,7 @@ def test_bwrap_readonly_hidden_and_tmp_workspace_isolation(tmp_path: Path) -> No
     assert sibling_proc.returncode != 0
 
 
+@_REQUIRES_BWRAP
 def test_bwrap_git_worktree_ro_gitdir_visibility_and_write_protection(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -324,6 +346,7 @@ def test_bwrap_git_worktree_ro_gitdir_visibility_and_write_protection(
         cleanup_workspace(repo, ws, "git-worktree", branch)
 
 
+@_REQUIRES_BWRAP
 def test_bwrap_worktree_git_pinning_ws_dot_git_ro_and_exec_in_run(tmp_path: Path) -> None:
     agenv_home = tmp_path / "agenv-home"
     target_repo = _init_sample_repo(tmp_path, name="target-repo")
@@ -405,6 +428,7 @@ def test_bwrap_worktree_git_pinning_ws_dot_git_ro_and_exec_in_run(tmp_path: Path
         finish_run("run-pin", agenv_home=agenv_home, cleanup=True)
 
 
+@_REQUIRES_BWRAP
 def test_bwrap_overridden_home_still_protects_real_passwd_home(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -524,6 +548,7 @@ def test_docker_worktree_git_ro_binds_and_pinning_parity(
         cleanup_workspace(target_repo, ws, "git-worktree", branch)
 
 
+@_REQUIRES_BWRAP
 def test_bwrap_fail_closed_and_gpu_flags(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     ws = tmp_path / "ws"
     (ws / "hidden_dir").mkdir(parents=True)
@@ -684,6 +709,7 @@ def test_freeze_and_verify_tamper_detection_and_verify_cmd(tmp_path: Path) -> No
     assert load_run_state("run-fail-cmd", agenv_home=agenv_home).status == RunStatus.FAILED
 
 
+@_REQUIRES_BWRAP
 def test_exec_role_isolation_and_shims_path(tmp_path: Path) -> None:
     agenv_home = tmp_path / "agenv-home"
     repo = _init_sample_repo(tmp_path)
@@ -912,6 +938,7 @@ def test_build_and_verify_freeze_manifest_direct(tmp_path: Path) -> None:
     assert recipe.agent.name == "direct-check"
 
 
+@_REQUIRES_BWRAP
 def test_nested_hidden_paths_skipped_in_bwrap_and_docker(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1034,6 +1061,7 @@ def test_docker_user_flag_and_env_filtering_preserves_docker_cli_vars(
     assert run_sub_env["DOCKER_CERT_PATH"] == "/tmp/custom-docker-certs"
 
 
+@_REQUIRES_BWRAP
 def test_worktree_of_worktree_resolve_allowed_git_root_and_exec_in_run(tmp_path: Path) -> None:
     from agenv.runner import resolve_allowed_git_root
 
@@ -1143,6 +1171,7 @@ def test_build_freeze_manifest_rejects_preexisting_symlinks(tmp_path: Path) -> N
         build_freeze_manifest(ws, globs=[], protected_dirs=["bench"])
 
 
+@_REQUIRES_BWRAP
 def test_bwrap_and_docker_mask_sibling_mcp_restore_secret_backups(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1257,5 +1286,482 @@ def test_bwrap_and_docker_mask_sibling_mcp_restore_secret_backups(
         )
         assert proc.returncode == 0, f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
         assert "ALL_MASKED_OK" in proc.stdout
+
+
+def test_schema_isolation_sandbox_modes() -> None:
+    from pydantic import ValidationError
+
+    assert IsolationSpec().sandbox == "bwrap"
+    for mode in ("bwrap", "seatbelt", "docker", "auto", "none"):
+        spec = IsolationSpec(sandbox=mode)  # type: ignore[arg-type]
+        assert spec.sandbox == mode
+    with pytest.raises(ValidationError):
+        IsolationSpec(sandbox="invalid-mode")  # type: ignore[arg-type]
+
+
+def test_build_seatbelt_profile_rules_worktree_secrets_host_dotdirs_and_escaping(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo = _init_sample_repo(tmp_path, name="sb-target-repo")
+    run_dir = tmp_path / "sb-run"
+    ws, branch = prepare_workspace(repo, run_dir, "git-worktree", "wt-sb")
+    target_dot_git = (repo / ".git").resolve()
+
+    # Special-character filenames to test strict SBPL quote and backslash escaping.
+    weird_ro = ws / 'ro"quote\\slash.txt'
+    weird_ro.write_text("READONLY_SPECIAL\n", encoding="utf-8")
+    weird_hidden = ws / 'hid"quote\\slash.txt'
+    weird_hidden.write_text("HIDDEN_SPECIAL\n", encoding="utf-8")
+
+    # Sibling run-scoped secret files in ws.parent (run_dir).
+    runner_env = run_dir / "runner-env.json"
+    runner_env.write_text('{"DEEPSEEK_API_KEY": "sk-sbsecret1234567890"}\n', encoding="utf-8")
+    os.chmod(runner_env, 0o600)
+    mcp_restore = run_dir / "agy_mcp_restore.json"
+    mcp_restore.write_text('{"previous_servers": {}}\n', encoding="utf-8")
+    os.chmod(mcp_restore, 0o600)
+
+    extra_rw = tmp_path / "extra-rw-cache"
+    extra_rw.mkdir()
+
+    # Distinct $HOME and real pwd.getpwuid home to ensure BOTH are denied.
+    override_home = tmp_path / "sb-override-home"
+    override_home.mkdir()
+    real_home = tmp_path / "sb-real-home"
+    real_home.mkdir()
+    monkeypatch.setenv("HOME", str(override_home))
+    monkeypatch.setattr(
+        "agenv.sandbox.pwd.getpwuid",
+        lambda _uid: SimpleNamespace(pw_dir=str(real_home)),
+    )
+
+    try:
+        profile = build_seatbelt_profile(
+            workspace_dir=ws,
+            readonly_paths=["bench", "tests/test_contract.py", weird_ro.name],
+            hidden_paths=["secret_notes", "secret_file.txt", weird_hidden.name],
+            extra_rw_paths=[extra_rw],
+            allowed_git_root=target_dot_git,
+        )
+
+        assert profile.startswith("(version 1)\n")
+        assert "(allow default)" in profile
+        assert "(deny file-write*)" in profile
+
+        # Check block ordering (SBPL last-match-wins):
+        # default deny file-write* < allow file-write* < explicit deny file-write* < deny rw
+        idx_default_deny = profile.index("(deny file-write*)")
+        idx_allow_write = profile.index("(allow file-write*")
+        idx_explicit_deny_write = profile.index("(deny file-write*\n")
+        idx_deny_rw = profile.index("(deny file-read* file-write*")
+        assert idx_default_deny < idx_allow_write < idx_explicit_deny_write < idx_deny_rw
+
+        allow_section = profile[idx_allow_write:idx_explicit_deny_write]
+        deny_write_section = profile[idx_explicit_deny_write:idx_deny_rw]
+        deny_rw_section = profile[idx_deny_rw:]
+
+        # Allow writes in workspace, /private/tmp, /tmp, /dev/null, and extra_rw_paths.
+        assert f'(subpath "{ws.resolve()}")' in allow_section
+        assert '(subpath "/private/tmp")' in allow_section
+        assert '(subpath "/tmp")' in allow_section
+        assert '(literal "/dev/null")' in allow_section
+        assert f'(subpath "{extra_rw.resolve()}")' in allow_section
+
+        # Explicit deny file-write* on readonly_paths, <ws>/.git, and pinned allowed_git_root.
+        assert f'(literal "{(ws / ".git").resolve()}")' in deny_write_section
+        assert f'(subpath "{target_dot_git}")' in deny_write_section
+        assert f'(subpath "{(ws / "bench").resolve()}")' in deny_write_section
+        assert f'(literal "{(ws / "tests" / "test_contract.py").resolve()}")' in deny_write_section
+        escaped_ro = str(weird_ro.resolve()).replace("\\", "\\\\").replace('"', '\\"')
+        assert f'(literal "{escaped_ro}")' in deny_write_section
+
+        # Explicit deny file-read* file-write* on hidden_paths, sibling secrets, and host dotdirs.
+        assert f'(subpath "{(ws / "secret_notes").resolve()}")' in deny_rw_section
+        assert f'(literal "{(ws / "secret_file.txt").resolve()}")' in deny_rw_section
+        escaped_hid = str(weird_hidden.resolve()).replace("\\", "\\\\").replace('"', '\\"')
+        assert f'(literal "{escaped_hid}")' in deny_rw_section
+        assert f'(literal "{runner_env.resolve()}")' in deny_rw_section
+        assert f'(literal "{mcp_restore.resolve()}")' in deny_rw_section
+
+        for home_dir in (override_home.resolve(), real_home.resolve()):
+            for dotdir in (
+                ".ssh",
+                ".aws",
+                ".gnupg",
+                ".kube",
+                ".claude",
+                ".gemini",
+                ".codex",
+                ".dsh",
+            ):
+                assert f'(subpath "{home_dir / dotdir}")' in deny_rw_section
+
+        # Reject NUL / newline injection in SBPL path encoding.
+        with pytest.raises(SandboxError, match="NUL or newline"):
+            build_seatbelt_profile(workspace_dir=ws, readonly_paths=["bad\npath"])
+
+        # Reject forbidden expose paths.
+        with pytest.raises(SandboxError, match="/tmp"):
+            build_seatbelt_profile(workspace_dir=ws, extra_expose_paths=["/tmp"])
+    finally:
+        cleanup_workspace(repo, ws, "git-worktree", branch)
+
+
+def test_build_seatbelt_command_and_run_in_sandbox_temp_profile_cleanup(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    profile_path = tmp_path / "test.sb"
+
+    # Missing /usr/bin/sandbox-exec fails closed.
+    with pytest.raises(SandboxError, match="sandbox-exec"):
+        build_seatbelt_command(
+            ["echo", "hi"],
+            profile_path=profile_path,
+            which_fn=lambda _name: None,
+        )
+
+    cmd = build_seatbelt_command(
+        ["echo", "hi"],
+        profile_path=profile_path,
+        which_fn=lambda name: "/usr/bin/sandbox-exec" if "sandbox-exec" in name else None,
+    )
+    assert cmd == ["/usr/bin/sandbox-exec", "-f", str(profile_path), "--", "echo", "hi"]
+
+    # Simulate macOS run_in_sandbox(..., sandbox="seatbelt"): verify 0600 profile exists during
+    # execution and is unlinked in finally (both on success and on failure).
+    monkeypatch.setattr("agenv.sandbox.sys.platform", "darwin")
+    monkeypatch.setattr(
+        "agenv.sandbox.shutil.which",
+        lambda name: "/usr/bin/sandbox-exec" if "sandbox-exec" in name else None,
+    )
+
+    seen_profiles: list[Path] = []
+
+    def _fake_run(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        assert argv[0] == "/usr/bin/sandbox-exec"
+        assert argv[1] == "-f"
+        sb_file = Path(argv[2])
+        assert sb_file.is_file()
+        assert stat.S_IMODE(sb_file.stat().st_mode) == 0o600
+        assert sb_file.read_text(encoding="utf-8").startswith("(version 1)\n")
+        seen_profiles.append(sb_file)
+        return subprocess.CompletedProcess(argv, 0, "SEATBELT_OK\n", "")
+
+    monkeypatch.setattr("agenv.sandbox.subprocess.run", _fake_run)
+    proc = run_in_sandbox(["echo", "ok"], workspace_dir=ws, sandbox="seatbelt")
+    assert proc.returncode == 0
+    assert len(seen_profiles) == 1
+    assert not seen_profiles[0].exists(), "Temporary .sb profile must be unlinked after execution"
+
+    # Also verify cleanup when subprocess.run raises TimeoutExpired.
+    def _failing_run(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        seen_profiles.append(Path(argv[2]))
+        raise subprocess.TimeoutExpired(argv, 1.0)
+
+    monkeypatch.setattr("agenv.sandbox.subprocess.run", _failing_run)
+    with pytest.raises(SandboxError, match="timed out"):
+        run_in_sandbox(["sleep", "5"], workspace_dir=ws, sandbox="auto")
+    assert len(seen_profiles) == 2
+    assert not seen_profiles[1].exists(), "Temporary .sb profile must be unlinked on error"
+
+
+def test_resolve_effective_sandbox_linux_and_macos_matrix() -> None:
+    def _which_only(*bins: str):
+        allowed = set(bins)
+        return lambda name: (
+            name if name in allowed else (f"/usr/bin/{name}" if name in allowed else None)
+        )
+
+    # --- Linux ---
+    # Strict bwrap never downgrades even when bwrap binary is absent.
+    assert resolve_effective_sandbox(
+        "bwrap", platform="linux", which_fn=lambda _: None, docker_ready_fn=lambda: True
+    ) == ("bwrap", None)
+    assert resolve_effective_sandbox("docker", platform="linux") == ("docker", None)
+    assert resolve_effective_sandbox("none", platform="linux") == ("none", None)
+
+    with pytest.raises(SandboxError, match="macOS-only"):
+        resolve_effective_sandbox("seatbelt", platform="linux")
+
+    # Linux auto: bwrap -> docker -> fail-closed (never "none").
+    eff_bwrap, note_bwrap = resolve_effective_sandbox(
+        "auto", platform="linux", which_fn=_which_only("bwrap"), docker_ready_fn=lambda: False
+    )
+    assert eff_bwrap == "bwrap"
+    assert note_bwrap is not None
+
+    eff_docker, note_docker = resolve_effective_sandbox(
+        "auto", platform="linux", which_fn=_which_only("docker"), docker_ready_fn=lambda: True
+    )
+    assert eff_docker == "docker"
+    assert note_docker is not None
+
+    with pytest.raises(SandboxError, match="Refusing to silently degrade"):
+        resolve_effective_sandbox(
+            "auto", platform="linux", which_fn=lambda _: None, docker_ready_fn=lambda: False
+        )
+
+    # --- macOS (darwin) ---
+    assert resolve_effective_sandbox("seatbelt", platform="darwin") == ("seatbelt", None)
+    assert resolve_effective_sandbox("docker", platform="darwin") == ("docker", None)
+    assert resolve_effective_sandbox("none", platform="darwin") == ("none", None)
+
+    eff_mac_sb, note_mac_sb = resolve_effective_sandbox(
+        "bwrap",
+        platform="darwin",
+        which_fn=_which_only("/usr/bin/sandbox-exec"),
+        docker_ready_fn=lambda: False,
+    )
+    assert eff_mac_sb == "seatbelt"
+    assert note_mac_sb is not None and "mapped Linux bwrap recipe to macOS seatbelt" in note_mac_sb
+
+    eff_mac_dk, note_mac_dk = resolve_effective_sandbox(
+        "bwrap",
+        platform="darwin",
+        which_fn=_which_only("docker"),
+        docker_ready_fn=lambda: True,
+    )
+    assert eff_mac_dk == "docker"
+    assert note_mac_dk is not None and "mapped Linux bwrap recipe to macOS docker" in note_mac_dk
+
+    eff_mac_auto_sb, _ = resolve_effective_sandbox(
+        "auto",
+        platform="darwin",
+        which_fn=_which_only("/usr/bin/sandbox-exec"),
+        docker_ready_fn=lambda: False,
+    )
+    assert eff_mac_auto_sb == "seatbelt"
+
+    eff_mac_auto_dk, _ = resolve_effective_sandbox(
+        "auto",
+        platform="darwin",
+        which_fn=_which_only("docker"),
+        docker_ready_fn=lambda: True,
+    )
+    assert eff_mac_auto_dk == "docker"
+
+    for req in ("auto", "bwrap"):
+        with pytest.raises(SandboxError, match="Refusing to silently degrade"):
+            resolve_effective_sandbox(
+                req,
+                platform="darwin",
+                which_fn=lambda _: None,
+                docker_ready_fn=lambda: False,
+            )
+
+    with pytest.raises(SandboxError, match="Unsupported sandbox mode"):
+        resolve_effective_sandbox("firejail", platform="linux")
+
+
+def test_probe_sandbox_backends_linux_and_macos() -> None:
+    linux_all = probe_sandbox_backends(
+        "linux",
+        which_fn=lambda name: f"/usr/bin/{name}" if name in {"bwrap", "docker"} else None,
+        docker_ready_fn=lambda: True,
+    )
+    assert linux_all["platform"] == "linux"
+    assert linux_all["bwrap"]["available"] is True
+    assert linux_all["seatbelt"]["available"] is False
+    assert linux_all["docker"]["available"] is True
+    assert linux_all["recommended"] == "bwrap"
+
+    linux_none = probe_sandbox_backends(
+        "linux", which_fn=lambda _: None, docker_ready_fn=lambda: False
+    )
+    assert linux_none["recommended"] is None
+
+    macos_sb = probe_sandbox_backends(
+        "darwin",
+        which_fn=lambda name: (
+            "/usr/bin/sandbox-exec" if name == "/usr/bin/sandbox-exec" else None
+        ),
+        docker_ready_fn=lambda: False,
+    )
+    assert macos_sb["platform"] == "darwin"
+    assert macos_sb["bwrap"]["available"] is False
+    assert macos_sb["seatbelt"]["available"] is True
+    assert macos_sb["docker"]["available"] is False
+    assert macos_sb["recommended"] == "seatbelt"
+
+    macos_docker_only = probe_sandbox_backends(
+        "darwin",
+        which_fn=lambda name: "/usr/local/bin/docker" if name == "docker" else None,
+        docker_ready_fn=lambda: True,
+    )
+    assert macos_docker_only["seatbelt"]["available"] is False
+    assert macos_docker_only["docker"]["available"] is True
+    assert macos_docker_only["recommended"] == "docker"
+
+
+def test_build_docker_command_deduplicates_readonly_workspace_and_overlapping_hidden(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("agenv.sandbox.shutil.which", lambda name: f"/usr/bin/{name}")
+    ws = tmp_path / "ws"
+    (ws / "secret_dir").mkdir(parents=True)
+    (ws / "secret_file.txt").write_text("SECRET\n", encoding="utf-8")
+    (ws / "bench").mkdir()
+
+    cmd = build_docker_command(
+        ["true"],
+        workspace_dir=ws,
+        readonly_paths=[".", "secret_dir", "secret_file.txt", "bench"],
+        hidden_paths=["secret_dir", "secret_file.txt"],
+    )
+    # Extract every container mount target from `-v src:dst:mode` and `--tmpfs dst`.
+    targets: list[str] = []
+    for idx in range(len(cmd) - 1):
+        if cmd[idx] == "-v":
+            parts = cmd[idx + 1].split(":")
+            targets.append(parts[1])
+        elif cmd[idx] == "--tmpfs":
+            targets.append(cmd[idx + 1])
+
+    assert len(targets) == len(set(targets)), f"Duplicate Docker mount targets found: {targets}"
+    assert f"{ws.resolve()}:{ws.resolve()}:ro" in cmd
+    assert f"{ws.resolve()}:{ws.resolve()}:rw" not in cmd
+    assert str((ws / "secret_dir").resolve()) in cmd
+    assert f"/dev/null:{(ws / 'secret_file.txt').resolve()}:ro" in cmd
+
+
+@_REQUIRES_NATIVE_SANDBOX
+def test_exec_in_run_sandbox_override_env_and_inspect_run(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    expected_sb = "bwrap" if sys.platform.startswith("linux") else "seatbelt"
+    agenv_home = tmp_path / "agenv-home"
+    repo = _init_sample_repo(tmp_path, name="inspect-repo")
+    roles_toml = """\
+[[roles]]
+id = "optimizer"
+prompt_source = "inline://opt"
+readonly = false
+
+[[roles]]
+id = "auditor"
+prompt_source = "inline://aud"
+readonly = true
+"""
+    recipe, recipe_path = _write_recipe_toml(
+        tmp_path / "recipe",
+        name="inspect-agent",
+        readonly_paths=["bench"],
+        hash_protected_globs=["tests/test_contract.py"],
+        verify_command="python3 -c 'import pathlib; assert pathlib.Path(\"src/app.py\").exists()'",
+        roles_toml=roles_toml,
+    )
+
+    state = create_run(recipe, recipe_path, repo, agenv_home=agenv_home, run_id="run-inspect")
+    state.generated_files = [str(repo / ".claude" / "agents" / "demo.md")]
+    state.mcp_configs = [str(get_runs_dir(agenv_home) / "run-inspect" / "mcp.json")]
+    save_run_state(state, agenv_home=agenv_home)
+
+    # 1. sandbox_override="auto" resolves to native sandbox and logs sandbox_requested="auto".
+    res_auto = exec_in_run(
+        "run-inspect",
+        ["echo", "ok"],
+        agenv_home=agenv_home,
+        role_id="optimizer",
+        sandbox_override="auto",
+    )
+    assert res_auto["returncode"] == 0
+    assert res_auto["sandbox"] == expected_sb
+    assert res_auto["sandbox_requested"] == "auto"
+
+    # 2. AGENV_SANDBOX env var is honored when sandbox_override is None and valid.
+    monkeypatch.setenv("AGENV_SANDBOX", "none")
+    res_env = exec_in_run(
+        "run-inspect",
+        ["echo", "env-override"],
+        agenv_home=agenv_home,
+        role_id="optimizer",
+    )
+    assert res_env["returncode"] == 0
+    assert res_env["sandbox"] == "none"
+    assert res_env["sandbox_requested"] == "none"
+
+    # 3. Invalid AGENV_SANDBOX is ignored (falls back to state.sandbox="bwrap" -> native sandbox).
+    monkeypatch.setenv("AGENV_SANDBOX", "not-a-sandbox")
+    res_fail = exec_in_run(
+        "run-inspect",
+        ["sh", "-c", "echo bad > src/app.py"],
+        agenv_home=agenv_home,
+        role_id="auditor",
+    )
+    assert res_fail["returncode"] != 0
+    assert res_fail["sandbox"] == expected_sb
+
+    monkeypatch.delenv("AGENV_SANDBOX", raising=False)
+
+    # 4. Inspect BEFORE verify_run: verification is None, exec counts & sandboxes accurate.
+    pre_summary = inspect_run("run-inspect", agenv_home=agenv_home)
+    assert pre_summary["run_id"] == "run-inspect"
+    assert pre_summary["agent_name"] == "inspect-agent"
+    assert pre_summary["status"] == "RUNNING"
+    assert pre_summary["workspace_mode"] == "git-worktree"
+    assert pre_summary["workspace_dir"] == state.workspace_dir
+    assert pre_summary["created_at"]
+    assert pre_summary["updated_at"]
+    assert pre_summary["protected_files_count"] == 2
+    assert pre_summary["generated_files_count"] == 1
+    assert pre_summary["mcp_configs_count"] == 1
+    assert pre_summary["verification"] is None
+    assert pre_summary["exec_summary"] == {
+        "total_calls": 3,
+        "succeeded": 2,
+        "failed": 1,
+        "by_role": {
+            "optimizer": {"calls": 2, "succeeded": 2, "failed": 0},
+            "auditor": {"calls": 1, "succeeded": 0, "failed": 1},
+        },
+        "sandboxes_used": [expected_sb, "none"],
+    }
+
+    # Verify audit.jsonl actually recorded sandbox and sandbox_requested.
+    audit_entries = [
+        json.loads(line)
+        for line in Path(state.audit_log_path).read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    exec_entries = [e for e in audit_entries if e.get("event") == "exec"]
+    assert len(exec_entries) == 3
+    assert exec_entries[0]["sandbox"] == expected_sb
+    assert exec_entries[0]["sandbox_requested"] == "auto"
+    assert exec_entries[1]["sandbox"] == "none"
+
+    # 5. Inspect AFTER verify_run (PASS).
+    verify_res = verify_run("run-inspect", agenv_home=agenv_home)
+    assert verify_res.ok is True
+    post_summary = inspect_run("run-inspect", agenv_home=agenv_home)
+    assert post_summary["status"] == "COMPLETED"
+    assert post_summary["verification"] == {
+        "status": "PASS",
+        "ok": True,
+        "tampered_files_count": 0,
+        "verify_returncode": 0,
+    }
+
+    # 6. Tamper protected file -> verify -> inspect_run reports tampered_files_count == 1.
+    judge = Path(state.workspace_dir) / "bench" / "judge.py"
+    judge.write_text("TAMPERED = True\n", encoding="utf-8")
+    tamper_res = verify_run("run-inspect", agenv_home=agenv_home)
+    assert tamper_res.status == "FAIL_TAMPERED"
+    tamper_summary = inspect_run("run-inspect", agenv_home=agenv_home)
+    assert tamper_summary["status"] == "FAILED"
+    assert tamper_summary["verification"] == {
+        "status": "FAIL_TAMPERED",
+        "ok": False,
+        "tampered_files_count": 1,
+        "verify_returncode": None,
+    }
+
+    finish_run("run-inspect", agenv_home=agenv_home, cleanup=True)
+
 
 

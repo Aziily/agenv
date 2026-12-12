@@ -71,6 +71,11 @@ def get_cache_dir(agenv_home: Path | None = None) -> Path:
     return get_agenv_home(agenv_home) / "cache"
 
 
+def installed_recipes_dir(agenv_home: Path | None = None) -> Path:
+    """Return the user-installed remote/third-party recipes directory under $AGENV_HOME."""
+    return get_agenv_home(agenv_home) / "recipes" / "installed"
+
+
 def ensure_agenv_layout(agenv_home: Path | None = None) -> Path:
     """Ensure store/, envs/, runs/, cache/ exist under AGENV_HOME."""
     root = get_agenv_home(agenv_home)

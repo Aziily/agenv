@@ -28,7 +28,7 @@ Options:
   --harness SPEC       Harness selection: auto | all | comma list (claude,agy,codex,dsh)
   --mode MODE          Install mode: venv (isolated under AGENV_HOME) | tool (uv tool install)
   --dry-run            Print planned commands without modifying the filesystem or using network
-  --check              Verify prerequisites (uv, git, bwrap, python3) and detected harnesses only
+  --check              Verify prerequisites (uv, git, python3, OS sandbox) and detected harnesses only
   -h, --help           Show this help message
 EOF
 }
@@ -128,7 +128,7 @@ resolve_abs() {
   local target="$1"
   if command -v python3 >/dev/null 2>&1; then
     python3 -c 'import os, sys; print(os.path.realpath(os.path.expanduser(sys.argv[1])))' "${target}"
-  elif command -v realpath >/dev/null 2>&1; then
+  elif command -v realpath >/dev/null 2>&1 && realpath -m -- "${target}" >/dev/null 2>&1; then
     realpath -m -- "${target}"
   elif [[ -d "${target}" ]]; then
     (cd "${target}" && pwd -P)
@@ -162,6 +162,9 @@ detect_harnesses() {
 }
 
 check_prereqs() {
+  local host_os
+  host_os="$(uname -s 2>/dev/null || echo unknown)"
+
   local missing=()
   local tool
   for tool in uv git python3; do
@@ -171,13 +174,62 @@ check_prereqs() {
   done
 
   echo "agenv prerequisite check:"
-  for tool in uv git python3 bwrap; do
+  echo "  [info]    platform: ${host_os}"
+  for tool in uv git python3; do
     if command -v "${tool}" >/dev/null 2>&1; then
       echo "  [ok]      ${tool}: $(command -v "${tool}")"
     else
       echo "  [missing] ${tool}"
     fi
   done
+
+  case "${host_os}" in
+    Darwin)
+      local has_seatbelt=0
+      local has_docker=0
+      if [[ -x "/usr/bin/sandbox-exec" ]]; then
+        has_seatbelt=1
+        echo "  [ok]      seatbelt: /usr/bin/sandbox-exec"
+      else
+        echo "  [missing] seatbelt (/usr/bin/sandbox-exec)"
+      fi
+      if command -v docker >/dev/null 2>&1; then
+        has_docker=1
+        echo "  [ok]      docker: $(command -v docker)"
+      else
+        echo "  [optional] docker (not found; Seatbelt handles default sandboxing on macOS)"
+      fi
+      if [[ "${has_seatbelt}" -eq 0 && "${has_docker}" -eq 0 ]]; then
+        echo "  [warn]    No macOS sandbox backend found. Ensure /usr/bin/sandbox-exec is available or install Docker (Docker Desktop / Colima)."
+      fi
+      ;;
+    Linux)
+      local has_bwrap=0
+      if command -v bwrap >/dev/null 2>&1; then
+        has_bwrap=1
+        echo "  [ok]      bwrap: $(command -v bwrap)"
+      else
+        echo "  [missing] bwrap"
+      fi
+      if command -v docker >/dev/null 2>&1; then
+        echo "  [ok]      docker: $(command -v docker)"
+      else
+        echo "  [optional] docker (not found; bwrap handles default sandboxing on Linux)"
+      fi
+      if [[ "${has_bwrap}" -eq 0 ]]; then
+        echo "  [hint]    Install bubblewrap on Linux (e.g. 'sudo apt-get install -y bubblewrap', 'sudo dnf install -y bubblewrap', or 'sudo pacman -S bubblewrap'), or use '--sandbox docker'."
+      fi
+      ;;
+    *)
+      for tool in bwrap docker; do
+        if command -v "${tool}" >/dev/null 2>&1; then
+          echo "  [ok]      ${tool}: $(command -v "${tool}")"
+        else
+          echo "  [optional] ${tool}"
+        fi
+      done
+      ;;
+  esac
 
   local detected
   detected="$(detect_harnesses)"

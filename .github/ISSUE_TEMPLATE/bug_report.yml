@@ -1,0 +1,86 @@
+name: Bug Report
+description: Report a bug in agenv CLI, sandboxing, harness adapters, or recipes
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! Please include redacted diagnostics and exact reproduction steps.
+        **Never paste API keys, tokens, or unredacted `.env.local` contents.**
+        For security vulnerabilities, use a [private Security Advisory](https://github.com/agenv-dev/agenv/security/advisories/new) instead.
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      description: Which host OS are you running agenv on?
+      options:
+        - Linux (Ubuntu / Debian)
+        - Linux (Fedora / Arch / Other)
+        - macOS (Apple Silicon / arm64)
+        - macOS (Intel / x86_64)
+        - WSL2 (Linux on Windows)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: harness
+    attributes:
+      label: Coding Agent Harness
+      description: Which harness was active when the issue occurred?
+      options:
+        - claude (Claude Code)
+        - agy (Antigravity CLI)
+        - codex (OpenAI Codex CLI)
+        - dsh (DeepSeek Harness)
+        - CLI only (no harness)
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: agenv_version
+    attributes:
+      label: agenv Version
+      description: Output of `agenv version` (and Python version if relevant).
+      placeholder: "agenv 0.1.0 (Python 3.12.x)"
+    validations:
+      required: true
+
+  - type: textarea
+    id: doctor_output
+    attributes:
+      label: Redacted `agenv doctor --json` Output
+      description: Run `agenv doctor --json` and paste the output below (confirm no secrets or private paths are present).
+      render: json
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro_steps
+    attributes:
+      label: Steps to Reproduce
+      description: Exact commands, recipe coordinate/name, and minimal repository setup needed to trigger the bug.
+      placeholder: |
+        1. Run `agenv prepare smoke-refactor --target ./demo --json`
+        2. Run `agenv exec <run_id> -- ...`
+        3. Observe error: ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected_vs_actual
+    attributes:
+      label: Expected vs. Actual Behavior
+      description: What did you expect to happen, and what happened instead? Include full redacted error messages or tracebacks.
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: hygiene
+    attributes:
+      label: Safety Checklist
+      options:
+        - label: I confirmed all pasted logs and JSON outputs are free of API keys, tokens, and secrets.
+          required: true

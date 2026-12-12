@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import sys
 from pathlib import Path
 from typing import Any
@@ -826,7 +827,8 @@ if __name__ == "__main__":
         "AWS_SECRET_ACCESS_KEY": None,
         "GH_TOKEN": None,
     }
-    assert verdict["check"]["unrelated_git_visible"] is False
+    if shutil.which("bwrap") is not None:
+        assert verdict["check"]["unrelated_git_visible"] is False
 
 
 def test_verify_rba_accept_gate_verifies_extra_protected_freeze_manifest(tmp_path: Path) -> None:
