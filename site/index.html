@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>agenv Docs — Declarative Control Plane &amp; OS Sandbox for AI Agent Workflows</title>
+  <meta name="description" content="SGLang-style interactive documentation for agenv: visual architecture, why OS sandbox complements harness subagents, and dual-layer animated workflows for all 11 integrated agents + 2 MCP tools." />
+  <link rel="stylesheet" href="./assets/styles.css" />
+</head>
+<body>
+  <!-- SGLang / Mintlify-style Top Navigation Bar -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <a class="brand" href="#overview">
+        <span class="brand-mark">ag</span>
+        <span>agenv</span>
+      </a>
+      <span class="version-pill mono">v0.1.0</span>
+      <nav class="top-tabs" aria-label="Primary sections">
+        <button class="top-tab active" data-jump="#overview">Overview</button>
+        <button class="top-tab" data-jump="#architecture">Architecture</button>
+        <button class="top-tab" data-jump="#why-sandbox">Why Sandbox</button>
+        <button class="top-tab" data-jump="#workflow-studio">Agents &amp; Workflows (13)</button>
+        <button class="top-tab" data-jump="#benchmarks">Benchmarks</button>
+        <button class="top-tab" data-jump="#harnesses">Harnesses</button>
+      </nav>
+    </div>
+    <div class="topbar-right">
+      <button class="search-trigger" id="openSearchBtn" title="Search docs and agents">
+        <span>搜索文档 / Agent…</span>
+        <span class="kbd mono">⌘K</span>
+      </button>
+      <button class="icon-btn" id="themeToggleBtn" title="Toggle Dark/Light Theme">☀️ Light</button>
+      <a class="icon-btn" href="./llms.txt" target="_blank" rel="noopener">llms.txt</a>
+      <a class="icon-btn" href="https://github.com/Aziily/agenv" target="_blank" rel="noopener">GitHub ↗</a>
+    </div>
+  </header>
+
+  <div class="shell">
+    <!-- Left Collapsible Documentation Sidebar (SGLang-style hierarchy) -->
+    <aside class="sidebar" aria-label="Documentation navigation">
+      <div class="nav-group">
+        <div class="nav-group-title">Getting Started</div>
+        <a class="nav-item active" href="#overview">Overview &amp; 30s Pitch</a>
+        <a class="nav-item" href="#quickstart">1-Prompt Quickstart</a>
+      </div>
+
+      <div class="nav-group">
+        <div class="nav-group-title">Core Design &amp; Isolation</div>
+        <a class="nav-item" href="#architecture">Dynamic Architecture Flow</a>
+        <a class="nav-item" href="#why-sandbox">Why OS Sandbox vs Harness</a>
+        <a class="nav-item" href="#harnesses">4 Harness Adapters</a>
+      </div>
+
+      <div class="nav-group">
+        <div class="nav-group-title">Integrated Agents (11 + 2 MCP)</div>
+        <div id="sidebarAgentList"></div>
+      </div>
+
+      <div class="nav-group">
+        <div class="nav-group-title">Verification &amp; Benchmarks</div>
+        <a class="nav-item" href="#benchmarks">A/B Parity &amp; Acceptance</a>
+        <a class="nav-item" href="#cli-reference">CLI &amp; 4-Level Coordinates</a>
+      </div>
+    </aside>
+
+    <!-- Main Center Documentation Pane -->
+    <main class="content">
+      <!-- 1. Overview -->
+      <section class="doc-section" id="overview">
+        <div class="eyebrow">
+          <span class="pulse-dot"></span>
+          <span>Zero-Framework Control Plane · Linux bwrap · macOS Seatbelt · Docker</span>
+        </div>
+        <h1>
+          Run Any Multi-Step AI Workflow Natively —
+          <span class="gradient">Sandboxed, Anti-Tamper, Zero Pollution</span>
+        </h1>
+        <p class="lead">
+          <strong>agenv</strong> 是一个极简声明式控制平面（仅依赖 <code>pydantic</code> + <code>typer</code>，零第三方 Agent 框架）：
+          将 <strong>NVlabs/nanolize</strong>、<strong>ResearchBoost-Agent</strong>、<strong>OpenEvolve</strong>、<strong>Agentless</strong>、<strong>STORM</strong>、<strong>AI-Scientist-v2</strong>、<strong>Trail of Bits</strong> 等顶级开源工作流原生接入
+          <strong>Claude Code</strong>、<strong>Codex CLI</strong>、<strong>DeepSeek Harness</strong> 与 <strong>Antigravity</strong>，
+          同时提供内核级路径防火墙、SHA-256 冻结裁判与宿主机零全局污染保障。
+        </p>
+
+        <div class="stats-grid" id="heroStats">
+          <div class="stat-card">
+            <div class="stat-num" data-count="11">11</div>
+            <div class="stat-label">Verified Live Workflows</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-num" data-count="2">2</div>
+            <div class="stat-label">Reusable MCP Tools</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-num" data-count="4">4 / 4</div>
+            <div class="stat-label">Native Harnesses Verified</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-num" data-count="3">3</div>
+            <div class="stat-label">OS Sandbox Backends</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-num" data-count="331">331</div>
+            <div class="stat-label">Offline + Kernel Tests</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. Interactive Architecture Animator -->
+      <section class="doc-section" id="architecture">
+        <h2>Core Architecture · 动态控制平面与生命周期</h2>
+        <p class="lead">
+          点击 <strong>Play Animation</strong> 或 <strong>Next Step</strong>，观察一条指令如何穿越宿主原生子代理、临时工作区、内核级路径防火墙、SHA-256 冻结裁判并最终零残留回收。点击任意节点可查看细节。
+        </p>
+
+        <div class="canvas-panel">
+          <div class="canvas-toolbar">
+            <div class="toolbar-group">
+              <button class="ctrl-btn primary" id="archPlayBtn">▶ Play Animation</button>
+              <button class="ctrl-btn" id="archStepBtn">⏭ Next Step</button>
+              <button class="ctrl-btn" id="archResetBtn">↺ Reset</button>
+            </div>
+            <div class="toolbar-group">
+              <span class="pill-cyan mono">0 Python Agent Loop</span>
+              <span class="pill-yes mono">Fail-Closed OS Sandbox</span>
+            </div>
+          </div>
+          <div class="svg-stage" id="archSvgHost"></div>
+          <div class="stage-narration">
+            <div>
+              <div class="narration-title" id="archStepTitle">Step 1 — Host Harness Receives User Goal</div>
+              <p class="narration-desc" id="archStepDesc">
+                主 Agent（Claude Code / Codex / DSH / Antigravity）在当前项目内运行 <code>agenv registry</code> 与 <code>agenv playbook</code> 发现工作流拓扑，全程保留原生推理能力。
+              </p>
+            </div>
+            <span class="step-counter mono" id="archStepCounter">1 / 6</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. Why OS Sandbox vs Harness Default -->
+      <section class="doc-section" id="why-sandbox">
+        <h2>Why OS Sandbox + Harness Subagents? · 职责边界设计</h2>
+        <p>
+          一个常见而关键的架构问题：<strong>既然已经继承了宿主 Harness（Claude / Codex / DSH / Antigravity）的原生子代理配置，为什么 <code>agenv exec</code> 还要提供 OS 级沙盒（Linux <code>bwrap</code> / macOS Seatbelt / Docker）？</strong>
+        </p>
+        <p>
+          核心答案在于<strong>职责解耦</strong>：<strong>推理循环、工具调用与子代理调度 100% 继承宿主 Harness</strong>；而 <code>agenv exec</code> 的 OS 沙盒专门补齐宿主默认沙盒<strong>无法表达的“同一工作区内细粒度路径级防作弊契约”</strong>（例如 ResearchBoost 要求 <code>candidate/</code> 可写、<code>bench/numerics/task/</code> 只读、<code>formulation/prep/</code> 隐藏，且阻断硬链接、父目录重命名、跨进程信号与 <code>target_repo</code> 旁路读取）。对于像 <code>NVlabs/nanolize</code> 这种上游已自带内部沙盒的工作流，<code>agenv</code> 显式禁止外层重复套壳。
+        </p>
+
+        <table class="compare-table" id="sandboxCompareTable">
+          <thead>
+            <tr>
+              <th style="width: 30%">安全 / 工作流能力</th>
+              <th style="width: 35%">仅依赖 Harness 默认子代理配置</th>
+              <th style="width: 35%">Harness 原生子代理 + <code>agenv exec</code> OS 沙盒</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </section>
+
+      <!-- 4. Interactive Dual-Layer Workflow Studio for ALL 13 Integrated Agents -->
+      <section class="doc-section" id="workflow-studio">
+        <h2>Integrated Agents &amp; Workflows · 全量 11+2 动态双层逻辑演示</h2>
+        <p class="lead">
+          选择任意已接入的 Agent / MCP 工具，使用下方的<strong>双层动态逻辑演示台</strong>查看：
+          <strong>上层（Upstream Flow）</strong>该开源 Agent 本身是如何运行的；
+          <strong>下层（agenv Integration Overlay）</strong>它是如何被 <code>agenv</code> 锁定 SHA、拆分角色、加装只读/隐藏防火墙并确定性验收的。
+        </p>
+
+        <div class="filter-bar" id="agentFilterBar">
+          <button class="ctrl-btn active" data-filter="ALL">全部 (13)</button>
+          <button class="ctrl-btn" data-filter="Optimize">Optimize (2)</button>
+          <button class="ctrl-btn" data-filter="Simplify">Simplify (1)</button>
+          <button class="ctrl-btn" data-filter="Repair">Repair (1)</button>
+          <button class="ctrl-btn" data-filter="Evolve">Evolve (1)</button>
+          <button class="ctrl-btn" data-filter="Review">Review (2)</button>
+          <button class="ctrl-btn" data-filter="Research">Research &amp; Science (2)</button>
+          <button class="ctrl-btn" data-filter="Security">Security &amp; Verify (2)</button>
+          <button class="ctrl-btn" data-filter="MCP Tool">MCP Tools (2)</button>
+        </div>
+
+        <div class="agent-grid" id="agentGrid"></div>
+
+        <!-- Dual-Layer Interactive Workflow Canvas -->
+        <div class="canvas-panel" id="workflowStudioPanel">
+          <div class="studio-header">
+            <div>
+              <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                <h3 id="studioName" style="margin:0; font-size:20px;">NVlabs/nanolize</h3>
+                <span class="pill-yes mono" id="studioTier">verified_live</span>
+                <span class="pill-cyan mono" id="studioPackaging">Upstream CLI + 51-Tool MCP Runtime</span>
+              </div>
+              <div class="mono" id="studioCoord" style="font-size:12.5px; color:var(--accent-2); margin-top:6px;"></div>
+              <p id="studioSummary" style="margin:8px 0 0; font-size:13.5px; color:var(--text-muted); max-width:740px;"></p>
+              <div class="studio-meta-pills" id="studioMetaPills"></div>
+            </div>
+            <div id="studioUpstreamLinkWrap"></div>
+          </div>
+
+          <div class="canvas-toolbar">
+            <div class="toolbar-group">
+              <button class="ctrl-btn primary" id="wfPlayBtn">▶ Play Dual-Layer Flow</button>
+              <button class="ctrl-btn" id="wfStepBtn">⏭ Next Stage</button>
+              <button class="ctrl-btn" id="wfResetBtn">↺ Reset</button>
+            </div>
+            <div class="toolbar-group" id="wfViewModeGroup">
+              <button class="ctrl-btn active" data-mode="dual">双层联动 (Upstream + agenv)</button>
+              <button class="ctrl-btn" data-mode="upstream">仅上游原生逻辑</button>
+              <button class="ctrl-btn" data-mode="agenv">仅 agenv 接入层</button>
+            </div>
+          </div>
+
+          <div class="svg-stage" id="wfSvgHost"></div>
+
+          <div class="stage-narration">
+            <div>
+              <div class="narration-title" id="wfStepTitle">Stage 1</div>
+              <p class="narration-desc" id="wfStepDesc"></p>
+            </div>
+            <span class="step-counter mono" id="wfStepCounter">1 / 4</span>
+          </div>
+
+          <div style="padding:14px 18px; border-top:1px solid var(--border); background:var(--bg-elevated);">
+            <div style="font-size:12.5px; font-weight:700; color:var(--text-strong); margin-bottom:4px;">接入设计要点（How agenv Adapts It）</div>
+            <p id="studioWhyAgenv" style="margin:0 0 8px; font-size:13.5px; color:var(--text);"></p>
+            <div style="font-size:12.5px; font-weight:700; color:var(--emerald); margin-bottom:4px;">实测验收数据（Parity &amp; Acceptance）</div>
+            <p id="studioBenchmark" style="margin:0; font-size:13px; color:var(--text-muted);"></p>
+          </div>
+
+          <!-- Roles & Firewall Matrix -->
+          <div class="role-grid" id="studioRolesGrid"></div>
+
+          <!-- Ready-to-run Commands -->
+          <div style="padding: 0 16px 16px;">
+            <div class="code-box">
+              <button class="copy-btn" data-copy-target="studioCmdCode">Copy</button>
+              <pre class="mono" id="studioCmdCode"></pre>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. Benchmarks & Acceptance -->
+      <section class="doc-section" id="benchmarks">
+        <h2>Upstream Parity Benchmarks &amp; macOS Acceptance</h2>
+        <p class="lead">
+          以 <strong>NVlabs/nanolize</strong> 与 <strong>ResearchBoost-Agent (RBA)</strong> 为核心标杆，对比原生上游直跑（Arm A）与 <code>agenv</code> Playbook + 原生多子代理（Arm B）在能力保真、加速比、成本与防篡改上的实测表现。
+        </p>
+
+        <div class="bench-grid" id="benchmarksGrid"></div>
+      </section>
+
+      <!-- 6. 4 Harness Adapters -->
+      <section class="doc-section" id="harnesses">
+        <h2>4 Native Harness Adapters · 零全局污染接入矩阵</h2>
+        <p class="lead">
+          所有适配器严格在项目目录内生成轻量 Bootloader 入口（<code>agenv-runner-ro</code> / <code>agenv-runner</code>）与受控 MCP 配置，绝不写入宿主机 <code>~/.claude</code>、<code>~/.codex</code>、<code>~/.dsh</code> 或 <code>~/.gemini</code>。
+        </p>
+        <div class="harness-grid" id="harnessGrid"></div>
+      </section>
+
+      <!-- 7. Quickstart & CLI Reference -->
+      <section class="doc-section" id="quickstart">
+        <h2>1-Prompt Quickstart &amp; CLI Reference</h2>
+        <p>只需把下面一段指令直接发给当前项目里的 Claude Code / Codex / DSH / Antigravity，即可零全局污染完成初始化、工作流发现与多子代理执行：</p>
+        <div class="code-box">
+          <button class="copy-btn" data-copy-target="onePromptCode">Copy</button>
+          <pre class="mono" id="onePromptCode">agenv quickstart --target . --harness auto --json
+agenv registry --tier verified_live --json
+agenv playbook optimize::dagroup-pku::researchboost::main
+agenv prepare optimize::dagroup-pku::researchboost::main@formulator --target . --json
+agenv freeze &lt;run_id&gt; --json
+agenv prepare optimize::dagroup-pku::researchboost::main@optimizer --target . --run-id &lt;run_id&gt; --json
+agenv verify &lt;run_id&gt; --min-speedup 1.5 --json
+agenv inspect-run &lt;run_id&gt; --json
+agenv finish &lt;run_id&gt; --cleanup --json</pre>
+        </div>
+
+        <h3 id="cli-reference">4-Level Coordinate &amp; Derivative Lineage</h3>
+        <div class="code-box">
+          <button class="copy-btn" data-copy-target="lineageCode">Copy</button>
+          <pre class="mono" id="lineageCode"># &lt;kind&gt;::&lt;source&gt;::&lt;agent_name&gt;::&lt;branch&gt;[@&lt;role&gt;]
+agenv derive optimize::dagroup-pku::researchboost::main --branch arm64-neon --overlay-notes "Apple Silicon NEON"
+agenv lineage --json
+agenv sync-check --strict --json
+agenv recipe add github:org/my-recipes//workflows/sec-review --ref &lt;40-char-sha&gt;
+agenv doctor --json</pre>
+        </div>
+      </section>
+    </main>
+
+    <!-- Right On-This-Page Sticky ToC (SGLang / Mintlify style) -->
+    <aside class="toc" aria-label="On this page">
+      <div class="toc-title">On This Page</div>
+      <a href="#overview" class="active">Overview</a>
+      <a href="#architecture">Dynamic Architecture</a>
+      <a href="#why-sandbox">Why OS Sandbox</a>
+      <a href="#workflow-studio">Agents &amp; Workflows (13)</a>
+      <a href="#benchmarks">A/B Parity Benchmarks</a>
+      <a href="#harnesses">4 Harness Adapters</a>
+      <a href="#quickstart">1-Prompt Quickstart</a>
+      <a href="#cli-reference">4-Level Coordinates</a>
+    </aside>
+  </div>
+
+  <!-- Cmd+K Instant Search Modal -->
+  <div class="modal-backdrop" id="searchModal" role="dialog" aria-modal="true" aria-label="Search documentation">
+    <div class="search-modal">
+      <input class="search-input" id="searchInput" type="text" placeholder="搜索 Agent（如 nanolize、researchboost、serena）或概念（seatbelt、freeze）…" />
+      <div class="search-results" id="searchResults"></div>
+    </div>
+  </div>
+
+  <script src="./data/workflows.js"></script>
+  <script src="./assets/app.js"></script>
+</body>
+</html>

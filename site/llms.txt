@@ -1,0 +1,29 @@
+# agenv — Declarative Control Plane & OS Sandbox for AI Agent Workflows
+
+> Repository: https://github.com/Aziily/agenv
+> Version: 0.1.0
+> Platforms: Linux (bwrap / Docker), macOS (Seatbelt sandbox-exec / Docker)
+> Harnesses: Claude Code (claude), OpenAI Codex CLI (codex), DeepSeek Harness (dsh), Antigravity (agy)
+
+## Why agenv + OS Sandbox
+- Reasoning loops & subagent scheduling stay 100% native inside the host coding harness (zero Python agent frameworks).
+- `agenv exec` enforces per-path kernel isolation that host harness defaults do not provide:
+  - Read-only Frozen Judge paths (`bench/`, `numerics/`, `task/`, `tests/`) inside a writable workspace
+  - Cross-phase hidden-path firewalls (`formulation/`, `prep/`, `ideation_scratch/`)
+  - Hardlink denial (`file-link`), ancestor directory rename protection (`file-write-unlink`), cross-process signal isolation, sibling 0600 secret & host dotdir masking
+  - Deterministic SHA-256 tamper verification (`agenv freeze` / `agenv verify`)
+
+## Curated Workflows (11 verified_live + 2 MCP Tools)
+1. simplify::nvlabs::nanolize::main — NVlabs/nanolize (51-tool MCP + 4-role firewall)
+2. optimize::dagroup-pku::researchboost::main — DAGroup-PKU/ResearchBoost-Agent (6 Skill Cards + 4-Gate A-B-A Frozen Judge)
+3. optimize::local::researchboost::asm-opt — 4-level derivative for x86-64 AVX2/FMA & ARM64 NEON SIMD/ASM optimization
+4. evolve::codelion::openevolve::main — MAP-Elites evolutionary coding with frozen evaluator.py
+5. repair::openautocoder::agentless::main — 3-stage SWE repair (localizer[ro] -> repairer[rw] -> validator[ro])
+6. review::codium-ai::pr-agent::main — PR review & improvement (remote PR + offline --stdin/--diff-file)
+7. research::stanford-oval::storm::main — Multi-perspective deep research with frozen evidence log
+8. science::sakanaai::ai-scientist-v2::main — 4-phase scientific discovery with blind peer review
+9. security::trailofbits::trailofbits-skills::main — 0-dep 9 upstream SKILL.md cards on ro-snapshot
+10. review::local::deep-code-review::main — 3-phase local reference review workflow (4/4 harnesses verified)
+11. smoke::local::smoke-refactor::main — Tier-0 anti-tamper & sandbox gate fixture
+12. code-nav::oraios::serena::main (tools/serena) — Scoped LSP semantic navigation & editing MCP tool
+13. web::browser-use::browser-use::main (tools/browser-use) — Scoped CDP browser automation & QA MCP tool
