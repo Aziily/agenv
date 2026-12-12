@@ -9,10 +9,12 @@ fail-closed verification.
 from __future__ import annotations
 
 import contextlib
+import ipaddress
 import os
 import subprocess
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 from agenv.adapters.base import guard_not_home_target, resolve_model
 from agenv.adapters.codex import build_codex_exec_command, render_codex_multi_agent_config
@@ -101,6 +103,7 @@ _ALL_PROVIDER_AUTH_VARS: frozenset[str] = frozenset(
         "DEEPSEEK_BASE_URL",
         "GEMINI_API_KEY",
         "GOOGLE_API_KEY",
+        "GOOGLE_GEMINI_BASE_URL",
     }
 )
 
@@ -165,6 +168,71 @@ def _build_orchestrator_prompt(
     return "\n\n".join(parts)
 
 
+def _merge_no_proxy(*existing_values: str) -> str:
+    """Merge NO_PROXY values and append loopback hosts without clobbering wildcards or entries."""
+    tokens: list[str] = []
+    seen: set[str] = set()
+    for raw in existing_values:
+        for tok in raw.split(","):
+            cleaned = tok.strip()
+            if not cleaned:
+                continue
+            if cleaned == "*":
+                return "*"
+            key = cleaned.lower()
+            if key not in seen:
+                tokens.append(cleaned)
+                seen.add(key)
+    for host in ("127.0.0.1", "localhost", "::1"):
+        if host not in seen:
+            tokens.append(host)
+            seen.add(host)
+    return ",".join(tokens)
+
+
+def _is_loopback_host(host: str) -> bool:
+    """Return True for localhost and any IPv4/IPv6 loopback address."""
+    normalized = host.strip().lower().rstrip(".")
+    if not normalized:
+        return False
+    if normalized == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(normalized).is_loopback
+    except ValueError:
+        return False
+
+
+def _is_official_deepseek_url(url: str) -> bool:
+    """Return True for official DeepSeek root/v1 HTTPS URLs where dsh uses built-in routing."""
+    parsed = urlparse(url.strip())
+    return (
+        parsed.scheme.lower() == "https"
+        and (parsed.hostname or "").lower() == "api.deepseek.com"
+        and parsed.port in (None, 443)
+        and parsed.path.rstrip("/") in ("", "/v1")
+    )
+
+
+def _is_official_anthropic_url(url: str) -> bool:
+    """Return True for official Anthropic API URLs where Bearer ANTHROPIC_AUTH_TOKEN conflicts."""
+    parsed = urlparse(url.strip())
+    return (
+        parsed.scheme.lower() == "https"
+        and (parsed.hostname or "").lower() == "api.anthropic.com"
+        and parsed.port in (None, 443)
+    )
+
+
+def _claude_needs_auth_token(harness: HarnessName, custom: ModelProfileSpec) -> bool:
+    """Return True when a custom Anthropic-compatible gateway expects ANTHROPIC_AUTH_TOKEN."""
+    return (
+        harness == "claude"
+        and bool(custom.base_url.strip())
+        and not _is_official_anthropic_url(custom.base_url)
+    )
+
+
 def _target_auth_and_url_vars(
     harness: HarnessName,
     custom: ModelProfileSpec,
@@ -177,7 +245,7 @@ def _target_auth_and_url_vars(
     if harness == "dsh":
         return "DEEPSEEK_API_KEY", "DEEPSEEK_BASE_URL"
     if harness == "agy":
-        return "GEMINI_API_KEY", "OPENAI_BASE_URL"
+        return "GEMINI_API_KEY", "GOOGLE_GEMINI_BASE_URL"
     if custom.provider == "anthropic":
         return "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"
     if custom.provider == "deepseek":
@@ -197,6 +265,7 @@ def _build_harness_invocation(
     agenv_home: Path,
     model_profile: str,
     requested_sandbox: SandboxMode,
+    effective_sandbox: SandboxMode,
 ) -> tuple[list[str], dict[str, str], list[str], dict[str, str]]:
     """Build harness CLI argv, non-secret env overrides, referenced key vars, and key mappings."""
     xdg_root = harness_home / ".xdg"
@@ -215,10 +284,45 @@ def _build_harness_invocation(
     if custom is not None:
         key_target_var, url_target_var = _target_auth_and_url_vars(harness, custom)
         if custom.base_url:
-            env_overrides[url_target_var] = custom.base_url
+            # dsh's built-in deepseek-official provider already routes to api.deepseek.com;
+            # setting DEEPSEEK_BASE_URL to root/v1 overrides its native endpoint path (404).
+            skip_default_dsh_url = (
+                harness == "dsh"
+                and custom.provider == "deepseek"
+                and _is_official_deepseek_url(custom.base_url)
+            )
+            if not skip_default_dsh_url:
+                env_overrides[url_target_var] = custom.base_url
+            parsed_host = (urlparse(custom.base_url).hostname or "").lower()
+            if _is_loopback_host(parsed_host):
+                merged_np = _merge_no_proxy(
+                    os.environ.get("NO_PROXY", ""),
+                    os.environ.get("no_proxy", ""),
+                    parsed_host,
+                )
+                env_overrides["NO_PROXY"] = merged_np
+                env_overrides["no_proxy"] = merged_np
+            if harness == "claude":
+                env_overrides["ANTHROPIC_MODEL"] = model
+                env_overrides["ANTHROPIC_DEFAULT_OPUS_MODEL"] = custom.strong_model
+                env_overrides["ANTHROPIC_DEFAULT_SONNET_MODEL"] = custom.balanced_model
+                env_overrides["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = custom.fast_model
+                env_overrides["CLAUDE_CODE_SUBAGENT_MODEL"] = model
         if custom.api_key_env:
             env_var_refs.append(custom.api_key_env)
-            runtime_key_mappings[key_target_var] = f"${custom.api_key_env}"
+            if _claude_needs_auth_token(harness, custom):
+                runtime_key_mappings["ANTHROPIC_AUTH_TOKEN"] = f"${custom.api_key_env}"
+            else:
+                runtime_key_mappings[key_target_var] = f"${custom.api_key_env}"
+
+    # On macOS, Apple Seatbelt forbids nesting `sandbox-exec` inside an outer Seatbelt
+    # sandbox; let `agenv exec` enforce the per-path Seatbelt boundary for writable runs.
+    mac_nested_seatbelt = (
+        current_host_platform() == "darwin"
+        and effective_sandbox == "seatbelt"
+        and not is_readonly
+    )
+    outer_writable_mode = "danger-full-access" if mac_nested_seatbelt else "workspace-write"
 
     if harness == "claude":
         env_overrides["CLAUDE_CONFIG_DIR"] = str(harness_home / ".claude")
@@ -228,18 +332,19 @@ def _build_harness_invocation(
             prompt,
             "--model",
             model,
+            "--dangerously-skip-permissions",
             "--output-format",
             "json",
         ]
         if is_readonly:
-            argv.extend(["--disallowedTools", "Edit,Write"])
+            argv.extend(["--disallowedTools", "Edit,Write,NotebookEdit"])
     elif harness == "codex":
         codex_home = harness_home / ".codex"
         env_overrides["CODEX_HOME"] = str(codex_home)
         argv = build_codex_exec_command(
             prompt=prompt,
             codex_bin=binary,
-            sandbox_mode="read-only" if is_readonly else "workspace-write",
+            sandbox_mode="read-only" if is_readonly else outer_writable_mode,
             approval_policy="never",
             ephemeral=True,
             json_output=True,
@@ -253,13 +358,23 @@ def _build_harness_invocation(
             overlay_path=overlay_path,
             prompt=prompt,
             dsh_bin=binary,
-            permission_mode="read-only" if is_readonly else "workspace-write",
+            permission_mode="read-only" if is_readonly else outer_writable_mode,
             approval_policy="never",
             json_output=True,
         )
     elif harness == "agy":
+        # Stock `agy` reads/writes $HOME/.gemini/antigravity-cli; override HOME directly so
+        # both stock `agy` and `agy-local` wrappers stay strictly inside run-scoped harness_home.
+        env_overrides["HOME"] = str(harness_home)
         env_overrides["GEMINI_CLI_HOME"] = str(harness_home / ".gemini")
+        env_overrides["AGY_ISOLATED_HOME"] = str(harness_home)
         argv = [binary, "-p", prompt]
+        if custom is not None:
+            argv.extend(["--settings", '{"modelProvider":"gemini"}'])
+        if is_readonly:
+            argv.extend(["--mode", "plan", "--output-format", "json"])
+        else:
+            argv.extend(["--dangerously-skip-permissions", "--output-format", "json"])
     else:
         raise RecipeValidationError(f"Unsupported harness: {harness!r}")
 
@@ -309,7 +424,13 @@ def _build_isolated_child_env(
                 )
             key_target_var, _ = _target_auth_and_url_vars(harness, custom)
             child_env[custom.api_key_env] = secret_val
-            child_env[key_target_var] = secret_val
+            if _claude_needs_auth_token(harness, custom):
+                # Anthropic-compatible third-party gateways (e.g., DeepSeek Anthropic API)
+                # authenticate headless Claude Code via ANTHROPIC_AUTH_TOKEN without conflicting
+                # with ANTHROPIC_API_KEY.
+                child_env["ANTHROPIC_AUTH_TOKEN"] = secret_val
+            else:
+                child_env[key_target_var] = secret_val
             extra_secrets.append(secret_val)
     elif model_profile == "deepseek-test":
         ds_val = os.environ.get("DEEPSEEK_API_KEY", "").strip()
@@ -478,6 +599,7 @@ def plan_agent_run(
         agenv_home=resolved_home,
         model_profile=resolved_profile,
         requested_sandbox=requested_sandbox,
+        effective_sandbox=effective_sandbox,
     )
 
     steps: list[str] = []
@@ -730,6 +852,7 @@ def execute_agent_run(
             agenv_home=resolved_home,
             model_profile=resolved_profile,
             requested_sandbox=requested_sandbox,
+            effective_sandbox=plan["effective_sandbox"],
         )
         child_env, extra_secrets = _build_isolated_child_env(
             harness=selected_harness,

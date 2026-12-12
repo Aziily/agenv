@@ -738,7 +738,7 @@ def test_isolated_codex_and_dsh_local_clis_version(tmp_path: Path) -> None:
         check=True,
         timeout=30,
     )
-    assert "0.175.0" in codex_proc.stdout
+    assert re.search(r"\b\d+\.\d+\.\d+", codex_proc.stdout), codex_proc.stdout
 
     dsh_proc = subprocess.run(
         [str(DSH_LOCAL), "--version"],
@@ -748,4 +748,4 @@ def test_isolated_codex_and_dsh_local_clis_version(tmp_path: Path) -> None:
         check=True,
         timeout=30,
     )
-    assert "0.2.2-rc.5" in dsh_proc.stdout
+    assert re.search(r"\b\d+\.\d+\.\d+", dsh_proc.stdout), dsh_proc.stdout

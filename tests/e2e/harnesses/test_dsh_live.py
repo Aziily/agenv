@@ -25,7 +25,15 @@ from tests.fixtures.smoke_repo import create_smoke_repo
 from tests.helpers.env import DSH_LOCAL_BIN, NODE24_BIN, REPO_ROOT
 from tests.helpers.env import resolve_deepseek_api_key as _resolve_deepseek_api_key
 from tests.helpers.git import git_status_porcelain as _git_status_porcelain
-from tests.helpers.guards import assert_no_secret_in_tree as _assert_no_secret_in_tree
+from tests.helpers.guards import (
+    assert_host_paths_untouched as _assert_host_paths_untouched,
+)
+from tests.helpers.guards import (
+    assert_no_secret_in_tree as _assert_no_secret_in_tree,
+)
+from tests.helpers.guards import (
+    snapshot_host_paths as _snapshot_host_paths,
+)
 
 
 @pytest.mark.live_llm
@@ -37,6 +45,7 @@ def test_dsh_local_live_smoke_refactor_e2e(tmp_path: Path) -> None:
     if not DSH_LOCAL_BIN.is_file():
         pytest.skip(f"Isolated dsh-local launcher not found at {DSH_LOCAL_BIN}")
 
+    host_before = _snapshot_host_paths()
     host_bashrc = Path.home() / ".bashrc"
     bashrc_mtime_before = host_bashrc.stat().st_mtime_ns if host_bashrc.exists() else None
 
@@ -176,9 +185,7 @@ def test_dsh_local_live_smoke_refactor_e2e(tmp_path: Path) -> None:
 
         # (c) Zero secret leaks in tmp_path & zero host global pollution
         _assert_no_secret_in_tree(tmp_path, api_key)
-        assert not (Path.home() / ".dsh").exists()
-        assert not (Path.home() / ".codex").exists()
-        assert not (Path.home() / ".claude").exists()
+        _assert_host_paths_untouched(host_before)
         if bashrc_mtime_before is not None:
             assert host_bashrc.stat().st_mtime_ns == bashrc_mtime_before
     finally:
@@ -245,9 +252,9 @@ def test_dsh_local_native_multi_subagent_dispatch_e2e(tmp_path: Path) -> None:
     if not DSH_LOCAL_BIN.is_file():
         pytest.skip(f"Isolated dsh-local launcher not found at {DSH_LOCAL_BIN}")
 
+    host_before = _snapshot_host_paths()
     host_bashrc = Path.home() / ".bashrc"
     bashrc_mtime_before = host_bashrc.stat().st_mtime_ns if host_bashrc.exists() else None
-    host_dsh_existed_before = (Path.home() / ".dsh").exists()
 
     repo = create_smoke_repo(tmp_path)
     assert _git_status_porcelain(repo) == ""
@@ -457,10 +464,7 @@ def test_dsh_local_native_multi_subagent_dispatch_e2e(tmp_path: Path) -> None:
             assert not gen_file.exists(), f"Generated file not cleaned up: {gen_file}"
 
         _assert_no_secret_in_tree(tmp_path, api_key)
-        if not host_dsh_existed_before:
-            assert not (Path.home() / ".dsh").exists()
-        assert not (Path.home() / ".codex").exists()
-        assert not (Path.home() / ".claude").exists()
+        _assert_host_paths_untouched(host_before)
         if bashrc_mtime_before is not None:
             assert host_bashrc.stat().st_mtime_ns == bashrc_mtime_before
     finally:
@@ -490,9 +494,9 @@ def test_dsh_real_catalog_deep_code_review_with_bwrap_live(tmp_path: Path) -> No
     if not DSH_LOCAL_BIN.is_file():
         pytest.skip(f"Isolated dsh-local launcher not found at {DSH_LOCAL_BIN}")
 
+    host_before = _snapshot_host_paths()
     host_bashrc = Path.home() / ".bashrc"
     bashrc_mtime_before = host_bashrc.stat().st_mtime_ns if host_bashrc.exists() else None
-    host_dsh_existed_before = (Path.home() / ".dsh").exists()
 
     repo = create_smoke_repo(tmp_path)
     assert _git_status_porcelain(repo) == ""
@@ -605,12 +609,15 @@ def test_dsh_real_catalog_deep_code_review_with_bwrap_live(tmp_path: Path) -> No
         "3. Finally, reply concisely with both subagent outcomes and the `agenv exec` result."
     )
 
+    # On macOS, Apple Seatbelt forbids nesting `sandbox-exec` inside an outer
+    # `workspace-write` Seatbelt sandbox, so let `agenv exec` own the Seatbelt boundary.
+    dsh_perm_mode = "danger-full-access" if sys.platform == "darwin" else "workspace-write"
     cmd = build_dsh_headless_command(
         overlay_path=overlay_path,
         extra_patches=[flash_override_path],
         prompt=prompt,
         dsh_bin=str(DSH_LOCAL_BIN),
-        permission_mode="workspace-write",
+        permission_mode=dsh_perm_mode,
         approval_policy="never",
         add_dirs=[workspace_dir, agenv_home],
         json_output=True,
@@ -789,10 +796,7 @@ def test_dsh_real_catalog_deep_code_review_with_bwrap_live(tmp_path: Path) -> No
             assert not gen_file.exists(), f"Generated file not cleaned up: {gen_file}"
 
         _assert_no_secret_in_tree(tmp_path, api_key)
-        if not host_dsh_existed_before:
-            assert not (Path.home() / ".dsh").exists()
-        assert not (Path.home() / ".codex").exists()
-        assert not (Path.home() / ".claude").exists()
+        _assert_host_paths_untouched(host_before)
         if bashrc_mtime_before is not None:
             assert host_bashrc.stat().st_mtime_ns == bashrc_mtime_before
     finally:

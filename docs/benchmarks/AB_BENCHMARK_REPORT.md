@@ -1,6 +1,6 @@
 # `agenv` 上游对等性（Parity）A/B 基准与 11 配方对齐审计报告
 
-> 审计基准提交：`HEAD` `c3c955c`（测试日期：2026-12-11；历史长跑基准见注明）  
+> 审计基准提交：`HEAD` `c3c955c`（测试日期：2026-12-11；macOS ARM64 真机 Seatbelt + Docker Linux `bwrap` 4-Harness / 11-Workflow 最新全量实测见 [MACOS_LIVE_AB_REPORT.md](MACOS_LIVE_AB_REPORT.md)）  
 > 测试模型：DeepSeek 官方 Anthropic 兼容端点（`deepseek-flash` / `deepseek-flash[1m]`）  
 > 主测试 Harness：独立隔离的 `Claude Code 2.1.337`（`~/bin/claude-local`，独立 `CLAUDE_CONFIG_DIR`）  
 > 测试代码：[tests/e2e/benchmarks/test_ab_dispatch.py](../../tests/e2e/benchmarks/test_ab_dispatch.py)  

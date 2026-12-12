@@ -28,6 +28,7 @@ from tests.helpers.cli import parse_claude_json as _parse_claude_json
 from tests.helpers.env import CLAUDE_LOCAL_BIN, REPO_ROOT
 from tests.helpers.env import deepseek_isolated_env as _isolated_env
 from tests.helpers.env import require_live_prereqs as _require_live_prereqs
+from tests.helpers.guards import assert_host_paths_untouched, snapshot_host_paths
 
 LOCAL_TOMLI_CACHE = Path("/tmp/agenv-real-bench/tomli")
 REPORT_OUT = Path("/tmp/agenv-ab/tomli_real_report.json")
@@ -70,6 +71,7 @@ def _prepare_tomli_repo(dest: Path) -> tuple[Path, str]:
 def test_real_reported_repo_tomli_main_conversation_dispatch(tmp_path: Path) -> None:
     """Run real upstream hukkin/tomli through normal Claude Code main conversation + agenv."""
     api_key = _require_live_prereqs()
+    host_before = snapshot_host_paths()
     agenv_home = tmp_path / "agenv-home"
     claude_cfg = tmp_path / "claude-cfg"
     claude_cfg.mkdir()
@@ -212,9 +214,7 @@ def test_real_reported_repo_tomli_main_conversation_dispatch(tmp_path: Path) -> 
             continue
         assert p.name != "runner-env.json", f"runner-env.json leaked: {p}"
         assert api_key not in p.read_text(encoding="utf-8", errors="ignore"), f"Key leaked in {p}"
-    assert not (Path.home() / ".claude").exists()
-    assert not (Path.home() / ".gemini" / "config").exists()
-    assert not (Path.home() / ".codex").exists()
+    assert_host_paths_untouched(host_before)
 
     summary = {
         "upstream_reported_repo": "https://github.com/hukkin/tomli",

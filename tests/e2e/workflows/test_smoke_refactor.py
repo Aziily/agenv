@@ -150,7 +150,7 @@ def test_smoke_refactor_live_claude_deepseek(tmp_path: Path) -> None:
     claude_cfg = tmp_path / "claude-cfg"
     claude_cfg.mkdir(parents=True, exist_ok=True)
 
-    env = _isolated_env(agenv_home, claude_cfg)
+    env = _isolated_env(agenv_home, claude_cfg=claude_cfg)
     env.update(
         {
             "DEEPSEEK_API_KEY": api_key,

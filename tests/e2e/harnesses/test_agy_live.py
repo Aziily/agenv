@@ -20,6 +20,7 @@ import pytest
 
 from agenv.adapters.agy import AntigravityAdapter
 from agenv.bridges import GeminiToChatBridge
+from agenv.orchestrator import _merge_no_proxy
 from agenv.runner import create_run, finish_run, freeze_run, verify_run
 from agenv.schema import load_recipe
 from tests.fixtures.smoke_repo import create_smoke_repo
@@ -85,6 +86,9 @@ def _build_agy_isolated_env(
     # Dummy placeholder key — real upstream DeepSeek key stays strictly inside GeminiToChatBridge.
     env["GEMINI_API_KEY"] = "agenv-loopback-gemini-dummy-key"
     env["GOOGLE_GEMINI_BASE_URL"] = bridge_base_url
+    merged_np = _merge_no_proxy(env.get("NO_PROXY", ""), env.get("no_proxy", ""))
+    env["NO_PROXY"] = merged_np
+    env["no_proxy"] = merged_np
     # Ensure no ambient gateway or real API keys leak into agy-local child env.
     for key in (
         "AGY_LLM_GATEWAY_URL",
@@ -98,11 +102,10 @@ def _build_agy_isolated_env(
     return env
 
 
-def _watch_host_gemini_paths() -> dict[Path, tuple[bool, float | None]]:
+def _watch_host_gemini_paths() -> dict[Path, Any]:
     home = Path.home()
     return snapshot_host_paths(
         extra=[
-            home / ".gemini" / "antigravity-cli",
             home / ".gemini" / "antigravity-cli" / "settings.json",
         ]
     )

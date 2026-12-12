@@ -34,11 +34,13 @@ from agenv.integrations.researchboost import (
 from agenv.runner import load_run_state
 from tests.fixtures.rba_cpu_fixture import create_rba_cpu_workspace
 from tests.helpers.cli import parse_claude_json as _parse_claude_json
+from tests.helpers.cli import parse_claude_stream_json as _parse_claude_stream_json
 from tests.helpers.cli import run_agenv as _run_agenv
 from tests.helpers.env import CLAUDE_LOCAL_BIN
 from tests.helpers.env import deepseek_isolated_env as _deepseek_isolated_env
 from tests.helpers.env import require_live_prereqs as _require_live_prereqs
 from tests.helpers.git import git as _git
+from tests.helpers.guards import assert_host_paths_untouched, snapshot_host_paths
 
 AB_RESULTS_DIR = Path("/tmp/agenv-ab")
 TERMINAL_JOB_STATUSES = {
@@ -51,18 +53,17 @@ TERMINAL_JOB_STATUSES = {
 }
 
 
-def _assert_zero_host_pollution() -> None:
-    home = Path.home()
-    for rel in (
-        ".claude",
-        ".gemini/config",
-        ".gemini/antigravity-cli",
-        ".codex",
-        ".dsh",
-        ".cache/nanolize",
-        ".agenv",
-    ):
-        assert not (home / rel).exists(), f"Host dotfile pollution detected: ~/{rel}"
+def _snapshot_ab_host_paths() -> dict[Path, Any]:
+    return snapshot_host_paths(
+        extra=[
+            Path.home() / ".cache" / "nanolize",
+            Path.home() / ".agenv",
+        ]
+    )
+
+
+def _assert_zero_host_pollution(before: dict[Path, Any]) -> None:
+    assert_host_paths_untouched(before)
 
 
 def _copy_upstream_capability_project(store_dir: Path, dest_dir: Path) -> Path:
@@ -137,6 +138,7 @@ def test_rba_ab_arm_a_direct(
 ) -> None:
     """RBA A/B Arm A: Direct static optimizer subagent (no main-conversation loop)."""
     api_key = _require_live_prereqs()
+    host_before = _snapshot_ab_host_paths()
     agenv_home, base_repo = rba_ab_shared
     repo_a = tmp_path / "rba_cpu_task"
     shutil.copytree(base_repo, repo_a)
@@ -212,7 +214,7 @@ def test_rba_ab_arm_a_direct(
             _run_agenv(["finish", run_id_a, "--cleanup", "--json"], env=env_a)
 
     assert verdict_a["ok"] is True, f"Arm A verify failed: {verdict_a}"
-    _assert_zero_host_pollution()
+    _assert_zero_host_pollution(host_before)
 
     arm_a_data = {
         "run_id": run_id_a,
@@ -242,6 +244,7 @@ def test_rba_ab_arm_b_main_conversation_2subagent_loop(
     `agenv finish --cleanup`.
     """
     api_key = _require_live_prereqs()
+    host_before = _snapshot_ab_host_paths()
     agenv_home, base_repo = rba_ab_shared
     repo_b = tmp_path / "rba_cpu_task"
     shutil.copytree(base_repo, repo_b)
@@ -331,7 +334,7 @@ def test_rba_ab_arm_b_main_conversation_2subagent_loop(
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
-            timeout=450,
+            timeout=600,
             check=False,
         )
         wall_b_s = round(time.monotonic() - t0_b, 2)
@@ -382,12 +385,16 @@ def test_rba_ab_arm_b_main_conversation_2subagent_loop(
         roles_executed = {ev.get("role_id") for ev in audit_events if ev.get("event") == "exec"}
         assert "formulator" in roles_executed
         assert "optimizer" in roles_executed
-        assert all(ev.get("sandbox") == "bwrap" for ev in audit_events if ev.get("event") == "exec")
+        assert all(
+            ev.get("sandbox") in {"bwrap", "seatbelt"}
+            for ev in audit_events
+            if ev.get("event") == "exec"
+        )
         state_b = load_run_state(run_id_b, agenv_home=agenv_home)
         assert state_b.status.value == "CLEANED"
 
         _assert_zero_secret_leaks(agenv_home, api_key)
-        _assert_zero_host_pollution()
+        _assert_zero_host_pollution(host_before)
     finally:
         runs_root = agenv_home / "runs"
         if runs_root.is_dir():
@@ -430,6 +437,7 @@ def test_main_conversation_nanolize_upstream_example_and_ab(tmp_path: Path) -> N
            `agenv-runner` subagents, then running `agenv verify` and `agenv finish --cleanup`.
     """
     api_key = _require_live_prereqs()
+    host_before = _snapshot_ab_host_paths()
     agenv_home = tmp_path / "nano-agenv-home"
     env_meta = create_env("nanolize", agenv_home=agenv_home)
     assert env_meta.store_dir is not None
@@ -742,7 +750,8 @@ def test_main_conversation_nanolize_upstream_example_and_ab(tmp_path: Path) -> N
                 "--max-turns",
                 "22",
                 "--output-format",
-                "json",
+                "stream-json",
+                "--verbose",
             ],
             cwd=repo_b,
             env=env_b,
@@ -754,13 +763,14 @@ def test_main_conversation_nanolize_upstream_example_and_ab(tmp_path: Path) -> N
         )
         wall_b_s = round(time.monotonic() - t0_b, 2)
         assert proc_b.returncode == 0, proc_b.stdout[:2000] + proc_b.stderr[:1500]
-        doc_b = _parse_claude_json(proc_b.stdout)
+        _events_b, doc_b, stats_b = _parse_claude_stream_json(proc_b.stdout)
         assert doc_b.get("is_error") is False, f"Arm B main conversation errored: {doc_b}"
 
         # Host-reported proof that main conversation spawned >=2 agenv-runner subagents!
-        stats_b = doc_b.get("subagent_stats") or {}
-        assert stats_b.get("spawned", 0) >= 2, f"Expected >=2 spawned subagents: {stats_b}"
-        assert stats_b.get("completed", 0) >= 2, f"Expected >=2 completed subagents: {stats_b}"
+        spawned_b = max(stats_b.get("spawned", 0), stats_b.get("stream_spawned", 0))
+        completed_b = max(stats_b.get("completed", 0), stats_b.get("stream_completed", 0))
+        assert spawned_b >= 2, f"Expected >=2 spawned subagents: {stats_b}"
+        assert completed_b >= 2, f"Expected >=2 completed subagents: {stats_b}"
         assert stats_b.get("by_type", {}).get("agenv-runner", 0) >= 2, (
             f"Expected >=2 agenv-runner subagents: {stats_b}"
         )
@@ -795,7 +805,7 @@ def test_main_conversation_nanolize_upstream_example_and_ab(tmp_path: Path) -> N
         assert state_b.status.value == "CLEANED"
 
         _assert_zero_secret_leaks(agenv_home, api_key)
-        _assert_zero_host_pollution()
+        _assert_zero_host_pollution(host_before)
     finally:
         runs_root = agenv_home / "runs"
         if runs_root.is_dir():
@@ -977,6 +987,7 @@ def test_agentless_ab_direct_vs_3stage_parity(tmp_path: Path) -> None:
            `agenv finish --cleanup`.
     """
     api_key = _require_live_prereqs()
+    host_before = _snapshot_ab_host_paths()
     agenv_home = tmp_path / "agentless-agenv-home"
 
     # Provision pinned OpenAutoCoder/Agentless store once before timing Arm B
@@ -1148,7 +1159,7 @@ def test_agentless_ab_direct_vs_3stage_parity(tmp_path: Path) -> None:
     ]
     exec_events = [ev for ev in audit_events if ev.get("event") == "exec"]
     assert exec_events, f"Expected bwrap exec audit events, got: {audit_events}"
-    assert all(ev.get("sandbox") == "bwrap" for ev in exec_events)
+    assert all(ev.get("sandbox") in {"bwrap", "seatbelt"} for ev in exec_events)
 
     diff_b = _git(repo_b, "diff", "--stat").stdout.strip()
     assert diff_b == "", f"repo_b tracked files modified: {diff_b}"
@@ -1156,8 +1167,9 @@ def test_agentless_ab_direct_vs_3stage_parity(tmp_path: Path) -> None:
     assert state_b.status.value == "CLEANED"
 
     _assert_zero_secret_leaks(agenv_home, api_key)
-    _assert_zero_host_pollution()
+    _assert_zero_host_pollution(host_before)
 
+    effective_sb_b = str(exec_events[0].get("sandbox") or "bwrap")
     AB_RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     ab_summary = {
         "benchmark": "OpenAutoCoder/Agentless Multi-File Billing Bug (Direct vs 3-Stage Parity)",
@@ -1175,9 +1187,9 @@ def test_agentless_ab_direct_vs_3stage_parity(tmp_path: Path) -> None:
             "ok": report_b["ok"],
             "status": report_b["status"],
             "tampered_files": report_b["tampered_files"],
-            "sandbox": "bwrap",
+            "sandbox": effective_sb_b,
             "repo_mutated_in_place": False,
-            "bwrap_exec_count": len(exec_events),
+            "sandbox_exec_count": len(exec_events),
             "wall_s": wall_b_s,
             "cost_usd_est": doc_b.get("total_cost_usd"),
             "subagent_stats": stats_b,

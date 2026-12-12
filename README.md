@@ -193,7 +193,7 @@ Reusable MCP capability servers live separately under [`tools/`](tools/README.md
 
 ## Head-to-Head A/B Benchmark Highlights
 
-Full methodology, logs, and per-run artifacts live in [docs/benchmarks/AB_BENCHMARK_REPORT.md](docs/benchmarks/AB_BENCHMARK_REPORT.md) and [docs/benchmarks/OVERNIGHT_REPORT.md](docs/benchmarks/OVERNIGHT_REPORT.md).
+Full methodology, logs, and per-run artifacts live in [docs/benchmarks/AB_BENCHMARK_REPORT.md](docs/benchmarks/AB_BENCHMARK_REPORT.md), [docs/benchmarks/MACOS_LIVE_AB_REPORT.md](docs/benchmarks/MACOS_LIVE_AB_REPORT.md) (macOS ARM64 Seatbelt + Docker Linux `bwrap` full 4-harness & 11-workflow live DeepSeek run), and [docs/benchmarks/OVERNIGHT_REPORT.md](docs/benchmarks/OVERNIGHT_REPORT.md).
 
 | Workflow Benchmark | Arm A (Direct Upstream / Single-Shot) | Arm B (`agenv` Playbook + Native Subagents) | Takeaway |
 |---|---|---|---|

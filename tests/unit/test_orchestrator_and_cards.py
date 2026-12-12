@@ -116,7 +116,7 @@ def test_plan_agent_run_inherits_project_and_active_profile_and_platform_guard(
     assert plan["model_profile"] == "local-vllm"
     assert plan["resolved_model"] == "vllm-mid"
     assert plan["isolated_env_vars"]["ANTHROPIC_BASE_URL"] == "http://127.0.0.1:8000/v1"
-    assert plan["runtime_key_mappings"] == {"ANTHROPIC_API_KEY": "$VLLM_API_KEY"}
+    assert plan["runtime_key_mappings"] == {"ANTHROPIC_AUTH_TOKEN": "$VLLM_API_KEY"}
     assert "VLLM_API_KEY" in plan["referenced_api_key_envs"]
     assert len(plan["platform_warnings"]) == 1
     assert plan["platform_warnings"][0]["name"] == "nanolize"
@@ -556,3 +556,314 @@ def test_orchestrator_researchboost_unfrozen_fails_closed(
     assert res["ok"] is False
     assert res["verification"]["status"] == "FAIL_ERROR"
     assert "not been frozen" in res["verification"]["detail"]
+
+
+def test_orchestrator_loopback_no_proxy_darwin_seatbelt_and_agy_url(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from agenv.orchestrator import _merge_no_proxy
+
+    # _merge_no_proxy unit edge cases (empty, lowercase-only, wildcard "*", case-insensitive dedupe)
+    assert _merge_no_proxy("", "") == "127.0.0.1,localhost,::1"
+    assert _merge_no_proxy("", "corp.local") == "corp.local,127.0.0.1,localhost,::1"
+    assert _merge_no_proxy("corp.local,CORP.LOCAL", "LOCALHOST,extra.io") == (
+        "corp.local,LOCALHOST,extra.io,127.0.0.1,::1"
+    )
+    assert _merge_no_proxy("*", "corp.local") == "*"
+    assert _merge_no_proxy("corp.local", "*") == "*"
+
+    agenv_home = tmp_path / "agenv-home"
+    proj_dir = tmp_path / "proj"
+    proj_dir.mkdir()
+    monkeypatch.setenv("AGENV_HOME", str(agenv_home))
+    monkeypatch.setenv("NO_PROXY", "internal.corp,localhost")
+    monkeypatch.setenv("no_proxy", "extra.internal")
+    monkeypatch.setattr("agenv.paths.sys.platform", "darwin")
+    monkeypatch.setattr(
+        "agenv.orchestrator.resolve_effective_sandbox",
+        lambda mode: ("none" if mode == "none" else "seatbelt", "mock"),
+    )
+
+    add_profile(
+        "bridge-loopback",
+        provider="openai-compatible",
+        base_url="http://127.0.0.2:43123/v1",
+        api_key_env="BRIDGE_KEY",
+        fast_model="deepseek-flash",
+        balanced_model="deepseek-mid",
+        strong_model="deepseek-v4-pro",
+        agenv_home=agenv_home,
+    )
+
+    # 1. Codex writable role on macOS under effective_sandbox=seatbelt avoids nested sandbox-exec
+    codex_plan = plan_agent_run(
+        "deep-code-review::fixer",
+        target_root=proj_dir,
+        harness="codex",
+        model_profile="bridge-loopback",
+        sandbox="seatbelt",
+        agenv_home=agenv_home,
+    )
+    assert "danger-full-access" in codex_plan["command"]
+    np_tokens = codex_plan["isolated_env_vars"]["NO_PROXY"].split(",")
+    assert np_tokens.count("localhost") == 1
+    assert {"internal.corp", "extra.internal", "127.0.0.2", "127.0.0.1", "localhost", "::1"} <= set(
+        np_tokens
+    )
+    assert (
+        codex_plan["isolated_env_vars"]["no_proxy"] == codex_plan["isolated_env_vars"]["NO_PROXY"]
+    )
+
+    # Negative paths: readonly on macOS stays read-only; sandbox="none" stays workspace-write;
+    # macOS docker fallback & Linux both stay workspace-write.
+    codex_ro = plan_agent_run(
+        "deep-code-review::reviewer",
+        target_root=proj_dir,
+        harness="codex",
+        model_profile="bridge-loopback",
+        sandbox="seatbelt",
+        agenv_home=agenv_home,
+    )
+    assert "read-only" in codex_ro["command"]
+
+    codex_none = plan_agent_run(
+        "deep-code-review::fixer",
+        target_root=proj_dir,
+        harness="codex",
+        model_profile="bridge-loopback",
+        sandbox="none",
+        agenv_home=agenv_home,
+    )
+    assert "workspace-write" in codex_none["command"]
+    assert "danger-full-access" not in codex_none["command"]
+
+    monkeypatch.setattr(
+        "agenv.orchestrator.resolve_effective_sandbox",
+        lambda mode: ("docker", "mock fallback"),
+    )
+    codex_docker_fallback = plan_agent_run(
+        "deep-code-review::fixer",
+        target_root=proj_dir,
+        harness="codex",
+        model_profile="bridge-loopback",
+        sandbox="auto",
+        agenv_home=agenv_home,
+    )
+    assert codex_docker_fallback["effective_sandbox"] == "docker"
+    assert "workspace-write" in codex_docker_fallback["command"]
+    assert "danger-full-access" not in codex_docker_fallback["command"]
+
+    monkeypatch.setattr("agenv.paths.sys.platform", "linux")
+    monkeypatch.setattr(
+        "agenv.orchestrator.resolve_effective_sandbox",
+        lambda mode: ("bwrap", "mock linux"),
+    )
+    codex_linux = plan_agent_run(
+        "deep-code-review::fixer",
+        target_root=proj_dir,
+        harness="codex",
+        model_profile="bridge-loopback",
+        sandbox="bwrap",
+        agenv_home=agenv_home,
+    )
+    assert "workspace-write" in codex_linux["command"]
+    assert "danger-full-access" not in codex_linux["command"]
+
+    # Restore darwin + seatbelt for remaining assertions
+    monkeypatch.setattr("agenv.paths.sys.platform", "darwin")
+    monkeypatch.setattr(
+        "agenv.orchestrator.resolve_effective_sandbox",
+        lambda mode: ("none" if mode == "none" else "seatbelt", "mock"),
+    )
+
+    # 2. dsh writable role on macOS under seatbelt avoids nested sandbox-exec
+    dsh_plan = plan_agent_run(
+        "deep-code-review::fixer",
+        target_root=proj_dir,
+        harness="dsh",
+        model_profile="bridge-loopback",
+        sandbox="seatbelt",
+        agenv_home=agenv_home,
+    )
+    assert "danger-full-access" in dsh_plan["command"]
+
+    # 3. agy: HOME isolated to harness_home, GOOGLE_GEMINI_BASE_URL + --settings,
+    #    and readonly roles enforce --mode plan (no --dangerously-skip-permissions).
+    agy_ro = plan_agent_run(
+        "deep-code-review::reviewer",
+        target_root=proj_dir,
+        harness="agy",
+        model_profile="bridge-loopback",
+        sandbox="none",
+        agenv_home=agenv_home,
+    )
+    assert agy_ro["isolated_env_vars"]["HOME"] == agy_ro["isolated_env_vars"]["AGY_ISOLATED_HOME"]
+    assert agy_ro["isolated_env_vars"]["GOOGLE_GEMINI_BASE_URL"] == "http://127.0.0.2:43123/v1"
+    assert "--mode" in agy_ro["command"] and "plan" in agy_ro["command"]
+    assert "--dangerously-skip-permissions" not in agy_ro["command"]
+    assert "--settings" in agy_ro["command"]
+    assert "--model" not in agy_ro["command"]
+
+    agy_rw = plan_agent_run(
+        "deep-code-review::fixer",
+        target_root=proj_dir,
+        harness="agy",
+        model_profile="bridge-loopback",
+        sandbox="none",
+        agenv_home=agenv_home,
+    )
+    assert "--dangerously-skip-permissions" in agy_rw["command"]
+    assert "--mode" not in agy_rw["command"]
+
+    # 4. claude custom gateway maps OPUS/SONNET/HAIKU to profile tiers & NotebookEdit disallowed
+    claude_plan = plan_agent_run(
+        "deep-code-review::reviewer",
+        target_root=proj_dir,
+        harness="claude",
+        model_profile="bridge-loopback",
+        sandbox="none",
+        agenv_home=agenv_home,
+    )
+    assert claude_plan["isolated_env_vars"]["ANTHROPIC_DEFAULT_OPUS_MODEL"] == "deepseek-v4-pro"
+    assert claude_plan["isolated_env_vars"]["ANTHROPIC_DEFAULT_SONNET_MODEL"] == "deepseek-mid"
+    assert claude_plan["isolated_env_vars"]["ANTHROPIC_DEFAULT_HAIKU_MODEL"] == "deepseek-flash"
+    assert claude_plan["isolated_env_vars"]["CLAUDE_CODE_SUBAGENT_MODEL"] == "deepseek-v4-pro"
+    assert claude_plan["runtime_key_mappings"] == {"ANTHROPIC_AUTH_TOKEN": "$BRIDGE_KEY"}
+    assert "--dangerously-skip-permissions" in claude_plan["command"]
+    assert "Edit,Write,NotebookEdit" in claude_plan["command"]
+
+    # Official Anthropic custom profile uses ANTHROPIC_API_KEY (not ANTHROPIC_AUTH_TOKEN)
+    add_profile(
+        "anthropic-official",
+        provider="anthropic",
+        base_url="https://api.anthropic.com",
+        api_key_env="OFFICIAL_ANTHROPIC_KEY",
+        fast_model="claude-haiku",
+        balanced_model="claude-sonnet",
+        strong_model="claude-opus",
+        agenv_home=agenv_home,
+    )
+    claude_official = plan_agent_run(
+        "deep-code-review::reviewer",
+        target_root=proj_dir,
+        harness="claude",
+        model_profile="anthropic-official",
+        sandbox="none",
+        agenv_home=agenv_home,
+    )
+    assert claude_official["runtime_key_mappings"] == {
+        "ANTHROPIC_API_KEY": "$OFFICIAL_ANTHROPIC_KEY"
+    }
+    assert "NO_PROXY" not in claude_official["isolated_env_vars"]
+
+    # 5. dsh skips DEEPSEEK_BASE_URL for official api.deepseek.com (case/port/path normalized)
+    #    but preserves DEEPSEEK_BASE_URL for genuine custom proxies
+    for idx, official_url in enumerate(
+        (
+            "https://api.deepseek.com",
+            "HTTPS://API.DEEPSEEK.COM:443/v1/",
+        )
+    ):
+        prof_name = f"dpsk-official-{idx}"
+        add_profile(
+            prof_name,
+            provider="deepseek",
+            base_url=official_url,
+            api_key_env="DEEPSEEK_API_KEY",
+            fast_model="deepseek-flash",
+            balanced_model="deepseek-flash",
+            strong_model="deepseek-v4-pro",
+            agenv_home=agenv_home,
+        )
+        dsh_official = plan_agent_run(
+            "deep-code-review::reviewer",
+            target_root=proj_dir,
+            harness="dsh",
+            model_profile=prof_name,
+            sandbox="none",
+            agenv_home=agenv_home,
+        )
+        assert "DEEPSEEK_BASE_URL" not in dsh_official["isolated_env_vars"]
+        assert "NO_PROXY" not in dsh_official["isolated_env_vars"]
+
+    add_profile(
+        "dpsk-proxy",
+        provider="deepseek",
+        base_url="https://proxy.example.internal/v1",
+        api_key_env="DEEPSEEK_API_KEY",
+        fast_model="deepseek-flash",
+        balanced_model="deepseek-flash",
+        strong_model="deepseek-v4-pro",
+        agenv_home=agenv_home,
+    )
+    dsh_proxy = plan_agent_run(
+        "deep-code-review::reviewer",
+        target_root=proj_dir,
+        harness="dsh",
+        model_profile="dpsk-proxy",
+        sandbox="none",
+        agenv_home=agenv_home,
+    )
+    assert dsh_proxy["isolated_env_vars"]["DEEPSEEK_BASE_URL"] == (
+        "https://proxy.example.internal/v1"
+    )
+
+    # 6. Runtime execute_agent_run test for claude custom gateway (ANTHROPIC_AUTH_TOKEN + redaction)
+    #    vs official Anthropic (ANTHROPIC_API_KEY only)
+    repo_dir = tmp_path / "claude-auth-repo"
+    _init_git_repo(repo_dir)
+    fake_bin = tmp_path / "fake-claude-bin"
+    fake_bin.mkdir()
+    obs_file = tmp_path / "claude-auth-obs.json"
+    fake_claude = fake_bin / "claude"
+    fake_claude.write_text(
+        f"""#!/bin/sh
+python3 - <<'PY'
+import json, os, pathlib
+pathlib.Path({str(obs_file)!r}).write_text(json.dumps({{
+    "auth_token": os.environ.get("ANTHROPIC_AUTH_TOKEN", ""),
+    "api_key": os.environ.get("ANTHROPIC_API_KEY", ""),
+}}))
+PY
+echo "token=$ANTHROPIC_AUTH_TOKEN key=$ANTHROPIC_API_KEY"
+exit 0
+""",
+        encoding="utf-8",
+    )
+    fake_claude.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}")
+
+    gw_secret = "tok_gateway_secret_value_abc123"
+    monkeypatch.setenv("BRIDGE_KEY", gw_secret)
+    gw_res = execute_agent_run(
+        "deep-code-review::reviewer",
+        target_root=repo_dir,
+        harness="claude",
+        model_profile="bridge-loopback",
+        sandbox="none",
+        no_verify=True,
+        agenv_home=agenv_home,
+    )
+    assert gw_res["ok"] is True
+    assert gw_secret not in gw_res["stdout_excerpt"]
+    gw_obs = json.loads(obs_file.read_text(encoding="utf-8"))
+    assert gw_obs["auth_token"] == gw_secret
+    assert gw_obs["api_key"] == ""
+
+    official_secret = "tok_official_anthropic_xyz789"
+    monkeypatch.setenv("OFFICIAL_ANTHROPIC_KEY", official_secret)
+    off_res = execute_agent_run(
+        "deep-code-review::reviewer",
+        target_root=repo_dir,
+        harness="claude",
+        model_profile="anthropic-official",
+        sandbox="none",
+        no_verify=True,
+        agenv_home=agenv_home,
+    )
+    assert off_res["ok"] is True
+    assert official_secret not in off_res["stdout_excerpt"]
+    off_obs = json.loads(obs_file.read_text(encoding="utf-8"))
+    assert off_obs["api_key"] == official_secret
+    assert off_obs["auth_token"] == ""

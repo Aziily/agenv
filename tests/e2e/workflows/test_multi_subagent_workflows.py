@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import math
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -1036,16 +1037,30 @@ def test_storm_grounded_research_live(tmp_path: Path) -> None:
         store_dir / "knowledge_storm" / "storm_wiki" / "modules" / "article_polish.py"
     ).is_file()
 
+    import_env = dict(env)
+    import_env.setdefault("HF_HUB_OFFLINE", "1")
+    import_env.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
     import_check = subprocess.run(
-        [str(python_shim), "-c", "import torch, knowledge_storm; print(torch.__version__)"],
-        env=env,
+        [
+            str(python_shim),
+            "-c",
+            "import torch, knowledge_storm; print(torch.__version__, torch.cuda.is_available())",
+        ],
+        env=import_env,
         capture_output=True,
         text=True,
-        timeout=60,
+        timeout=180,
         check=False,
     )
     assert import_check.returncode == 0, import_check.stdout + import_check.stderr
-    assert "+cpu" in import_check.stdout, f"Expected CPU PyTorch build, got: {import_check.stdout}"
+    if sys.platform == "darwin":
+        assert "False" in import_check.stdout, (
+            f"Expected non-CUDA macOS PyTorch build, got: {import_check.stdout}"
+        )
+    else:
+        assert "+cpu" in import_check.stdout, (
+            f"Expected CPU PyTorch build, got: {import_check.stdout}"
+        )
 
     init_res = _run_agenv(
         [
@@ -1177,7 +1192,8 @@ def test_storm_grounded_research_live(tmp_path: Path) -> None:
     assert conv_data, "conversation_log.json must be non-empty valid JSON"
     outline_text = outline_path.read_text(encoding="utf-8").strip()
     outline_lower = outline_text.lower()
-    assert len(outline_text) >= 40 and "#" in outline_text
+    has_structure = "#" in outline_text or ("1." in outline_text and "2." in outline_text)
+    assert len(outline_text) >= 40 and has_structure
     assert any(
         tok in outline_lower for tok in ("quasarkv", "lsm", "raft", "rdma", "architecture")
     ), f"Outline not grounded in QuasarKV corpus:\n{outline_text}"

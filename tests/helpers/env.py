@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -12,12 +13,39 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 ENV_LOCAL_FILE = REPO_ROOT / ".env.local"
-CLAUDE_LOCAL_BIN = Path.home() / "bin" / "claude-local"
-AGY_LOCAL_BIN = Path.home() / "bin" / "agy-local"
-CODEX_LOCAL_BIN = Path.home() / "bin" / "codex-local"
-DSH_LOCAL_BIN = Path.home() / "bin" / "dsh-local"
-NODE24_BIN = Path.home() / ".harness" / "node24" / "bin" / "node"
-DSH_HARNESS_ROOT = Path.home() / ".harness" / "dsh"
+
+
+def _resolve_local_launcher(name: str) -> Path:
+    project_local = REPO_ROOT / ".harness" / "bin" / name
+    if project_local.is_file():
+        return project_local
+    return Path.home() / "bin" / name
+
+
+def _resolve_node_bin() -> Path:
+    project_node = REPO_ROOT / ".harness" / "node24" / "bin" / "node"
+    if project_node.is_file():
+        return project_node
+    harness_node = Path.home() / ".harness" / "node24" / "bin" / "node"
+    if harness_node.is_file():
+        return harness_node
+    found = shutil.which("node")
+    return Path(found) if found else harness_node
+
+
+def _resolve_dsh_harness_root() -> Path:
+    project_dsh = REPO_ROOT / ".harness" / "dsh"
+    if project_dsh.is_dir():
+        return project_dsh
+    return Path.home() / ".harness" / "dsh"
+
+
+CLAUDE_LOCAL_BIN = _resolve_local_launcher("claude-local")
+AGY_LOCAL_BIN = _resolve_local_launcher("agy-local")
+CODEX_LOCAL_BIN = _resolve_local_launcher("codex-local")
+DSH_LOCAL_BIN = _resolve_local_launcher("dsh-local")
+NODE24_BIN = _resolve_node_bin()
+DSH_HARNESS_ROOT = _resolve_dsh_harness_root()
 
 DEFAULT_DEEPSEEK_BASE_URL = "https://api.deepseek.com"
 DEFAULT_DEEPSEEK_MODEL = "deepseek-flash"

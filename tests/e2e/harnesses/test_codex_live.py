@@ -18,6 +18,7 @@ from agenv.adapters.codex import (
     render_codex_multi_agent_config,
 )
 from agenv.bridges import ResponsesToChatBridge, render_codex_bridge_config_toml
+from agenv.orchestrator import _merge_no_proxy
 from agenv.runner import create_run, finish_run, freeze_run, verify_run
 from agenv.schema import load_recipe
 from tests.fixtures.multi_role_fixture import build_multi_role_fixture
@@ -25,7 +26,15 @@ from tests.fixtures.smoke_repo import create_smoke_repo
 from tests.helpers.env import CODEX_LOCAL_BIN, REPO_ROOT
 from tests.helpers.env import resolve_deepseek_config as _resolve_deepseek_config
 from tests.helpers.git import git_status_porcelain as _git_status_porcelain
-from tests.helpers.guards import assert_no_secret_in_tree as _assert_no_secret_in_tree
+from tests.helpers.guards import (
+    assert_host_paths_untouched as _assert_host_paths_untouched,
+)
+from tests.helpers.guards import (
+    assert_no_secret_in_tree as _assert_no_secret_in_tree,
+)
+from tests.helpers.guards import (
+    snapshot_host_paths as _snapshot_host_paths,
+)
 
 
 @pytest.mark.live_llm
@@ -37,9 +46,9 @@ def test_codex_local_live_smoke_refactor_e2e(tmp_path: Path) -> None:
     if not CODEX_LOCAL_BIN.is_file():
         pytest.skip(f"Isolated codex-local launcher not found at {CODEX_LOCAL_BIN}")
 
+    host_before = _snapshot_host_paths()
     host_bashrc = Path.home() / ".bashrc"
     bashrc_mtime_before = host_bashrc.stat().st_mtime_ns if host_bashrc.exists() else None
-    host_codex_existed_before = (Path.home() / ".codex").exists()
 
     repo = create_smoke_repo(tmp_path)
     assert _git_status_porcelain(repo) == ""
@@ -116,6 +125,9 @@ def test_codex_local_live_smoke_refactor_e2e(tmp_path: Path) -> None:
             env["CODEX_HOME"] = str(codex_home)
             env["DEEPSEEK_API_KEY"] = api_key
             env["AGENV_ENV_FILE"] = "/nonexistent"
+            merged_np = _merge_no_proxy(env.get("NO_PROXY", ""), env.get("no_proxy", ""))
+            env["NO_PROXY"] = merged_np
+            env["no_proxy"] = merged_np
 
             cmd = [
                 str(CODEX_LOCAL_BIN),
@@ -200,8 +212,7 @@ def test_codex_local_live_smoke_refactor_e2e(tmp_path: Path) -> None:
 
         # (c) Zero secret leaks in tmp_path & zero host global pollution
         _assert_no_secret_in_tree(tmp_path, api_key)
-        if not host_codex_existed_before:
-            assert not (Path.home() / ".codex").exists()
+        _assert_host_paths_untouched(host_before)
         if bashrc_mtime_before is not None:
             assert host_bashrc.stat().st_mtime_ns == bashrc_mtime_before
     finally:
@@ -219,9 +230,9 @@ def test_codex_local_native_multi_subagent_dispatch_e2e(tmp_path: Path) -> None:
     if not CODEX_LOCAL_BIN.is_file():
         pytest.skip(f"Isolated codex-local launcher not found at {CODEX_LOCAL_BIN}")
 
+    host_before = _snapshot_host_paths()
     host_bashrc = Path.home() / ".bashrc"
     bashrc_mtime_before = host_bashrc.stat().st_mtime_ns if host_bashrc.exists() else None
-    host_codex_existed_before = (Path.home() / ".codex").exists()
 
     repo = create_smoke_repo(tmp_path)
     assert _git_status_porcelain(repo) == ""
@@ -313,6 +324,9 @@ def test_codex_local_native_multi_subagent_dispatch_e2e(tmp_path: Path) -> None:
             env["CODEX_HOME"] = str(codex_home)
             env["DEEPSEEK_API_KEY"] = api_key
             env["AGENV_ENV_FILE"] = "/nonexistent"
+            merged_np = _merge_no_proxy(env.get("NO_PROXY", ""), env.get("no_proxy", ""))
+            env["NO_PROXY"] = merged_np
+            env["no_proxy"] = merged_np
 
             cmd = build_codex_exec_command(
                 prompt=prompt,
@@ -448,8 +462,7 @@ def test_codex_local_native_multi_subagent_dispatch_e2e(tmp_path: Path) -> None:
             assert not gen_file.exists(), f"Generated file not cleaned up: {gen_file}"
 
         _assert_no_secret_in_tree(tmp_path, api_key)
-        if not host_codex_existed_before:
-            assert not (Path.home() / ".codex").exists()
+        _assert_host_paths_untouched(host_before)
         if bashrc_mtime_before is not None:
             assert host_bashrc.stat().st_mtime_ns == bashrc_mtime_before
     finally:
@@ -479,9 +492,9 @@ def test_codex_real_catalog_deep_code_review_with_bwrap_live(tmp_path: Path) -> 
     if not CODEX_LOCAL_BIN.is_file():
         pytest.skip(f"Isolated codex-local launcher not found at {CODEX_LOCAL_BIN}")
 
+    host_before = _snapshot_host_paths()
     host_bashrc = Path.home() / ".bashrc"
     bashrc_mtime_before = host_bashrc.stat().st_mtime_ns if host_bashrc.exists() else None
-    host_codex_existed_before = (Path.home() / ".codex").exists()
 
     repo = create_smoke_repo(tmp_path)
     assert _git_status_porcelain(repo) == ""
@@ -598,11 +611,17 @@ def test_codex_real_catalog_deep_code_review_with_bwrap_live(tmp_path: Path) -> 
             env["CODEX_HOME"] = str(codex_home)
             env["DEEPSEEK_API_KEY"] = api_key
             env["AGENV_ENV_FILE"] = "/nonexistent"
+            merged_np = _merge_no_proxy(env.get("NO_PROXY", ""), env.get("no_proxy", ""))
+            env["NO_PROXY"] = merged_np
+            env["no_proxy"] = merged_np
 
+            # On macOS, Apple Seatbelt forbids nesting `sandbox-exec` inside an outer
+            # `workspace-write` Seatbelt sandbox, so let `agenv exec` own the Seatbelt boundary.
+            outer_sandbox = "danger-full-access" if sys.platform == "darwin" else "workspace-write"
             cmd = build_codex_exec_command(
                 prompt=None,
                 codex_bin=str(CODEX_LOCAL_BIN),
-                sandbox_mode="workspace-write",
+                sandbox_mode=outer_sandbox,
                 approval_policy="never",
                 ephemeral=True,
                 json_output=True,
@@ -685,7 +704,7 @@ def test_codex_real_catalog_deep_code_review_with_bwrap_live(tmp_path: Path) -> 
             entry
             for entry in audit_entries
             if entry.get("event") == "exec"
-            and entry.get("sandbox") == "bwrap"
+            and entry.get("sandbox") in {"bwrap", "seatbelt"}
             and entry.get("role_id") == "fixer"
             and entry.get("returncode") == 0
             and "pytest" in " ".join(str(p) for p in (entry.get("command") or []))  # type: ignore[union-attr]
@@ -767,10 +786,7 @@ def test_codex_real_catalog_deep_code_review_with_bwrap_live(tmp_path: Path) -> 
             assert not gen_file.exists(), f"Generated file not cleaned up: {gen_file}"
 
         _assert_no_secret_in_tree(tmp_path, api_key)
-        if not host_codex_existed_before:
-            assert not (Path.home() / ".codex").exists()
-        assert not (Path.home() / ".dsh").exists()
-        assert not (Path.home() / ".claude").exists()
+        _assert_host_paths_untouched(host_before)
         if bashrc_mtime_before is not None:
             assert host_bashrc.stat().st_mtime_ns == bashrc_mtime_before
     finally:

@@ -26,6 +26,7 @@ from agenv.bridges import (
     translate_responses_request_to_chat,
 )
 from agenv.bridges._common import ReasoningCache
+from agenv.orchestrator import _merge_no_proxy
 from tests.helpers.env import CODEX_LOCAL_BIN
 
 
@@ -676,6 +677,9 @@ def test_codex_local_offline_roundtrip_via_bridge(tmp_path: Path) -> None:
         env["AGENV_HOME"] = str(tmp_path / "agenv-home")
         env["DEEPSEEK_API_KEY"] = "sk-offline-mock-key-1234567890"
         env["AGENV_ENV_FILE"] = "/nonexistent"
+        merged_np = _merge_no_proxy(env.get("NO_PROXY", ""), env.get("no_proxy", ""))
+        env["NO_PROXY"] = merged_np
+        env["no_proxy"] = merged_np
 
         proc = subprocess.run(
             [

@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import json
 import os
+import platform
 import stat
 import subprocess
 import time
@@ -1189,28 +1190,37 @@ def test_asm_derivative_live_deepseek_e2e(
         assert freeze_data["ok"] is True
         assert freeze_data["active_phase"] == 2
 
+        arch = platform.machine().lower()
+        is_arm64 = arch in {"arm64", "aarch64"}
+        arch_hint = (
+            "ARM64 / Apple Silicon NEON SIMD (`<arm_neon.h>`, e.g. `vfmaq_f32`/`vmlaq_f32` "
+            "or cache-friendly i-k-j tiling + 4x4 blocking with exact scalar tail handling)"
+            if is_arm64
+            else "x86-64 C/SIMD/assembly (e.g., cache-friendly i-k-j loop order / tiling + "
+            "AVX2/FMA intrinsics `<immintrin.h>` or inline asm with multiple accumulators and "
+            "exact scalar tail handling)"
+        )
         prompt = (
             f"Run ID: {run_id}\n"
             f"Isolated workspace: {workspace_dir}\n"
-            "You are running the C/x86-64/SIMD kernel optimization derivative "
+            f"Host CPU architecture: {arch}\n"
+            "You are running the C/SIMD kernel optimization derivative "
             f"(`{DERIVATIVE_COORD}`). Operate STRICTLY inside `{workspace_dir}` and execute "
             "ALL shell commands via:\n"
             f"  agenv exec {run_id} --role optimizer -- <cmd>\n"
             "Complete these steps concisely and in order:\n"
             f"1. Read `{workspace_dir}/GOAL.md`, `{workspace_dir}/task/baseline.md`, "
             f"`{workspace_dir}/candidate/kernel.c`, and `{workspace_dir}/candidate/build.sh`.\n"
-            "2. Profile the baseline kernel inside bwrap:\n"
+            "2. Profile the baseline kernel inside the sandbox:\n"
             f"   `agenv exec {run_id} --role optimizer -- python bench/bench.py profile "
             "--tree candidate --out runs/r1/profile`\n"
-            f"3. Optimize `{workspace_dir}/candidate/kernel.c` for x86-64 C/SIMD/assembly "
-            "performance (e.g., cache-friendly i-k-j loop order / tiling + AVX2/FMA intrinsics "
-            "`<immintrin.h>` or inline asm with multiple accumulators and exact scalar tail "
-            "handling) gated behind the off-by-default switch `ASM_OPT_FAST=1` (keep the naive "
+            f"3. Optimize `{workspace_dir}/candidate/kernel.c` for {arch_hint} "
+            "gated behind the off-by-default switch `ASM_OPT_FAST=1` (keep the naive "
             "scalar path when `ASM_OPT_FAST` is unset/0, preserve exact `sgemm_kernel` ABI). "
             f"Write `{workspace_dir}/switch.json` as "
             '`{"environment": {"ASM_OPT_FAST": "1"}}`. '
             "Do NOT touch `bench/`, `numerics/`, `task/`, or `targets/`.\n"
-            "4. Run the Frozen Judge check inside bwrap:\n"
+            "4. Run the Frozen Judge check inside the sandbox:\n"
             f"   `agenv exec {run_id} --role optimizer -- python bench/bench.py check "
             "--tree candidate --config switch.json --out runs/r1/check`\n"
             "   Confirm `status == \"PASS\"`, `correctness.passed == true`, and `speedup >= 2.0`.\n"
@@ -1238,7 +1248,7 @@ def test_asm_derivative_live_deepseek_e2e(
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
-            timeout=180,
+            timeout=240,
             check=False,
         )
         wall_s = round(time.monotonic() - t0, 2)

@@ -125,6 +125,8 @@ def parse_claude_stream_json(
     host_stats = result_doc.get("subagent_stats")
     if isinstance(host_stats, dict) and host_stats.get("spawned", 0) > 0:
         merged_stats = dict(host_stats)
+        if not merged_stats.get("by_type") and stream_stats["by_type"]:
+            merged_stats["by_type"] = dict(stream_stats["by_type"])
         merged_stats.setdefault("stream_spawned", stream_stats["spawned"])
         merged_stats.setdefault("stream_completed", stream_stats["completed"])
         return events, result_doc, merged_stats

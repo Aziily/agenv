@@ -86,6 +86,7 @@ def snapshot_host_paths(
     watched = [
         home / ".claude",
         home / ".gemini" / "config",
+        home / ".gemini" / "antigravity-cli",
         home / ".codex",
         home / ".dsh",
         *(extra or []),

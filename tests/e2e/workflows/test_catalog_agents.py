@@ -807,10 +807,19 @@ def test_live_openevolve_frozen_evaluator_bwrap_on_claude_local(tmp_path: Path) 
         # Remove only the test's project-local .claude bootloader files before checking git status
         for rel_path in (
             opt_repo / ".claude" / "agents" / "agenv-runner.md",
+            opt_repo / ".claude" / "agents" / "agenv-runner-ro.md",
             opt_repo / ".claude" / "skills" / "agenv" / "SKILL.md",
         ):
             if rel_path.exists():
                 rel_path.unlink()
+        for rel_dir in (
+            opt_repo / ".claude" / "agents",
+            opt_repo / ".claude" / "skills" / "agenv",
+            opt_repo / ".claude" / "skills",
+            opt_repo / ".claude",
+        ):
+            if rel_dir.is_dir() and not any(rel_dir.iterdir()):
+                rel_dir.rmdir()
         assert _git_status_porcelain(opt_repo) == ""
 
         _assert_no_secret_in_tree(tmp_path, api_key)
