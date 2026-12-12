@@ -9,13 +9,14 @@ import shlex
 import shutil
 import stat
 import subprocess
+import sys
 import uuid
 from collections.abc import Sequence
 from pathlib import Path
 
 from pydantic import ValidationError
 
-from agenv.errors import AgenvError, MissingDependencyError, RecipeValidationError
+from agenv.errors import AgenvError, MissingDependencyError, RecipeValidationError, SandboxError
 from agenv.paths import (
     ensure_agenv_layout,
     get_cache_dir,
@@ -24,6 +25,7 @@ from agenv.paths import (
     write_redacted_text,
 )
 from agenv.redaction import redact_secrets
+from agenv.sandbox import resolve_effective_sandbox
 from agenv.schema import NAME_RE, EnvMetadata, load_recipe
 from agenv.store import fetch_upstream
 from agenv.workspace import _rmtree_force
@@ -38,11 +40,19 @@ _SHIM_MODE = (
 )
 
 
-def check_system_bins(bins: Sequence[str]) -> None:
+def check_system_bins(
+    bins: Sequence[str],
+    *,
+    platform: str | None = None,
+) -> None:
     """Strictly verify every required system binary exists on PATH.
 
+    On non-Linux platforms (e.g. macOS), recipes declaring ``"bwrap"`` are checked
+    fail-closed against ``resolve_effective_sandbox("bwrap")`` (Seatbelt / Docker)
+    so portable Linux recipes work natively on macOS without degrading to ``"none"``.
     Raises MissingDependencyError listing all missing binaries; never silently degrades.
     """
+    plat = (platform if platform is not None else sys.platform).strip().lower()
     missing: list[str] = []
     seen: set[str] = set()
     for raw_name in bins:
@@ -50,6 +60,13 @@ def check_system_bins(bins: Sequence[str]) -> None:
         if not name or name in seen:
             continue
         seen.add(name)
+        if name == "bwrap" and not plat.startswith("linux"):
+            try:
+                resolve_effective_sandbox("bwrap", platform=plat)
+                continue
+            except SandboxError:
+                missing.append(name)
+                continue
         if shutil.which(name) is None:
             missing.append(name)
     if missing:

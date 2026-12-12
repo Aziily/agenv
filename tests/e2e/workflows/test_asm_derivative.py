@@ -952,10 +952,11 @@ def test_asm_derivative_offline_security_and_contract(
             ],
             env=env,
         )
-        assert tamper_bench.returncode != 0, "bwrap must block writing to bench/bench.py"
-        assert "Read-only file system" in tamper_bench.stderr, (
-            f"Expected Read-only file system in stderr, got: {tamper_bench.stderr}"
-        )
+        assert tamper_bench.returncode != 0, "sandbox must block writing to bench/bench.py"
+        assert (
+            "Read-only file system" in tamper_bench.stderr
+            or "Operation not permitted" in tamper_bench.stderr
+        ), f"Expected readonly denial in stderr, got: {tamper_bench.stderr}"
 
         spoof_marker = _run_agenv(
             [
@@ -969,10 +970,11 @@ def test_asm_derivative_offline_security_and_contract(
             ],
             env=env,
         )
-        assert spoof_marker.returncode != 0, "bwrap must block creating task/final-evaluation"
-        assert "Read-only file system" in spoof_marker.stderr, (
-            f"Expected Read-only file system in stderr, got: {spoof_marker.stderr}"
-        )
+        assert spoof_marker.returncode != 0, "sandbox must block creating task/final-evaluation"
+        assert (
+            "Read-only file system" in spoof_marker.stderr
+            or "Operation not permitted" in spoof_marker.stderr
+        ), f"Expected readonly denial in stderr, got: {spoof_marker.stderr}"
 
         # 5. Negative Security Test 2: bwrap hides formulation/secret_notes.md
         hidden_exists = _run_agenv(

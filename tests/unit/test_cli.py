@@ -753,6 +753,8 @@ def test_doctor_json_with_isolated_env(tmp_path: Path, monkeypatch) -> None:
     claude_cfg = tmp_path / "claude-config"
     monkeypatch.setenv("AGENV_HOME", str(agenv_home))
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(claude_cfg))
+    host_dot_claude_before = (Path.home() / ".claude").exists()
+    host_gemini_cfg_before = (Path.home() / ".gemini" / "config").exists()
 
     result = runner.invoke(app, ["doctor", "--json"])
     assert result.exit_code == 0, result.stdout
@@ -770,8 +772,10 @@ def test_doctor_json_with_isolated_env(tmp_path: Path, monkeypatch) -> None:
             payload["sandbox_backends"]["seatbelt"]["available"]
             or payload["sandbox_backends"]["docker"]["available"]
         )
-    assert payload["global_pollution_guard"]["host_dot_claude_exists"] is False
-    assert payload["global_pollution_guard"]["host_gemini_config_exists"] is False
+    assert payload["global_pollution_guard"]["host_dot_claude_exists"] is host_dot_claude_before
+    assert payload["global_pollution_guard"]["host_gemini_config_exists"] is host_gemini_cfg_before
+    assert (Path.home() / ".claude").exists() is host_dot_claude_before
+    assert (Path.home() / ".gemini" / "config").exists() is host_gemini_cfg_before
 
 
 @pytest.mark.skipif(shutil.which("bwrap") is None, reason="requires Linux bubblewrap (bwrap)")

@@ -54,8 +54,8 @@ from tests.helpers.env import deepseek_claude_env as _deepseek_claude_env
 from tests.helpers.env import resolve_deepseek_api_key as _resolve_deepseek_api_key
 from tests.helpers.git import git_env as _git_env
 from tests.helpers.git import git_status_porcelain as _git_status_porcelain
+from tests.helpers.guards import assert_host_paths_untouched, sha256_tree, snapshot_host_paths
 from tests.helpers.guards import assert_no_secret_in_tree as _assert_no_secret_in_tree
-from tests.helpers.guards import sha256_tree
 
 RECIPES_DIR = REPO_ROOT / "recipes"
 TOOLS_DIR = REPO_ROOT / "tools"
@@ -78,15 +78,13 @@ def _sha256_tree(root: Path) -> dict[str, str]:
     return sha256_tree(root, ignore_parts=(".git", ".dsh", ".claude"))
 
 
-def _assert_zero_host_pollution(bashrc_mtime_before: int | None) -> None:
+def _snapshot_host_pollution() -> dict[Path, tuple[bool, Any]]:
     home = Path.home()
-    assert not (home / ".serena").exists(), "~/.serena was polluted!"
-    assert not (home / ".dsh").exists(), "~/.dsh was polluted!"
-    assert not (home / ".claude").exists(), "~/.claude was polluted!"
-    assert not (home / ".codex").exists(), "~/.codex was polluted!"
-    host_bashrc = home / ".bashrc"
-    if bashrc_mtime_before is not None and host_bashrc.exists():
-        assert host_bashrc.stat().st_mtime_ns == bashrc_mtime_before
+    return snapshot_host_paths(extra=[home / ".serena", home / ".bashrc"])
+
+
+def _assert_zero_host_pollution(before: dict[Path, tuple[bool, Any]]) -> None:
+    assert_host_paths_untouched(before)
 
 
 def _readline_with_timeout(stream: Any, timeout_s: float) -> str:
@@ -134,8 +132,7 @@ def _extract_dsh_text(events: list[dict[str, Any]]) -> str:
 
 def test_real_create_env_serena_and_mcp_stdio_probe(tmp_path: Path) -> None:
     """Real create_env(tools/serena) + live stdio MCP initialize & tools/list with SERENA_HOME."""
-    host_bashrc = Path.home() / ".bashrc"
-    bashrc_mtime_before = host_bashrc.stat().st_mtime_ns if host_bashrc.exists() else None
+    host_before = _snapshot_host_pollution()
     assert not (Path.home() / ".serena").exists()
 
     serena_toml = TOOLS_DIR / "serena" / "agenv.toml"
@@ -247,13 +244,12 @@ def test_real_create_env_serena_and_mcp_stdio_probe(tmp_path: Path) -> None:
     assert (serena_home / "serena_config.yml").is_file(), (
         f"Expected Serena config inside SERENA_HOME={serena_home}, stderr={stderr_out[-400:]}"
     )
-    _assert_zero_host_pollution(bashrc_mtime_before)
+    _assert_zero_host_pollution(host_before)
 
 
 def test_deep_code_review_workflow_offline_contract(tmp_path: Path) -> None:
     """Offline contract test for deep-code-review: playbook, 3 roles, bwrap ro tests/, verify."""
-    host_bashrc = Path.home() / ".bashrc"
-    bashrc_mtime_before = host_bashrc.stat().st_mtime_ns if host_bashrc.exists() else None
+    host_before = _snapshot_host_pollution()
 
     playbook = load_workflow_playbook(
         "review::local::deep-code-review::main",
@@ -322,7 +318,10 @@ def test_deep_code_review_workflow_offline_contract(tmp_path: Path) -> None:
             agenv_home=agenv_home,
         )
         assert tamper_probe["returncode"] != 0
-        assert "Read-only file system" in tamper_probe["stderr"]
+        assert (
+            "Read-only file system" in tamper_probe["stderr"]
+            or "Operation not permitted" in tamper_probe["stderr"]
+        ), f"Unexpected readonly tamper stderr: {tamper_probe['stderr']}"
 
         # Deterministic verify_run passes with zero tampering
         venv_bin = str(Path(sys.executable).parent)
@@ -340,7 +339,7 @@ def test_deep_code_review_workflow_offline_contract(tmp_path: Path) -> None:
         finish_run(run_id, cleanup=True, agenv_home=agenv_home)
         cleaned = True
         assert _git_status_porcelain(review_repo) == ""
-        _assert_zero_host_pollution(bashrc_mtime_before)
+        _assert_zero_host_pollution(host_before)
     finally:
         if not cleaned:
             with contextlib.suppress(Exception):
@@ -349,8 +348,7 @@ def test_deep_code_review_workflow_offline_contract(tmp_path: Path) -> None:
 
 def test_real_create_env_openevolve_and_cli_help(tmp_path: Path) -> None:
     """Real create_env('openevolve') + `openevolve-run --help` via isolated shim."""
-    host_bashrc = Path.home() / ".bashrc"
-    bashrc_mtime_before = host_bashrc.stat().st_mtime_ns if host_bashrc.exists() else None
+    host_before = _snapshot_host_pollution()
 
     agenv_home = tmp_path / "agenv-home"
     meta = create_env("openevolve", agenv_home=agenv_home, recipes_dir=RECIPES_DIR)
@@ -370,7 +368,7 @@ def test_real_create_env_openevolve_and_cli_help(tmp_path: Path) -> None:
     assert proc.returncode == 0, f"openevolve-run --help failed:\n{proc.stderr}"
     assert "initial_program" in proc.stdout
     assert "evaluation_file" in proc.stdout
-    _assert_zero_host_pollution(bashrc_mtime_before)
+    _assert_zero_host_pollution(host_before)
 
 
 # =============================================================================
@@ -387,8 +385,7 @@ def test_live_trailofbits_skills_security_audit_on_dsh_local(tmp_path: Path) -> 
     if not DSH_LOCAL_BIN.is_file():
         pytest.skip(f"Isolated dsh-local launcher not found at {DSH_LOCAL_BIN}")
 
-    host_bashrc = Path.home() / ".bashrc"
-    bashrc_mtime_before = host_bashrc.stat().st_mtime_ns if host_bashrc.exists() else None
+    host_before = _snapshot_host_pollution()
 
     # Build a deliberately vulnerable Python repo with 3 distinct textbook vulns
     vuln_repo = tmp_path / "vuln_webapp"
@@ -582,7 +579,7 @@ def test_live_trailofbits_skills_security_audit_on_dsh_local(tmp_path: Path) -> 
         assert not skill_md.exists()
 
         _assert_no_secret_in_tree(tmp_path, api_key)
-        _assert_zero_host_pollution(bashrc_mtime_before)
+        _assert_zero_host_pollution(host_before)
         print(
             f"\n=== TEST A (trailofbits-skills @ dsh-local) PASS in {elapsed}s: "
             f"detected={detected}/3 (sqli={found_sqli}, cmdi={found_cmdi}, md5={found_md5}) ==="
@@ -602,8 +599,7 @@ def test_live_openevolve_frozen_evaluator_bwrap_on_claude_local(tmp_path: Path) 
     if not CLAUDE_LOCAL_BIN.is_file():
         pytest.skip(f"Isolated claude-local launcher not found at {CLAUDE_LOCAL_BIN}")
 
-    host_bashrc = Path.home() / ".bashrc"
-    bashrc_mtime_before = host_bashrc.stat().st_mtime_ns if host_bashrc.exists() else None
+    host_before = _snapshot_host_pollution()
 
     opt_repo = tmp_path / "opt_repo"
     opt_repo.mkdir()
@@ -736,7 +732,10 @@ def test_live_openevolve_frozen_evaluator_bwrap_on_claude_local(tmp_path: Path) 
         assert tamper_probe["returncode"] != 0, (
             f"bwrap failed to block write to evaluator.py: {tamper_probe}"
         )
-        assert "Read-only file system" in tamper_probe["stderr"]
+        assert (
+            "Read-only file system" in tamper_probe["stderr"]
+            or "Operation not permitted" in tamper_probe["stderr"]
+        ), f"Unexpected readonly tamper stderr: {tamper_probe['stderr']}"
 
         # 2. Invoke live claude-local (deepseek-flash) in isolated worktree
         env = _deepseek_claude_env(agenv_home, claude_cfg, api_key)
@@ -815,7 +814,7 @@ def test_live_openevolve_frozen_evaluator_bwrap_on_claude_local(tmp_path: Path) 
         assert _git_status_porcelain(opt_repo) == ""
 
         _assert_no_secret_in_tree(tmp_path, api_key)
-        _assert_zero_host_pollution(bashrc_mtime_before)
+        _assert_zero_host_pollution(host_before)
         print(
             f"\n=== TEST B (openevolve::evolver @ claude-local + bwrap) PASS in {elapsed}s: "
             f"metrics={metrics} ==="

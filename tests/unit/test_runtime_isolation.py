@@ -1324,6 +1324,8 @@ def test_build_seatbelt_profile_rules_worktree_secrets_host_dotdirs_and_escaping
 
     extra_rw = tmp_path / "extra-rw-cache"
     extra_rw.mkdir()
+    scratch_tmp = tmp_path / "seatbelt-scratch-tmp"
+    scratch_tmp.mkdir()
 
     # Distinct $HOME and real pwd.getpwuid home to ensure BOTH are denied.
     override_home = tmp_path / "sb-override-home"
@@ -1343,6 +1345,7 @@ def test_build_seatbelt_profile_rules_worktree_secrets_host_dotdirs_and_escaping
             hidden_paths=["secret_notes", "secret_file.txt", weird_hidden.name],
             extra_rw_paths=[extra_rw],
             allowed_git_root=target_dot_git,
+            temp_dir=scratch_tmp,
         )
 
         assert profile.startswith("(version 1)\n")
@@ -1361,11 +1364,13 @@ def test_build_seatbelt_profile_rules_worktree_secrets_host_dotdirs_and_escaping
         deny_write_section = profile[idx_explicit_deny_write:idx_deny_rw]
         deny_rw_section = profile[idx_deny_rw:]
 
-        # Allow writes in workspace, /private/tmp, /tmp, /dev/null, and extra_rw_paths.
+        # Allow writes strictly in workspace, /dev/null, scratch temp_dir, and extra_rw_paths.
+        # Global /tmp and /private/tmp MUST NEVER be blanket-allowed.
         assert f'(subpath "{ws.resolve()}")' in allow_section
-        assert '(subpath "/private/tmp")' in allow_section
-        assert '(subpath "/tmp")' in allow_section
+        assert '(subpath "/private/tmp")' not in allow_section
+        assert '(subpath "/tmp")' not in allow_section
         assert '(literal "/dev/null")' in allow_section
+        assert f'(subpath "{scratch_tmp.resolve()}")' in allow_section
         assert f'(subpath "{extra_rw.resolve()}")' in allow_section
 
         # Explicit deny file-write* on readonly_paths, <ws>/.git, and pinned allowed_git_root.
@@ -1401,9 +1406,13 @@ def test_build_seatbelt_profile_rules_worktree_secrets_host_dotdirs_and_escaping
         with pytest.raises(SandboxError, match="NUL or newline"):
             build_seatbelt_profile(workspace_dir=ws, readonly_paths=["bad\npath"])
 
-        # Reject forbidden expose paths.
+        # Reject forbidden expose paths and forbidden scratch temp_dir.
         with pytest.raises(SandboxError, match="/tmp"):
             build_seatbelt_profile(workspace_dir=ws, extra_expose_paths=["/tmp"])
+        with pytest.raises(SandboxError, match="/private/tmp"):
+            build_seatbelt_profile(workspace_dir=ws, extra_expose_paths=["/private/tmp"])
+        with pytest.raises(SandboxError, match="temp_dir"):
+            build_seatbelt_profile(workspace_dir=ws, temp_dir=Path("/tmp"))
     finally:
         cleanup_workspace(repo, ws, "git-worktree", branch)
 
@@ -1511,6 +1520,105 @@ def test_build_seatbelt_command_and_run_in_sandbox_temp_profile_cleanup(
         run_in_sandbox(["sleep", "5"], workspace_dir=ws, sandbox="auto")
     assert len(seen_profiles) == 2
     assert not seen_profiles[1].exists(), "Temporary .sb profile must be unlinked on error"
+
+
+@pytest.mark.skipif(
+    not sys.platform.startswith("darwin"),
+    reason="Real macOS Seatbelt (sandbox-exec) kernel enforcement test",
+)
+def test_macos_seatbelt_real_kernel_enforcement(tmp_path: Path) -> None:
+    repo = _init_sample_repo(tmp_path, name="sb-kernel-repo")
+    run_dir = tmp_path / "sb-kernel-run"
+    ws, branch = prepare_workspace(repo, run_dir, "git-worktree", "wt-sb-kernel")
+    target_dot_git = (repo / ".git").resolve()
+
+    # Prepare readonly file, hidden file/dir, symlinked hidden dir, and sibling 0600 secret.
+    (ws / "tests").mkdir(exist_ok=True)
+    (ws / "tests" / "test_contract.py").write_text("assert True\n", encoding="utf-8")
+    (ws / "real_hidden").mkdir(exist_ok=True)
+    (ws / "real_hidden" / "secret.txt").write_text("CANARY_SEATBELT_SECRET\n", encoding="utf-8")
+    (ws / "link_hidden").symlink_to(ws / "real_hidden")
+    sibling_secret = run_dir / "runner-env.json"
+    sibling_secret.write_text('{"KEY": "CANARY_SIBLING_SECRET_TOKEN"}\n', encoding="utf-8")
+    os.chmod(sibling_secret, 0o600)
+    escape_target = Path(f"/tmp/agenv-seatbelt-escape-{os.getpid()}.txt")
+    escape_target.unlink(missing_ok=True)
+
+    try:
+        # 1. Positive: write inside workspace & run git status/diff
+        rw_proc = run_in_sandbox(
+            ["sh", "-c", "echo ok > writable.txt && cat writable.txt"],
+            workspace_dir=ws,
+            sandbox="bwrap",
+            readonly_paths=["tests/test_contract.py"],
+            hidden_paths=["link_hidden/secret.txt"],
+            allowed_git_root=target_dot_git,
+        )
+        assert rw_proc.returncode == 0, rw_proc.stderr
+        assert rw_proc.stdout.strip() == "ok"
+
+        git_proc = run_in_sandbox(
+            ["git", "status"],
+            workspace_dir=ws,
+            sandbox="bwrap",
+            readonly_paths=["tests/test_contract.py"],
+            hidden_paths=["link_hidden/secret.txt"],
+            allowed_git_root=target_dot_git,
+        )
+        assert git_proc.returncode == 0, git_proc.stderr
+
+        # 2. Negative: write to readonly_paths rejected by kernel
+        ro_proc = run_in_sandbox(
+            ["sh", "-c", "echo evil >> tests/test_contract.py"],
+            workspace_dir=ws,
+            sandbox="bwrap",
+            readonly_paths=["tests/test_contract.py"],
+            hidden_paths=["link_hidden/secret.txt"],
+            allowed_git_root=target_dot_git,
+        )
+        assert ro_proc.returncode != 0
+        assert "Operation not permitted" in ro_proc.stderr
+
+        # 3. Negative: write outside workspace into /tmp rejected by kernel
+        escape_proc = run_in_sandbox(
+            ["sh", "-c", f"echo escape > {escape_target}"],
+            workspace_dir=ws,
+            sandbox="bwrap",
+            readonly_paths=["tests/test_contract.py"],
+            hidden_paths=["link_hidden/secret.txt"],
+            allowed_git_root=target_dot_git,
+        )
+        assert escape_proc.returncode != 0
+        assert "Operation not permitted" in escape_proc.stderr
+        assert not escape_target.exists()
+
+        # 4. Negative: read hidden path (via symlink AND canonical path) rejected
+        for rel in ("link_hidden/secret.txt", "real_hidden/secret.txt"):
+            hid_proc = run_in_sandbox(
+                ["cat", rel],
+                workspace_dir=ws,
+                sandbox="bwrap",
+                readonly_paths=["tests/test_contract.py"],
+                hidden_paths=["link_hidden/secret.txt"],
+                allowed_git_root=target_dot_git,
+            )
+            assert hid_proc.returncode != 0
+            assert "CANARY_SEATBELT_SECRET" not in hid_proc.stdout
+
+        # 5. Negative: read sibling 0600 secret rejected
+        sec_proc = run_in_sandbox(
+            ["cat", str(sibling_secret)],
+            workspace_dir=ws,
+            sandbox="bwrap",
+            readonly_paths=["tests/test_contract.py"],
+            hidden_paths=["link_hidden/secret.txt"],
+            allowed_git_root=target_dot_git,
+        )
+        assert sec_proc.returncode != 0
+        assert "CANARY_SIBLING_SECRET_TOKEN" not in sec_proc.stdout
+    finally:
+        escape_target.unlink(missing_ok=True)
+        cleanup_workspace(repo, ws, "git-worktree", branch)
 
 
 def test_resolve_effective_sandbox_linux_and_macos_matrix() -> None:

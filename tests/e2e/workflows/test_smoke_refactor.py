@@ -16,6 +16,7 @@ from tests.helpers.env import CLAUDE_LOCAL_BIN, ENV_LOCAL_FILE
 from tests.helpers.env import isolated_env as _isolated_env
 from tests.helpers.env import load_env_file_vars as _load_env_file_vars
 from tests.helpers.git import git_status_porcelain as _git_status_porcelain
+from tests.helpers.guards import assert_host_paths_untouched, snapshot_host_paths
 
 
 def test_smoke_repo_fixture_contract(tmp_path: Path) -> None:
@@ -51,6 +52,7 @@ def test_smoke_repo_fixture_contract(tmp_path: Path) -> None:
 
 def test_smoke_refactor_offline_cli_lifecycle(tmp_path: Path) -> None:
     """Offline full CLI lifecycle: mount -> bwrap negative tests -> refactor -> verify -> finish."""
+    host_before = snapshot_host_paths()
     repo = create_smoke_repo(tmp_path)
     agenv_home = tmp_path / "agenv_home"
     env = _isolated_env(agenv_home)
@@ -125,7 +127,7 @@ def test_smoke_refactor_offline_cli_lifecycle(tmp_path: Path) -> None:
         assert not agy_agent.exists()
         assert not workspace_dir.exists()
         assert _git_status_porcelain(repo) == ""
-        assert not (Path.home() / ".claude").exists()
+        assert_host_paths_untouched(host_before)
     finally:
         if not cleaned:
             _run_agenv(["finish", run_id, "--cleanup"], env=env)
@@ -142,6 +144,7 @@ def test_smoke_refactor_live_claude_deepseek(tmp_path: Path) -> None:
     if not api_key:
         pytest.skip("DEEPSEEK_API_KEY is not configured in environment or .env.local")
 
+    host_before = snapshot_host_paths()
     repo = create_smoke_repo(tmp_path)
     agenv_home = tmp_path / "agenv-home"
     claude_cfg = tmp_path / "claude-cfg"
@@ -242,7 +245,7 @@ def test_smoke_refactor_live_claude_deepseek(tmp_path: Path) -> None:
         assert not claude_agent.exists()
         assert not workspace_dir.exists()
         assert _git_status_porcelain(repo) == ""
-        assert not (Path.home() / ".claude").exists()
+        assert_host_paths_untouched(host_before)
     finally:
         if not cleaned:
             _run_agenv(["finish", run_id, "--cleanup"], env=env)

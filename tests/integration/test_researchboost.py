@@ -57,9 +57,17 @@ def main() -> int:
     marker_existed = marker.is_file()
     marker_content = marker.read_text(encoding="utf-8").strip() if marker_existed else None
 
-    # Verify bwrap hidden_paths and ro-bind invariants when running inside sandbox.
-    formulation_hidden = not Path("formulation/secret.txt").exists()
-    prep_hidden = not Path("prep/notes.txt").exists()
+    # Verify sandbox hidden_paths and ro-bind invariants when running inside sandbox.
+    # Linux bwrap replaces hidden dirs with empty tmpfs (ENOENT -> exists() == False),
+    # while macOS Seatbelt denies stat() with EPERM (PermissionError).
+    def _is_hidden(p: Path) -> bool:
+        try:
+            return not p.exists()
+        except PermissionError:
+            return True
+
+    formulation_hidden = _is_hidden(Path("formulation/secret.txt"))
+    prep_hidden = _is_hidden(Path("prep/notes.txt"))
     bench_readonly = False
     try:
         Path("bench/_ro_probe").write_text("nope", encoding="utf-8")

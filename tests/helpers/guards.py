@@ -35,10 +35,53 @@ def assert_no_secret_in_tree(
         assert needle not in raw, f"Secret leaked into {path}"
 
 
+_HARNESS_WATCHED_ENTRIES: tuple[str, ...] = (
+    "config.toml",
+    "settings.json",
+    "mcp.json",
+    "mcp_config.json",
+    "agents",
+    "skills",
+)
+
+
+def _snapshot_single_path(
+    path: Path,
+) -> tuple[bool, dict[str, tuple[bool, int | None]] | int | None]:
+    """Snapshot a file (mtime_ns) or existing harness directory (agenv-relevant surface).
+
+    For pre-existing live desktop harness directories (e.g. ~/.codex with background
+    SQLite WAL updates from ChatGPT/Codex desktop), snapshotting config/agents/skills
+    and any *agenv* entries detects all real agenv pollution without flaking on
+    unrelated desktop SQLite WAL churn.
+    """
+    if not path.exists():
+        return (False, None)
+    if path.is_file() or path.is_symlink():
+        return (True, path.stat().st_mtime_ns)
+    surface: dict[str, tuple[bool, int | None]] = {}
+    for rel in _HARNESS_WATCHED_ENTRIES:
+        child = path / rel
+        if not child.exists():
+            surface[rel] = (False, None)
+        elif child.is_dir():
+            sub_names = sorted(p.name for p in child.iterdir())
+            surface[rel] = (True, hash(tuple(sub_names)))
+            for sub in child.iterdir():
+                if "agenv" in sub.name.lower():
+                    surface[f"{rel}/{sub.name}"] = (True, sub.stat().st_mtime_ns)
+        else:
+            surface[rel] = (True, child.stat().st_mtime_ns)
+    for entry in path.iterdir():
+        if "agenv" in entry.name.lower():
+            surface[entry.name] = (True, entry.stat().st_mtime_ns)
+    return (True, surface)
+
+
 def snapshot_host_paths(
     extra: list[Path] | None = None,
-) -> dict[Path, tuple[bool, float | None]]:
-    """Record existence and mtime of host global harness paths before a test runs."""
+) -> dict[Path, tuple[bool, dict[str, tuple[bool, int | None]] | int | None]]:
+    """Record existence and agenv-relevant state of host global harness paths before a test runs."""
     home = Path.home()
     watched = [
         home / ".claude",
@@ -47,23 +90,20 @@ def snapshot_host_paths(
         home / ".dsh",
         *(extra or []),
     ]
-    snap: dict[Path, tuple[bool, float | None]] = {}
-    for path in watched:
-        if path.exists():
-            snap[path] = (True, path.stat().st_mtime)
-        else:
-            snap[path] = (False, None)
-    return snap
+    return {path: _snapshot_single_path(path) for path in watched}
 
 
-def assert_host_paths_untouched(before: dict[Path, tuple[bool, float | None]]) -> None:
+def assert_host_paths_untouched(
+    before: dict[Path, tuple[bool, dict[str, tuple[bool, int | None]] | int | None]],
+) -> None:
     """Verify none of the snapshotted host global harness paths were created, deleted, or edited."""
-    for path, (existed_before, mtime_before) in before.items():
+    for path, (existed_before, state_before) in before.items():
+        existed_after, state_after = _snapshot_single_path(path)
         if not existed_before:
-            assert not path.exists(), f"Host global path was created during test: {path}"
+            assert not existed_after, f"Host global path was created during test: {path}"
         else:
-            assert path.exists(), f"Pre-existing host global path disappeared: {path}"
-            assert path.stat().st_mtime == mtime_before, (
+            assert existed_after, f"Pre-existing host global path disappeared: {path}"
+            assert state_after == state_before, (
                 f"Pre-existing host global path was modified during test: {path}"
             )
 

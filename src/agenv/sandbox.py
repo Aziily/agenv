@@ -22,7 +22,9 @@ DEFAULT_SEATBELT_BIN = "/usr/bin/sandbox-exec"
 VALID_SANDBOX_MODES: frozenset[str] = frozenset(
     {"bwrap", "seatbelt", "docker", "auto", "none"}
 )
-_FORBIDDEN_EXPOSE_PATHS: frozenset[Path] = frozenset({Path("/"), Path("/tmp")})
+_FORBIDDEN_EXPOSE_PATHS: frozenset[Path] = frozenset(
+    {Path("/"), Path("/tmp"), Path("/private/tmp")}
+)
 _HOST_HIDDEN_DOTDIRS: tuple[str, ...] = (
     ".claude",
     ".gemini",
@@ -878,13 +880,16 @@ def build_seatbelt_profile(
     extra_expose_paths: Sequence[str] = (),
     extra_rw_paths: Sequence[Path] = (),
     allowed_git_root: Path | None = None,
+    temp_dir: Path | None = None,
 ) -> str:
     """Generate an audited macOS Seatbelt SBPL ((version 1)) isolation profile.
 
     SBPL uses last-match-wins semantics:
       1. Allow default reads & process/mach/sysctl essentials, then deny all file-write*.
-      2. Allow file-write* strictly inside workspace_dir, /private/tmp, /tmp, /dev/null,
-         and validated extra_rw_paths.
+      2. Allow file-write* strictly inside workspace_dir, /dev/null, validated
+         extra_rw_paths, and (when provided) an isolated per-invocation scratch temp_dir.
+         Global /tmp and /private/tmp are NEVER blanket-allowed for writes so sandboxed
+         processes cannot escape to host /tmp or tamper with run metadata stored under /tmp.
       3. Explicitly deny file-write* on <ws>/.git, pinned worktree git roots,
          extra_expose_paths, and every readonly_paths entry.
       4. Explicitly deny BOTH file-read* and file-write* on every hidden_paths entry,
@@ -914,10 +919,22 @@ def build_seatbelt_profile(
 
     allow_write_filters: list[str] = [
         _sbpl_subpath(ws),
-        _sbpl_subpath("/private/tmp"),
-        _sbpl_subpath("/tmp"),
         _sbpl_literal("/dev/null"),
     ]
+    if temp_dir is not None:
+        td = Path(temp_dir).expanduser().resolve()
+        if td in _FORBIDDEN_EXPOSE_PATHS:
+            raise SandboxError(
+                f"Refusing to bind {temp_dir!r} as Seatbelt scratch temp_dir: "
+                "'/', '/tmp', and '/private/tmp' cannot be bound read-write."
+            )
+        for hp, hp_real in hidden_real_pairs:
+            if is_same_or_parent(td, hp) or is_same_or_parent(td, hp_real):
+                raise SandboxError(
+                    f"Refusing to bind {temp_dir!r} as Seatbelt scratch temp_dir: "
+                    f"it is equal to or a parent of hidden path {hp}."
+                )
+        allow_write_filters.append(_sbpl_subpath(td))
     for rw_path in resolved_extra_rw:
         allow_write_filters.append(_sbpl_rule_for_path(rw_path))
     allow_write_filters = _dedup_strs(allow_write_filters)
@@ -974,7 +991,7 @@ def build_seatbelt_profile(
         ";; Deny all filesystem writes by default outside explicit allowlist",
         "(deny file-write*)",
         "",
-        ";; Allow writes strictly inside workspace, temp dirs, /dev/null, and extra_rw_paths",
+        ";; Allow writes strictly inside workspace, /dev/null, extra_rw_paths, and scratch dir",
         "(allow file-write*",
         *[f"    {rule}" for rule in allow_write_filters],
         ")",
@@ -1181,6 +1198,7 @@ def run_in_sandbox(
     effective_sandbox, _ = resolve_effective_sandbox(sandbox)
     subprocess_env: dict[str, str] | None = dict(env) if env is not None else None
     seatbelt_profile_path: Path | None = None
+    seatbelt_tmp_dir: Path | None = None
 
     try:
         if effective_sandbox == "bwrap":
@@ -1195,6 +1213,13 @@ def run_in_sandbox(
                 allowed_git_root=allowed_git_root,
             )
         elif effective_sandbox == "seatbelt":
+            seatbelt_tmp_dir = Path(tempfile.mkdtemp(prefix="agenv-seatbelt-tmp-")).resolve()
+            os.chmod(seatbelt_tmp_dir, 0o700)
+            if subprocess_env is None:
+                subprocess_env = dict(os.environ)
+            subprocess_env["TMPDIR"] = str(seatbelt_tmp_dir)
+            subprocess_env["TEMP"] = str(seatbelt_tmp_dir)
+            subprocess_env["TMP"] = str(seatbelt_tmp_dir)
             profile_text = build_seatbelt_profile(
                 workspace_dir=ws,
                 readonly_paths=readonly_paths,
@@ -1202,6 +1227,7 @@ def run_in_sandbox(
                 extra_expose_paths=extra_expose_paths,
                 extra_rw_paths=extra_rw_paths,
                 allowed_git_root=allowed_git_root,
+                temp_dir=seatbelt_tmp_dir,
             )
             fd, tmp_name = tempfile.mkstemp(prefix="agenv-seatbelt-", suffix=".sb")
             seatbelt_profile_path = Path(tmp_name)
@@ -1270,6 +1296,8 @@ def run_in_sandbox(
         if seatbelt_profile_path is not None:
             with contextlib.suppress(OSError):
                 seatbelt_profile_path.unlink()
+        if seatbelt_tmp_dir is not None:
+            shutil.rmtree(seatbelt_tmp_dir, ignore_errors=True)
 
     if effective_sandbox == "docker" and proc.returncode == 125:
         detail = (proc.stderr or proc.stdout).strip()
