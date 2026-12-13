@@ -2162,10 +2162,26 @@ def run_cmd(
         "--strict-platform",
         help="Fail closed if recipe platforms do not include the current host OS.",
     ),
+    all_stages: bool | None = typer.Option(
+        None,
+        "--all-stages/--single-stage",
+        help=(
+            "Run the full multi-stage Playbook DAG when no role is specified "
+            "(defaults to multi-stage for multi-role workflows)."
+        ),
+    ),
+    auto_bridge: bool = typer.Option(
+        True,
+        "--auto-bridge/--no-auto-bridge",
+        help=(
+            "Automatically manage an ephemeral loopback Responses/Gemini bridge when "
+            "codex or agy targets a Chat Completions provider (e.g. DeepSeek)."
+        ),
+    ),
     timeout: float = typer.Option(
         600.0,
         "--timeout",
-        help="Harness execution timeout in seconds.",
+        help="Per-stage harness execution timeout in seconds.",
     ),
     dry_run: bool = typer.Option(
         False,
@@ -2183,7 +2199,7 @@ def run_cmd(
     ] = None,
     json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON output."),
 ) -> None:
-    """Run an isolated agent workflow (prepare -> freeze -> harness -> verify -> finish)."""
+    """Run an isolated single-role or full multi-stage Playbook DAG workflow."""
     try:
         result = execute_agent_run(
             ref,
@@ -2197,6 +2213,8 @@ def run_cmd(
             no_verify=no_verify,
             keep_workspace=keep_workspace,
             strict_platform=strict_platform,
+            all_stages=all_stages,
+            auto_bridge=auto_bridge,
             timeout_s=timeout,
             dry_run=dry_run,
             run_id=run_id,
@@ -2209,10 +2227,13 @@ def run_cmd(
     if json_output:
         _emit_json(result)
     elif dry_run:
+        mode_tag = "multi-stage" if result.get("multi_stage") else "single-stage"
+        bridge_note = (
+            f", auto_bridge={result['auto_bridge']}" if result.get("auto_bridge") else ""
+        )
         typer.echo(
-            f"[DRY-RUN] {result['coord']} "
-            f"(harness={result['harness']}, model={result['resolved_model']}, "
-            f"sandbox={result['effective_sandbox']})"
+            f"[DRY-RUN] {result['coord']} ({mode_tag}, harness={result['harness']}, "
+            f"model={result['resolved_model']}, sandbox={result['effective_sandbox']}{bridge_note})"
         )
         typer.echo(f"  steps: {' -> '.join(result['steps'])}")
         for warn in result.get("platform_warnings", []):
@@ -2221,10 +2242,39 @@ def run_cmd(
         for warn in result.get("platform_warnings", []):
             typer.echo(f"[WARN] {warn['note']}", err=True)
         status = "PASS" if result["ok"] else "FAIL"
+        bridge_note = (
+            f", auto_bridge={result['auto_bridge']}" if result.get("auto_bridge") else ""
+        )
         typer.echo(
             f"[{status}] run={result['run_id']} ({result['coord']}, "
-            f"harness={result['harness']}, rc={result['harness_returncode']})"
+            f"harness={result['harness']}, rc={result['harness_returncode']}{bridge_note}, "
+            f"duration={result.get('duration_s', 0)}s)"
         )
+        if result.get("multi_stage") and result.get("stages"):
+            for idx, st in enumerate(result["stages"], start=1):
+                st_status = "OK" if st.get("ok") else "FAIL"
+                kind = st.get("kind")
+                if kind == "role":
+                    ro_tag = "ro" if st.get("readonly") else "rw"
+                    typer.echo(
+                        f"  [{idx}] role={st.get('role_id') or 'default'} ({ro_tag}) "
+                        f"status={st_status} rc={st.get('returncode')} "
+                        f"model={st.get('resolved_model')} ({st.get('duration_s')}s)"
+                    )
+                elif kind == "freeze":
+                    err_suffix = (
+                        f" error={st['error']}" if not st.get("ok") and st.get("error") else ""
+                    )
+                    typer.echo(
+                        f"  [{idx}] freeze status={st_status} "
+                        f"protected={st.get('protected_file_count', 0)} "
+                        f"({st.get('duration_s')}s){err_suffix}"
+                    )
+                else:
+                    typer.echo(
+                        f"  [{idx}] {kind} status={st.get('status') or st_status} "
+                        f"({st.get('duration_s')}s)"
+                    )
         stdout_excerpt = str(result.get("stdout_excerpt") or "").strip()
         if stdout_excerpt:
             typer.echo(stdout_excerpt)

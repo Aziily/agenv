@@ -58,9 +58,11 @@ agenv sync --target . --json
 agenv sync --target . --frozen --json   # CI / teammate drift gate (fails closed on 1-byte prompt/manifest drift)
 agenv status --target .                 # Single-glance manifest, lock, env, sandbox & recent runs dashboard
 
-# 4. One-command isolated orchestration (prepare -> freeze -> harness -> verify -> finish)
-agenv run deep-code-review::reviewer --target . --task "Audit auth module" --dry-run --json
-agenv run deep-code-review::reviewer --target . --task "Audit auth module"
+# 4. One-command isolated orchestration — single role OR full multi-stage Playbook DAG
+#    (auto-manages loopback Responses/Gemini bridges for codex & agy on Chat Completions profiles)
+agenv run deep-code-review --target . --task "Audit and fix auth module" --dry-run --json
+agenv run deep-code-review --target . --task "Audit and fix auth module"
+agenv run deep-code-review::reviewer --target . --task "Read-only security audit"
 
 # 5. Subshell env activation & reproducible export (never edits ~/.zshrc or ~/.bashrc)
 eval "$(agenv env activate researchboost)"

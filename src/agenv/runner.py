@@ -441,15 +441,20 @@ def exec_in_run(
     )
     duration_s = round(time.monotonic() - started, 4)
 
+    extra_secrets = [
+        val
+        for key, val in (extra_env or {}).items()
+        if val and any(tok in key.upper() for tok in ("KEY", "TOKEN", "SECRET", "PASSWORD"))
+    ]
     result: dict[str, Any] = {
         "run_id": state.run_id,
         "role_id": role_id,
-        "command": [redact_secrets(part) for part in command],
+        "command": [redact_secrets(part, extra_secrets=extra_secrets) for part in command],
         "sandbox": effective_sandbox,
         "returncode": proc.returncode,
         "duration_s": duration_s,
-        "stdout": redact_secrets(proc.stdout),
-        "stderr": redact_secrets(proc.stderr),
+        "stdout": redact_secrets(proc.stdout, extra_secrets=extra_secrets),
+        "stderr": redact_secrets(proc.stderr, extra_secrets=extra_secrets),
     }
     if requested_sandbox != effective_sandbox or requested_sandbox != state.sandbox:
         result["sandbox_requested"] = requested_sandbox

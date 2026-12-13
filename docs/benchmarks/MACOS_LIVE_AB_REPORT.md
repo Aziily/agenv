@@ -68,5 +68,23 @@
    - **`agy` 1.5.30 强隔离与只读模式**：原生 `agy` 直接读写 `$HOME/.gemini/antigravity-cli`，因此 `agenv run --harness agy` 直接覆盖 `HOME` 至 run 级 `harness_home`（并保留 `AGY_ISOLATED_HOME`/`GEMINI_CLI_HOME`），自定义 profile 传入 `--settings '{"modelProvider":"gemini"}'` 与 `GOOGLE_GEMINI_BASE_URL`（不透传子代理 frontmatter 枚举值 `--model inherit/flash/pro`），且对 `readonly: true` 角色强制使用 `--mode plan`（不传 `--dangerously-skip-permissions`）。
 4. **跨平台活体测试健壮性修复**：
    - 修复 `tests/e2e/workflows/test_asm_derivative.py` 在 ARM64 Apple Silicon 上按 CPU 架构自动选用 NEON `<arm_neon.h>` 提示词；
-   - 修复 `tests/e2e/workflows/test_multi_subagent_workflows.py` 的 `storm` PyTorch 检查兼容 macOS 无 `+cpu` 后缀及冷导入离线环境变量；
+   - 修复 `tests/e2e/workflows/test_multi_subagent_workflows.py` 的 `storm` PyTorch 检查兼容 macOS 无 `+cpu` 后缀，并将 `import knowledge_storm` 的 `HOME` 隔离到临时目录，彻底防止上游 `knowledge_storm` 在导入时向宿主机 `~/.storm_local_cache` 写入 SQLite 缓存；
    - 修复真实开发机已有 `~/.claude`/`~/.codex`/`~/.dsh`/`~/.gemini/antigravity-cli` 时改用单测试级增量快照（`snapshot_host_paths` / `assert_host_paths_untouched`）严查零变更，避免误报。
+
+---
+
+## 五、深度对齐升级（多阶段 Playbook DAG、自动回环 Bridge 与原生上游引擎接入）
+
+针对单角色编排开销、Prompt 模拟与原生算法引擎差异以及非 Claude Harness 重型工作流覆盖等短板，已完成以下工程升级并在本机 macOS Seatbelt + 真实二进制 / 真实上游包上通过端到端验证：
+
+1. **一键多阶段 Playbook DAG 编排（`agenv run <workflow>`）**：
+   - 当省略 `::role` / `@role` 时，`agenv run` 自动按配方 `workflow.recommended_flow` 串行执行完整 DAG（例如 `deep-code-review`: `freeze → triage → reviewer → fixer → reviewer → verify`、`agentless`: `freeze → localizer → repairer → validator → verify`、`storm`: `researcher → freeze → writer → verify`、`nanolize`: `discover → run → verify(role) → verify(gate)`），省去外层主对话 LLM 反复调度往返；在 `freeze` 检查点仅对后续所有可写角色的公共 `readonly_paths` 加锁（避免提前锁死待修补代码），阶段间通过 `<prior_stage_handoff untrusted_data="true">` 传递脱敏摘要，任意阶段失败立即 fail-fast 并保障 `finish --cleanup`。
+2. **`codex` / `agy` 自动托管回环 Bridge（`--auto-bridge`）**：
+   - 当 `agenv run --harness codex` 或 `--harness agy` 选用远程 Chat Completions 提供商（如 DeepSeek）时，自动在 `ExitStack` 内启停临时 `127.0.0.1:0` 回环 `ResponsesToChatBridge` / `GeminiToChatBridge`（并按每阶段模型 tier 动态同步路由），真实 API Key 仅驻留桥接进程内存（不进入子进程环境变量），已用真实 `codex-local 0.177.3` 与 `agy-local 1.5.30` 二进制在 macOS Seatbelt + **本地 Mock OpenAI 兼容端点**下验证完整闭环（`rc=0`, `CLEANED`）。
+3. **真上游算法引擎接入（非纯 Prompt 模拟）**：
+   - **`agenv.integrations.openevolve`（`run_openevolve_engine`）**：在 `agenv exec` Seatbelt/bwrap 沙盒与 SHA-256 冻结 `evaluator.py` 保护下，直接运行真实上游 `openevolve-run` MAP-Elites 演化引擎并安全回收 `best_program.py`（本机 Seatbelt + 真实 `openevolve-run` + **本地确定性 Mock LLM 端点**端到端验证：`6.27s`, `generation=1`, `combined_score=75471.62` [Mock Diff 收益], `verify: PASS`, `0` 篡改）。
+   - **`agenv.integrations.storm`（`run_storm_engine_phase1` → `freeze_storm_phase1` → `run_storm_engine_phase2`）**：在隔离 `storm` venv 与 Seatbelt 沙盒内直接驱动真实上游 `knowledge_storm.STORMWikiRunner` + `LocalCorpusRM`，并将 `$HOME/.storm_local_cache` 与 `HF_HOME` 强制重定向到工作区内实现零宿主机污染（本机 Seatbelt + 真实 `STORMWikiRunner` + **本地 Mock OpenAI 兼容端点**端到端验证：Phase 1 `8.51s` → SHA-256 冻结 3 份证据文件 → Phase 2 加载真实 `SentenceTransformer("paraphrase-MiniLM-L6-v2")` 输出含引用综述 `53.28s` → `verify: PASS`, `0` 篡改）。
+4. **5 题多文件 SWE 基准套件与全量上游引擎 A/B 测试入口**：
+   - 新增 5 题贴近 SWE-bench 形态的多文件 Python 缺陷套件（[agentless_5bug_suite.py](../../tests/fixtures/agentless_5bug_suite.py)，5/5 离线基线复现失败）与活体 A/B + 4-Harness 矩阵入口（[test_upstream_engine_ab.py](../../tests/e2e/benchmarks/test_upstream_engine_ab.py)）。
+   - *实测透明说明*：触发新一轮付费 DeepSeek 活体 A/B 时，当前测试 Key 余额已耗尽（`/user/balance` 返回 `total_balance: "-0.15" CNY`、`HTTP 402 Insufficient Balance`），因此第 2、3 项端到端验证均在真实 Harness 二进制 / 真实上游包 + 本地 Mock OpenAI 兼容端点下完成；待充值或更换有余额的 Key 后即可直接运行 `pytest -m live_llm tests/e2e/benchmarks/test_upstream_engine_ab.py` 获取付费大模型侧 A/B 实测数值。
+

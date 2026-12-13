@@ -1038,6 +1038,9 @@ def test_storm_grounded_research_live(tmp_path: Path) -> None:
     ).is_file()
 
     import_env = dict(env)
+    storm_import_home = tmp_path / "storm-import-home"
+    storm_import_home.mkdir(parents=True, exist_ok=True)
+    import_env["HOME"] = str(storm_import_home)
     import_env.setdefault("HF_HUB_OFFLINE", "1")
     import_env.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
     import_check = subprocess.run(
