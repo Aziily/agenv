@@ -1,0 +1,54 @@
+schema_version = "1.1"
+
+[agent]
+name = "brainstorm"
+version = "0.1.0"
+description = "Zero-dependency read-only architectural brainstorming and planning agent: produces structured options, trade-offs, and a concrete implementation plan without writing code."
+upstream_repo = ""
+upstream_ref = ""
+integration_mode = "native_subagent"
+
+[lineage]
+kind = "plan"
+source = "local"
+branch = "main"
+tier = "verified_live"
+
+[workflow]
+guide = "local://workflow.md"
+recommended_flow = ["brainstorm"]
+notes = "Run strictly read-only before implementation to explore options, lock design decisions, and emit a concrete file-level execution plan."
+
+[runtime]
+python = ">=3.11"
+system_bins = ["git", "bwrap"]
+install_steps = []
+shims = []
+env_passthrough = []
+
+[isolation]
+workspace_mode = "git-worktree"
+sandbox = "bwrap"
+readonly_paths = []
+hidden_paths = []
+gpu_passthrough = false
+
+[fidelity]
+hash_protected_globs = []
+verify_command = ""
+cleanup_command = ""
+preserve_roles = true
+
+[harness]
+capabilities = ["file_read", "shell_exec", "search"]
+isolate_parent_context = true
+model_tier = "strong"
+max_turns = 20
+
+[[roles]]
+id = "brainstorm"
+phase = 1
+description = "Read-only architectural brainstormer: explores the codebase, evaluates structured options and trade-offs, and outputs a concrete implementation plan without editing files."
+prompt_source = "local://prompts/brainstorm.md"
+readonly = true
+allowed_tools = ["file_read", "shell_exec", "search"]

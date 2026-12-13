@@ -181,6 +181,17 @@ EXPECTED_ALL_11_WORKFLOW_COORDS: set[str] = {
     str(spec["coord"]) for spec in WORKFLOW_CATALOG_SPECS.values()
 }
 
+EXPECTED_ATOMIC_AGENT_COORDS: set[str] = {
+    "plan::local::brainstorm::main",
+    "build::local::coder::main",
+    "debug::local::debugger::main",
+    "verify::local::verifier::main",
+}
+
+EXPECTED_ALL_15_BUILTIN_COORDS: set[str] = (
+    EXPECTED_ALL_11_WORKFLOW_COORDS | EXPECTED_ATOMIC_AGENT_COORDS
+)
+
 REMOVED_OR_MOVED_SLUGS = ("serena", "browser-use", "aider", "mini-swe-agent")
 
 CODEX_STRIPPED_KEYS = frozenset(
@@ -398,8 +409,9 @@ def test_full_11_workflow_registry_lineage_and_tool_separation() -> None:
     entries = list_registry(recipes_dir=RECIPES_DIR)
     coords = [e.coord for e in entries]
     assert len(coords) == len(set(coords)), f"Duplicate coordinates found: {coords}"
-    assert set(coords) == EXPECTED_ALL_11_WORKFLOW_COORDS
-    assert len(entries) == 11
+    assert EXPECTED_ALL_11_WORKFLOW_COORDS.issubset(set(coords))
+    assert set(coords) == EXPECTED_ALL_15_BUILTIN_COORDS
+    assert len(entries) == 15
     assert all(e.tier == "verified_live" for e in entries), [
         (e.coord, e.tier) for e in entries if e.tier != "verified_live"
     ]
@@ -407,7 +419,7 @@ def test_full_11_workflow_registry_lineage_and_tool_separation() -> None:
 
     base_entries = [e for e in entries if not e.is_derivative]
     deriv_entries = [e for e in entries if e.is_derivative]
-    assert len(base_entries) == 10
+    assert len(base_entries) == 14
     assert [e.coord for e in deriv_entries] == ["optimize::local::researchboost::asm-opt"]
 
     # MCP tools and redundant generic coding CLIs are NOT in recipes/

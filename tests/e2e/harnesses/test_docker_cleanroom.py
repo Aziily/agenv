@@ -5,8 +5,9 @@ completely fresh non-root Docker container with ZERO host home mounts (mounting 
 the built `.whl` read-only, `scripts/install.sh` read-only, and an empty fresh project directory),
 and proves end-to-end:
   1. Fresh venv wheel installation (`agenv` from `.whl`).
-  2. `agenv version`, `agenv doctor --json`, `agenv registry --json` (11/11 `verified_live` from
-     bundled wheel recipes), and `agenv playbook review::local::deep-code-review::main --json`.
+  2. `agenv version`, `agenv doctor --json`, `agenv registry --json` (15/15 `verified_live` from
+     bundled wheel recipes: 11 curated workflows + 4 atomic agents), and
+     `agenv playbook review::local::deep-code-review::main --json`.
   3. `agenv quickstart --target /work/demo --harness all --json` generating all 4 harnesses'
      bootloader files (`agenv-runner`, `agenv-runner-ro`, `SKILL.md`, `AGENTS.md`).
   4. Full offline workflow lifecycle (`agenv prepare smoke-refactor` -> `agenv freeze` ->
@@ -87,7 +88,7 @@ python3 -m venv /tmp/venv
 /tmp/venv/bin/pip install --quiet --no-input /mnt/wheel/*.whl pytest
 export PATH="/tmp/venv/bin:${PATH}"
 
-# 2. Core CLI introspection (version, doctor, 11/11 bundled verified_live registry, playbook)
+# 2. Core CLI introspection (version, doctor, 15/15 bundled verified_live registry, playbook)
 VERSION_OUT="$(agenv version)"
 echo "${VERSION_OUT}" | grep -q "^agenv "
 
@@ -406,16 +407,25 @@ def test_docker_cleanroom_wheel_install_and_lifecycle(tmp_path: Path) -> None:
     assert doctor["binaries"]["git"]["available"] is True
     assert all(v is False for v in doctor["global_pollution_guard"].values())
 
-    # Assert agenv registry --json returns 11/11 verified_live from bundled wheel recipes
+    # Assert agenv registry --json returns 15/15 verified_live from bundled wheel recipes
+    # (11 curated workflows + 4 atomic agent primitives)
     registry = summary["registry"]
     entries = registry["recipes"]
-    assert registry["count"] == 11, f"Expected 11 bundled recipes, got {registry['count']}"
-    assert len(entries) == 11
+    assert registry["count"] == 15, f"Expected 15 bundled recipes, got {registry['count']}"
+    assert len(entries) == 15
     verified_live = [e for e in entries if e.get("tier") == "verified_live"]
-    assert len(verified_live) == 11, (
-        f"Expected 11/11 verified_live recipes, got {len(verified_live)}/11: "
+    assert len(verified_live) == 15, (
+        f"Expected 15/15 verified_live recipes, got {len(verified_live)}/15: "
         f"{[(e['coord'], e.get('tier')) for e in entries]}"
     )
+    coords = {e["coord"] for e in entries}
+    for atomic_coord in (
+        "plan::local::brainstorm::main",
+        "build::local::coder::main",
+        "debug::local::debugger::main",
+        "verify::local::verifier::main",
+    ):
+        assert atomic_coord in coords, f"Missing atomic recipe {atomic_coord} in bundled registry"
     assert all("_bundled_recipes" in str(e.get("recipe_path", "")) for e in entries), (
         f"Expected all recipes resolved from wheel _bundled_recipes: "
         f"{[e.get('recipe_path') for e in entries]}"

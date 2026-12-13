@@ -19,7 +19,11 @@ from agenv.bootloader import init_harness, render_boot_md
 from agenv.bridges.gemini_proxy import run_gemini_bridge
 from agenv.bridges.responses_proxy import run_responses_bridge
 from agenv.env_manager import create_env, inspect_env, list_envs, remove_env
-from agenv.errors import AgenvError, RunStateError
+from agenv.errors import AgenvError, RecipeValidationError, RunStateError
+from agenv.flow.compiler import compile_flow_for_harness
+from agenv.flow.html_compiler import compile_flow_html, decompile_flow_html
+from agenv.flow.parser import detect_flow_cycles, format_flow_md, load_flow_md
+from agenv.flow.runtime import execute_flow
 from agenv.integrations.nanolize import (
     cleanup_nanolize_run,
     provision_nanolize_cli_run,
@@ -39,6 +43,7 @@ from agenv.lineage import (
 )
 from agenv.orchestrator import execute_agent_run
 from agenv.paths import (
+    atomic_write_text,
     get_agenv_home,
     get_envs_dir,
     run_dir_for,
@@ -117,11 +122,17 @@ project_app = typer.Typer(
     help="Initialize and manage conda-style declarative project manifests (agenv.project.toml).",
     no_args_is_help=True,
 )
+flow_app = typer.Typer(
+    name="flow",
+    help="Validate, format, render, decompile, compile, and run composable FLOW.md workflows.",
+    no_args_is_help=True,
+)
 app.add_typer(env_app, name="env")
 app.add_typer(recipe_app, name="recipe")
 app.add_typer(bridge_app, name="bridge")
 app.add_typer(profile_app, name="profile")
 app.add_typer(project_app, name="project")
+app.add_typer(flow_app, name="flow")
 
 
 def _emit_json(payload: Any) -> None:
@@ -2286,6 +2297,327 @@ def run_cmd(
             if isinstance(ver, dict) and not ver.get("ok"):
                 detail = ver.get("detail") or ver.get("status") or "verification failed"
                 typer.echo(f"[VERIFY] {ver.get('status')}: {detail}", err=True)
+
+    if not dry_run and not result.get("ok"):
+        raise typer.Exit(code=1)
+
+
+# ---------------------------------------------------------------------------
+# agenv flow {validate, format, render, decompile, compile, run}
+# ---------------------------------------------------------------------------
+
+
+@flow_app.command("validate")
+def flow_validate_cmd(
+    flow_file: Annotated[
+        Path, typer.Argument(help="Path to a .flow.md workflow file.")
+    ],
+    recipes_dir: Annotated[
+        Path | None,
+        typer.Option("--recipes-dir", help="Optional override for recipes/ root directory."),
+    ] = None,
+    json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON output."),
+) -> None:
+    """Validate a FLOW.md document, provenance references, and nested workflow graph."""
+    try:
+        visited = detect_flow_cycles(flow_file, recipes_dir=recipes_dir)
+        doc = load_flow_md(flow_file, resolve_recipes=True, recipes_dir=recipes_dir)
+    except AgenvError as exc:
+        _handle_error(exc, json_output=json_output)
+        return
+
+    resolved_coords = dedupe_preserve_order(
+        [
+            ref.canonical
+            for ref in doc.all_refs()
+            if ref.primitive in ("agent", "workflow") and not ref.is_nested_flow
+        ]
+    )
+    payload: dict[str, Any] = {
+        "ok": True,
+        "name": doc.name,
+        "provenance": doc.provenance,
+        "agenv_flow": doc.agenv_flow,
+        "harnesses": list(doc.harnesses),
+        "steps_count": len(doc.steps),
+        "total_steps": len(doc.all_steps()),
+        "hooks_count": len(doc.hooks),
+        "resolved_coords": resolved_coords,
+        "nested_flows": [str(p) for p in visited[1:]],
+    }
+    if json_output:
+        _emit_json(payload)
+    else:
+        typer.echo(
+            f"[OK] {doc.name} ({doc.provenance}) — "
+            f"steps={len(doc.steps)}, hooks={len(doc.hooks)}, "
+            f"nested={len(visited) - 1}"
+        )
+
+
+@flow_app.command("format")
+def flow_format_cmd(
+    flow_file: Annotated[
+        Path, typer.Argument(help="Path to a .flow.md workflow file.")
+    ],
+    canonical: bool = typer.Option(
+        False,
+        "--canonical",
+        help="Emit full 4-level canonical provenance coordinates for all resolved refs.",
+    ),
+    in_place: bool = typer.Option(
+        False,
+        "--in-place",
+        help="Atomically overwrite the input .flow.md file in place.",
+    ),
+    recipes_dir: Annotated[
+        Path | None,
+        typer.Option("--recipes-dir", help="Optional override for recipes/ root directory."),
+    ] = None,
+) -> None:
+    """Format a FLOW.md file into canonical token-efficient Markdown."""
+    try:
+        if in_place and flow_file.is_symlink():
+            raise RecipeValidationError(
+                f"Refusing to overwrite symlinked flow file in-place: {flow_file}"
+            )
+        doc = load_flow_md(flow_file, resolve_recipes=True, recipes_dir=recipes_dir)
+        formatted = format_flow_md(doc, canonical_refs=canonical)
+        if in_place:
+            atomic_write_text(flow_file, formatted)
+    except AgenvError as exc:
+        _handle_error(exc, json_output=False)
+        return
+
+    if in_place:
+        typer.echo(f"Formatted {flow_file} (canonical={canonical})")
+    else:
+        typer.echo(formatted, nl=False)
+
+
+@flow_app.command("render")
+def flow_render_cmd(
+    flow_file: Annotated[
+        Path, typer.Argument(help="Path to a .flow.md workflow file.")
+    ],
+    output: Annotated[
+        Path | None,
+        typer.Option("-o", "--output", help="Output HTML file path (writes to stdout if omitted)."),
+    ] = None,
+    title: str | None = typer.Option(None, "--title", help="Optional HTML document title."),
+    recipes_dir: Annotated[
+        Path | None,
+        typer.Option("--recipes-dir", help="Optional override for recipes/ root directory."),
+    ] = None,
+) -> None:
+    """Render a FLOW.md document to an interactive, self-contained offline HTML Studio."""
+    try:
+        doc = load_flow_md(flow_file, resolve_recipes=True, recipes_dir=recipes_dir)
+        html_text = compile_flow_html(doc, title=title)
+        if output is not None:
+            if output.is_symlink():
+                raise RecipeValidationError(f"Refusing to overwrite symlinked output: {output}")
+            atomic_write_text(output, html_text)
+    except AgenvError as exc:
+        _handle_error(exc, json_output=False)
+        return
+
+    if output is not None:
+        typer.echo(f"Rendered {doc.name!r} -> {output}")
+    else:
+        typer.echo(html_text, nl=False)
+
+
+@flow_app.command("decompile")
+def flow_decompile_cmd(
+    html_file: Annotated[
+        Path, typer.Argument(help="Path to a rendered Flow Studio .html file.")
+    ],
+    output: Annotated[
+        Path | None,
+        typer.Option("-o", "--output", help="Output .flow.md file path (stdout if omitted)."),
+    ] = None,
+    canonical: bool = typer.Option(
+        False,
+        "--canonical",
+        help="Emit full 4-level canonical provenance coordinates.",
+    ),
+) -> None:
+    """Decompile an interactive Flow Studio HTML file back to canonical FLOW.md Markdown."""
+    try:
+        if not html_file.is_file():
+            raise RecipeValidationError(f"HTML file not found: {html_file}")
+        try:
+            html_text = html_file.read_text(encoding="utf-8")
+        except OSError as exc:
+            raise RecipeValidationError(f"Failed to read HTML file {html_file}: {exc}") from exc
+        doc = decompile_flow_html(html_text)
+        formatted = format_flow_md(doc, canonical_refs=canonical)
+        if output is not None:
+            if output.is_symlink():
+                raise RecipeValidationError(f"Refusing to overwrite symlinked output: {output}")
+            atomic_write_text(output, formatted)
+    except AgenvError as exc:
+        _handle_error(exc, json_output=False)
+        return
+
+    if output is not None:
+        typer.echo(f"Decompiled {doc.name!r} -> {output}")
+    else:
+        typer.echo(formatted, nl=False)
+
+
+@flow_app.command("compile")
+def flow_compile_cmd(
+    flow_file: Annotated[
+        Path, typer.Argument(help="Path to a .flow.md workflow file.")
+    ],
+    harness: str = typer.Option(
+        "all",
+        "--harness",
+        help="Target harness protocol: all | claude | agy | codex | dsh.",
+    ),
+    out_dir: Annotated[
+        Path | None,
+        typer.Option("--out-dir", help="Optional directory to write compiled protocol files."),
+    ] = None,
+    recipes_dir: Annotated[
+        Path | None,
+        typer.Option("--recipes-dir", help="Optional override for recipes/ root directory."),
+    ] = None,
+    json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON output."),
+) -> None:
+    """Compile a FLOW.md workflow into compact Main-Agent orchestration protocol(s)."""
+    try:
+        doc = load_flow_md(flow_file, resolve_recipes=True, recipes_dir=recipes_dir)
+        compiled = compile_flow_for_harness(doc, harness=harness)  # type: ignore[arg-type]
+        written_files: dict[str, str] = {}
+        if out_dir is not None:
+            resolved_out = out_dir.expanduser()
+            for h_name, proto_text in compiled.items():
+                dest = resolved_out / f"{doc.name}.{h_name}.md"
+                if dest.is_symlink():
+                    raise RecipeValidationError(f"Refusing to overwrite symlinked file: {dest}")
+                atomic_write_text(dest, proto_text)
+                written_files[h_name] = str(dest)
+    except AgenvError as exc:
+        _handle_error(exc, json_output=json_output)
+        return
+
+    if json_output:
+        _emit_json(
+            {
+                "ok": True,
+                "name": doc.name,
+                "provenance": doc.provenance,
+                "harnesses": compiled,
+                "files": written_files,
+            }
+        )
+    elif out_dir is not None:
+        for h_name, dest_str in written_files.items():
+            typer.echo(f"[{h_name}] {dest_str}")
+    else:
+        if len(compiled) == 1:
+            typer.echo(next(iter(compiled.values())), nl=False)
+        else:
+            for h_name, proto_text in compiled.items():
+                typer.echo(f"===== {h_name} =====")
+                typer.echo(proto_text, nl=False)
+
+
+@flow_app.command("run")
+def flow_run_cmd(
+    flow_file: Annotated[
+        Path, typer.Argument(help="Path to a .flow.md workflow file.")
+    ],
+    target: Annotated[
+        Path,
+        typer.Option("--target", help="Target git project directory (refuses $HOME)."),
+    ] = Path("."),
+    task: str = typer.Option("", "--task", help="Task prompt forwarded to workflow steps."),
+    harness: str | None = typer.Option(
+        None,
+        "--harness",
+        help="Harness CLI to invoke: claude | agy | codex | dsh (auto-detected if omitted).",
+    ),
+    model_profile: str | None = typer.Option(
+        None,
+        "--model-profile",
+        help="Model profile (defaults to agenv.project.toml or active profile).",
+    ),
+    sandbox: str | None = typer.Option(
+        None,
+        "--sandbox",
+        help="Sandbox override: auto | bwrap | seatbelt | docker | none.",
+    ),
+    auto_env: bool = typer.Option(
+        False,
+        "--auto-env",
+        help="Automatically install missing upstream environments before running.",
+    ),
+    keep_workspace: bool = typer.Option(
+        False,
+        "--keep-workspace",
+        help="Keep isolated flow worktree and artifacts after finishing.",
+    ),
+    timeout: float = typer.Option(
+        600.0,
+        "--timeout",
+        help="Per-step execution timeout in seconds.",
+    ),
+    dry_run: bool = typer.Option(
+        False,
+        "--dry-run",
+        help="Compute and display full composable flow plan without mutating anything.",
+    ),
+    run_id: str | None = typer.Option(None, "--run-id", help="Optional explicit flow run ID."),
+    recipes_dir: Annotated[
+        Path | None,
+        typer.Option("--recipes-dir", help="Optional override for recipes/ root directory."),
+    ] = None,
+    json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON output."),
+) -> None:
+    """Execute (or dry-run) a composable FLOW.md workflow inside one isolated git worktree."""
+    try:
+        result = execute_flow(
+            flow_file,
+            target_root=target,
+            task=task,
+            harness=harness,
+            model_profile=model_profile,
+            sandbox=sandbox,
+            auto_env=auto_env,
+            keep_workspace=keep_workspace,
+            timeout_s=timeout,
+            dry_run=dry_run,
+            run_id=run_id,
+            recipes_dir=recipes_dir,
+        )
+    except AgenvError as exc:
+        _handle_error(exc, json_output=json_output)
+        return
+
+    if json_output:
+        _emit_json(result)
+    elif dry_run:
+        typer.echo(
+            f"[DRY-RUN] flow={result['name']} ({result['provenance']}, "
+            f"harness={result['harness']}, sandbox={result['effective_sandbox']})"
+        )
+        typer.echo(
+            f"  coords={len(result['resolved_coords'])}, "
+            f"gates={len(result['gates'])}, hooks={len(result['hooks'])}"
+        )
+    else:
+        status = "PASS" if result["ok"] else "FAIL"
+        typer.echo(
+            f"[{status}] flow_run={result['flow_run_id']} ({result['name']}, "
+            f"checkpoints={len(result['checkpoints'])}, rollbacks={len(result['rollbacks'])}, "
+            f"hooks_fired={len(result['hook_events'])}, duration={result['duration_s']}s)"
+        )
+        if not result["ok"] and result.get("halt_reason"):
+            typer.echo(f"[HALT] {result['halt_reason']}", err=True)
 
     if not dry_run and not result.get("ok"):
         raise typer.Exit(code=1)
