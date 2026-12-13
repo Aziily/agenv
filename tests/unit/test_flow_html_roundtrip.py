@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import subprocess
@@ -40,11 +41,11 @@ def _sample_dev_ship_flow() -> FlowDocument:
         steps=[
             AgentStep(
                 id="plan",
-                ref=parse_flow_ref("agent:plan::local::brainstorm::main"),
+                ref=parse_flow_ref("[agent] plan::local::brainstorm::main"),
             ),
             GateStep(
                 id="freeze-tests",
-                ref=parse_flow_ref("gate:freeze(tests/**, pyproject.toml)"),
+                ref=parse_flow_ref("[gate] freeze(tests/**, pyproject.toml)"),
             ),
             LoopStep(
                 id="dev-loop",
@@ -53,11 +54,11 @@ def _sample_dev_ship_flow() -> FlowDocument:
                 steps=[
                     AgentStep(
                         id="dev-loop-1",
-                        ref=parse_flow_ref("agent:build::local::coder::main"),
+                        ref=parse_flow_ref("[agent] build::local::coder::main"),
                     ),
                     AgentStep(
                         id="dev-loop-2",
-                        ref=parse_flow_ref("agent:debug::local::debugger::main"),
+                        ref=parse_flow_ref("[agent] debug::local::debugger::main"),
                         when=parse_condition("tests_failed"),
                     ),
                 ],
@@ -65,22 +66,22 @@ def _sample_dev_ship_flow() -> FlowDocument:
             ChainStep(
                 id="opt-chain",
                 refs=[
-                    parse_flow_ref("workflow:optimize::dagroup-pku::researchboost::main"),
-                    parse_flow_ref("workflow:simplify::nvlabs::nanolize::main"),
+                    parse_flow_ref("[workflow] optimize::dagroup-pku::researchboost::main"),
+                    parse_flow_ref("[workflow] simplify::nvlabs::nanolize::main"),
                 ],
             ),
             WorkflowStep(
                 id="nested-check",
-                ref=parse_flow_ref("workflow:./sub-check.flow.md"),
+                ref=parse_flow_ref("[workflow] ./sub-check.flow.md"),
                 when=parse_condition("diff_lines >= 40"),
             ),
             AgentStep(
                 id="final-verify",
-                ref=parse_flow_ref("agent:verify::local::verifier::main"),
+                ref=parse_flow_ref("[agent] verify::local::verifier::main"),
             ),
             GateStep(
                 id="final-gate",
-                ref=parse_flow_ref("gate:verify"),
+                ref=parse_flow_ref("[gate] verify"),
             ),
         ],
         hooks=[
@@ -91,16 +92,16 @@ def _sample_dev_ship_flow() -> FlowDocument:
                     "diff_lines >= 120 OR main_agent: code feels over-engineered or duplicated"
                 ),
                 run=[
-                    parse_flow_ref("workflow:optimize::dagroup-pku::researchboost::main"),
-                    parse_flow_ref("workflow:simplify::nvlabs::nanolize::main"),
-                    parse_flow_ref("workflow:review::local::deep-code-review::main@reviewer"),
+                    parse_flow_ref("[workflow] optimize::dagroup-pku::researchboost::main"),
+                    parse_flow_ref("[workflow] simplify::nvlabs::nanolize::main"),
+                    parse_flow_ref("[workflow] review::local::deep-code-review::main@reviewer"),
                 ],
             ),
             HookSpec(
                 id="pre-promote-gate",
                 on="before_promote",
                 when=parse_condition("files_changed >= 5 AND not tests_failed"),
-                run=[parse_flow_ref("gate:checkpoint")],
+                run=[parse_flow_ref("[gate] checkpoint")],
             ),
         ],
     )
@@ -147,7 +148,7 @@ def test_xss_and_script_breakout_escaping_roundtrip() -> None:
                 steps=[
                     AgentStep(
                         id="step-1-1",
-                        ref=parse_flow_ref("agent:verify::local::verifier::main"),
+                        ref=parse_flow_ref("[agent] verify::local::verifier::main"),
                     )
                 ],
             )
@@ -157,7 +158,7 @@ def test_xss_and_script_breakout_escaping_roundtrip() -> None:
                 id="xss-hook",
                 on="after_loop_iter",
                 when=parse_condition(hook_when_payload),
-                run=[parse_flow_ref("workflow:review::local::deep-code-review::main")],
+                run=[parse_flow_ref("[workflow] review::local::deep-code-review::main")],
             )
         ],
     )
@@ -215,40 +216,54 @@ def test_zero_external_cdn_dependencies() -> None:
     assert "<style>" in html_out
 
 
-def test_provenance_badges_and_interactive_studio_elements_rendered() -> None:
+def test_fullscreen_canvas_minimal_chrome_and_collapsible_edit_drawer() -> None:
     doc = _sample_dev_ship_flow()
     html_out = compile_flow_html(doc)
 
-    # Provenance domain pill badges present in rendered HTML
-    expected_domains = (
-        "optimize::",
-        "simplify::",
-        "verify::",
-        "plan::",
-        "build::",
-        "debug::",
-        "review::",
-    )
-    for domain in expected_domains:
-        assert domain in html_out, f"Missing provenance badge {domain!r} in rendered HTML"
+    # Clean provenance domain pills rendered in SSR fallback (no colon-soup)
+    for domain in ("optimize", "simplify", "verify", "plan", "build", "debug", "review"):
+        assert f'prov-{domain}">{domain}</span>' in html_out
 
-    # Interactive studio controls present
+    # Full-screen canvas & minimal floating controls present
     for required_id in (
+        'id="canvas-viewport"',
         'id="topology-svg"',
-        'id="btn-compact"',
-        'id="btn-full"',
+        'id="pill-title"',
+        'id="pill-actions"',
+        'id="pill-zoom"',
+        'id="btn-edit"',
+        'id="btn-prov-mode"',
         'id="btn-theme"',
-        'id="btn-md-drawer"',
-        'id="btn-copy-md"',
-        'id="btn-dl-md"',
-        'id="btn-dl-html"',
+        'id="btn-zoom-in"',
+        'id="btn-zoom-out"',
+        'id="btn-zoom-fit"',
+        'id="zoom-pct"',
+        'id="edit-drawer"',
+        'id="tab-btn-edit"',
+        'id="tab-btn-sim"',
+        'id="tab-btn-md"',
+        'id="inspector-body"',
         'id="sim-diff"',
         'id="sim-tests-failed"',
         'id="sim-iter"',
         'id="sim-nl"',
-        'id="inspector-body"',
+        'id="btn-copy-md"',
+        'id="btn-dl-md"',
+        'id="btn-dl-html"',
     ):
         assert required_id in html_out
+
+    # Edit drawer MUST be closed by default (no 'open' class, aria-hidden="true")
+    assert 'id="edit-drawer" class="edit-drawer" aria-hidden="true"' in html_out
+    assert 'class="edit-drawer open"' not in html_out
+
+    # Zero cluttered legacy chrome (no top header bar, legend bar, subtitle banner, or bus banner)
+    assert 'class="topbar"' not in html_out
+    assert 'class="legend-bar"' not in html_out
+    assert 'class="flow-subtitle"' not in html_out
+    assert "HOOK EVENT TRIGGER BUS" not in html_out
+    assert "FLOW ENTRY" not in html_out
+    assert "FLOW COMPLETE" not in html_out
 
 
 def test_decompile_accepts_reordered_script_attributes() -> None:
@@ -305,8 +320,8 @@ def test_compile_rejects_non_flow_document() -> None:
         compile_flow_html({"not": "a FlowDocument"})  # type: ignore[arg-type]
 
 
-def test_embedded_js_syntax_and_markdown_serializer_parity(tmp_path: Path) -> None:
-    """When Node.js is available, verify embedded JS syntax and FLOW.md serializer parity."""
+def test_embedded_js_syntax_ref_parser_and_markdown_serializer_parity(tmp_path: Path) -> None:
+    """When Node.js is available, verify JS syntax, parseFlowRefJS, and formatFlowMd parity."""
     node = shutil.which("node")
     if not node:
         pytest.skip("node binary not available")
@@ -327,27 +342,75 @@ def test_embedded_js_syntax_and_markdown_serializer_parity(tmp_path: Path) -> No
     # Verify JS formatFlowMd produces byte-for-byte identical output to Python format_flow_md
     expected_md = format_flow_md(doc, canonical_refs=False)
     expected_canon_md = format_flow_md(doc, canonical_refs=True)
+    expected_compact_md = format_flow_md(doc, compact_refs=True)
     ir_json = _extract_ir_script_payload(html_out)
 
-    # Extract formatCodeSpan..formatFlowMd helpers from js_src and run them against IR
+    # Extract pure parser & serializer block from js_src and run parity assertions
+    const_match = re.search(
+        r"(const NAME_RE = .*?const GATE_OPS = new Set\([^\n]+\);)",
+        js_src,
+        re.DOTALL,
+    )
+    parser_match = re.search(
+        r"(function parseFlowRefJS\(.*?)(\n\s*function isDetClause)",
+        js_src,
+        re.DOTALL,
+    )
     helper_match = re.search(
         r"(/\* Deterministic Canonical FLOW\.md Serializer.*?)(\n\s*/\* Live Condition Simulator)",
         js_src,
         re.DOTALL,
     )
+    assert const_match is not None
+    assert parser_match is not None
     assert helper_match is not None
+
+    ref_samples = [
+        "[agent] plan::local::brainstorm::main",
+        "agent:plan::local::brainstorm::main",
+        "[workflow] optimize::dagroup-pku::researchboost::main",
+        "workflow:optimize::dagroup-pku::researchboost::main",
+        "[agent] review::local::deep-code-review::main@reviewer",
+        "[workflow] ./sub-check.flow.md",
+        "workflow:./sub-check.flow.md",
+        "[gate] freeze(tests/**, pyproject.toml)",
+        "gate:freeze(tests/**, pyproject.toml)",
+        "[gate] verify",
+        "[agent] brainstorm",
+        "[workflow] optimize::researchboost",
+    ]
     harness = (
-        helper_match.group(1)
+        const_match.group(1)
+        + "\n"
+        + parser_match.group(1)
+        + "\n"
+        + helper_match.group(1)
         + "\nconst doc = "
         + ir_json
-        + ";\nconsole.log(JSON.stringify({raw: formatFlowMd(doc, false), "
-        "canon: formatFlowMd(doc, true)}));\n"
+        + ";\nconst samples = "
+        + json.dumps(ref_samples)
+        + ";\nconst parsed = samples.map((s) => {"
+        "  const r = parseFlowRefJS(s);"
+        "  return { raw: r.raw, canonical: r.canonical, compact: refCompact(r) };"
+        "});\n"
+        "console.log(JSON.stringify({"
+        "  raw: formatFlowMd(doc, false, false),"
+        "  canon: formatFlowMd(doc, true, false),"
+        "  compact: formatFlowMd(doc, false, true),"
+        "  parsed: parsed"
+        "}));\n"
     )
     harness_file = tmp_path / "parity.js"
     harness_file.write_text(harness, encoding="utf-8")
     proc = subprocess.run([node, str(harness_file)], capture_output=True, text=True, check=True)
-    import json
-
     result = json.loads(proc.stdout)
+
     assert result["raw"] == expected_md
     assert result["canon"] == expected_canon_md
+    assert result["compact"] == expected_compact_md
+
+    for sample, js_ref in zip(ref_samples, result["parsed"], strict=True):
+        py_ref = parse_flow_ref(sample)
+        assert js_ref["raw"] == py_ref.raw
+        assert js_ref["canonical"] == py_ref.canonical
+        assert js_ref["compact"] == py_ref.compact

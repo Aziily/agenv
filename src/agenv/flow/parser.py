@@ -736,8 +736,13 @@ def load_flow_md(
     )
 
 
-def _format_ref(ref: FlowRef, *, canonical_refs: bool) -> str:
-    text = ref.canonical if canonical_refs else ref.raw
+def _format_ref(ref: FlowRef, *, canonical_refs: bool, compact_refs: bool = False) -> str:
+    if canonical_refs:
+        text = ref.canonical
+    elif compact_refs:
+        text = ref.compact
+    else:
+        text = ref.raw
     return _format_code_span(text)
 
 
@@ -748,6 +753,7 @@ def _format_step_lines(
     numbered: bool,
     id_prefix: str,
     canonical_refs: bool,
+    compact_refs: bool = False,
 ) -> list[str]:
     out: list[str] = []
     pad = " " * indent
@@ -771,14 +777,22 @@ def _format_step_lines(
                     numbered=False,
                     id_prefix=step.id,
                     canonical_refs=canonical_refs,
+                    compact_refs=compact_refs,
                 )
             )
             continue
 
         if isinstance(step, ChainStep):
-            body = " -> ".join(_format_ref(r, canonical_refs=canonical_refs) for r in step.refs)
+            body = " -> ".join(
+                _format_ref(r, canonical_refs=canonical_refs, compact_refs=compact_refs)
+                for r in step.refs
+            )
         else:
-            body = _format_ref(step.ref, canonical_refs=canonical_refs)
+            body = _format_ref(
+                step.ref,
+                canonical_refs=canonical_refs,
+                compact_refs=compact_refs,
+            )
 
         when_suffix = (
             f" (when: {_format_code_span(step.when.raw)})" if step.when is not None else ""
@@ -787,8 +801,15 @@ def _format_step_lines(
     return out
 
 
-def format_flow_md(doc: FlowDocument, *, canonical_refs: bool = False) -> str:
+def format_flow_md(
+    doc: FlowDocument,
+    *,
+    canonical_refs: bool = False,
+    compact_refs: bool = False,
+) -> str:
     """Render a FlowDocument IR to canonical, token-efficient FLOW.md Markdown."""
+    if canonical_refs and compact_refs:
+        raise RecipeValidationError("Cannot specify both canonical_refs=True and compact_refs=True")
     harnesses_str = ", ".join(doc.harnesses)
     lines: list[str] = [
         "---",
@@ -814,13 +835,17 @@ def format_flow_md(doc: FlowDocument, *, canonical_refs: bool = False) -> str:
             numbered=True,
             id_prefix="step",
             canonical_refs=canonical_refs,
+            compact_refs=compact_refs,
         )
     )
 
     if doc.hooks:
         lines.extend(["", "## Hooks"])
         for hook in doc.hooks:
-            run_expr = " -> ".join(_format_ref(r, canonical_refs=canonical_refs) for r in hook.run)
+            run_expr = " -> ".join(
+                _format_ref(r, canonical_refs=canonical_refs, compact_refs=compact_refs)
+                for r in hook.run
+            )
             lines.append(
                 f"- **{hook.id}** "
                 f"(on: {_format_code_span(hook.on)}, when: {_format_code_span(hook.when.raw)}): "

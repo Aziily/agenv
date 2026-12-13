@@ -46,6 +46,7 @@ KNOWN_PROVENANCE_KINDS: frozenset[str] = frozenset(
     }
 )
 
+_BRACKET_REF_RE = re.compile(r"^\[([^\]]*)\](.*)$")
 _GATE_CALL_RE = re.compile(r"^([a-z0-9_-]+)(?:\((.*)\))?$")
 
 _DET_METRIC_RE = re.compile(
@@ -78,14 +79,14 @@ def _validate_name_segment(value: str, label: str) -> str:
 def _validate_gate_arg(arg: str, gate_op: str) -> str:
     cleaned = arg.strip()
     if not cleaned:
-        raise ValueError(f"Empty argument in gate:{gate_op}(...)")
+        raise ValueError(f"Empty argument in [gate] {gate_op}(...)")
     if "\x00" in cleaned or "\n" in cleaned or "\r" in cleaned:
-        raise ValueError(f"Invalid control character in gate:{gate_op} arg {arg!r}")
+        raise ValueError(f"Invalid control character in [gate] {gate_op} arg {arg!r}")
     if gate_op == "freeze":
         normalized = cleaned.replace("\\", "/")
         if normalized.startswith("/") or ".." in normalized.split("/"):
             raise ValueError(
-                f"Unsafe path/glob {cleaned!r} in gate:freeze(...): "
+                f"Unsafe path/glob {cleaned!r} in [gate] freeze(...): "
                 "must be a relative path without '..'"
             )
     return cleaned
@@ -105,8 +106,8 @@ def _validate_nested_flow_path(target: str) -> str:
 
 def _format_gate_canonical(gate_op: str, gate_args: list[str]) -> str:
     if gate_args:
-        return f"gate:{gate_op}({', '.join(gate_args)})"
-    return f"gate:{gate_op}"
+        return f"[gate] {gate_op}({', '.join(gate_args)})"
+    return f"[gate] {gate_op}"
 
 
 def _format_coord_canonical(
@@ -120,7 +121,7 @@ def _format_coord_canonical(
     nested_flow_path: str | None = None,
 ) -> str:
     if nested_flow_path is not None:
-        return f"{primitive}:{nested_flow_path}"
+        return f"[{primitive}] {nested_flow_path}"
     if not name:
         raise ValueError(f"{primitive} FlowRef requires either name or nested_flow_path")
     if provenance_kind and source and branch:
@@ -131,7 +132,7 @@ def _format_coord_canonical(
         base = name
     if role:
         base = f"{base}@{role}"
-    return f"{primitive}:{base}"
+    return f"[{primitive}] {base}"
 
 
 class FlowRef(BaseModel):
@@ -172,15 +173,24 @@ class FlowRef(BaseModel):
         return self.primitive == "workflow" and self.nested_flow_path is not None
 
     @property
+    def target(self) -> str:
+        """Target payload stripped of the leading '[<primitive>] ' tag."""
+        prefix = f"[{self.primitive}] "
+        if self.canonical.startswith(prefix):
+            return self.canonical[len(prefix) :]
+        return self.canonical
+
+    @property
     def compact(self) -> str:
-        """Human-compact representation without redundant provenance segments."""
+        """Human-compact representation keeping domain classification separated from primitive."""
         if self.primitive == "gate" and self.gate_op is not None:
             return _format_gate_canonical(self.gate_op, self.gate_args)
         if self.nested_flow_path is not None:
-            return f"workflow:{self.nested_flow_path}"
+            return f"[workflow] {self.nested_flow_path}"
         if self.name:
-            suffix = f"@{self.role}" if self.role else ""
-            return f"{self.primitive}:{self.name}{suffix}"
+            kind_prefix = f"{self.provenance_kind}::" if self.provenance_kind else ""
+            role_suffix = f"@{self.role}" if self.role else ""
+            return f"[{self.primitive}] {kind_prefix}{self.name}{role_suffix}"
         return self.canonical
 
     @model_validator(mode="after")
@@ -193,7 +203,7 @@ class FlowRef(BaseModel):
             ch in self.canonical for ch in ("\x00", "\n", "\r")
         ):
             raise ValueError("FlowRef raw/canonical must not contain control characters")
-        prefix = f"{self.primitive}:"
+        prefix = f"[{self.primitive}] "
         if not self.raw.startswith(prefix):
             raise ValueError(f"FlowRef.raw {self.raw!r} must start with {prefix!r}")
         if not self.canonical.startswith(prefix):
@@ -229,11 +239,11 @@ class FlowRef(BaseModel):
 
         if self.nested_flow_path is not None:
             if self.primitive != "workflow":
-                raise ValueError("Only workflow: refs may reference nested .flow.md files")
+                raise ValueError("Only [workflow] refs may reference nested .flow.md files")
             _validate_nested_flow_path(self.nested_flow_path)
             if self.name is not None:
                 _validate_name_segment(self.name, "nested flow name")
-            expected_nested_canonical = f"workflow:{self.nested_flow_path}"
+            expected_nested_canonical = f"[workflow] {self.nested_flow_path}"
             if self.canonical != expected_nested_canonical:
                 raise ValueError(
                     f"Nested workflow FlowRef.canonical {self.canonical!r} does not match "
@@ -272,37 +282,68 @@ class FlowRef(BaseModel):
 
 
 def parse_flow_ref(raw_ref: str) -> FlowRef:
-    """Parse an orthogonal FlowRef string ('agent:...', 'workflow:...', 'gate:...')."""
+    """Parse an orthogonal FlowRef string.
+
+    Accepts both canonical bracket notation (`[agent] <ref>`, `[workflow] <ref>`, `[gate] <op>`)
+    and backward-compatible legacy colon notation (`agent:<ref>`, `workflow:<ref>`, `gate:<op>`).
+    """
     cleaned = raw_ref.strip()
     if not cleaned:
         raise RecipeValidationError("Empty FlowRef")
-    if ":" not in cleaned:
-        raise RecipeValidationError(
-            f"Invalid FlowRef {raw_ref!r}: must start with 'agent:', 'workflow:', or 'gate:'"
-        )
 
-    primitive_raw, target = cleaned.split(":", 1)
-    primitive_clean = primitive_raw.strip()
-    if primitive_clean not in VALID_PRIMITIVES:
-        raise RecipeValidationError(
-            f"Invalid FlowRef primitive {primitive_clean!r} in {raw_ref!r}: "
-            "expected 'agent', 'workflow', or 'gate'"
-        )
+    if cleaned.startswith("["):
+        bracket_match = _BRACKET_REF_RE.match(cleaned)
+        if not bracket_match:
+            raise RecipeValidationError(
+                f"Invalid FlowRef {raw_ref!r}: unclosed '[' primitive prefix"
+            )
+        primitive_clean = bracket_match.group(1).strip()
+        if primitive_clean not in VALID_PRIMITIVES:
+            raise RecipeValidationError(
+                f"Invalid FlowRef primitive {primitive_clean!r} in {raw_ref!r}: "
+                "expected 'agent', 'workflow', or 'gate'"
+            )
+        rest = bracket_match.group(2)
+        if not rest or not rest.strip():
+            raise RecipeValidationError(f"Empty target in FlowRef {raw_ref!r}")
+        if not rest[0].isspace():
+            raise RecipeValidationError(
+                f"Invalid FlowRef {raw_ref!r}: expected whitespace after '[{primitive_clean}]'"
+            )
+        target = rest.strip()
+        if target.startswith(":"):
+            raise RecipeValidationError(
+                f"Invalid FlowRef target in {raw_ref!r}: unexpected leading ':'"
+            )
+    else:
+        if ":" not in cleaned:
+            raise RecipeValidationError(
+                f"Invalid FlowRef {raw_ref!r}: must start with '[agent] ', '[workflow] ', "
+                "'[gate] ' (or legacy 'agent:', 'workflow:', 'gate:')"
+            )
+        primitive_raw, target_raw = cleaned.split(":", 1)
+        primitive_clean = primitive_raw.strip()
+        if primitive_clean not in VALID_PRIMITIVES:
+            raise RecipeValidationError(
+                f"Invalid FlowRef primitive {primitive_clean!r} in {raw_ref!r}: "
+                "expected 'agent', 'workflow', or 'gate'"
+            )
+        if not target_raw or target_raw.startswith(":"):
+            raise RecipeValidationError(
+                f"Invalid FlowRef target in {raw_ref!r}: "
+                f"expected single ':' after {primitive_clean!r}"
+            )
+        target = target_raw.strip()
+        if not target:
+            raise RecipeValidationError(f"Empty target in FlowRef {raw_ref!r}")
+
     primitive: PrimitiveKind = primitive_clean  # type: ignore[assignment]
-
-    if not target or target.startswith(":"):
-        raise RecipeValidationError(
-            f"Invalid FlowRef target in {raw_ref!r}: expected single ':' after {primitive!r}"
-        )
-    target = target.strip()
-    if not target:
-        raise RecipeValidationError(f"Empty target in FlowRef {raw_ref!r}")
 
     if primitive == "gate":
         match = _GATE_CALL_RE.match(target)
         if not match:
             raise RecipeValidationError(
-                f"Invalid gate syntax {raw_ref!r}: expected 'gate:<op>' or 'gate:<op>(args)'"
+                f"Invalid gate syntax {raw_ref!r}: expected '[gate] <op>' or '[gate] <op>(args)'"
             )
         op_raw, args_raw = match.group(1), match.group(2)
         if op_raw not in VALID_GATE_OPS:
@@ -330,7 +371,7 @@ def parse_flow_ref(raw_ref: str) -> FlowRef:
             canonical=canonical,
         )
 
-    # Check nested workflow file path (e.g. workflow:./sub.flow.md or workflow:flows/sub.flow.md)
+    # Check nested workflow file path (e.g. [workflow] ./sub.flow.md or workflow:./sub.flow.md)
     is_path_like = (
         target.endswith(".flow.md")
         or target.endswith(".md")
@@ -341,7 +382,7 @@ def parse_flow_ref(raw_ref: str) -> FlowRef:
     if is_path_like:
         if primitive != "workflow":
             raise RecipeValidationError(
-                f"Nested flow path {target!r} is only allowed with 'workflow:' (got {raw_ref!r})"
+                f"Nested flow path {target!r} is only allowed with '[workflow]' (got {raw_ref!r})"
             )
         try:
             _validate_nested_flow_path(target)
@@ -349,7 +390,7 @@ def parse_flow_ref(raw_ref: str) -> FlowRef:
             raise RecipeValidationError(str(exc)) from exc
         stem = Path(target).name.removesuffix(".flow.md")
         inferred_name = stem if NAME_RE.match(stem) else None
-        canonical = f"workflow:{target}"
+        canonical = f"[workflow] {target}"
         return FlowRef(
             raw=canonical,
             primitive="workflow",
@@ -686,7 +727,7 @@ class AgentStep(BaseModel):
     @model_validator(mode="after")
     def _validate_ref_primitive(self) -> AgentStep:
         if self.ref.primitive != "agent":
-            raise ValueError(f"AgentStep requires agent: ref (got {self.ref.raw!r})")
+            raise ValueError(f"AgentStep requires [agent] ref (got {self.ref.raw!r})")
         return self
 
 
@@ -708,7 +749,7 @@ class WorkflowStep(BaseModel):
     @model_validator(mode="after")
     def _validate_ref_primitive(self) -> WorkflowStep:
         if self.ref.primitive != "workflow":
-            raise ValueError(f"WorkflowStep requires workflow: ref (got {self.ref.raw!r})")
+            raise ValueError(f"WorkflowStep requires [workflow] ref (got {self.ref.raw!r})")
         return self
 
 
@@ -730,7 +771,7 @@ class GateStep(BaseModel):
     @model_validator(mode="after")
     def _validate_ref_primitive(self) -> GateStep:
         if self.ref.primitive != "gate":
-            raise ValueError(f"GateStep requires gate: ref (got {self.ref.raw!r})")
+            raise ValueError(f"GateStep requires [gate] ref (got {self.ref.raw!r})")
         return self
 
 

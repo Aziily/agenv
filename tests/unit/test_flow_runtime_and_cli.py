@@ -76,15 +76,15 @@ def test_compile_flow_for_all_harnesses_preserves_provenance() -> None:
         assert doc.name in proto
         assert doc.provenance in proto
         assert f"harness: `{harness_name}`" in proto
-        assert "agent:plan::local::brainstorm::main" in proto
-        assert "agent:build::local::coder::main" in proto
-        assert "agent:debug::local::debugger::main" in proto
-        assert "agent:verify::local::verifier::main" in proto
-        assert "workflow:optimize::dagroup-pku::researchboost::main" in proto
-        assert "workflow:simplify::nvlabs::nanolize::main" in proto
-        assert "workflow:review::local::deep-code-review::main" in proto
-        assert "gate:freeze(tests/**)" in proto
-        assert "gate:verify" in proto
+        assert "[agent] plan::local::brainstorm::main" in proto
+        assert "[agent] build::local::coder::main" in proto
+        assert "[agent] debug::local::debugger::main" in proto
+        assert "[agent] verify::local::verifier::main" in proto
+        assert "[workflow] optimize::dagroup-pku::researchboost::main" in proto
+        assert "[workflow] simplify::nvlabs::nanolize::main" in proto
+        assert "[workflow] review::local::deep-code-review::main" in proto
+        assert "[gate] freeze(tests/**)" in proto
+        assert "[gate] verify" in proto
         assert "max=5" in proto
         assert "pytest passes" in proto
         assert "after_loop_iter" in proto
@@ -99,7 +99,7 @@ def test_compile_flow_single_harness_and_invalid_harness() -> None:
     doc = load_flow_md(FLOWS_DIR / "optimize-and-simplify.flow.md")
     single = compile_flow_for_harness(doc, harness="codex")
     assert list(single.keys()) == ["codex"]
-    assert "workflow:optimize::dagroup-pku::researchboost::main" in single["codex"]
+    assert "[workflow] optimize::dagroup-pku::researchboost::main" in single["codex"]
     assert "deep_review_guard" in single["codex"]
 
     with pytest.raises(RecipeValidationError, match="Unsupported flow compiler harness"):
@@ -143,11 +143,11 @@ name: short-compose
     assert plan["ok"] is True
     assert plan["dry_run"] is True
     assert plan["harness"] == "claude"
-    assert "agent:plan::local::brainstorm::main" in plan["resolved_coords"]
-    assert "workflow:optimize::dagroup-pku::researchboost::main" in plan["resolved_coords"]
-    assert "workflow:simplify::nvlabs::nanolize::main" in plan["resolved_coords"]
-    assert "agent:verify::local::verifier::main" in plan["resolved_coords"]
-    assert plan["gates"] == ["gate:freeze(tests/**)", "gate:verify"]
+    assert "[agent] plan::local::brainstorm::main" in plan["resolved_coords"]
+    assert "[workflow] optimize::dagroup-pku::researchboost::main" in plan["resolved_coords"]
+    assert "[workflow] simplify::nvlabs::nanolize::main" in plan["resolved_coords"]
+    assert "[agent] verify::local::verifier::main" in plan["resolved_coords"]
+    assert plan["gates"] == ["[gate] freeze(tests/**)", "[gate] verify"]
     # Strictly side-effect-free: AGENV_HOME not created, target_root clean
     assert not agenv_home.exists()
     assert _git(repo, "status", "--porcelain").stdout.strip() == ""
@@ -662,9 +662,9 @@ def test_hook_fires_on_real_git_diff_numstat_threshold(tmp_path: Path) -> None:
         "review::local::deep-code-review::main",
     ]
     assert ev["run_refs"] == [
-        "workflow:optimize::dagroup-pku::researchboost::main",
-        "workflow:simplify::nvlabs::nanolize::main",
-        "workflow:review::local::deep-code-review::main",
+        "[workflow] optimize::dagroup-pku::researchboost::main",
+        "[workflow] simplify::nvlabs::nanolize::main",
+        "[workflow] review::local::deep-code-review::main",
     ]
 
 
@@ -785,10 +785,10 @@ def test_cli_flow_validate_success_and_error(
     assert data["ok"] is True
     assert data["name"] == "dev-ship-loop"
     assert data["provenance"] == "flow::local::dev-ship-loop::main"
-    assert "agent:plan::local::brainstorm::main" in data["resolved_coords"]
-    assert "workflow:optimize::dagroup-pku::researchboost::main" in data["resolved_coords"]
-    assert "workflow:simplify::nvlabs::nanolize::main" in data["resolved_coords"]
-    assert "agent:verify::local::verifier::main" in data["resolved_coords"]
+    assert "[agent] plan::local::brainstorm::main" in data["resolved_coords"]
+    assert "[workflow] optimize::dagroup-pku::researchboost::main" in data["resolved_coords"]
+    assert "[workflow] simplify::nvlabs::nanolize::main" in data["resolved_coords"]
+    assert "[agent] verify::local::verifier::main" in data["resolved_coords"]
 
     bad_flow = tmp_path / "bad.flow.md"
     bad_flow.write_text("# missing flow section\n", encoding="utf-8")
@@ -820,16 +820,16 @@ name: short-fmt
 
     res_stdout = CLI_RUNNER.invoke(app, ["flow", "format", str(src), "--canonical"])
     assert res_stdout.exit_code == 0, res_stdout.output
-    assert "`agent:plan::local::brainstorm::main`" in res_stdout.output
-    assert "`workflow:optimize::dagroup-pku::researchboost::main`" in res_stdout.output
-    assert "`workflow:simplify::nvlabs::nanolize::main`" in res_stdout.output
-    assert "`agent:verify::local::verifier::main`" in res_stdout.output
+    assert "`[agent] plan::local::brainstorm::main`" in res_stdout.output
+    assert "`[workflow] optimize::dagroup-pku::researchboost::main`" in res_stdout.output
+    assert "`[workflow] simplify::nvlabs::nanolize::main`" in res_stdout.output
+    assert "`[agent] verify::local::verifier::main`" in res_stdout.output
 
     res_inplace = CLI_RUNNER.invoke(app, ["flow", "format", str(src), "--canonical", "--in-place"])
     assert res_inplace.exit_code == 0, res_inplace.output
     rewritten = src.read_text(encoding="utf-8")
-    assert "`agent:plan::local::brainstorm::main`" in rewritten
-    assert "`workflow:optimize::dagroup-pku::researchboost::main`" in rewritten
+    assert "`[agent] plan::local::brainstorm::main`" in rewritten
+    assert "`[workflow] optimize::dagroup-pku::researchboost::main`" in rewritten
 
 
 def test_cli_flow_render_and_decompile_roundtrip(
@@ -898,7 +898,7 @@ def test_cli_flow_compile_all_and_single_harness(
         assert p.is_file()
         content = p.read_text(encoding="utf-8")
         assert f"--harness {h_name}" in content
-        assert "workflow:optimize::dagroup-pku::researchboost::main" in content
+        assert "[workflow] optimize::dagroup-pku::researchboost::main" in content
 
     single_res = CLI_RUNNER.invoke(
         app,
@@ -912,7 +912,7 @@ def test_cli_flow_compile_all_and_single_harness(
     )
     assert single_res.exit_code == 0, single_res.output
     assert "Antigravity (agy)" in single_res.output
-    assert "workflow:simplify::nvlabs::nanolize::main" in single_res.output
+    assert "[workflow] simplify::nvlabs::nanolize::main" in single_res.output
 
 
 def test_cli_flow_run_dry_run_and_deterministic_gates(
@@ -948,7 +948,7 @@ def test_cli_flow_run_dry_run_and_deterministic_gates(
     assert dry_data["ok"] is True
     assert dry_data["dry_run"] is True
     assert dry_data["name"] == "dev-ship-loop"
-    assert "workflow:optimize::dagroup-pku::researchboost::main" in dry_data["resolved_coords"]
+    assert "[workflow] optimize::dagroup-pku::researchboost::main" in dry_data["resolved_coords"]
     assert not agenv_home.exists()
 
     # 2. Real non-dry-run execution of a gate-only flow via CLI (exercises worktree + cleanup)

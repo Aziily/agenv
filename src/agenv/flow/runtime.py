@@ -1011,8 +1011,8 @@ def _default_execute_ref(
     ctx: dict[str, Any],
     state: _FlowExecState,
 ) -> dict[str, Any]:
-    """Execute a curated `agent:` or `workflow:` recipe via `execute_agent_run`."""
-    recipe_ref = ref.coord_with_role or ref.canonical.split(":", 1)[1]
+    """Execute a curated `[agent]` or `[workflow]` recipe via `execute_agent_run`."""
+    recipe_ref = ref.coord_with_role or ref.target
     shared_head = _git_rev_parse(state.workspace_dir, "HEAD")
     all_stages: bool | None
     if ref.primitive == "workflow":

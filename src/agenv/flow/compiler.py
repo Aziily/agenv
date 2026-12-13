@@ -86,7 +86,7 @@ def _format_ref_invocation(ref: FlowRef, run_flag: str) -> str:
             f"`{ref.canonical}` -> `agenv flow run {ref.nested_flow_path} "
             f"--target . {run_flag}`"
         )
-    coord = ref.coord_with_role or ref.canonical.split(":", 1)[1]
+    coord = ref.coord_with_role or ref.target
     return f"`{_display_ref(ref)}` -> `agenv run {coord} --target . {run_flag}`"
 
 
@@ -184,7 +184,8 @@ def _compile_single_harness(doc: FlowDocument, harness: HarnessName) -> str:
             "- NEVER touch host global dirs (`~/.claude`, `~/.codex`, `~/.dsh`, `~/.gemini`, "
             "`~/.agenv`) or edit the source repo outside the isolated git-worktree.",
             "- Preserve full 4-level provenance coordinates (`kind::source::name::branch[@role]`) "
-            "on every invocation; checkpoint after each step and rollback on failed `gate:verify`.",
+            "on every invocation; checkpoint after each step and rollback on failed "
+            "`[gate] verify`.",
             "",
             "## Steps",
         ]

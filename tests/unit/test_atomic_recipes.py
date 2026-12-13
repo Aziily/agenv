@@ -124,15 +124,17 @@ def test_atomic_recipe_loads_by_short_name_and_4level_coord(
     assert playbook["guide_text"].strip()
     assert len(playbook["roles"]) == 1
 
-    # Short FlowRef resolves to canonical 4-level provenance coordinate
-    short_ref = parse_flow_ref(f"agent:{name}")
+    # Short FlowRef (canonical bracket & legacy colon) resolves to 4-level provenance coordinate
+    short_ref = parse_flow_ref(f"[agent] {name}")
+    assert short_ref == parse_flow_ref(f"agent:{name}")
     resolved_ref = resolve_flow_ref(
         short_ref,
         recipes_dir=RECIPES_DIR,
         agenv_home=agenv_home,
         strict=True,
     )
-    assert resolved_ref.canonical == f"agent:{coord}"
+    assert resolved_ref.canonical == f"[agent] {coord}"
+    assert resolved_ref.compact == f"[agent] {spec['kind']}::{name}"
     assert resolved_ref.provenance_kind == spec["kind"]
     assert resolved_ref.source == "local"
     assert resolved_ref.name == name
@@ -197,27 +199,28 @@ def test_dev_ship_loop_flow_parses_and_roundtrips(tmp_path: Path) -> None:
     assert doc.provenance == "flow::local::dev-ship-loop::main"
     assert len(doc.steps) == 5
 
-    # 1. brainstorm -> 2. gate:freeze(tests/**) -> 3. loop -> 4. verifier -> 5. gate:verify
+    # 1. brainstorm -> 2. [gate] freeze(tests/**) -> 3. loop -> 4. verifier -> 5. [gate] verify
     assert doc.steps[0].kind == "agent"
-    assert doc.steps[0].ref.canonical == "agent:plan::local::brainstorm::main"
+    assert doc.steps[0].ref.canonical == "[agent] plan::local::brainstorm::main"
+    assert doc.steps[0].ref.compact == "[agent] plan::brainstorm"
 
     assert isinstance(doc.steps[1], GateStep)
-    assert doc.steps[1].ref.canonical == "gate:freeze(tests/**)"
+    assert doc.steps[1].ref.canonical == "[gate] freeze(tests/**)"
 
     loop = doc.steps[2]
     assert isinstance(loop, LoopStep)
     assert loop.max_iters == 5
     assert loop.until.deterministic_exprs == ["pytest passes"]
     assert len(loop.steps) == 2
-    assert loop.steps[0].ref.canonical == "agent:build::local::coder::main"
-    assert loop.steps[1].ref.canonical == "agent:debug::local::debugger::main"
+    assert loop.steps[0].ref.canonical == "[agent] build::local::coder::main"
+    assert loop.steps[1].ref.canonical == "[agent] debug::local::debugger::main"
     assert loop.steps[1].when is not None
     assert loop.steps[1].when.deterministic_exprs == ["tests_failed"]
 
     assert doc.steps[3].kind == "agent"
-    assert doc.steps[3].ref.canonical == "agent:verify::local::verifier::main"
+    assert doc.steps[3].ref.canonical == "[agent] verify::local::verifier::main"
     assert doc.steps[4].kind == "gate"
-    assert doc.steps[4].ref.canonical == "gate:verify"
+    assert doc.steps[4].ref.canonical == "[gate] verify"
 
     # Hybrid deterministic + NL hook running 2nd-level workflows
     assert len(doc.hooks) == 1
@@ -228,9 +231,9 @@ def test_dev_ship_loop_flow_parses_and_roundtrips(tmp_path: Path) -> None:
     assert hook.when.deterministic_exprs == ["diff_lines >= 120"]
     assert len(hook.when.nl_clauses) == 1
     assert [r.canonical for r in hook.run] == [
-        "workflow:optimize::dagroup-pku::researchboost::main",
-        "workflow:simplify::nvlabs::nanolize::main",
-        "workflow:review::local::deep-code-review::main",
+        "[workflow] optimize::dagroup-pku::researchboost::main",
+        "[workflow] simplify::nvlabs::nanolize::main",
+        "[workflow] review::local::deep-code-review::main",
     ]
 
     # Strict Markdown + IR round-trip invariance and cycle check
@@ -253,7 +256,7 @@ def test_optimize_and_simplify_flow_parses_and_roundtrips(tmp_path: Path) -> Non
     assert len(doc.steps) == 2
 
     assert isinstance(doc.steps[0], GateStep)
-    assert doc.steps[0].ref.canonical == "gate:freeze(tests/**)"
+    assert doc.steps[0].ref.canonical == "[gate] freeze(tests/**)"
 
     loop = doc.steps[1]
     assert isinstance(loop, LoopStep)
@@ -266,17 +269,17 @@ def test_optimize_and_simplify_flow_parses_and_roundtrips(tmp_path: Path) -> Non
     chain = loop.steps[0]
     assert isinstance(chain, ChainStep)
     assert [r.canonical for r in chain.refs] == [
-        "workflow:optimize::dagroup-pku::researchboost::main",
-        "workflow:simplify::nvlabs::nanolize::main",
-        "agent:verify::local::verifier::main",
-        "gate:verify",
+        "[workflow] optimize::dagroup-pku::researchboost::main",
+        "[workflow] simplify::nvlabs::nanolize::main",
+        "[agent] verify::local::verifier::main",
+        "[gate] verify",
     ]
 
     assert len(doc.hooks) == 1
     assert doc.hooks[0].on == "before_promote"
     assert doc.hooks[0].when.deterministic_exprs == ["files_changed >= 5"]
     assert [r.canonical for r in doc.hooks[0].run] == [
-        "workflow:review::local::deep-code-review::main"
+        "[workflow] review::local::deep-code-review::main"
     ]
 
     # Strict Markdown + IR round-trip invariance and cycle check
