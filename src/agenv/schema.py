@@ -191,7 +191,12 @@ class HarnessSpec(BaseModel):
 
 
 class McpServerSpec(BaseModel):
-    """Optional scoped MCP server configuration (used by mcp_orchestrated recipes)."""
+    """Env-scoped external MCP tool server packaged inside an agent's isolated environment.
+
+    Mounted strictly per run inside ``run_dir`` / ``harness_home`` across all 4 harnesses
+    without modifying host global dotfiles. Not used for ``agenv``'s own control plane,
+    which is 100% native Harness subagents + CLI.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -304,6 +309,7 @@ class EnvMetadata(BaseModel):
     venv_dir: str | None = None
     shims_dir: str
     shims: list[str] = Field(default_factory=list)
+    mcp_servers: list[str] = Field(default_factory=list)
     installed_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
 
 

@@ -389,10 +389,12 @@ def _parse_gate_call_ref(target: str, raw_ref: str) -> FlowRef:
 def parse_flow_ref(raw_ref: str) -> FlowRef:
     """Parse an orthogonal FlowRef string across the 3 peer primitives: [agent], [workflow], [tool].
 
-    Accepts canonical bracket notation (`[agent] <ref>`, `[workflow] <ref>`,
-    `[tool] gate::<op>[(args)]`, `[tool] <op>[(args)]`, `[tool] mcp::<name>`) as well as
-    backward-compatible legacy forms (`[gate] <op>`, `agent:<ref>`, `workflow:<ref>`, `gate:<op>`,
-    `tool:gate::<op>`).
+    - `[agent]` self-contains its isolated env (`.venv`, shims, and any env-scoped `[[mcp]]` tools).
+    - `[workflow]` composes multi-role recipes or nested `.flow.md` pipelines.
+    - `[tool]` represents Flow control & deterministic host guardrails (`loop`/`while`, `hook`,
+      `gate::freeze|verify|checkpoint|rollback`). Legacy `[gate] <op>`, colon forms (`agent:`,
+      `workflow:`, `gate:`, `tool:gate::`), and legacy `[tool] mcp::<name>` remain accepted for
+      backward compatibility.
     """
     cleaned = raw_ref.strip()
     if not cleaned:

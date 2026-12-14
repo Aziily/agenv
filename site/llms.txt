@@ -7,16 +7,21 @@
 
 ## What agenv Does
 - Turns specialist open-source agents and custom workflows into isolated, cross-harness native subagents (`agenv-runner` / `agenv-runner-ro`) for Claude Code, Antigravity, Codex CLI, and DeepSeek Harness with zero Main-Agent context pollution and zero host dotfile edits.
-- Enforces OS-kernel isolation (`bwrap` / macOS Seatbelt / Docker), ephemeral `git-worktree` / `ro-snapshot` workspaces, and deterministic SHA-256 `freeze` / `verify` anti-tamper gates.
-- Composes `[agent]`, `[workflow]` (including recursive `.flow.md`), and `[tool]` (`loop`/`while`, `hook`, `gate::freeze|verify|checkpoint|rollback`, `mcp::*`) on a single shared isolated worktree with lossless bidirectional `FLOW.md` <-> full-screen draw.io HTML Studio compilation.
+- Packages each agent's isolated `env` (`.venv`, CLI shims, and any env-scoped `[[mcp]]` tool servers) under `$AGENV_HOME/envs/`, keeping `agenv`'s own control plane 100% native subagents + CLI.
+- Enforces OS-kernel isolation (`bwrap` / macOS Seatbelt / Docker), ephemeral `git-worktree` / `ro-snapshot` workspaces, deterministic SHA-256 `freeze` / `verify` anti-tamper gates, and fail-closed patch landing (`agenv apply`).
+- Composes `[agent]`, `[workflow]` (including recursive `.flow.md`), and Flow control/guardrail `[tool]` primitives (`loop`/`while`, `hook`, `gate::freeze|verify|checkpoint|rollback`) on a single shared isolated worktree with lossless bidirectional `FLOW.md` <-> full-screen draw.io HTML Studio compilation.
 - Lets Main Agents scaffold, SHA-pin (`--from-repo github:owner/repo`), validate, and install new isolated agents via `agenv recipe new` / `validate` / `add` / `rm`.
 
-## Core CLI Commands (all support --json)
+## Core 5 CLI Verbs (all commands support --json)
 - `agenv quickstart --target . --harness claude,agy,codex,dsh` — Project-local 4-harness bootloader setup (zero global pollution)
-- `agenv profile add|list|use|rm|check` — Non-secret model/provider routing profiles under `$AGENV_HOME/profiles.json`
-- `agenv project init` / `agenv sync [--frozen]` / `agenv status` — Declarative `agenv.project.toml` + `agenv.lock.json`
+- `agenv env create|list|inspect|rm|activate` — Isolated per-agent `.venv`, shims, and env-scoped `[[mcp]]` tool packs
 - `agenv run <ref> --target . --task "..." [--engine playbook|native] [--auto-bridge]` — Multi-stage Playbook DAG or true upstream engine (`openevolve-run`, `STORMWikiRunner`)
 - `agenv flow validate|format|render|decompile|compile|run <file.flow.md>` — 3-pillar composable workflow engine & bidirectional HTML Studio
+- `agenv apply <run_id> [--check] [--branch <name>]` — Fail-closed landing of verified `diff.patch` onto target git repo
+
+## Additional Commands
+- `agenv profile add|list|use|rm|check` — Non-secret model/provider routing profiles under `$AGENV_HOME/profiles.json`
+- `agenv project init` / `agenv sync [--frozen]` / `agenv status` — Declarative `agenv.project.toml` + `agenv.lock.json`
 - `agenv recipe new|validate|add|list|rm` — Self-authoring & community recipe management
 - `agenv derive` / `agenv lineage` / `agenv sync-check` / `agenv rebase` — 4-level coordinate lineage & derivative branches
 

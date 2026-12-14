@@ -25,10 +25,19 @@
    - Every run executes inside an ephemeral `git-worktree` or `ro-snapshot` with fail-closed OS sandboxing (**Linux `bwrap`**, **macOS native Seatbelt `/usr/bin/sandbox-exec`**, or **Docker**) and deterministic **SHA-256 `freeze` / `verify`** gates.
    - Your main repo stays untouched until you accept `diff.patch`, and your global host dotfiles (`~/.claude`, `~/.codex`, `~/.dsh`, `~/.gemini`, `~/.agenv`) are never modified.
 3. **Compose agents, workflows, and control tools like Lego (`[agent]` · `[workflow]` · `[tool]`)**
-   - Chain single roles (`[agent]`), multi-stage or nested `.flow.md` pipelines (`[workflow]`, e.g., `ResearchBoost -> nanolize -> deep-code-review`), and control/guardrail tools (`[tool] loop`, `[tool] hook`, `[tool] gate::freeze|verify|checkpoint|rollback`, `[tool] mcp::*`) on a single shared isolated worktree.
+   - Each `[agent]` carries its own isolated `env` (`.venv`, shims, and any private `[[mcp]]` tool servers). Chain `[agent]`, multi-stage or nested `.flow.md` pipelines (`[workflow]`, e.g., `ResearchBoost -> nanolize -> deep-code-review`), and Flow control/guardrail primitives (`[tool] loop`, `[tool] hook`, `[tool] gate::freeze|verify|checkpoint|rollback`) on a single shared isolated worktree.
    - Compile any `FLOW.md` bidirectionally into a **zero-CDN, full-screen draw.io-style interactive HTML canvas** — view full-screen by default, click `Edit` for select-first visual editing, and decompile back to byte-for-byte canonical Markdown.
 4. **Let your Main Agent scaffold & install new isolated agents on its own**
    - Run `agenv recipe new <name> --from-repo github:owner/repo --install` (or let your Main Agent run it) to auto-pin the upstream 40-char SHA via `git ls-remote`, validate Schema v1.1 + assets, and immediately expose the new agent in your registry and visual Studio.
+
+### When to Use `agenv` (vs Single-Tool Official Plugins)
+
+Some well-engineered projects (like `NVlabs/nanolize`) already ship clean single-tool plugins for Claude Code or Codex. If you only want to run that one tool on its native OS/harness, its official plugin is great on its own. `agenv` exists for the four problems single-tool global plugins don't solve:
+
+- **Zero global & context bloat**: Global plugins permanently modify `~/.claude` / `~/.codex` and load dozens of tool schemas into every conversation. `agenv` keeps one `<200`-word project-local entrypoint and spins up each agent's `.venv`, shims, and private `[[mcp]]` tools strictly per run inside an ephemeral sandbox.
+- **Non-pluginized & single-harness upstream repos**: Most research and open-source workflows (`ResearchBoost-Agent`, `Agentless`, `OpenEvolve`, `STORM`, `AI-Scientist-v2`, internal team scripts) ship with no plugin, no OS sandbox, and no cross-harness support — or lock you into one harness (`trailofbits/skills`). One declarative `agenv.toml` compiles them for **all 4 harnesses** with `bwrap` / Seatbelt + SHA-256 verification.
+- **Cross-workflow composition**: Official plugins are isolated silos. `agenv` chains heterogeneous agents and workflows (`coder` → `debugger` → `ResearchBoost` → `nanolize` → `deep-code-review` → `gate::verify` → `agenv apply`) on **one shared isolated worktree**.
+- **Team-reproducible agent environments**: `agenv.project.toml` + `agenv.lock.json` lock exact 40-char SHAs, prompts, and envs per repository — like `conda` / `uv.lock` for AI coding agents.
 
 ---
 
@@ -136,16 +145,15 @@ flowchart TB
 
 | Pillar | Canonical Syntax | Sub-Kinds / Compact Form | Role in Flow |
 |---|---|---|---|
-| **`[agent]`** | `[agent] plan::local::brainstorm::main` | `[agent] plan::brainstorm` · `@role` | Single isolated role/subagent (can also target one role inside a multi-role recipe, e.g., `[agent] verify::local::deep-code-review::main@reviewer`). |
+| **`[agent]`** | `[agent] plan::local::brainstorm::main` | `[agent] plan::brainstorm` · `@role` | Single isolated role/subagent — self-contains its isolated `env` (`.venv`, shims, and any private `[[mcp]]` servers). Can also target one role inside a multi-role recipe (`@reviewer`). |
 | **`[workflow]`** | `[workflow] optimize::dagroup-pku::researchboost::main` | `[workflow] optimize::researchboost` · `[workflow] ./sub.flow.md` | Multi-stage recipe OR recursive nested `.flow.md` file — supports 2nd-level shared-worktree chaining like `sub-repair -> deep-code-review` or `researchboost -> nanolize`. |
 | **`[tool]`** | `[tool] loop` / `[tool] while` | `` `[tool] loop` (max=5, until: `pytest passes AND main_agent: ...`): `` | Bounded control-flow iteration (`1..50`) with deterministic + read-only LLM `main_agent:` exit predicates. |
 | | `[tool] hook` | `` - **id** `[tool] hook` (on: `after_loop_iter`, when: `diff_lines >= 120 OR main_agent: ...`): run ... `` | Event-triggered (`after_step`, `after_loop_iter`, `before_promote`, `on_diff_changed`) isolated chain driven by real git diff metrics & optional LLM judgment. |
 | | `[tool] gate::<op>` | `[tool] gate::freeze(tests/**)` · `gate::verify` · `gate::checkpoint` · `gate::rollback` | **Zero-LLM deterministic host-side guardrails**: SHA-256 file lock, sandboxed tamper + test verification (`FAIL_TAMPERED` on 1-byte edit), worktree checkpoint & rollback. |
-| | `[tool] mcp::<name>` | `[tool] mcp::serena` · `[tool] mcp::browser-use` | Optional run-scoped external MCP capability servers mounted from [`tools/`](tools/README.md) (see note below). |
 
-> **Native Subagents First (Why `[[mcp]]` Exists):** `agenv`'s own control plane, environment management, and subagent orchestration use **100% native Harness subagents + CLI** — no MCP server is required to run `agenv`. Optional `[[mcp]]` declarations exist solely to isolate external upstream tools whose own runtime interface happens to be MCP (e.g., `nanolize`'s 51-tool code-analysis MCP, `serena` LSP, `browser-use` CDP), scoped strictly to `run_dir` / `harness_home` across all 4 harnesses (`claude`, `codex`, `agy`, `dsh`) without touching global dotfiles.
+> **Where Do External Tools / `[[mcp]]` Live?** `agenv`'s own control plane is **100% native Harness subagents + CLI** (no MCP needed). External capability servers (e.g., `nanolize` 51-tool MCP, `serena` LSP, `browser-use` CDP under [`tools/`](tools/README.md)) are packaged as **part of an `[agent]`'s isolated `env`** (`[[mcp]]` in `agenv.toml`, inspectable via `agenv env inspect`), mounted strictly inside `run_dir` / `harness_home` per run across all 4 harnesses (`claude`, `codex`, `agy`, `dsh`) without touching global dotfiles.
 
-*(Legacy `[gate]`, bare `loop`/`while`, and bare `## Hooks` remain 100% backward compatible and auto-normalize on `agenv flow format`.)*
+*(Legacy `[gate]`, bare `loop`/`while`, bare `## Hooks`, and legacy `[tool] mcp::<name>` remain 100% backward compatible.)*
 
 ### Example `FLOW.md` ([flows/dev-ship-loop.flow.md](flows/dev-ship-loop.flow.md) — ~180 Tokens)
 
@@ -216,17 +224,17 @@ Reusable MCP servers live under [`tools/`](tools/README.md):
 | **Claude Code** | `claude` | Native Agent Tool (`agenv-runner` / `agenv-runner-ro`) + isolated `HOME` | `.claude/skills/agenv/SKILL.md`, `.claude/agents/agenv-runner*.md` | **PASS** (`159.16s`, `tampered=[]`) | **None** (`~/.claude` untouched) |
 | **OpenAI Codex CLI** | `codex` | `spawn_agent` + auto-managed `ResponsesToChatBridge` | `.codex/skills/agenv/SKILL.md`, `.codex/agents/agenv-runner*.toml` | **PASS** (`286.38s`, `tampered=[]`) | **None** (`~/.codex` untouched) |
 
-### CLI & Main-Agent Tooling Reference (All Commands Support `--json`)
+### CLI & Main-Agent Tooling Reference (5 Core Verbs First — All Support `--json`)
 
-| Category | Commands | Purpose |
+Start with the **5 Core Verbs**: `agenv quickstart` · `agenv env` · `agenv run` · `agenv flow` · `agenv apply` (run `agenv --help` for grouped panels):
+
+| Group | Commands | Purpose |
 |---|---|---|
-| **Bootstrap & Health** | `agenv quickstart` · `agenv init` · `agenv doctor` · `agenv status` | Zero-pollution project-local bootloader install for 4 harnesses, OS sandbox kernel probe, project dashboard. |
-| **Environments & Locks** | `agenv env create/list/inspect/rm/activate/deactivate/export` · `agenv project init` · `agenv sync [--frozen]` | Conda-style isolated `.venv`s & shims under `$AGENV_HOME/envs/` (derivative branches namespaced to prevent collisions), deterministic `agenv.lock.json`. |
-| **Profiles & Bridges** | `agenv profile add/list/use/check/rm` · `agenv bridge responses` · `agenv bridge gemini` | Safe non-secret routing profiles (stores env var *names* only) + loopback protocol translators (auto-managed by `agenv run --auto-bridge`). |
-| **Discovery & Lineage** | `agenv registry` · `agenv playbook <ref>` · `agenv roles <ref>` · `agenv derive` · `agenv lineage` · `agenv sync-check` · `agenv rebase` | Browse the 5-domain catalog, inspect playbooks, derive & rebase domain variants without duplicating upstream repos. |
-| **Self-Authoring** | `agenv recipe new <name> [--from-repo <url>] [--readonly] [--install]` · `agenv recipe validate <dir>` · `agenv recipe add/list/rm` | Scaffold, auto-SHA-pin, validate, and install new isolated agents (by short name or 4-level coord) directly into the registry & HTML Studio. |
-| **Composable Flows** | `agenv flow validate/format/render/decompile/compile/run` | Validate/format `FLOW.md`, render/decompile the draw.io HTML Studio, compile 4-harness Main-Agent protocols, run shared-worktree flows. |
-| **Execution & Landing** | `agenv run <ref> [--engine playbook\|native]` · `agenv apply <run_id> [--check] [--branch <name>]` · `agenv prepare` · `agenv freeze` · `agenv exec` · `agenv verify` · `agenv inspect-run` · `agenv finish --cleanup` | One-command DAG/native execution, fail-closed verified patch landing (`agenv apply`), or fine-grained subagent lifecycle primitives (`prepare -> freeze -> exec -> verify -> finish`). |
+| **Core Workflow (Start Here)** | `agenv quickstart` · `agenv env create/list/inspect/rm/activate` · `agenv run <ref>` · `agenv flow render/run/compile` · `agenv apply <run_id>` | Zero-pollution 4-harness setup, isolated agent envs (`.venv` + shims + env-scoped `[[mcp]]`), one-command DAG/native execution, composable flows, and fail-closed verified patch landing. |
+| **Catalog & Self-Authoring** | `agenv registry` · `agenv playbook <ref>` · `agenv roles <ref>` · `agenv recipe new/validate/add/list/rm` · `agenv derive` · `agenv lineage` · `agenv sync-check` · `agenv rebase` | Browse the 5-domain catalog, scaffold & SHA-pin new declarative recipes, derive & rebase domain branches. |
+| **Project, Profiles & Health** | `agenv project init` · `agenv sync [--frozen]` · `agenv profile add/list/use/check/rm` · `agenv init` · `agenv doctor` · `agenv status` | Team-reproducible `agenv.project.toml` + `agenv.lock.json`, non-secret model routing profiles, OS sandbox kernel probe. |
+| **Low-Level Subagent Primitives** | `agenv prepare` · `agenv mount` · `agenv freeze` · `agenv exec` · `agenv verify` · `agenv inspect-run` · `agenv finish --cleanup` | Fine-grained primitives invoked by Main Agents / custom orchestrators (`prepare -> freeze -> exec -> verify -> finish`). |
+| **Optional Protocol Bridges** | `agenv bridge responses` · `agenv bridge gemini` · `agenv wrap` | Optional stdlib loopback translators (auto-managed by `agenv run --auto-bridge`) and draft recipe wrapper. |
 
 ---
 

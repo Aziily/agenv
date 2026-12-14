@@ -31,19 +31,22 @@ For isolated harness testing (`claude`, `agy`, `codex`, `dsh`), local protocol b
 
 ---
 
-## 2. How to Contribute a New Workflow Recipe
+## 2. How to Contribute a New Workflow Recipe (Declarative-First)
 
-`agenv` recipes live under `recipes/<name>/` and package multi-step **Workflow Agents** (role topology, isolation firewalls, Frozen Judge checks, and an orchestration playbook) using declarative Schema v1.0 / v1.1 `agenv.toml`.
+`agenv` recipes live under `recipes/<name>/` and package multi-step **Workflow Agents** (role topology, isolated `.venv`/shims/env-scoped `[[mcp]]` tools, isolation firewalls, Frozen Judge checks, and an orchestration playbook) using **pure declarative Schema v1.0 / v1.1 `agenv.toml`**.
 
-### Step 1: Scaffold with `agenv wrap`
+> **Architecture Boundary (Declarative-First):** New upstream recipes **must not** add per-repository Python glue to `src/agenv/integrations/`. Express isolated dependencies, `.pth` wiring, CLI shims, env-scoped `[[mcp]]` servers, read-only/hidden paths, and verification commands declaratively inside `agenv.toml`. Core environment isolation stays decoupled from optional modules (`bridges/`, `flow/html_compiler.py`).
 
-Start by inspecting the upstream repository and generating a validated draft:
+### Step 1: Scaffold with `agenv recipe new` (or `agenv wrap`)
+
+Start by scaffolding and auto-pinning an upstream repo to a 40-char SHA:
 
 ```bash
-uv run agenv wrap https://github.com/<owner>/<repo> --out recipes/<name>
+uv run agenv recipe new <name> --kind <plan|build|optimize|verify|research> \
+  --from-repo github:<owner>/<repo> --install --json
 ```
 
-Use `--dry-run` to preview without writing files. By default, `agenv wrap` validates `agenv.toml` and dry-renders all 4 harness adapters (`--smoke-validate`).
+(Or use `uv run agenv wrap https://github.com/<owner>/<repo> --out recipes/<name>` for deep repo inspection; use `--dry-run` to preview without writing files.)
 
 ### Step 2: Complete the Schema v1.1 Checklist
 

@@ -488,6 +488,7 @@ def create_env(
             venv_dir=str(venv_dir) if venv_dir.is_dir() else None,
             shims_dir=str(shims_dir),
             shims=created_shims,
+            mcp_servers=[spec.name for spec in recipe.mcp],
         )
         write_redacted_json(env_dir / "env.json", metadata.model_dump(mode="json"))
         if backup_dir is not None and backup_dir.exists():

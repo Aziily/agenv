@@ -21,6 +21,7 @@ from agenv.bridges._common import resolve_chat_completions_url
 from agenv.bridges.gemini_proxy import GeminiToChatBridge
 from agenv.bridges.responses_proxy import ResponsesToChatBridge
 from agenv.cli import app
+from agenv.env_manager import create_env, inspect_env
 from agenv.errors import AgenvError, RunStateError
 from agenv.orchestrator import execute_agent_run
 from agenv.paths import run_dir_for
@@ -610,3 +611,38 @@ def test_apply_rejects_bad_branch_and_non_git_target(tmp_path: Path) -> None:
             api_key="real-key",
             expected_auth_token="   ",
         )
+
+
+def test_env_metadata_records_env_scoped_mcp_servers(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    agenv_home = tmp_path / "agenv-home"
+    recipe_path = _create_mcp_recipe(tmp_path / "mcp-env-recipe")
+
+    meta = create_env(recipe_path, agenv_home=agenv_home)
+    assert meta.mcp_servers == ["demo-lsp"]
+    reloaded = inspect_env("mcp-smoke", agenv_home=agenv_home)
+    assert reloaded.mcp_servers == ["demo-lsp"]
+
+    monkeypatch.setenv("AGENV_HOME", str(agenv_home))
+    res = runner.invoke(app, ["env", "inspect", "mcp-smoke", "--json"])
+    assert res.exit_code == 0, res.output
+    data = json.loads(res.output)
+    assert data["ok"] is True
+    assert data["mcp_servers"] == ["demo-lsp"]
+
+
+def test_cli_help_orders_core_workflow_panel_first() -> None:
+    res = runner.invoke(app, ["--help"])
+    assert res.exit_code == 0, res.output
+    out = res.output
+    core_idx = out.index("Core Workflow (Start Here)")
+    cat_idx = out.index("Catalog & Authoring")
+    proj_idx = out.index("Project, Profiles & Health")
+    prim_idx = out.index("Low-Level Subagent Primitives")
+    opt_idx = out.index("Optional Bridges & Tools")
+    assert core_idx < cat_idx < proj_idx < prim_idx < opt_idx
+    core_section = out[core_idx:cat_idx]
+    for verb in ("quickstart", "env", "run", "flow", "apply"):
+        assert verb in core_section

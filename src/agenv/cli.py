@@ -164,12 +164,18 @@ flow_app = typer.Typer(
     help="Validate, format, render, decompile, compile, and run composable FLOW.md workflows.",
     no_args_is_help=True,
 )
-app.add_typer(env_app, name="env")
-app.add_typer(recipe_app, name="recipe")
-app.add_typer(bridge_app, name="bridge")
-app.add_typer(profile_app, name="profile")
-app.add_typer(project_app, name="project")
-app.add_typer(flow_app, name="flow")
+_PANEL_CORE = "Core Workflow (Start Here)"
+_PANEL_CATALOG = "Catalog & Authoring"
+_PANEL_PROJECT = "Project, Profiles & Health"
+_PANEL_PRIMITIVES = "Low-Level Subagent Primitives"
+_PANEL_OPTIONAL = "Optional Bridges & Tools"
+
+app.add_typer(env_app, name="env", rich_help_panel=_PANEL_CORE)
+app.add_typer(flow_app, name="flow", rich_help_panel=_PANEL_CORE)
+app.add_typer(recipe_app, name="recipe", rich_help_panel=_PANEL_CATALOG)
+app.add_typer(project_app, name="project", rich_help_panel=_PANEL_PROJECT)
+app.add_typer(profile_app, name="profile", rich_help_panel=_PANEL_PROJECT)
+app.add_typer(bridge_app, name="bridge", rich_help_panel=_PANEL_OPTIONAL)
 
 
 def _emit_json(payload: Any) -> None:
@@ -275,7 +281,7 @@ def _probe_seatbelt_ro_isolation() -> dict[str, object]:
         return {"ok": False, "detail": str(exc)}
 
 
-@app.command()
+@app.command(rich_help_panel=_PANEL_PROJECT)
 def version() -> None:
     """Show the agenv version."""
     typer.echo(f"agenv {__version__}")
@@ -290,7 +296,7 @@ def _discover_workspace_root() -> Path:
     return cwd
 
 
-@app.command()
+@app.command(rich_help_panel=_PANEL_PROJECT)
 def doctor(
     json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON output."),
 ) -> None:
@@ -969,7 +975,7 @@ def recipe_rm_cmd(
 # ---------------------------------------------------------------------------
 
 
-@app.command("init")
+@app.command("init", rich_help_panel=_PANEL_PROJECT)
 def init_cmd(
     target: Annotated[
         Path,
@@ -1010,7 +1016,7 @@ def init_cmd(
         typer.echo(f"Initialized agenv entry files under {target_root}")
 
 
-@app.command("roles")
+@app.command("roles", rich_help_panel=_PANEL_CATALOG)
 def roles_cmd(
     recipe: str = typer.Argument(
         ...,
@@ -1059,7 +1065,7 @@ def roles_cmd(
             typer.echo(f"  [phase {item['phase']}] {item['ref']}: {item['description']}")
 
 
-@app.command("playbook")
+@app.command("playbook", rich_help_panel=_PANEL_CATALOG)
 def playbook_cmd(
     ref: str = typer.Argument(
         ...,
@@ -1329,7 +1335,7 @@ def _mount_impl(
         typer.echo(f"Prepared {label} (run_id={state.run_id}) -> workspace={state.workspace_dir}")
 
 
-@app.command("mount")
+@app.command("mount", rich_help_panel=_PANEL_PRIMITIVES)
 def mount_cmd(
     recipe: str = typer.Argument(
         ...,
@@ -1370,7 +1376,7 @@ def mount_cmd(
     )
 
 
-@app.command("prepare")
+@app.command("prepare", rich_help_panel=_PANEL_PRIMITIVES)
 def prepare_cmd(
     recipe: str = typer.Argument(
         ...,
@@ -1410,6 +1416,7 @@ def prepare_cmd(
 
 @app.command(
     "exec",
+    rich_help_panel=_PANEL_PRIMITIVES,
     context_settings={"allow_extra_args": True, "ignore_unknown_options": True},
 )
 def exec_cmd(
@@ -1476,7 +1483,7 @@ def exec_cmd(
         raise typer.Exit(code=int(result["returncode"]))
 
 
-@app.command("inspect-run")
+@app.command("inspect-run", rich_help_panel=_PANEL_PRIMITIVES)
 def inspect_run_cmd(
     run_id: str = typer.Argument(..., help="Run ID to inspect."),
     json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON output."),
@@ -1525,7 +1532,7 @@ def inspect_run_cmd(
             typer.echo("  verification: (not yet run)")
 
 
-@app.command("freeze")
+@app.command("freeze", rich_help_panel=_PANEL_PRIMITIVES)
 def freeze_cmd(
     run_id: str = typer.Argument(..., help="Run ID to freeze."),
     protect: Annotated[
@@ -1616,7 +1623,7 @@ def _emit_verify_failure(
     raise typer.Exit(code=1)
 
 
-@app.command("verify")
+@app.command("verify", rich_help_panel=_PANEL_PRIMITIVES)
 def verify_cmd(
     run_id: str = typer.Argument(..., help="Run ID to verify."),
     min_speedup: float = typer.Option(
@@ -1719,7 +1726,7 @@ def verify_cmd(
         raise typer.Exit(code=5 if result.status == "FAIL_TAMPERED" else 1)
 
 
-@app.command("finish")
+@app.command("finish", rich_help_panel=_PANEL_PRIMITIVES)
 def finish_cmd(
     run_id: str = typer.Argument(..., help="Run ID to finish."),
     cleanup: bool = typer.Option(
@@ -1750,7 +1757,7 @@ def finish_cmd(
         typer.echo(f"Finished run {validated_id} (status={summary['status']})")
 
 
-@app.command("apply")
+@app.command("apply", rich_help_panel=_PANEL_CORE)
 def apply_cmd(
     run_id: str = typer.Argument(
         ..., help="Verified run_id or flow_run_id whose diff.patch to apply."
@@ -1813,7 +1820,7 @@ def apply_cmd(
                 typer.echo(result["stat"])
 
 
-@app.command("wrap")
+@app.command("wrap", rich_help_panel=_PANEL_OPTIONAL)
 def wrap_cmd(
     repo: str = typer.Argument(..., help="GitHub repository URL or local git repository path."),
     out: Annotated[
@@ -1858,7 +1865,7 @@ def wrap_cmd(
 # ---------------------------------------------------------------------------
 
 
-@app.command("registry")
+@app.command("registry", rich_help_panel=_PANEL_CATALOG)
 def registry_cmd(
     kind: str | None = typer.Option(None, "--kind", help="Filter by lineage kind segment."),
     source: str | None = typer.Option(None, "--source", help="Filter by lineage source segment."),
@@ -1922,7 +1929,7 @@ def registry_cmd(
             )
 
 
-@app.command("derive")
+@app.command("derive", rich_help_panel=_PANEL_CATALOG)
 def derive_cmd(
     base_ref: str = typer.Argument(
         ...,
@@ -2005,7 +2012,7 @@ def _print_lineage_node(node: Any, indent: int = 0) -> None:
         _print_lineage_node(child, indent=indent + 1)
 
 
-@app.command("lineage")
+@app.command("lineage", rich_help_panel=_PANEL_CATALOG)
 def lineage_cmd(
     ref: str | None = typer.Argument(
         None,
@@ -2031,7 +2038,7 @@ def lineage_cmd(
             _print_lineage_node(root_node)
 
 
-@app.command("sync-check")
+@app.command("sync-check", rich_help_panel=_PANEL_CATALOG)
 def sync_check_cmd(
     ref: str | None = typer.Argument(
         None,
@@ -2080,7 +2087,7 @@ def sync_check_cmd(
         raise typer.Exit(code=1)
 
 
-@app.command("rebase")
+@app.command("rebase", rich_help_panel=_PANEL_CATALOG)
 def rebase_cmd(
     ref: str = typer.Argument(
         ...,
@@ -2206,7 +2213,7 @@ def bridge_gemini_cmd(
         _handle_error(exc, json_output=False)
 
 
-@app.command("quickstart")
+@app.command("quickstart", rich_help_panel=_PANEL_CORE)
 def quickstart_cmd(
     target: Annotated[
         Path,
@@ -2265,7 +2272,7 @@ def quickstart_cmd(
         typer.echo(result["one_prompt_templates"]["universal"])
 
 
-@app.command("sync")
+@app.command("sync", rich_help_panel=_PANEL_PROJECT)
 def sync_cmd(
     target: Annotated[
         Path | None,
@@ -2332,7 +2339,7 @@ def sync_cmd(
             typer.echo(f"  [WARN] {warn['coord']}: {warn['note']}", err=True)
 
 
-@app.command("status")
+@app.command("status", rich_help_panel=_PANEL_PROJECT)
 def status_cmd(
     target: Annotated[
         Path,
@@ -2382,7 +2389,7 @@ def status_cmd(
             )
 
 
-@app.command("run")
+@app.command("run", rich_help_panel=_PANEL_CORE)
 def run_cmd(
     ref: str = typer.Argument(
         ...,
@@ -2912,3 +2919,14 @@ def flow_run_cmd(
 
     if not dry_run and not result.get("ok"):
         raise typer.Exit(code=1)
+
+
+_PANEL_ORDER: dict[str, int] = {
+    _PANEL_CORE: 0,
+    _PANEL_CATALOG: 1,
+    _PANEL_PROJECT: 2,
+    _PANEL_PRIMITIVES: 3,
+    _PANEL_OPTIONAL: 4,
+}
+app.registered_commands.sort(key=lambda cmd: _PANEL_ORDER.get(cmd.rich_help_panel or "", 99))
+app.registered_groups.sort(key=lambda grp: _PANEL_ORDER.get(grp.rich_help_panel or "", 99))

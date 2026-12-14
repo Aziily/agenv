@@ -1,4 +1,13 @@
-"""High-fidelity upstream agent integrations for agenv."""
+"""Upstream native-engine & benchmark integration helpers (Declarative-First Policy).
+
+Policy:
+    New recipes MUST be authored declaratively via ``agenv.toml`` (using ``[runtime]``
+    ``.venv``/shims/``[[mcp]]``, ``[isolation]``, ``[fidelity]``, and ``[[roles]]``) without
+    adding per-repository Python glue under ``agenv.integrations``. This package is strictly
+    scoped to existing native algorithm engine drivers (``openevolve``, ``storm``) and
+    benchmark/protocol helpers (``researchboost``, ``nanolize``) and is lazy-loaded so core
+    CLI startup remains fast and decoupled.
+"""
 
 from __future__ import annotations
 

@@ -25,10 +25,19 @@
    - 每次执行都运行在临时 `git-worktree` 或 `ro-snapshot` 中，配合失败即关闭的内核沙盒（**Linux `bwrap`** / **macOS 原生 Seatbelt `/usr/bin/sandbox-exec`** / **Docker**）与确定性 **SHA-256 `freeze` / `verify`** 终检。
    - 测试与评估器被硬件级锁死防篡改，宿主机全局目录（`~/.claude` / `~/.codex` / `~/.dsh` / `~/.gemini` / `~/.agenv`）零修改，只有验收通过后的干净 `diff.patch` 才交还给你。
 3. **三大同格元语（`[agent]` · `[workflow]` · `[tool]`）像乐高一样自由拼装**
-   - 用极省 Token 的 `FLOW.md`（复杂流程仅 ~180 tokens）把原子代理（`[agent]`）、可递归嵌套的多阶段/二级工作流（`[workflow]`，如 `ResearchBoost -> nanolize -> deep-code-review`）以及统一收口的控制与护栏工具（`[tool] loop`/`while`、`[tool] hook`、`[tool] gate::freeze|verify|checkpoint|rollback`、`[tool] mcp::*`）串联在同一条共享隔离 Worktree 上。
+   - 每个 `[agent]` 自包含其隔离 `env`（独立 `.venv`、shims 与私有 `[[mcp]]` 工具服务）。用极省 Token 的 `FLOW.md`（复杂流程仅 ~180 tokens）把原子代理（`[agent]`）、可递归嵌套的多阶段/二级工作流（`[workflow]`，如 `ResearchBoost -> nanolize -> deep-code-review`）以及流程控制与宿主机确定性门禁（`[tool] loop`/`while`、`[tool] hook`、`[tool] gate::freeze|verify|checkpoint|rollback`）串联在同一条共享隔离 Worktree 上。
    - 支持**字节级无损双向编译**为离线满屏 draw.io 风格 HTML 画布：默认 100% 满屏纯看图，点右上角 `Edit` 展开全选择式编辑抽屉，改完一键导出或反向还原为规范 `FLOW.md`。
 4. **让主 Agent 自己就能脚手架、锁 SHA、校验并安装新 Agent 环境**
    - 一条 `agenv recipe new <name> --from-repo github:owner/repo --install` 即可自动 `git ls-remote` 锁 40 位 SHA、生成规范 Schema v1.1 + prompt 模板并注册进全局目录与可视化画布。
+
+### 什么时候该用 `agenv`？（与单工具官方 Plugin 的清晰边界）
+
+像 `NVlabs/nanolize` 这样工程化极佳的单个项目，本身就提供了很简洁的 Claude Code / Codex 官方 plugin。**如果你只在 Linux 上单独跑 `nanolize`，直接装官方 plugin 就够用。** `agenv` 解决的是单工具官方 plugin 解决不了的 4 个结构性问题：
+
+- **拒绝全局污染与主会话上下文膨胀**：全局装多个官方 plugin 会永久改写 `~/.claude` / `~/.codex`，并把几十个 MCP 工具 schema 常驻塞进每次日常对话；`agenv` 永远只在项目目录留 `<200` 词薄入口，把每个 Agent 的 `.venv`、shims、缓存和私有 `[[mcp]]` 工具严格隔离在单次沙盒内，用完即毁。
+- **覆盖 90% 无官方 Plugin / 无沙盒 / 单端锁定的开源与科研 Agent**：`ResearchBoost-Agent`、`Agentless`、`OpenEvolve`、`STORM`、`AI-Scientist-v2` 及团队内部脚本大多既无 plugin 也无 OS 沙盒（或如 `trailofbits/skills` 仅支持 Claude 一端）；一份声明式 `agenv.toml` 即可一次性编译到 **4 端原生子代理**并统一加上 Linux `bwrap` / macOS Seatbelt + 宿主机 SHA-256 防篡改终检。
+- **跨异构 Agent / Workflow 的共享工作树组合**：官方 plugin 彼此是孤岛；`agenv` 允许在同一条隔离 worktree 上把 `coder → debugger → ResearchBoost → nanolize → deep-code-review → gate::verify → agenv apply` 串成可回滚流水线。
+- **团队级项目声明与锁文件（Agent 版 `conda` / `uv.lock`）**：通过 `agenv.project.toml` + `agenv.lock.json` 把项目所需的全套隔离 Agent 环境和 40 位 SHA 锁进仓库，新人拉代码即复现、零污染个人全局配置。
 
 ---
 
@@ -126,16 +135,15 @@ flowchart TB
 
 | 一级元语 | 规范完整语法 | 子类 / 紧凑写法 | 职责说明 |
 |---|---|---|---|
-| **`[agent]`** | `[agent] plan::local::brainstorm::main` | `[agent] plan::brainstorm` · `@role` | 最小隔离原子执行单元（支持指定多角色中的单个 `@role`，如 `[agent] verify::local::deep-code-review::main@reviewer`）。 |
+| **`[agent]`** | `[agent] plan::local::brainstorm::main` | `[agent] plan::brainstorm` · `@role` | 最小隔离原子执行单元——**自包含其隔离 `env`**（`.venv`、shims 与该 Agent 私有 `[[mcp]]` 工具服务）；也可指定多角色中的单个 `@role`（如 `@reviewer`）。 |
 | **`[workflow]`** | `[workflow] optimize::dagroup-pku::researchboost::main` | `[workflow] optimize::researchboost` · `[workflow] ./sub.flow.md` | 多阶段工作流配方或递归嵌套 `.flow.md`，支持二级/多级共享工作树串联（如 `sub-repair -> deep-code-review`、`RBA -> nanolize`）。 |
 | **`[tool]`** | `[tool] loop` / `[tool] while` | `` `[tool] loop` (max=5, until: `pytest passes AND main_agent: ...`): `` | 带上限（`1..50`）的控制流循环；`until` 支持确定性指标与内置只读 LLM 自然语言裁判（`main_agent: ...`）。 |
 | | `[tool] hook` | `` - **id** `[tool] hook` (on: `after_loop_iter`, when: `diff_lines >= 120 OR main_agent: ...`): run ... `` | 在 `after_step` / `after_loop_iter` / `before_promote` / `on_diff_changed` 由硬指标或 LLM 裁判自动触发隔离代理/工作流链。 |
 | | `[tool] gate::<op>` | `[tool] gate::freeze(tests/**)` · `gate::verify` · `gate::checkpoint` · `gate::rollback` | **100% 宿主机确定性代码执行（零 LLM 参与）**：`freeze` 算 SHA-256 + 沙盒只读锁；`verify` 验 1 字节防篡改 + 沙盒跑验收命令；`checkpoint`/`rollback` 管 Worktree 存档与回滚。 |
-| | `[tool] mcp::<name>` | `[tool] mcp::serena` · `[tool] mcp::browser-use` | 可选的运行级隔离外部 MCP 能力工具（挂载自 [`tools/`](tools/README.md)，见下方说明）。 |
 
-> **纯原生子代理优先（为什么还保留 `[[mcp]]`？）：** `agenv` 自身的控制面、环境管理和子代理编排 **100% 基于各 Harness 原生子代理 + CLI，不需要任何 MCP 即可完整使用**。可选的 `[[mcp]]` 仅用于隔离那些**上游工具本身就是 MCP 服务**的外部能力（如 `nanolize` 内置 51 个代码分析 MCP 工具、`serena` LSP、`browser-use` CDP），在 `claude`/`codex`/`agy`/`dsh` 4 端严格限定在本次 `run_dir`/`harness_home` 内生效，绝不修改宿主机全局配置。
+> **外部能力工具 / `[[mcp]]` 属于哪一层？** `agenv` 自身的控制面 **100% 基于各 Harness 原生子代理 + CLI（不需要 MCP）**。外部能力服务器（如 `nanolize` 51 工具 MCP、`serena` LSP、`browser-use` CDP，见 [`tools/`](tools/README.md)）归属于**具体 `[agent]` 的隔离 `env`**（在 `agenv.toml` 的 `[[mcp]]` 声明，可通过 `agenv env inspect` 查看），在 4 端（`claude`/`codex`/`agy`/`dsh`）严格限定于单次 `run_dir`/`harness_home` 生效，绝不污染宿主机全局配置。
 
-*（解析器 100% 向后兼容旧版 `[gate]`、裸 `loop`/`while` 与旧版 `## Hooks`，执行 `agenv flow format` 自动归一化。）*
+*（解析器 100% 向后兼容旧版 `[gate]`、裸 `loop`/`while`、旧版 `## Hooks` 与旧版 `[tool] mcp::<name>`。）*
 
 ### 示例 `FLOW.md`（[flows/dev-ship-loop.flow.md](flows/dev-ship-loop.flow.md)，仅 ~180 tokens）
 
@@ -197,17 +205,17 @@ harnesses: [claude, agy, codex, dsh]
 
 ---
 
-## 6. 4 端 Harness 支持与完整工具清单
+## 6. 4 端 Harness 支持与分层的 CLI 工具清单（5 大核心动词优先）
 
-| 能力分组 | 核心命令（均支持 `--json`） | 作用说明 |
+日常只需记住 **5 个核心动词**：`agenv quickstart` · `agenv env` · `agenv run` · `agenv flow` · `agenv apply`（执行 `agenv --help` 可见分组面板）：
+
+| 能力分层 | 核心命令（均支持 `--json`） | 作用说明 |
 |---|---|---|
-| **初始化与体检** | `agenv quickstart` · `agenv init` · `agenv doctor` · `agenv status` | 零全局污染写入 4 端项目级 Bootloader、内核探测 Linux `bwrap` / macOS Seatbelt / Docker、一屏总览项目状态。 |
-| **隔离环境与锁** | `agenv env create/list/inspect/rm/activate/deactivate/export` · `agenv project init` · `agenv sync [--frozen]` | 管理 `$AGENV_HOME/envs/` 隔离环境与 shims（派生分支独立命名防冲突），生成全树 SHA-256 锁文件 `agenv.lock.json`。 |
-| **模型路由与桥** | `agenv profile add/list/use/check/rm` · `agenv bridge responses` · `agenv bridge gemini` | 安全模型配置（只存环境变量名），内置 `codex`/`agy` 本地回环协议桥（`agenv run` 默认自动托管）。 |
-| **发现与谱系** | `agenv registry` · `agenv playbook <ref>` · `agenv roles <ref>` · `agenv derive` · `agenv lineage` · `agenv sync-check` · `agenv rebase` | 发现 5 域配方、读取剧本、从上游派生领域分支并检测上游 SHA 漂移。 |
-| **主 Agent 自建** | `agenv recipe new <name> [--from-repo <url>] [--readonly] [--install]` · `agenv recipe validate <dir>` · `agenv recipe add/list/rm` | 自动 `git ls-remote` 锁 40 位 SHA、生成规范 Schema v1.1 + prompt 模板、静检并注册（`recipe rm` 同时支持短名与 4 级坐标）。 |
-| **可组合 Flow** | `agenv flow validate/format/render/decompile/compile/run` | 校验/规范化 `FLOW.md`、双向编译满屏 HTML 画布、编译 4 端主 Agent 编排协议、运行共享 Worktree 接力链。 |
-| **执行与补丁合入** | `agenv run <ref> [--engine playbook\|native]` · `agenv apply <run_id> [--check] [--branch <name>]` · `agenv prepare` · `agenv freeze` · `agenv exec` · `agenv verify` · `agenv inspect-run` · `agenv finish --cleanup` | 一键跑 Playbook DAG / 真上游引擎、仅对通过 `verify PASS` 的运行安全合入补丁（`agenv apply`），或细粒度编排每个沙盒阶段。 |
+| **核心主路径（先用这 5 个）** | `agenv quickstart` · `agenv env create/list/inspect/rm/activate` · `agenv run <ref>` · `agenv flow render/run/compile` · `agenv apply <run_id>` | 零污染 4 端初始化、隔离环境管理（`.venv` + shims + env 级 `[[mcp]]`）、一键跑 DAG/真引擎、可组合 Flow、仅对 `verify PASS` 安全合入补丁。 |
+| **目录发现与自建派生** | `agenv registry` · `agenv playbook <ref>` · `agenv roles <ref>` · `agenv recipe new/validate/add/list/rm` · `agenv derive` · `agenv lineage` · `agenv sync-check` · `agenv rebase` | 发现 5 域配方、自动锁 SHA 脚手架声明式新配方、派生分支与上游漂移检查。 |
+| **项目锁、模型配置与体检** | `agenv project init` · `agenv sync [--frozen]` · `agenv profile add/list/use/check/rm` · `agenv init` · `agenv doctor` · `agenv status` | 团队复现 `agenv.project.toml` + `agenv.lock.json`、非密钥模型路由、OS 沙盒内核体检。 |
+| **底层子代理原语** | `agenv prepare` · `agenv mount` · `agenv freeze` · `agenv exec` · `agenv verify` · `agenv inspect-run` · `agenv finish --cleanup` | 供主 Agent 或外部编排器按阶段细粒度调用（`prepare → freeze → exec → verify → finish`）。 |
+| **可选协议桥与草稿工具** | `agenv bridge responses` · `agenv bridge gemini` · `agenv wrap` | 可选本地回环协议桥（`agenv run --auto-bridge` 自动托管）与仓库快速草稿封装。 |
 
 ---
 
