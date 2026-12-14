@@ -12,7 +12,9 @@ import pytest
 
 from agenv.errors import AgenvError, RecipeValidationError
 from agenv.flow.html_compiler import (
+    FLOW_CATALOG_SCRIPT_ID,
     FLOW_IR_SCRIPT_ID,
+    _extract_catalog_script_payload,
     _extract_ir_script_payload,
     compile_flow_html,
     decompile_flow_html,
@@ -29,6 +31,7 @@ from agenv.flow.schema import (
     parse_condition,
     parse_flow_ref,
 )
+from agenv.lineage import list_registry
 
 
 def _sample_dev_ship_flow() -> FlowDocument:
@@ -414,3 +417,130 @@ def test_embedded_js_syntax_ref_parser_and_markdown_serializer_parity(tmp_path: 
         assert js_ref["raw"] == py_ref.raw
         assert js_ref["canonical"] == py_ref.canonical
         assert js_ref["compact"] == py_ref.compact
+
+
+def test_embedded_recipe_catalog_contains_all_builtin_recipes_and_leaves_ir_pure() -> None:
+    doc = _sample_dev_ship_flow()
+    html_out = compile_flow_html(doc)
+
+    assert f'<script id="{FLOW_CATALOG_SCRIPT_ID}" type="application/json">' in html_out
+
+    # Raw catalog JSON must be strictly escaped against XSS / script breakout
+    raw_catalog = _extract_catalog_script_payload(html_out)
+    assert "<" not in raw_catalog
+    assert ">" not in raw_catalog
+    assert "&" not in raw_catalog
+    assert "\u2028" not in raw_catalog
+    assert "\u2029" not in raw_catalog
+
+    catalog = json.loads(raw_catalog)
+    registry = list_registry()
+    assert isinstance(catalog, list)
+    assert len(catalog) == len(registry) == 15
+
+    expected_coords = {e.coord for e in registry}
+    actual_coords = {item["coord"] for item in catalog}
+    assert actual_coords == expected_coords
+
+    by_coord = {item["coord"]: item for item in catalog}
+    for item in catalog:
+        assert set(item.keys()) == {
+            "coord",
+            "name",
+            "kind",
+            "source",
+            "branch",
+            "description",
+            "roles",
+            "default_primitive",
+        }
+        expected_prim = "agent" if len(item["roles"]) <= 1 else "workflow"
+        assert item["default_primitive"] == expected_prim
+
+    assert by_coord["plan::local::brainstorm::main"]["default_primitive"] == "agent"
+    assert by_coord["optimize::dagroup-pku::researchboost::main"]["default_primitive"] == "workflow"
+    assert by_coord["review::local::deep-code-review::main"]["roles"] == [
+        "triage",
+        "reviewer",
+        "fixer",
+    ]
+
+    # IR script block stays 100% pure FlowDocument IR and decompile ignores catalog
+    ir_obj = json.loads(_extract_ir_script_payload(html_out))
+    assert "catalog" not in ir_obj
+    assert decompile_flow_html(html_out) == doc
+
+
+def test_catalog_xss_and_script_breakout_escaping() -> None:
+    doc = _sample_dev_ship_flow()
+    malicious_desc = "</script><img src=x onerror=alert(9)> & \u2028 \u2029"
+    evil_catalog = [
+        {
+            "coord": "plan::local::evil-recipe::main",
+            "name": "evil-recipe",
+            "kind": "plan",
+            "source": "local",
+            "branch": "main",
+            "description": malicious_desc,
+            "roles": ["planner"],
+            "default_primitive": "agent",
+        }
+    ]
+
+    html_out = compile_flow_html(doc, catalog=evil_catalog)
+    assert "</script><img" not in html_out
+    assert "<img src=x onerror=" not in html_out
+    assert "innerHTML" not in html_out
+
+    raw_catalog = _extract_catalog_script_payload(html_out)
+    assert "<" not in raw_catalog
+    assert ">" not in raw_catalog
+    assert "&" not in raw_catalog
+    assert "\u2028" not in raw_catalog
+    assert "\u2029" not in raw_catalog
+    assert "\\u003c/script\\u003e" in raw_catalog
+
+    parsed_catalog = json.loads(raw_catalog)
+    assert parsed_catalog[0]["description"] == malicious_desc
+    assert decompile_flow_html(html_out) == doc
+
+
+def test_catalog_safe_fallback_when_registry_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
+    import agenv.lineage as lineage_mod
+
+    def _boom(*_args: object, **_kwargs: object) -> list[object]:
+        raise RuntimeError("recipes dir unavailable")
+
+    monkeypatch.setattr(lineage_mod, "list_registry", _boom)
+
+    doc = _sample_dev_ship_flow()
+    html_out = compile_flow_html(doc)
+    catalog = json.loads(_extract_catalog_script_payload(html_out))
+    assert catalog == []
+    assert decompile_flow_html(html_out) == doc
+
+
+def test_structured_picker_controls_and_visual_polish_markers() -> None:
+    doc = _sample_dev_ship_flow()
+    html_out = compile_flow_html(doc)
+
+    # Structured selection pickers present in Studio JS
+    for marker in (
+        "function createRefPicker(",
+        "function createConditionBuilder(",
+        "function createStepper(",
+        "function createRefListEditor(",
+        "Custom / nested .flow.md...",
+        "evaluator.py",
+        "every_n_iters ==",
+        "HOOK_TRIGGER_HINTS",
+    ):
+        assert marker in html_out
+
+    # Visual QA polish fixes verified
+    assert 'rows: "5"' in html_out
+    assert "white-space: pre-wrap;" in html_out
+    assert "overflow-wrap: anywhere;" in html_out
+    assert 'isWf ? "WORKFLOW" : "AGENT"' in html_out
+    assert 'isWf ? "WF" : "AG"' not in html_out
+    assert "untilPillW" in html_out

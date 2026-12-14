@@ -5,17 +5,19 @@ from __future__ import annotations
 import html
 import json
 from html.parser import HTMLParser
+from pathlib import Path
 from typing import Any
 
 from agenv.errors import RecipeValidationError
 from agenv.flow.schema import FlowDocument, FlowRef, FlowStep, LoopStep
 
 FLOW_IR_SCRIPT_ID = "agenv-flow-ir"
+FLOW_CATALOG_SCRIPT_ID = "agenv-flow-catalog"
 
 
-def _serialize_ir_json_safe(ir_dict: dict[str, Any]) -> str:
-    """Serialize IR JSON with strict escaping so </script> breakout or XSS is impossible."""
-    raw = json.dumps(ir_dict, ensure_ascii=False, indent=2)
+def _serialize_ir_json_safe(data: Any) -> str:
+    """Serialize JSON with strict escaping so </script> breakout or XSS is impossible."""
+    raw = json.dumps(data, ensure_ascii=False, indent=2)
     return (
         raw.replace("&", "\\u0026")
         .replace("<", "\\u003c")
@@ -25,11 +27,55 @@ def _serialize_ir_json_safe(ir_dict: dict[str, Any]) -> str:
     )
 
 
-class _FlowIRHTMLParser(HTMLParser):
-    """Strict HTML parser extracting the embedded agenv-flow-ir JSON script block."""
+def _build_recipe_catalog(recipes_dir: Path | None = None) -> list[dict[str, Any]]:
+    """Build deterministic read-only recipe catalog for interactive Studio pickers."""
+    try:
+        from agenv.lineage import list_registry
+        from agenv.schema import load_recipe
 
-    def __init__(self) -> None:
+        entries = list_registry(recipes_dir=recipes_dir)
+    except Exception:
+        return []
+
+    catalog: list[dict[str, Any]] = []
+    for entry in entries:
+        roles = list(entry.roles)
+        if not roles and entry.recipe_path:
+            try:
+                recipe, _ = load_recipe(Path(entry.recipe_path))
+                roles = recipe.role_ids()
+            except Exception:
+                roles = []
+        catalog.append(
+            {
+                "coord": entry.coord,
+                "name": entry.agent_name,
+                "kind": entry.kind,
+                "source": entry.source,
+                "branch": entry.branch,
+                "description": entry.description,
+                "roles": roles,
+                "default_primitive": "agent" if len(roles) <= 1 else "workflow",
+            }
+        )
+    catalog.sort(
+        key=lambda item: (
+            item["kind"],
+            item["name"],
+            item["source"],
+            item["branch"],
+            item["coord"],
+        )
+    )
+    return catalog
+
+
+class _FlowIRHTMLParser(HTMLParser):
+    """Strict HTML parser extracting an embedded application/json script block by id."""
+
+    def __init__(self, script_id: str = FLOW_IR_SCRIPT_ID) -> None:
         super().__init__(convert_charrefs=False)
+        self._script_id = script_id
         self._in_ir_script = False
         self._current_chunks: list[str] = []
         self.payloads: list[str] = []
@@ -40,7 +86,7 @@ class _FlowIRHTMLParser(HTMLParser):
         if tag.lower() != "script":
             return
         attr_map = {k.lower(): (v or "").strip() for k, v in attrs}
-        if attr_map.get("id") != FLOW_IR_SCRIPT_ID:
+        if attr_map.get("id") != self._script_id:
             return
         script_type = attr_map.get("type", "")
         if script_type and script_type.lower() != "application/json":
@@ -65,12 +111,12 @@ class _FlowIRHTMLParser(HTMLParser):
             self.unterminated = True
 
 
-def _extract_ir_script_payload(html_text: str) -> str:
-    """Extract and validate presence of the single embedded JSON IR script payload."""
+def _extract_json_script_payload(html_text: str, script_id: str) -> str:
+    """Extract and validate presence of a single embedded JSON script payload by id."""
     if not isinstance(html_text, str) or not html_text.strip():
         raise RecipeValidationError("HTML input must be a non-empty string")
 
-    parser = _FlowIRHTMLParser()
+    parser = _FlowIRHTMLParser(script_id=script_id)
     try:
         parser.feed(html_text)
         parser.close()
@@ -79,26 +125,32 @@ def _extract_ir_script_payload(html_text: str) -> str:
 
     if parser.bad_type is not None:
         raise RecipeValidationError(
-            f"Invalid type {parser.bad_type!r} on <script id=\"{FLOW_IR_SCRIPT_ID}\">: "
+            f'Invalid type {parser.bad_type!r} on <script id="{script_id}">: '
             "expected 'application/json'"
         )
     if parser.unterminated:
-        raise RecipeValidationError(
-            f"Unterminated <script id=\"{FLOW_IR_SCRIPT_ID}\"> block in HTML"
-        )
+        raise RecipeValidationError(f'Unterminated <script id="{script_id}"> block in HTML')
     if not parser.payloads:
         raise RecipeValidationError(
-            f"Missing <script id=\"{FLOW_IR_SCRIPT_ID}\" type=\"application/json\"> block in HTML"
+            f'Missing <script id="{script_id}" type="application/json"> block in HTML'
         )
     if len(parser.payloads) > 1:
-        raise RecipeValidationError(
-            f"Duplicate <script id=\"{FLOW_IR_SCRIPT_ID}\"> blocks found in HTML"
-        )
+        raise RecipeValidationError(f'Duplicate <script id="{script_id}"> blocks found in HTML')
 
     payload = parser.payloads[0].strip()
     if not payload:
-        raise RecipeValidationError(f"Empty JSON payload in <script id=\"{FLOW_IR_SCRIPT_ID}\">")
+        raise RecipeValidationError(f'Empty JSON payload in <script id="{script_id}">')
     return payload
+
+
+def _extract_ir_script_payload(html_text: str) -> str:
+    """Extract and validate presence of the single embedded JSON IR script payload."""
+    return _extract_json_script_payload(html_text, FLOW_IR_SCRIPT_ID)
+
+
+def _extract_catalog_script_payload(html_text: str) -> str:
+    """Extract and validate presence of the embedded read-only recipe catalog JSON payload."""
+    return _extract_json_script_payload(html_text, FLOW_CATALOG_SCRIPT_ID)
 
 
 def _collect_provenance_kinds(doc: FlowDocument) -> list[str]:
@@ -473,7 +525,7 @@ body.drawer-open .pill-actions {
   top: 14px;
   right: 14px;
   bottom: 14px;
-  width: 372px;
+  width: 396px;
   max-width: calc(100vw - 28px);
   z-index: 40;
   display: flex;
@@ -587,11 +639,17 @@ body.drawer-open .pill-actions {
   font-size: 12px;
   font-family: "JetBrains Mono", ui-monospace, monospace;
 }
-.form-field textarea { min-height: 62px; resize: vertical; font-family: inherit; }
+.form-field textarea {
+  min-height: 98px;
+  resize: vertical;
+  font-family: inherit;
+  line-height: 1.48;
+}
 .form-field input:focus, .form-field select:focus, .form-field textarea:focus {
   outline: none;
   border-color: var(--accent);
 }
+.form-field select { font-family: inherit; cursor: pointer; }
 .inline-pair {
   display: grid;
   grid-template-columns: 106px minmax(0, 1fr);
@@ -604,6 +662,243 @@ body.drawer-open .pill-actions {
   margin-bottom: 6px;
 }
 .ref-list-item input { flex: 1; }
+
+/* Structured Picker & Selection Controls */
+.seg-group {
+  display: flex;
+  padding: 2px;
+  gap: 2px;
+  border-radius: 9px;
+  background: var(--surface-sub);
+  border: 1px solid var(--border);
+}
+.seg-group.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.seg-btn {
+  flex: 1;
+  min-height: 27px;
+  padding: 3px 8px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+  text-align: center;
+}
+.seg-btn:hover { color: var(--text-strong); }
+.seg-btn.active {
+  background: var(--surface);
+  color: var(--text-strong);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+.seg-btn.active.prim-agent { color: var(--agent); }
+.seg-btn.active.prim-workflow { color: var(--workflow); }
+.seg-btn.active.prim-gate { color: var(--gate-amber); }
+
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.chip-btn {
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-sub);
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+.chip-btn:hover { border-color: var(--accent); color: var(--text-strong); }
+.chip-btn.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.picker-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.picker-sub-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  letter-spacing: 0.02em;
+}
+.picker-desc {
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+.ref-preview-chip {
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: var(--surface-sub);
+  border: 1px dashed var(--border-strong);
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.cond-preview-chip {
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: var(--surface-sub);
+  border: 1px dashed var(--border);
+  color: var(--text-muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.cond-det-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.cond-det-row select { flex: 1; min-width: 0; }
+.cond-det-row input[type="number"] {
+  width: 72px;
+  flex-shrink: 0;
+  text-align: center;
+}
+.glob-add-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.glob-add-row input { flex: 1; }
+
+.stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--surface-sub);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 3px;
+  width: fit-content;
+}
+.stepper-btn {
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text-strong);
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.stepper-btn:hover { border-color: var(--accent); color: var(--accent); }
+.stepper input[type="number"] {
+  width: 54px;
+  text-align: center;
+  border: none;
+  background: transparent;
+  padding: 4px 2px;
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--text-strong);
+}
+
+.ref-chip-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.ref-chip-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: var(--surface-sub);
+  border: 1px solid var(--border);
+}
+.ref-chip-card.editing {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.ref-chip-info {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  cursor: pointer;
+}
+.ref-chip-top {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.prim-tag {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 1px 5px;
+  border-radius: 4px;
+  text-transform: uppercase;
+}
+.prim-tag.agent { background: var(--agent-soft); color: var(--agent); }
+.prim-tag.workflow { background: var(--workflow-soft); color: var(--workflow); }
+.prim-tag.gate { background: var(--gate-amber-bg); color: var(--gate-amber); }
+.ref-chip-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+.ref-chip-sub {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+.ref-chip-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+.icon-btn {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.icon-btn:hover { border-color: var(--accent); color: var(--accent); }
+.icon-btn.danger:hover { border-color: var(--hook-hot); color: var(--hook-hot); }
+.icon-btn:disabled { opacity: 0.35; cursor: default; pointer-events: none; }
 
 .hint-box {
   font-size: 11.5px;
@@ -692,7 +987,8 @@ body.drawer-open .pill-actions {
   color: var(--text-strong);
   font-size: 11.5px;
   line-height: 1.55;
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .toast {
@@ -751,15 +1047,34 @@ _JS_TEMPLATE = r"""
 
   const SVG_NS = "http://www.w3.org/2000/svg";
   const IR_SCRIPT_ID = "agenv-flow-ir";
+  const CATALOG_SCRIPT_ID = "agenv-flow-catalog";
   const NAME_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
   const BRACKET_REF_RE = /^\[([^\]]*)\](.*)$/;
   const GATE_OPS = new Set(["freeze", "verify", "checkpoint", "rollback"]);
+  const GATE_OP_LIST = ["freeze", "verify", "checkpoint", "rollback"];
+  const GATE_HINTS = {
+    freeze: "Locks matching files/globs before edits so tests and evals stay immutable.",
+    verify: "Runs deterministic verification (tests, lint, frozen-file checks) before proceeding.",
+    checkpoint: "Saves a deterministic workspace checkpoint for safe recovery.",
+    rollback: "Reverts workspace changes back to the last verified checkpoint."
+  };
+  const FREEZE_PRESETS = ["tests/**", "evaluator.py", "bench/**", "corpus/**"];
+  const DOMAIN_ORDER = [
+    "plan", "build", "debug", "verify", "optimize", "simplify",
+    "review", "repair", "security", "evolve", "research", "science"
+  ];
   const HOOK_TRIGGERS = [
-    "after_step",
     "after_loop_iter",
+    "after_step",
     "before_promote",
     "on_diff_changed"
   ];
+  const HOOK_TRIGGER_HINTS = {
+    after_loop_iter: "Runs after each loop iteration (ideal for diff-size or quality guards).",
+    after_step: "Runs immediately after any top-level or nested step completes.",
+    before_promote: "Runs once right before promoting or shipping the final flow result.",
+    on_diff_changed: "Runs whenever a step modifies files in the working tree."
+  };
   const DET_METRIC_RE = new RegExp(
     "^(diff_lines|files_changed|every_n_iters|iter|iterations|exit_code|" +
     "tests_failed_count|changed_files|added_lines|deleted_lines)" +
@@ -1302,6 +1617,16 @@ _JS_TEMPLATE = r"""
 
   /* Application State */
   const irScriptEl = document.getElementById(IR_SCRIPT_ID);
+  const catalogScriptEl = document.getElementById(CATALOG_SCRIPT_ID);
+  const CATALOG = (function () {
+    if (!catalogScriptEl || !catalogScriptEl.textContent) return [];
+    try {
+      const parsed = JSON.parse(catalogScriptEl.textContent);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_err) {
+      return [];
+    }
+  })();
   const state = {
     doc: JSON.parse(irScriptEl.textContent),
     provMode: "full",
@@ -1401,7 +1726,7 @@ _JS_TEMPLATE = r"""
   function fitToViewport(resetUserFlag) {
     const vw = window.innerWidth || 1200;
     const vh = window.innerHeight || 800;
-    const drawerReserve = (state.drawerOpen && vw > 820) ? 390 : 0;
+    const drawerReserve = (state.drawerOpen && vw > 820) ? 414 : 0;
     const padX = vw < 640 ? 20 : 44;
     const padTop = 64;
     const padBottom = 60;
@@ -1576,12 +1901,12 @@ _JS_TEMPLATE = r"""
   }
 
   function measureLoopHeaderHeight(step, boxW) {
-    const maxChars = Math.max(26, Math.floor((boxW - 44) / 6.7));
+    const maxChars = Math.max(24, Math.floor((boxW - 56) / 6.7));
     const untilLines = wrapTextLines("until: " + step.until.raw, maxChars);
-    let h = 40 + untilLines.length * 15 + 10;
+    let h = 38 + (untilLines.length * 15 + 10) + 12;
     if (step.when) {
       const whenLines = wrapTextLines("when: " + step.when.raw, maxChars);
-      h += whenLines.length * 15 + 4;
+      h += (whenLines.length * 15 + 10) + 8;
     }
     return h;
   }
@@ -1613,9 +1938,9 @@ _JS_TEMPLATE = r"""
           ref.gate_args.join(", "),
           Math.max(18, Math.floor((hookW - 48) / 6.8))
         );
-        h += 28 + argLines.length * 14 + 8;
+        h += 46 + argLines.length * 14 + 8;
       } else {
-        h += (hasBread ? 46 : 32) + 8;
+        h += (hasBread ? 62 : 46) + 8;
       }
     });
     return h + 6;
@@ -1861,26 +2186,48 @@ _JS_TEMPLATE = r"""
           );
         }
 
-        // Wrapped until condition (zero truncation)
-        const maxChars = Math.max(26, Math.floor((w - 44) / 6.7));
+        // Wrapped until condition inside subtle translucent pill backdrop
+        const maxChars = Math.max(24, Math.floor((w - 56) / 6.7));
         const untilLines = wrapTextLines("until: " + step.until.raw, maxChars);
-        let textY = y + 46;
-        untilLines.forEach(function (ln) {
+        const pillBackdrop = state.theme === "dark"
+          ? "rgba(11, 15, 23, 0.90)" : "rgba(248, 250, 252, 0.92)";
+        let boxY = y + 38;
+        const untilMaxW = untilLines.reduce(function (acc, ln) {
+          return Math.max(acc, estimateTextWidth(ln, 11, true));
+        }, 0);
+        const untilPillW = untilLines.length > 1
+          ? (w - 28)
+          : Math.min(w - 28, Math.max(120, Math.ceil(untilMaxW) + 22));
+        const untilPillH = untilLines.length * 15 + 10;
+        loopG.appendChild(svgEl("rect", {
+          x: x + 14, y: boxY, width: untilPillW, height: untilPillH, rx: 7,
+          fill: pillBackdrop, stroke: "var(--loop)", "stroke-opacity": "0.24", "stroke-width": "1"
+        }));
+        untilLines.forEach(function (ln, idx) {
           loopG.appendChild(svgEl("text", {
-            x: x + 16, y: textY, fill: "var(--text-muted)",
+            x: x + 23, y: boxY + 15 + idx * 15, fill: "var(--text)",
             "font-size": "11", "font-family": "JetBrains Mono, ui-monospace, monospace"
           }, ln));
-          textY += 15;
         });
+        boxY += untilPillH + 6;
         if (step.when) {
           const whenLines = wrapTextLines("when: " + step.when.raw, maxChars);
-          textY += 2;
-          whenLines.forEach(function (ln) {
+          const whenMaxW = whenLines.reduce(function (acc, ln) {
+            return Math.max(acc, estimateTextWidth(ln, 10.5, true));
+          }, 0);
+          const whenPillW = whenLines.length > 1
+            ? (w - 28)
+            : Math.min(w - 28, Math.max(110, Math.ceil(whenMaxW) + 22));
+          const whenPillH = whenLines.length * 15 + 10;
+          loopG.appendChild(svgEl("rect", {
+            x: x + 14, y: boxY, width: whenPillW, height: whenPillH, rx: 7,
+            fill: pillBackdrop, stroke: "var(--border)", "stroke-width": "1"
+          }));
+          whenLines.forEach(function (ln, idx) {
             loopG.appendChild(svgEl("text", {
-              x: x + 16, y: textY, fill: "var(--text-muted)",
+              x: x + 23, y: boxY + 15 + idx * 15, fill: "var(--text-muted)",
               "font-size": "10.5", "font-family": "JetBrains Mono, ui-monospace, monospace"
             }, ln));
-            textY += 15;
           });
         }
         rootG.appendChild(loopG);
@@ -2253,7 +2600,7 @@ _JS_TEMPLATE = r"""
           wy += 15;
         });
 
-        // Stacked target ref cards inside hook (zero truncation)
+        // Stacked target ref cards inside hook (zero truncation, spelled-out primitive tag)
         let ry = wy + 4;
         hook.run.forEach(function (ref) {
           const isGate = ref.primitive === "gate";
@@ -2261,14 +2608,14 @@ _JS_TEMPLATE = r"""
           const rAccent = isGate
             ? "var(--gate-amber)" : (isWf ? "var(--workflow)" : "var(--agent)");
           const hasBread = state.provMode === "full" && Boolean(refSourceBreadcrumb(ref));
-          let rowH = hasBread ? 46 : 32;
+          let rowH = hasBread ? 62 : 46;
           let gateArgLines = [];
           if (isGate && ref.gate_args && ref.gate_args.length) {
             gateArgLines = wrapTextLines(
               ref.gate_args.join(", "),
               Math.max(18, Math.floor((hookW - 48) / 6.8))
             );
-            rowH = 28 + gateArgLines.length * 14;
+            rowH = 46 + gateArgLines.length * 14;
           }
 
           hg.appendChild(svgEl("rect", {
@@ -2276,35 +2623,43 @@ _JS_TEMPLATE = r"""
             fill: "var(--surface-sub)", stroke: "var(--border)", "stroke-width": "1"
           }));
           hg.appendChild(svgEl("rect", {
-            x: hookX + 14, y: ry + 6, width: 3, height: rowH - 12, rx: 1.5, fill: rAccent
+            x: hookX + 14, y: ry + 7, width: 3.5, height: rowH - 14, rx: 1.75, fill: rAccent
           }));
 
-          const tagTxt = isGate ? "GATE" : (isWf ? "WF" : "AG");
+          const tagTxt = isGate ? "GATE" : (isWf ? "WORKFLOW" : "AGENT");
           hg.appendChild(svgEl("text", {
-            x: hookX + 24, y: ry + 20, fill: rAccent,
-            "font-size": "9", "font-weight": "700", "letter-spacing": "0.06em"
+            x: hookX + 24, y: ry + 18, fill: rAccent,
+            "font-size": "9", "font-weight": "700", "letter-spacing": "0.08em"
           }, tagTxt));
 
-          const nameX = hookX + (isGate ? 56 : 46);
-          const lbl = refMainLabel(ref) + (ref.role ? (" @" + ref.role) : "");
-          hg.appendChild(svgEl("text", {
-            x: nameX, y: ry + 20, fill: "var(--text-strong)",
-            "font-size": "12.5", "font-weight": "600"
-          }, lbl));
-
           if (ref.provenance_kind) {
-            drawDomainChipSVG(hg, hookX + hookW - 18, ry + 6, ref.provenance_kind);
+            drawDomainChipSVG(hg, hookX + hookW - 18, ry + 5, ref.provenance_kind);
           }
+
+          const nameLbl = refMainLabel(ref);
+          hg.appendChild(svgEl("text", {
+            x: hookX + 24, y: ry + 37, fill: "var(--text-strong)",
+            "font-size": "13", "font-weight": "600"
+          }, nameLbl));
+
+          if (ref.role) {
+            const nameW = estimateTextWidth(nameLbl, 13, false);
+            drawInlinePillSVG(
+              hg, hookX + 30 + nameW, ry + 23, "@" + ref.role,
+              "#6366f1", "rgba(99,102,241,0.12)", true
+            );
+          }
+
           if (hasBread) {
             hg.appendChild(svgEl("text", {
-              x: nameX, y: ry + 37, fill: "var(--text-muted)",
-              "font-size": "10"
+              x: hookX + 24, y: ry + 54, fill: "var(--text-muted)",
+              "font-size": "10.5"
             }, refSourceBreadcrumb(ref)));
           } else if (gateArgLines.length) {
             gateArgLines.forEach(function (gl, gIdx) {
               hg.appendChild(svgEl("text", {
-                x: nameX, y: ry + 35 + gIdx * 14, fill: "var(--text-muted)",
-                "font-size": "10", "font-family": "JetBrains Mono, ui-monospace, monospace"
+                x: hookX + 24, y: ry + 52 + gIdx * 14, fill: "var(--text-muted)",
+                "font-size": "10.5", "font-family": "JetBrains Mono, ui-monospace, monospace"
               }, gl));
             });
           }
@@ -2503,13 +2858,752 @@ _JS_TEMPLATE = r"""
     }
   }
 
+  /* Structured Catalog & Selection Picker Helpers */
+  function getCatalogDomains() {
+    const present = new Set();
+    CATALOG.forEach(function (entry) {
+      if (entry && entry.kind) present.add(entry.kind);
+    });
+    const ordered = [];
+    DOMAIN_ORDER.forEach(function (d) {
+      if (present.has(d)) {
+        ordered.push(d);
+        present.delete(d);
+      }
+    });
+    Array.from(present).sort().forEach(function (d) {
+      ordered.push(d);
+    });
+    return ordered;
+  }
+
+  function findCatalogEntryForRef(ref) {
+    if (!ref || ref.primitive === "gate" || ref.nested_flow_path) return null;
+    if (ref.provenance_kind && ref.source && ref.name && ref.branch) {
+      const fullCoord = ref.provenance_kind + "::" + ref.source + "::" +
+        ref.name + "::" + ref.branch;
+      const exact = CATALOG.find(function (c) { return c.coord === fullCoord; });
+      if (exact) return exact;
+    }
+    if (ref.provenance_kind && ref.name) {
+      const byKindName = CATALOG.filter(function (c) {
+        return c.kind === ref.provenance_kind && c.name === ref.name;
+      });
+      if (byKindName.length === 1) return byKindName[0];
+    }
+    if (ref.name) {
+      const byName = CATALOG.filter(function (c) { return c.name === ref.name; });
+      if (byName.length === 1) return byName[0];
+    }
+    return null;
+  }
+
+  function formatCatalogLabel(entry) {
+    const srcPart = entry.branch && entry.branch !== "main"
+      ? (entry.source + " \u00b7 " + entry.branch)
+      : entry.source;
+    return entry.kind + " \u203a " + entry.name + " (" + srcPart + ")";
+  }
+
+  function createStepper(initialVal, minVal, maxVal) {
+    let val = Math.max(minVal, Math.min(maxVal, parseInt(initialVal, 10) || minVal));
+    const wrap = el("div", { class: "stepper" });
+    const decBtn = el("button", {
+      class: "stepper-btn", type: "button", "aria-label": "Decrease"
+    }, "\u2212");
+    const numInp = el("input", {
+      type: "number", min: String(minVal), max: String(maxVal), value: String(val)
+    });
+    const incBtn = el("button", {
+      class: "stepper-btn", type: "button", "aria-label": "Increase"
+    }, "+");
+
+    function setVal(next) {
+      const n = parseInt(next, 10);
+      val = isNaN(n) ? minVal : Math.max(minVal, Math.min(maxVal, n));
+      numInp.value = String(val);
+    }
+
+    decBtn.addEventListener("click", function () { setVal(val - 1); });
+    incBtn.addEventListener("click", function () { setVal(val + 1); });
+    numInp.addEventListener("change", function () { setVal(numInp.value); });
+    wrap.append(decBtn, numInp, incBtn);
+
+    return {
+      element: wrap,
+      getValue: function () {
+        setVal(numInp.value);
+        return val;
+      }
+    };
+  }
+
+  function createRefPicker(initialRef) {
+    const matched = findCatalogEntryForRef(initialRef);
+    const defaultEntry = matched || CATALOG[0] || null;
+    const pState = {
+      primitive: initialRef ? initialRef.primitive : (
+        defaultEntry ? defaultEntry.default_primitive : "agent"
+      ),
+      domainFilter: "all",
+      selectedCoord: initialRef && initialRef.primitive !== "gate"
+        ? (matched ? matched.coord : "__custom__")
+        : (defaultEntry ? defaultEntry.coord : "__custom__"),
+      role: (initialRef && initialRef.role) ? initialRef.role : "",
+      customTarget: (initialRef && initialRef.primitive !== "gate" && !matched)
+        ? refTarget(initialRef)
+        : "",
+      gateOp: (initialRef && initialRef.primitive === "gate" && initialRef.gate_op)
+        ? initialRef.gate_op
+        : "freeze",
+      gateArgs: (initialRef && initialRef.primitive === "gate" && initialRef.gate_args)
+        ? initialRef.gate_args.slice()
+        : ["tests/**"]
+    };
+
+    const box = el("div", { class: "picker-box" });
+    const primGroup = el("div", { class: "seg-group", role: "group" });
+    const bodyWrap = el("div", { style: "display:flex;flex-direction:column;gap:8px" });
+    const previewChip = el("div", { class: "ref-preview-chip mono" });
+
+    function computeRefString() {
+      if (pState.primitive === "gate") {
+        if (pState.gateOp === "freeze" && pState.gateArgs.length > 0) {
+          return "[gate] freeze(" + pState.gateArgs.join(", ") + ")";
+        }
+        return "[gate] " + pState.gateOp;
+      }
+      if (pState.selectedCoord === "__custom__") {
+        const raw = String(pState.customTarget || "").trim();
+        if (!raw) return "[" + pState.primitive + "] ";
+        if (raw.startsWith("[") || /^(?:agent|workflow|gate):/.test(raw)) return raw;
+        return "[" + pState.primitive + "] " + raw;
+      }
+      const roleSuffix = pState.role ? ("@" + pState.role) : "";
+      return "[" + pState.primitive + "] " + pState.selectedCoord + roleSuffix;
+    }
+
+    function updatePreview() {
+      previewChip.textContent = computeRefString();
+    }
+
+    function renderPrimPills() {
+      clearNode(primGroup);
+      [
+        { id: "agent", label: "Agent" },
+        { id: "workflow", label: "Workflow" },
+        { id: "gate", label: "Gate" }
+      ].forEach(function (item) {
+        const isActive = pState.primitive === item.id;
+        const btn = el("button", {
+          type: "button",
+          class: "seg-btn prim-" + item.id + (isActive ? " active" : "")
+        }, item.label);
+        btn.addEventListener("click", function () {
+          if (pState.primitive === item.id) return;
+          pState.primitive = item.id;
+          if (item.id !== "gate" && pState.selectedCoord === "__custom__" &&
+              !pState.customTarget && CATALOG.length > 0) {
+            const preferred = CATALOG.find(function (c) {
+              return c.default_primitive === item.id;
+            }) || CATALOG[0];
+            pState.selectedCoord = preferred.coord;
+            pState.role = "";
+          }
+          renderAllPicker();
+        });
+        primGroup.appendChild(btn);
+      });
+    }
+
+    function renderRecipePickerBody() {
+      const domains = getCatalogDomains();
+      if (domains.length > 0) {
+        const chipRow = el("div", { class: "chip-row" });
+        const allChip = el("button", {
+          type: "button",
+          class: "chip-btn" + (pState.domainFilter === "all" ? " active" : "")
+        }, "All");
+        allChip.addEventListener("click", function () {
+          pState.domainFilter = "all";
+          renderRecipePickerBodyWrap();
+        });
+        chipRow.appendChild(allChip);
+
+        domains.forEach(function (dom) {
+          const chip = el("button", {
+            type: "button",
+            class: "chip-btn" + (pState.domainFilter === dom ? " active" : "")
+          }, dom);
+          chip.addEventListener("click", function () {
+            pState.domainFilter = dom;
+            const filtered = CATALOG.filter(function (c) { return c.kind === dom; });
+            if (pState.selectedCoord !== "__custom__" && filtered.length > 0) {
+              const stillIn = filtered.some(function (c) {
+                return c.coord === pState.selectedCoord;
+              });
+              if (!stillIn) {
+                pState.selectedCoord = filtered[0].coord;
+                pState.role = "";
+              }
+            }
+            renderRecipePickerBodyWrap();
+          });
+          chipRow.appendChild(chip);
+        });
+        bodyWrap.appendChild(chipRow);
+      }
+
+      const filteredEntries = pState.domainFilter === "all"
+        ? CATALOG
+        : CATALOG.filter(function (c) { return c.kind === pState.domainFilter; });
+
+      const recipeLabel = el("div", { class: "picker-sub-label" }, "Recipe");
+      const recipeSelect = el("select");
+
+      if (pState.domainFilter === "all" && domains.length > 0) {
+        domains.forEach(function (dom) {
+          const domEntries = filteredEntries.filter(function (c) { return c.kind === dom; });
+          if (!domEntries.length) return;
+          const grp = el("optgroup", { label: dom });
+          domEntries.forEach(function (entry) {
+            const opt = el("option", { value: entry.coord }, formatCatalogLabel(entry));
+            if (pState.selectedCoord === entry.coord) opt.selected = true;
+            grp.appendChild(opt);
+          });
+          recipeSelect.appendChild(grp);
+        });
+      } else {
+        filteredEntries.forEach(function (entry) {
+          const opt = el("option", { value: entry.coord }, formatCatalogLabel(entry));
+          if (pState.selectedCoord === entry.coord) opt.selected = true;
+          recipeSelect.appendChild(opt);
+        });
+      }
+
+      const customOpt = el("option", { value: "__custom__" }, "Custom / nested .flow.md...");
+      if (pState.selectedCoord === "__custom__" || !filteredEntries.length) {
+        customOpt.selected = true;
+      }
+      recipeSelect.appendChild(customOpt);
+
+      recipeSelect.addEventListener("change", function () {
+        pState.selectedCoord = recipeSelect.value;
+        pState.role = "";
+        renderRecipePickerBodyWrap();
+      });
+      bodyWrap.append(recipeLabel, recipeSelect);
+
+      if (pState.selectedCoord === "__custom__") {
+        const customLbl = el("div", { class: "picker-sub-label" },
+          "Custom Coordinate or Nested .flow.md Path");
+        const customInp = el("input", {
+          value: pState.customTarget,
+          placeholder: pState.primitive === "workflow"
+            ? "./sub-check.flow.md or kind::source::name::branch"
+            : "kind::source::name::branch"
+        });
+        customInp.addEventListener("input", function () {
+          pState.customTarget = customInp.value;
+          updatePreview();
+        });
+        bodyWrap.append(customLbl, customInp);
+      } else {
+        const entry = CATALOG.find(function (c) { return c.coord === pState.selectedCoord; });
+        if (entry) {
+          if (entry.description) {
+            bodyWrap.appendChild(el("div", { class: "picker-desc" }, entry.description));
+          }
+          const roleLbl = el("div", { class: "picker-sub-label" }, "Role Target");
+          const roleSelect = el("select");
+          const roles = Array.isArray(entry.roles) ? entry.roles : [];
+          const defaultLbl = (pState.primitive === "workflow" || roles.length > 1)
+            ? "(full workflow)"
+            : (roles.length === 1 ? ("(default \u00b7 @" + roles[0] + ")") : "(full workflow)");
+          const defOpt = el("option", { value: "" }, defaultLbl);
+          if (!pState.role) defOpt.selected = true;
+          roleSelect.appendChild(defOpt);
+
+          if (roles.length > 1) {
+            roles.forEach(function (r) {
+              const opt = el("option", { value: r }, "@" + r);
+              if (pState.role === r) opt.selected = true;
+              roleSelect.appendChild(opt);
+            });
+          } else if (pState.role) {
+            const extraOpt = el("option", { value: pState.role }, "@" + pState.role);
+            extraOpt.selected = true;
+            roleSelect.appendChild(extraOpt);
+          }
+
+          roleSelect.addEventListener("change", function () {
+            pState.role = roleSelect.value;
+            updatePreview();
+          });
+          bodyWrap.append(roleLbl, roleSelect);
+        }
+      }
+    }
+
+    function renderGatePickerBody() {
+      const opGroup = el("div", { class: "seg-group", role: "group" });
+      GATE_OP_LIST.forEach(function (op) {
+        const btn = el("button", {
+          type: "button",
+          class: "seg-btn" + (pState.gateOp === op ? " active" : "")
+        }, op);
+        btn.addEventListener("click", function () {
+          pState.gateOp = op;
+          renderRecipePickerBodyWrap();
+        });
+        opGroup.appendChild(btn);
+      });
+      bodyWrap.appendChild(opGroup);
+
+      const hint = GATE_HINTS[pState.gateOp] || "";
+      if (hint) {
+        bodyWrap.appendChild(el("div", { class: "picker-desc" }, hint));
+      }
+
+      if (pState.gateOp === "freeze") {
+        bodyWrap.appendChild(el("div", { class: "picker-sub-label" }, "Frozen File Globs"));
+        const globRow = el("div", { class: "chip-row" });
+
+        FREEZE_PRESETS.forEach(function (glob) {
+          const active = pState.gateArgs.includes(glob);
+          const chip = el("button", {
+            type: "button",
+            class: "chip-btn mono" + (active ? " active" : "")
+          }, glob);
+          chip.addEventListener("click", function () {
+            const idx = pState.gateArgs.indexOf(glob);
+            if (idx >= 0) pState.gateArgs.splice(idx, 1);
+            else pState.gateArgs.push(glob);
+            renderRecipePickerBodyWrap();
+          });
+          globRow.appendChild(chip);
+        });
+
+        pState.gateArgs.forEach(function (glob) {
+          if (FREEZE_PRESETS.includes(glob)) return;
+          const chip = el("button", {
+            type: "button",
+            class: "chip-btn mono active",
+            title: "Click to remove glob"
+          }, glob + " \u00d7");
+          chip.addEventListener("click", function () {
+            const idx = pState.gateArgs.indexOf(glob);
+            if (idx >= 0) pState.gateArgs.splice(idx, 1);
+            renderRecipePickerBodyWrap();
+          });
+          globRow.appendChild(chip);
+        });
+        bodyWrap.appendChild(globRow);
+
+        const addRow = el("div", { class: "glob-add-row" });
+        const globInp = el("input", {
+          placeholder: "Custom glob (e.g. pyproject.toml)"
+        });
+        const globAddBtn = el("button", { class: "btn sm", type: "button" }, "+ Add");
+        function addCustomGlob() {
+          const g = globInp.value.trim();
+          if (!g) return;
+          const norm = g.replace(/\\/g, "/");
+          if (norm.startsWith("/") || norm.split("/").includes("..")) {
+            showToast("Glob must be relative without '..'");
+            return;
+          }
+          if (!pState.gateArgs.includes(g)) {
+            pState.gateArgs.push(g);
+          }
+          globInp.value = "";
+          renderRecipePickerBodyWrap();
+        }
+        globAddBtn.addEventListener("click", addCustomGlob);
+        globInp.addEventListener("keydown", function (ev) {
+          if (ev.key === "Enter") {
+            ev.preventDefault();
+            addCustomGlob();
+          }
+        });
+        addRow.append(globInp, globAddBtn);
+        bodyWrap.appendChild(addRow);
+      }
+    }
+
+    function renderRecipePickerBodyWrap() {
+      clearNode(bodyWrap);
+      if (pState.primitive === "gate") {
+        renderGatePickerBody();
+      } else {
+        renderRecipePickerBody();
+      }
+      updatePreview();
+    }
+
+    function renderAllPicker() {
+      renderPrimPills();
+      renderRecipePickerBodyWrap();
+    }
+
+    box.append(primGroup, bodyWrap, previewChip);
+    renderAllPicker();
+
+    return {
+      element: box,
+      getRefString: computeRefString,
+      getParsedRef: function () {
+        return parseFlowRefJS(computeRefString());
+      }
+    };
+  }
+
+  function createConditionBuilder(initialCond, opts) {
+    const allowEmpty = !opts || opts.allowEmpty !== false;
+    const detExprs = initialCond && Array.isArray(initialCond.deterministic_exprs)
+      ? initialCond.deterministic_exprs
+      : [];
+    const nlClauses = initialCond && Array.isArray(initialCond.nl_clauses)
+      ? initialCond.nl_clauses
+      : [];
+    const initComb = (initialCond && initialCond.combinator === "or") ? "OR" : "AND";
+
+    let detPreset = "none";
+    let threshold = 120;
+    let customDetRaw = "";
+
+    if (detExprs.length === 1) {
+      const d = detExprs[0].trim();
+      let m = null;
+      if (/^pytest\s+passes$/i.test(d)) {
+        detPreset = "pytest_passes";
+      } else if (/^tests_failed$/i.test(d)) {
+        detPreset = "tests_failed";
+      } else if ((m = /^diff_lines\s*>=\s*(\d+)$/.exec(d))) {
+        detPreset = "diff_lines";
+        threshold = parseInt(m[1], 10);
+      } else if ((m = /^files_changed\s*>=\s*(\d+)$/.exec(d))) {
+        detPreset = "files_changed";
+        threshold = parseInt(m[1], 10);
+      } else if ((m = /^every_n_iters\s*==\s*(\d+)$/.exec(d))) {
+        detPreset = "every_n_iters";
+        threshold = parseInt(m[1], 10);
+      } else {
+        detPreset = "custom";
+        customDetRaw = d;
+      }
+    } else if (detExprs.length > 1) {
+      detPreset = "custom";
+      customDetRaw = detExprs.join(" " + initComb + " ");
+    }
+
+    const cState = {
+      detPreset: detPreset,
+      threshold: threshold,
+      customDetRaw: customDetRaw,
+      combinator: initComb,
+      nlText: nlClauses.length ? nlClauses.join(" " + initComb + " ") : ""
+    };
+
+    const DEFAULTS = { diff_lines: 120, files_changed: 5, every_n_iters: 2 };
+    const box = el("div", { class: "picker-box" });
+
+    const detRow = el("div", { class: "cond-det-row" });
+    const detSelect = el("select");
+    const presetOpts = [
+      { value: "none", label: "(none)" },
+      { value: "pytest_passes", label: "pytest passes" },
+      { value: "tests_failed", label: "tests_failed" },
+      { value: "diff_lines", label: "diff_lines >=" },
+      { value: "files_changed", label: "files_changed >=" },
+      { value: "every_n_iters", label: "every_n_iters ==" }
+    ];
+    if (cState.customDetRaw) {
+      presetOpts.push({ value: "custom", label: "Custom: " + cState.customDetRaw });
+    }
+    presetOpts.forEach(function (o) {
+      const opt = el("option", { value: o.value }, o.label);
+      if (o.value === cState.detPreset) opt.selected = true;
+      detSelect.appendChild(opt);
+    });
+
+    const numInp = el("input", {
+      type: "number", min: "1", value: String(cState.threshold)
+    });
+    detRow.append(detSelect, numInp);
+
+    const combWrap = el("div", { style: "display:none;align-items:center;gap:8px" });
+    combWrap.appendChild(el("span", { class: "picker-sub-label" }, "Combine"));
+    const combGroup = el("div", { class: "seg-group", style: "width:120px" });
+    const andBtn = el("button", { type: "button", class: "seg-btn" }, "AND");
+    const orBtn = el("button", { type: "button", class: "seg-btn" }, "OR");
+    combGroup.append(andBtn, orBtn);
+    combWrap.appendChild(combGroup);
+
+    const nlLbl = el("div", { class: "picker-sub-label" },
+      "Natural-Language Clause (optional main_agent:)");
+    const nlInp = el("input", {
+      value: cState.nlText,
+      placeholder: "Optional (e.g. architecture is clean)"
+    });
+    const preview = el("div", { class: "cond-preview-chip mono" });
+
+    function getDetString() {
+      const n = Math.max(1, parseInt(numInp.value, 10) || DEFAULTS[cState.detPreset] || 1);
+      if (cState.detPreset === "pytest_passes") return "pytest passes";
+      if (cState.detPreset === "tests_failed") return "tests_failed";
+      if (cState.detPreset === "diff_lines") return "diff_lines >= " + n;
+      if (cState.detPreset === "files_changed") return "files_changed >= " + n;
+      if (cState.detPreset === "every_n_iters") return "every_n_iters == " + n;
+      if (cState.detPreset === "custom") return cState.customDetRaw;
+      return "";
+    }
+
+    function getRawString() {
+      const detStr = getDetString();
+      const nlTrim = nlInp.value.trim();
+      const nlStr = nlTrim
+        ? (/^(?:main_agent|judge)\s*:/i.test(nlTrim) ? nlTrim : ("main_agent: " + nlTrim))
+        : "";
+      if (detStr && nlStr) return detStr + " " + cState.combinator + " " + nlStr;
+      return detStr || nlStr || "";
+    }
+
+    function syncUI() {
+      const needsNum = ["diff_lines", "files_changed", "every_n_iters"].includes(
+        cState.detPreset
+      );
+      numInp.style.display = needsNum ? "block" : "none";
+      const hasDet = Boolean(getDetString());
+      const hasNl = Boolean(nlInp.value.trim());
+      combWrap.style.display = (hasDet && hasNl) ? "flex" : "none";
+      andBtn.classList.toggle("active", cState.combinator === "AND");
+      orBtn.classList.toggle("active", cState.combinator === "OR");
+      const raw = getRawString();
+      preview.textContent = raw || (
+        allowEmpty ? "(no condition)" : "(select a rule or enter criteria)"
+      );
+    }
+
+    detSelect.addEventListener("change", function () {
+      cState.detPreset = detSelect.value;
+      if (DEFAULTS[cState.detPreset] !== undefined) {
+        cState.threshold = DEFAULTS[cState.detPreset];
+        numInp.value = String(cState.threshold);
+      }
+      syncUI();
+    });
+    numInp.addEventListener("input", syncUI);
+    nlInp.addEventListener("input", syncUI);
+    andBtn.addEventListener("click", function () {
+      cState.combinator = "AND";
+      syncUI();
+    });
+    orBtn.addEventListener("click", function () {
+      cState.combinator = "OR";
+      syncUI();
+    });
+
+    box.append(
+      el("div", { class: "picker-sub-label" }, "Deterministic Rule"),
+      detRow,
+      combWrap,
+      nlLbl,
+      nlInp,
+      preview
+    );
+    syncUI();
+
+    return {
+      element: box,
+      getRawString: getRawString,
+      getCondition: function () {
+        const raw = getRawString().trim();
+        if (!raw) {
+          if (allowEmpty) return null;
+          throw new Error("Condition requires a deterministic rule or natural-language clause");
+        }
+        return parseConditionJS(raw);
+      }
+    };
+  }
+
+  function createRefListEditor(initialRefs, opts) {
+    const minItems = opts.minItems || 1;
+    const refs = initialRefs.slice();
+    let editingIdx = -1;
+    let addingNew = false;
+
+    const wrap = el("div", { class: "form-field" });
+    wrap.appendChild(el("label", null, opts.label || "Steps"));
+    const listEl = el("div", { class: "ref-chip-list" });
+    const pickerHost = el("div");
+    const addBtn = el("button", { class: "btn sm", type: "button" }, "+ Add Step");
+
+    function notifyChange(msg) {
+      if (opts.onChange) opts.onChange(refs.slice(), msg);
+    }
+
+    function renderPickerPanel() {
+      clearNode(pickerHost);
+      if (!addingNew && editingIdx === -1) {
+        addBtn.style.display = "inline-flex";
+        return;
+      }
+      addBtn.style.display = "none";
+      const seedRef = editingIdx >= 0 ? refs[editingIdx] : null;
+      const picker = createRefPicker(seedRef);
+      const panel = el("div", {
+        style: "display:flex;flex-direction:column;gap:8px;margin-top:6px"
+      });
+      panel.appendChild(picker.element);
+
+      const row = el("div", { class: "btn-row", style: "margin-top:0" });
+      const confirmBtn = el("button", { class: "btn primary sm", type: "button" },
+        editingIdx >= 0 ? "Update Step" : "Add Step");
+      confirmBtn.addEventListener("click", function () {
+        try {
+          const parsed = picker.getParsedRef();
+          if (editingIdx >= 0) {
+            refs[editingIdx] = parsed;
+            editingIdx = -1;
+            notifyChange("Updated step");
+          } else {
+            refs.push(parsed);
+            addingNew = false;
+            notifyChange("Added step");
+          }
+          renderList();
+          renderPickerPanel();
+        } catch (err) {
+          if (opts.onError) opts.onError(err.message);
+        }
+      });
+      const cancelBtn = el("button", { class: "btn sm", type: "button" }, "Cancel");
+      cancelBtn.addEventListener("click", function () {
+        editingIdx = -1;
+        addingNew = false;
+        renderList();
+        renderPickerPanel();
+      });
+      row.append(confirmBtn, cancelBtn);
+      panel.appendChild(row);
+      pickerHost.appendChild(panel);
+    }
+
+    function renderList() {
+      clearNode(listEl);
+      refs.forEach(function (ref, idx) {
+        const card = el("div", {
+          class: "ref-chip-card" + (editingIdx === idx ? " editing" : "")
+        });
+        const info = el("div", { class: "ref-chip-info", title: "Click to edit step" });
+        info.addEventListener("click", function () {
+          addingNew = false;
+          editingIdx = (editingIdx === idx) ? -1 : idx;
+          renderList();
+          renderPickerPanel();
+        });
+
+        const top = el("div", { class: "ref-chip-top" });
+        const primText = ref.primitive === "workflow"
+          ? "WORKFLOW"
+          : (ref.primitive === "gate" ? "GATE" : "AGENT");
+        top.appendChild(el("span", { class: "prim-tag " + ref.primitive }, primText));
+        if (ref.provenance_kind) {
+          top.appendChild(el("span", { class: "prov-pill" }, ref.provenance_kind));
+        }
+        const titleTxt = refMainLabel(ref) + (ref.role ? (" @" + ref.role) : "");
+        top.appendChild(el("span", { class: "ref-chip-name" }, titleTxt));
+        info.appendChild(top);
+
+        let subTxt = refSourceBreadcrumb(ref);
+        if (ref.primitive === "gate" && ref.gate_args && ref.gate_args.length) {
+          subTxt = ref.gate_args.join(", ");
+        }
+        if (subTxt) {
+          info.appendChild(el("div", { class: "ref-chip-sub mono" }, subTxt));
+        }
+
+        const acts = el("div", { class: "ref-chip-actions" });
+        const up = el("button", {
+          class: "icon-btn", type: "button", title: "Move up"
+        }, "\u2191");
+        if (idx === 0) up.disabled = true;
+        up.addEventListener("click", function () {
+          if (idx <= 0) return;
+          const tmp = refs[idx - 1];
+          refs[idx - 1] = refs[idx];
+          refs[idx] = tmp;
+          if (editingIdx === idx) editingIdx = idx - 1;
+          else if (editingIdx === idx - 1) editingIdx = idx;
+          renderList();
+          notifyChange("Reordered step");
+        });
+
+        const down = el("button", {
+          class: "icon-btn", type: "button", title: "Move down"
+        }, "\u2193");
+        if (idx === refs.length - 1) down.disabled = true;
+        down.addEventListener("click", function () {
+          if (idx >= refs.length - 1) return;
+          const tmp = refs[idx + 1];
+          refs[idx + 1] = refs[idx];
+          refs[idx] = tmp;
+          if (editingIdx === idx) editingIdx = idx + 1;
+          else if (editingIdx === idx + 1) editingIdx = idx;
+          renderList();
+          notifyChange("Reordered step");
+        });
+
+        const del = el("button", {
+          class: "icon-btn danger", type: "button", title: "Remove step"
+        }, "\u00d7");
+        del.addEventListener("click", function () {
+          if (refs.length <= minItems) {
+            if (opts.onError) {
+              opts.onError("Requires at least " + minItems + " item" + (minItems > 1 ? "s" : ""));
+            }
+            return;
+          }
+          refs.splice(idx, 1);
+          if (editingIdx === idx) editingIdx = -1;
+          else if (editingIdx > idx) editingIdx -= 1;
+          renderList();
+          renderPickerPanel();
+          notifyChange("Removed step");
+        });
+
+        acts.append(up, down, del);
+        card.append(info, acts);
+        listEl.appendChild(card);
+      });
+    }
+
+    addBtn.addEventListener("click", function () {
+      editingIdx = -1;
+      addingNew = true;
+      renderList();
+      renderPickerPanel();
+    });
+
+    wrap.append(listEl, addBtn, pickerHost);
+    renderList();
+    renderPickerPanel();
+
+    return {
+      element: wrap,
+      getRefs: function () { return refs.slice(); }
+    };
+  }
+
   function renderFlowMetaEditor(container, showErr, clearErr) {
     container.appendChild(el("div", { class: "hint-box" },
       "Click any node on the canvas to edit it, or update flow metadata below."));
 
     const nameInput = el("input", { value: state.doc.name });
     const provInput = el("input", { value: state.doc.provenance });
-    const descInput = el("textarea");
+    const descInput = el("textarea", { rows: "5" });
     descInput.value = state.doc.description || "";
 
     function addField(lbl, input) {
@@ -2543,72 +3637,47 @@ _JS_TEMPLATE = r"""
   function renderStepEditor(container, loc, showErr, clearErr) {
     const step = loc.step;
     const idInput = el("input", { value: step.id });
-    const whenInput = el("input", {
-      value: step.when ? step.when.raw : "",
-      placeholder: "Optional (e.g. tests_failed)"
-    });
 
-    function addField(lbl, input) {
+    function addField(lbl, node) {
       const wrap = el("div", { class: "form-field" });
-      wrap.append(el("label", null, lbl), input);
+      wrap.append(el("label", null, lbl), node);
       container.appendChild(wrap);
     }
 
     addField("Step ID", idInput);
 
-    let primSelect = null;
-    let targetInput = null;
-    let maxInput = null;
-    let untilInput = null;
-    const chainInputs = [];
+    let refPicker = null;
+    let maxStepper = null;
+    let untilBuilder = null;
+    let chainEditor = null;
 
     if (step.kind === "loop") {
-      maxInput = el("input", {
-        type: "number", min: "1", max: "50", value: String(step.max_iters)
-      });
-      untilInput = el("input", { value: step.until.raw });
-      addField("Max Iterations (1..50)", maxInput);
-      addField("Until Condition", untilInput);
+      maxStepper = createStepper(step.max_iters, 1, 50);
+      untilBuilder = createConditionBuilder(step.until, { allowEmpty: false });
+      addField("Max Iterations (1..50)", maxStepper.element);
+      addField("Until Condition", untilBuilder.element);
     } else if (step.kind === "chain") {
-      const wrap = el("div", { class: "form-field" });
-      wrap.appendChild(el("label", null, "Chained FlowRefs (min 2)"));
-      step.refs.forEach(function (r, idx) {
-        const row = el("div", { class: "ref-list-item" });
-        const inp = el("input", { value: r.canonical || r.raw });
-        chainInputs.push(inp);
-        const del = el("button", { class: "btn sm danger", type: "button" }, "\u00d7");
-        del.addEventListener("click", function () {
-          if (step.refs.length <= 2) { showErr("Chain requires at least 2 refs"); return; }
-          step.refs.splice(idx, 1);
-          commitAndRender("Removed chain ref");
-        });
-        row.append(inp, del);
-        wrap.appendChild(row);
+      chainEditor = createRefListEditor(step.refs, {
+        label: "Chained Steps (min 2)",
+        minItems: 2,
+        onError: showErr,
+        onChange: function (updatedRefs, msg) {
+          clearErr();
+          step.refs = updatedRefs;
+          syncEmbeddedIR();
+          renderTopology();
+          updateMarkdownPreview();
+          if (msg) showToast(msg);
+        }
       });
-      const addRefBtn = el("button", { class: "btn sm", type: "button" }, "+ Add Ref");
-      addRefBtn.addEventListener("click", function () {
-        step.refs.push(parseFlowRefJS("[agent] verify::local::verifier::main"));
-        commitAndRender("Added chain ref");
-      });
-      wrap.appendChild(addRefBtn);
-      container.appendChild(wrap);
+      container.appendChild(chainEditor.element);
     } else {
-      const wrap = el("div", { class: "form-field" });
-      wrap.appendChild(el("label", null, "Primitive & Provenance Coordinate"));
-      const pair = el("div", { class: "inline-pair" });
-      primSelect = el("select");
-      ["agent", "workflow", "gate"].forEach(function (p) {
-        const opt = el("option", { value: p }, "[" + p + "]");
-        if (p === step.ref.primitive) opt.selected = true;
-        primSelect.appendChild(opt);
-      });
-      targetInput = el("input", { value: refTarget(step.ref) });
-      pair.append(primSelect, targetInput);
-      wrap.appendChild(pair);
-      container.appendChild(wrap);
+      refPicker = createRefPicker(step.ref);
+      addField("Step Target", refPicker.element);
     }
 
-    addField("When Condition (optional)", whenInput);
+    const whenBuilder = createConditionBuilder(step.when, { allowEmpty: true });
+    addField("When Condition (optional)", whenBuilder.element);
 
     const actions = el("div", { class: "btn-row" });
     const applyBtn = el("button", { class: "btn primary sm", type: "button" }, "Apply");
@@ -2621,32 +3690,24 @@ _JS_TEMPLATE = r"""
         existing.delete(step.id);
         if (existing.has(newId)) throw new Error("Duplicate step id '" + newId + "'");
 
-        const whenRaw = whenInput.value.trim();
-        const newWhen = whenRaw ? parseConditionJS(whenRaw) : null;
+        const newWhen = whenBuilder.getCondition();
 
         if (step.kind === "loop") {
-          const m = parseInt(maxInput.value, 10);
+          const m = maxStepper.getValue();
           if (isNaN(m) || m < 1 || m > 50) throw new Error("max_iters must be 1..50");
-          const newUntil = parseConditionJS(untilInput.value);
+          const newUntil = untilBuilder.getCondition();
           step.id = newId;
           step.max_iters = m;
           step.until = newUntil;
           step.when = newWhen;
         } else if (step.kind === "chain") {
-          const parsedRefs = chainInputs.map(function (inp) {
-            return parseFlowRefJS(inp.value);
-          });
+          const parsedRefs = chainEditor.getRefs();
           if (parsedRefs.length < 2) throw new Error("Chain requires >= 2 refs");
           step.id = newId;
           step.refs = parsedRefs;
           step.when = newWhen;
         } else {
-          const rawTarget = targetInput.value.trim();
-          const combined = (rawTarget.startsWith("[") ||
-            /^(?:agent|workflow|gate):/.test(rawTarget))
-            ? rawTarget
-            : ("[" + primSelect.value + "] " + rawTarget);
-          const parsedRef = parseFlowRefJS(combined);
+          const parsedRef = refPicker.getParsedRef();
           step.id = newId;
           step.kind = parsedRef.primitive;
           step.ref = parsedRef;
@@ -2703,46 +3764,56 @@ _JS_TEMPLATE = r"""
   function renderHookEditor(container, hIdx, showErr, clearErr) {
     const hook = state.doc.hooks[hIdx];
     const idInput = el("input", { value: hook.id });
-    const onSelect = el("select");
-    HOOK_TRIGGERS.forEach(function (t) {
-      const opt = el("option", { value: t }, t);
-      if (t === hook.on) opt.selected = true;
-      onSelect.appendChild(opt);
-    });
-    const whenInput = el("input", { value: hook.when.raw });
+    let selectedTrigger = hook.on;
 
-    function addField(lbl, input) {
+    function addField(lbl, node) {
       const wrap = el("div", { class: "form-field" });
-      wrap.append(el("label", null, lbl), input);
+      wrap.append(el("label", null, lbl), node);
       container.appendChild(wrap);
     }
     addField("Hook ID", idInput);
-    addField("Trigger Event (on)", onSelect);
-    addField("When Condition", whenInput);
 
-    const runInputs = [];
-    const runWrap = el("div", { class: "form-field" });
-    runWrap.appendChild(el("label", null, "Run FlowRefs"));
-    hook.run.forEach(function (r, idx) {
-      const row = el("div", { class: "ref-list-item" });
-      const inp = el("input", { value: r.canonical || r.raw });
-      runInputs.push(inp);
-      const del = el("button", { class: "btn sm danger", type: "button" }, "\u00d7");
-      del.addEventListener("click", function () {
-        if (hook.run.length <= 1) { showErr("Hook requires at least 1 ref"); return; }
-        hook.run.splice(idx, 1);
-        commitAndRender("Removed hook ref");
+    const triggerBox = el("div", { style: "display:flex;flex-direction:column;gap:6px" });
+    const triggerGroup = el("div", { class: "seg-group grid-2", role: "group" });
+    const triggerHint = el("div", { class: "picker-desc" },
+      HOOK_TRIGGER_HINTS[selectedTrigger] || "");
+
+    function renderTriggerPills() {
+      clearNode(triggerGroup);
+      HOOK_TRIGGERS.forEach(function (t) {
+        const btn = el("button", {
+          type: "button",
+          class: "seg-btn mono" + (selectedTrigger === t ? " active" : "")
+        }, t);
+        btn.addEventListener("click", function () {
+          selectedTrigger = t;
+          triggerHint.textContent = HOOK_TRIGGER_HINTS[t] || "";
+          renderTriggerPills();
+        });
+        triggerGroup.appendChild(btn);
       });
-      row.append(inp, del);
-      runWrap.appendChild(row);
+    }
+    renderTriggerPills();
+    triggerBox.append(triggerGroup, triggerHint);
+    addField("Trigger Event (on:)", triggerBox);
+
+    const whenBuilder = createConditionBuilder(hook.when, { allowEmpty: false });
+    addField("When Condition", whenBuilder.element);
+
+    const runEditor = createRefListEditor(hook.run, {
+      label: "Run Steps (min 1)",
+      minItems: 1,
+      onError: showErr,
+      onChange: function (updatedRefs, msg) {
+        clearErr();
+        hook.run = updatedRefs;
+        syncEmbeddedIR();
+        renderTopology();
+        updateMarkdownPreview();
+        if (msg) showToast(msg);
+      }
     });
-    const addRunBtn = el("button", { class: "btn sm", type: "button" }, "+ Add Run Ref");
-    addRunBtn.addEventListener("click", function () {
-      hook.run.push(parseFlowRefJS("[workflow] review::local::deep-code-review::main"));
-      commitAndRender("Added hook ref");
-    });
-    runWrap.appendChild(addRunBtn);
-    container.appendChild(runWrap);
+    container.appendChild(runEditor.element);
 
     const actions = el("div", { class: "btn-row" });
     const applyBtn = el("button", { class: "btn primary sm", type: "button" }, "Apply");
@@ -2755,11 +3826,11 @@ _JS_TEMPLATE = r"""
           return i !== hIdx && h.id === newId;
         });
         if (dup) throw new Error("Duplicate hook id '" + newId + "'");
-        const newWhen = parseConditionJS(whenInput.value);
-        const newRun = runInputs.map(function (inp) { return parseFlowRefJS(inp.value); });
+        const newWhen = whenBuilder.getCondition();
+        const newRun = runEditor.getRefs();
         if (!newRun.length) throw new Error("Hook requires >= 1 ref");
         hook.id = newId;
-        hook.on = onSelect.value;
+        hook.on = selectedTrigger;
         hook.when = newWhen;
         hook.run = newRun;
         state.selected = { type: "hook", id: hook.id };
@@ -2845,6 +3916,8 @@ _JS_TEMPLATE = r"""
     if (cloneTitle) cloneTitle.textContent = state.doc.name + " - agenv Flow";
     const cloneIr = clone.querySelector("#" + IR_SCRIPT_ID);
     if (cloneIr) cloneIr.textContent = "\n" + safeJsonForScript(state.doc) + "\n";
+    const cloneCat = clone.querySelector("#" + CATALOG_SCRIPT_ID);
+    if (cloneCat) cloneCat.textContent = "\n" + safeJsonForScript(CATALOG) + "\n";
     const cloneSvg = clone.querySelector("#topology-svg");
     if (cloneSvg) clearNode(cloneSvg);
     const cloneInsp = clone.querySelector("#inspector-body");
@@ -3107,7 +4180,12 @@ _JS_TEMPLATE = r"""
 """
 
 
-def compile_flow_html(doc: FlowDocument, *, title: str | None = None) -> str:
+def compile_flow_html(
+    doc: FlowDocument,
+    *,
+    title: str | None = None,
+    catalog: list[dict[str, Any]] | None = None,
+) -> str:
     """Compile a FlowDocument IR into a 100% self-contained interactive HTML Studio document."""
     if not isinstance(doc, FlowDocument):
         raise RecipeValidationError(
@@ -3116,6 +4194,8 @@ def compile_flow_html(doc: FlowDocument, *, title: str | None = None) -> str:
 
     ir_dict = doc.to_ir_dict()
     ir_json_safe = _serialize_ir_json_safe(ir_dict)
+    catalog_entries = _build_recipe_catalog() if catalog is None else catalog
+    catalog_json_safe = _serialize_ir_json_safe(catalog_entries)
     page_title = title.strip() if title and title.strip() else f"{doc.name} — agenv Flow"
     title_escaped = _escape_html(page_title)
     name_escaped = _escape_html(doc.name)
@@ -3260,6 +4340,9 @@ def compile_flow_html(doc: FlowDocument, *, title: str | None = None) -> str:
 
   <script id="{FLOW_IR_SCRIPT_ID}" type="application/json">
 {ir_json_safe}
+  </script>
+  <script id="{FLOW_CATALOG_SCRIPT_ID}" type="application/json">
+{catalog_json_safe}
   </script>
   <script>
 {_JS_TEMPLATE}
