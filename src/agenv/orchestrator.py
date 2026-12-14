@@ -24,7 +24,7 @@ from agenv.adapters.dsh import build_dsh_headless_command, render_dsh_runner_ove
 from agenv.bootloader import render_boot_md
 from agenv.bridges import GeminiToChatBridge, ResponsesToChatBridge
 from agenv.bridges.responses_proxy import render_codex_bridge_config_toml
-from agenv.env_manager import create_env, inspect_env
+from agenv.env_manager import create_env, env_name_for_recipe, inspect_env
 from agenv.errors import AgenvError, RecipeValidationError
 from agenv.integrations.nanolize import (
     cleanup_nanolize_run,
@@ -437,6 +437,56 @@ def _extract_stage_handoff(
     return extracted
 
 
+def _extract_final_assistant_text(harness: HarnessName, raw_stdout: str) -> str:
+    """Extract ONLY the final assistant message without joining earlier turns or truncating."""
+    text = (raw_stdout or "").strip()
+    if not text:
+        return ""
+    if harness in ("claude", "agy"):
+        with contextlib.suppress(json.JSONDecodeError):
+            parsed = json.loads(text)
+            if isinstance(parsed, dict):
+                for key in ("result", "response", "text", "output"):
+                    val = parsed.get(key)
+                    if isinstance(val, str) and val.strip():
+                        return val.strip()
+        return text
+    if harness == "codex":
+        last_msg = ""
+        for line in text.splitlines():
+            with contextlib.suppress(json.JSONDecodeError):
+                ev = json.loads(line)
+                if (
+                    isinstance(ev, dict)
+                    and ev.get("type") == "item.completed"
+                    and isinstance(ev.get("item"), dict)
+                    and ev["item"].get("type") == "agent_message"
+                ):
+                    msg_text = str(ev["item"].get("text") or "").strip()
+                    if msg_text:
+                        last_msg = msg_text
+        return last_msg or text
+    if harness == "dsh":
+        final_msg = ""
+        last_assistant = ""
+        for line in text.splitlines():
+            with contextlib.suppress(json.JSONDecodeError):
+                ev = json.loads(line)
+                if not isinstance(ev, dict):
+                    continue
+                ev_type = ev.get("type")
+                if ev_type == "final":
+                    val = str(ev.get("text") or "").strip()
+                    if val:
+                        final_msg = val
+                elif ev_type in ("assistant", "message", "text"):
+                    val = str(ev.get("text") or ev.get("content") or "").strip()
+                    if val:
+                        last_assistant = val
+        return final_msg or last_assistant or text
+    return text
+
+
 def _merge_no_proxy(*existing_values: str) -> str:
     """Merge NO_PROXY values and append loopback hosts without clobbering wildcards or entries."""
     tokens: list[str] = []
@@ -537,6 +587,7 @@ def _build_harness_invocation(
     effective_sandbox: SandboxMode,
     bridge_base_url: str | None = None,
     auto_bridge_kind: str | None = None,
+    disallow_shell: bool = False,
 ) -> tuple[list[str], dict[str, str], list[str], dict[str, str]]:
     """Build harness CLI argv, non-secret env overrides, referenced key vars, and key mappings."""
     xdg_root = harness_home / ".xdg"
@@ -629,7 +680,10 @@ def _build_harness_invocation(
             "json",
         ]
         if is_readonly:
-            argv.extend(["--disallowedTools", "Edit,Write,NotebookEdit"])
+            disallowed = (
+                "Edit,Write,NotebookEdit,Bash" if disallow_shell else "Edit,Write,NotebookEdit"
+            )
+            argv.extend(["--disallowedTools", disallowed])
     elif harness == "codex":
         codex_home = harness_home / ".codex"
         env_overrides["CODEX_HOME"] = str(codex_home)
@@ -839,6 +893,7 @@ def plan_agent_run(
     run_id: str | None = None,
     agenv_home: Path | None = None,
     recipes_dir: Path | None = None,
+    disallow_shell: bool = False,
 ) -> dict[str, Any]:
     """Compute a side-effect-free execution plan for `agenv run` (powers `--dry-run`)."""
     engine_norm = engine.strip().lower()
@@ -871,7 +926,6 @@ def plan_agent_run(
     platform_warnings = _check_platform_compatibility(recipe, strict_platform=strict_platform)
 
     # Resolve harness: explicit CLI flag > agenv.project.toml > first detected > "claude"
-    probes = detect_installed_harnesses(workspace_root=resolved_target)
     if harness:
         chosen_harness = harness.strip().lower()
         if chosen_harness not in ALL_HARNESSES:
@@ -880,9 +934,12 @@ def plan_agent_run(
                 f"Unsupported harness {harness!r}; expected one of: {allowed}"
             )
         selected_harness: HarnessName = chosen_harness  # type: ignore[assignment]
+        probes = detect_installed_harnesses(workspace_root=resolved_target)
     elif proj_defaults.get("harnesses"):
         selected_harness = proj_defaults["harnesses"][0]
+        probes = detect_installed_harnesses(workspace_root=resolved_target)
     else:
+        probes = detect_installed_harnesses(workspace_root=resolved_target)
         detected = [h for h in ALL_HARNESSES if probes[h]["available"]]
         selected_harness = detected[0] if detected else "claude"
 
@@ -926,14 +983,21 @@ def plan_agent_run(
     requested_sandbox: SandboxMode = requested_sandbox_raw  # type: ignore[assignment]
     effective_sandbox, sandbox_reason = resolve_effective_sandbox(requested_sandbox)
 
+    target_env_name = env_name_for_recipe(recipe)
     store_dir, shims_dir = _resolve_installed_env_paths(
-        recipe.agent.name,
+        target_env_name,
         agenv_home=resolved_home,
     )
+    if store_dir is None and shims_dir is None and target_env_name != recipe.agent.name:
+        store_dir, shims_dir = _resolve_installed_env_paths(
+            recipe.agent.name,
+            agenv_home=resolved_home,
+        )
     needs_env = bool(recipe.agent.upstream_repo or recipe.runtime.install_steps)
-    env_installed = store_dir is not None or (
-        get_envs_dir(resolved_home) / recipe.agent.name / "env.json"
-    ).is_file()
+    env_installed = (
+        (get_envs_dir(resolved_home) / target_env_name / "env.json").is_file()
+        or store_dir is not None
+    )
     env_needs_install = needs_env and not env_installed
 
     if engine_norm == "native":
@@ -1226,11 +1290,16 @@ def _run_freeze_checkpoint(
         and (ws_resolved / "task").is_dir()
     ):
         rba_manifest = freeze_rba_phase1(state_run_id, agenv_home=agenv_home)
+        rba_count = (
+            int(rba_manifest.get("protected_file_count", len(rba_manifest.get("files", {}))))
+            if isinstance(rba_manifest, dict)
+            else len(getattr(rba_manifest, "files", {}))
+        )
         return {
             "kind": "freeze",
             "ok": True,
             "extra_protect": ["bench", "numerics", "task"],
-            "protected_file_count": len(getattr(rba_manifest, "files", {})),
+            "protected_file_count": rba_count,
             "duration_s": round(time.monotonic() - t0, 3),
         }
 
@@ -1558,6 +1627,7 @@ def execute_agent_run(
     run_id: str | None = None,
     agenv_home: Path | None = None,
     recipes_dir: Path | None = None,
+    disallow_shell: bool = False,
 ) -> dict[str, Any]:
     """Execute an isolated single-role, multi-stage Playbook DAG, or native engine run."""
     if timeout_s <= 0:
@@ -1640,11 +1710,12 @@ def execute_agent_run(
             f"`agenv profile check {resolved_profile}` after exporting it."
         )
 
+    target_env_name = env_name_for_recipe(recipe)
     if plan["env_needs_install"]:
         if not auto_env:
             raise AgenvError(
-                f"Upstream environment for {recipe.agent.name!r} is not installed. "
-                f"Run `agenv env create {recipe.agent.name}` first or pass `--auto-env`."
+                f"Upstream environment for {target_env_name!r} is not installed. "
+                f"Run `agenv env create {recipe.canonical_coord()}` first or pass `--auto-env`."
             )
         create_env(
             recipe_path,
@@ -1654,9 +1725,14 @@ def execute_agent_run(
         )
 
     store_dir, shims_dir = _resolve_installed_env_paths(
-        recipe.agent.name,
+        target_env_name,
         agenv_home=resolved_home,
     )
+    if store_dir is None and shims_dir is None and target_env_name != recipe.agent.name:
+        store_dir, shims_dir = _resolve_installed_env_paths(
+            recipe.agent.name,
+            agenv_home=resolved_home,
+        )
     first_role_stage = next((s for s in plan["stages"] if s["kind"] == "role"), None)
     initial_phase = int(first_role_stage["phase"]) if first_role_stage else 1
 
@@ -1861,6 +1937,12 @@ def execute_agent_run(
                     task=task,
                     handoff=handoff_block,
                 )
+                st_role_obj = run_recipe.get_role(st_role_id) if st_role_id else None
+                st_disallow_shell = disallow_shell or (
+                    st_readonly
+                    and st_role_obj is not None
+                    and "shell_exec" not in st_role_obj.allowed_tools
+                )
                 argv, env_overrides, _, _ = _build_harness_invocation(
                     harness=selected_harness,
                     binary=str(plan["harness_binary"]),
@@ -1875,6 +1957,7 @@ def execute_agent_run(
                     effective_sandbox=effective_sandbox,
                     bridge_base_url=active_bridge_url,
                     auto_bridge_kind=bridge_kind,
+                    disallow_shell=st_disallow_shell,
                 )
                 child_env, extra_secrets = _build_isolated_child_env(
                     harness=selected_harness,
@@ -1986,6 +2069,10 @@ def execute_agent_run(
     verify_ok = True if no_verify else bool(verification_payload and verification_payload.get("ok"))
     overall_ok = all_stages_ok and (harness_rc == 0) and verify_ok
 
+    final_assistant_text = (
+        _extract_final_assistant_text(selected_harness, stdout_text) if stdout_text else ""
+    )
+
     return {
         "ok": overall_ok,
         "dry_run": False,
@@ -2007,6 +2094,7 @@ def execute_agent_run(
         "audit_summary": audit_summary,
         "cleanup": cleanup_summary,
         "platform_warnings": plan["platform_warnings"],
+        "final_assistant_text": final_assistant_text,
         "stdout_excerpt": stdout_text[-4000:],
         "stderr_excerpt": stderr_text[-2000:],
     }

@@ -13,6 +13,7 @@ import sys
 import uuid
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 from pydantic import ValidationError
 
@@ -26,11 +27,12 @@ from agenv.paths import (
 )
 from agenv.redaction import redact_secrets
 from agenv.sandbox import resolve_effective_sandbox
-from agenv.schema import NAME_RE, EnvMetadata, load_recipe
+from agenv.schema import EnvMetadata, Recipe, load_recipe
 from agenv.store import fetch_upstream
 from agenv.workspace import _rmtree_force
 
 _SHIM_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+ENV_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,129}$")
 _SHIM_MODE = (
     stat.S_IRWXU
     | stat.S_IRGRP
@@ -77,7 +79,7 @@ def check_system_bins(
 
 def _validate_env_name(name: str) -> str:
     cleaned = name.strip()
-    if not NAME_RE.match(cleaned):
+    if not ENV_NAME_RE.match(cleaned) or ".." in cleaned:
         raise AgenvError(f"Invalid environment name: {name!r}")
     return cleaned
 
@@ -381,6 +383,37 @@ def _create_shims(
     return created
 
 
+def env_name_for_recipe(recipe: Recipe) -> str:
+    """Return the isolated environment directory name for a recipe.
+
+    Mainline recipes use ``recipe.agent.name``; derivative branches namespace as
+    ``<name>--<branch>`` so derivatives (e.g. ``researchboost--asm-opt``) never
+    collide with their parent's ``.venv`` or shims.
+    """
+    branch = recipe.lineage.branch if recipe.lineage is not None else "main"
+    if branch and branch != "main":
+        return _validate_env_name(f"{recipe.agent.name}--{branch}")
+    return _validate_env_name(recipe.agent.name)
+
+
+def resolve_env_dir_for_run_state(state: Any, agenv_home: Path | None = None) -> Path:
+    """Resolve the installed env dir for a RunState (derivative-aware with parent fallback)."""
+    envs_dir = get_envs_dir(agenv_home)
+    recipe_path_str = getattr(state, "recipe_path", "") or ""
+    if recipe_path_str:
+        rpath = Path(recipe_path_str)
+        if rpath.is_file():
+            try:
+                recipe, _ = load_recipe(rpath)
+                derived_name = env_name_for_recipe(recipe)
+                derived_dir = envs_dir / derived_name
+                if derived_dir.is_dir():
+                    return derived_dir
+            except Exception:
+                pass
+    return envs_dir / state.agent_name
+
+
 def create_env(
     recipe_ref: str | Path,
     *,
@@ -403,11 +436,12 @@ def create_env(
     root = ensure_agenv_layout(agenv_home)
     cache_dir = get_cache_dir(root)
     envs_dir = get_envs_dir(root)
-    env_dir = envs_dir / recipe.agent.name
+    env_name = env_name_for_recipe(recipe)
+    env_dir = envs_dir / env_name
 
     if env_dir.exists() and not force:
         raise AgenvError(
-            f"Environment {recipe.agent.name!r} already exists at {env_dir}. "
+            f"Environment {env_name!r} already exists at {env_dir}. "
             "Use force=True to rebuild."
         )
 
@@ -417,7 +451,7 @@ def create_env(
     # (building directly at env_dir keeps venv script shebangs accurate while allowing rollback).
     backup_dir: Path | None = None
     if env_dir.exists() and force:
-        backup_dir = envs_dir / f".{recipe.agent.name}.bak-{uuid.uuid4().hex[:8]}"
+        backup_dir = envs_dir / f".{env_name}.bak-{uuid.uuid4().hex[:8]}"
         env_dir.rename(backup_dir)
 
     shims_dir = env_dir / "shims"
@@ -444,7 +478,7 @@ def create_env(
             store_dir=store_dir,
         )
         metadata = EnvMetadata(
-            name=recipe.agent.name,
+            name=env_name,
             version=recipe.agent.version,
             recipe_path=str(recipe_path),
             upstream_repo=recipe.agent.upstream_repo,
@@ -459,7 +493,7 @@ def create_env(
         if backup_dir is not None and backup_dir.exists():
             _rmtree_force(backup_dir)
         return metadata
-    except Exception:
+    except BaseException:
         if env_dir.exists() or env_dir.is_symlink():
             _rmtree_force(env_dir)
         if backup_dir is not None and backup_dir.exists():
@@ -471,7 +505,7 @@ def _load_env_metadata(meta_path: Path) -> EnvMetadata:
     try:
         raw = json.loads(meta_path.read_text(encoding="utf-8"))
         return EnvMetadata.model_validate(raw)
-    except (OSError, json.JSONDecodeError, ValidationError) as exc:
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValidationError) as exc:
         raise AgenvError(f"Failed to read environment metadata {meta_path}: {exc}") from exc
 
 

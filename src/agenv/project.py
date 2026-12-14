@@ -27,7 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from agenv.adapters.base import dedupe_preserve_order, guard_not_home_target
 from agenv.bootloader import init_harness
-from agenv.env_manager import create_env, inspect_env, list_envs
+from agenv.env_manager import ENV_NAME_RE, create_env, env_name_for_recipe, inspect_env, list_envs
 from agenv.errors import AgenvError, RecipeValidationError
 from agenv.paths import (
     atomic_write_text,
@@ -267,7 +267,7 @@ def load_project_manifest(manifest_path: Path) -> ProjectManifest:
     try:
         raw = tomllib.loads(path.read_text(encoding="utf-8"))
         return ProjectManifest.model_validate(raw)
-    except (OSError, tomllib.TOMLDecodeError, ValidationError) as exc:
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError, ValidationError) as exc:
         raise AgenvError(f"Invalid project manifest {path}: {exc}") from exc
 
 
@@ -281,7 +281,7 @@ def load_project_lockfile(lock_path: Path) -> ProjectLockfile:
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
         return ProjectLockfile.model_validate(raw)
-    except (OSError, json.JSONDecodeError, ValidationError) as exc:
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValidationError) as exc:
         raise AgenvError(f"Invalid project lockfile {path}: {exc}") from exc
 
 
@@ -897,14 +897,15 @@ def sync_project(
             needs_env = bool(rec.agent.upstream_repo or rec.runtime.install_steps)
             if not needs_env:
                 continue
-            existing_meta = existing_env_map.get(rec.agent.name)
+            target_env_name = env_name_for_recipe(rec)
+            existing_meta = existing_env_map.get(target_env_name)
             if (
                 existing_meta is not None
                 and existing_meta.upstream_ref == rec.agent.upstream_ref
             ):
                 provisioned_envs.append(
                     {
-                        "name": rec.agent.name,
+                        "name": target_env_name,
                         "coord": rec.canonical_coord(),
                         "status": "already_installed",
                         "upstream_ref": existing_meta.upstream_ref,
@@ -1200,10 +1201,10 @@ def render_env_activate_script(
     if shell not in ("posix", "fish"):
         raise AgenvError(f"Unsupported shell {shell!r}: expected 'posix' or 'fish'")
     cleaned = env_name.strip()
-    if not NAME_RE.match(cleaned):
+    if not ENV_NAME_RE.match(cleaned) or ".." in cleaned:
         raise AgenvError(f"Invalid environment name: {env_name!r}")
     meta = inspect_env(cleaned, agenv_home=agenv_home)
-    if not NAME_RE.match(meta.name):
+    if not ENV_NAME_RE.match(meta.name) or ".." in meta.name:
         raise AgenvError(f"Corrupt environment metadata name: {meta.name!r}")
 
     home_dir = _reject_unsafe_shell_chars(str(get_agenv_home(agenv_home).resolve()), "AGENV_HOME")

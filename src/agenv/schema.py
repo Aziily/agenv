@@ -624,7 +624,7 @@ def load_recipe(
     )
     try:
         raw = tomllib.loads(toml_path.read_text(encoding="utf-8"))
-    except (OSError, tomllib.TOMLDecodeError) as exc:
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
         raise RecipeValidationError(f"Failed to parse TOML {toml_path}: {exc}") from exc
 
     try:

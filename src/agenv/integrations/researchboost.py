@@ -34,7 +34,6 @@ from agenv.adapters.base import dedupe_preserve_order as _dedup_preserve
 from agenv.errors import AgenvError, RunStateError, SandboxError
 from agenv.fidelity import compute_sha256, verify_freeze_manifest
 from agenv.paths import (
-    get_envs_dir,
     has_symlink_ancestor,
     is_same_or_parent,
     run_dir_for,
@@ -371,7 +370,9 @@ def _resolve_rba_python(
     if python_bin is not None:
         return python_bin.expanduser()
 
-    env_dir = get_envs_dir(agenv_home) / state.agent_name
+    from agenv.env_manager import resolve_env_dir_for_run_state
+
+    env_dir = resolve_env_dir_for_run_state(state, agenv_home)
     venv_python = env_dir / ".venv" / "bin" / "python"
     if venv_python.is_file():
         return venv_python
@@ -545,6 +546,7 @@ def verify_rba_accept_gate(
     min_speedup: float = 1.10,
     python_bin: Path | None = None,
     timeout_s: float = 180.0,
+    sandbox_override: str | None = None,
 ) -> dict[str, Any]:
     """Run the deterministic ResearchBoost Accept Gate (upstream ``judge.sh`` + ``accept.py``).
 
@@ -762,9 +764,11 @@ def verify_rba_accept_gate(
     if config:
         cmd.extend(["--config", config])
 
+    from agenv.env_manager import resolve_env_dir_for_run_state
+
     readonly_paths = _dedup_preserve([*RBA_RO_DIRS, *state.readonly_paths])
     hidden_paths = list(state.hidden_paths)
-    env_dir = get_envs_dir(agenv_home) / state.agent_name
+    env_dir = resolve_env_dir_for_run_state(state, agenv_home)
     extra_expose_paths = _collect_safe_expose_paths(
         ws=ws,
         env_dir=env_dir,
@@ -793,11 +797,14 @@ def verify_rba_accept_gate(
         )
 
     try:
+        effective_sandbox = (
+            sandbox_override.strip() if sandbox_override is not None else state.sandbox
+        )
         try:
             proc = run_in_sandbox(
                 cmd,
                 workspace_dir=ws,
-                sandbox=state.sandbox,
+                sandbox=effective_sandbox,  # type: ignore[arg-type]
                 readonly_paths=readonly_paths,
                 hidden_paths=hidden_paths,
                 extra_expose_paths=extra_expose_paths,
@@ -855,11 +862,11 @@ def verify_rba_accept_gate(
     # 7. Parse <out_dir>/check.json and enforce accept.py rules.
     check_json_path = out_abs / "check.json"
     exec_ctx["check_json_path"] = str(check_json_path)
-    if check_json_path.is_symlink():
+    if check_json_path.is_symlink() or has_symlink_ancestor(ws, check_json_path):
         return _fail(
             "FAIL_TAMPERED",
             "accept",
-            [f"Refusing symlinked check.json: {check_json_path}"],
+            [f"Refusing symlinked check.json or ancestor: {check_json_path}"],
             **exec_ctx,
         )
     if not check_json_path.is_file():
@@ -871,7 +878,7 @@ def verify_rba_accept_gate(
         )
     try:
         check_data = json.loads(check_json_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         return _fail(
             "FAIL_VERIFY_CMD", "accept", [f"Failed to parse check.json: {exc}"], **exec_ctx
         )

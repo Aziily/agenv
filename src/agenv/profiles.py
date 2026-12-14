@@ -148,7 +148,7 @@ def load_profiles_store(agenv_home: Path | None = None) -> ProfilesStore:
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
         return ProfilesStore.model_validate(raw)
-    except (OSError, json.JSONDecodeError, ValidationError) as exc:
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValidationError) as exc:
         raise AgenvError(f"Failed to load model profiles from {path}: {exc}") from exc
 
 

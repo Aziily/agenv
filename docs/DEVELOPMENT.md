@@ -8,8 +8,8 @@ This guide covers portable local development, cross-platform sandboxing (Linux a
 
 Required on all platforms:
 - **Python 3.11+** and [`uv`](https://docs.astral.sh/uv/)
-- **`git`** and **`rg`** (`ripgrep`)
-- **Node.js 20+** (only needed for Node-based harnesses or MCP tools)
+- **`git`**
+- **Optional**: `rg` (`ripgrep`) for faster codebase search; **Node.js 20+** (only needed for Node-based harnesses or MCP tools)
 
 ### Sandbox Backends by OS
 

@@ -27,7 +27,6 @@ from agenv.fidelity import build_freeze_manifest, run_verify_command, verify_fre
 from agenv.paths import (
     ensure_agenv_layout,
     get_cache_dir,
-    get_envs_dir,
     run_dir_for,
     sanitize_json_value,
     validate_run_id,
@@ -96,7 +95,7 @@ def load_run_state(run_id: str, agenv_home: Path | None = None) -> RunState:
     try:
         raw = json.loads(state_path.read_text(encoding="utf-8"))
         return RunState.model_validate(raw)
-    except (OSError, json.JSONDecodeError, ValidationError) as exc:
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValidationError) as exc:
         raise RunStateError(f"Failed to load run state {state_path}: {exc}") from exc
 
 
@@ -198,7 +197,7 @@ def create_run(
             },
         )
         return state
-    except Exception:
+    except BaseException:
         if workspace_dir is not None:
             with contextlib.suppress(Exception):
                 cleanup_workspace(
@@ -246,7 +245,9 @@ def _build_exec_env(
         env["CODEX_HOME"] = str(codex_home)
         env["DSH_HOME"] = str(dsh_home)
 
-    env_dir = get_envs_dir(agenv_home) / state.agent_name
+    from agenv.env_manager import resolve_env_dir_for_run_state
+
+    env_dir = resolve_env_dir_for_run_state(state, agenv_home)
     shims_dir = env_dir / "shims"
     exposed_env_dir: Path | None = None
     if env_dir.is_dir():
@@ -529,6 +530,18 @@ def verify_run(
     workspace_dir = Path(state.workspace_dir)
     report_path = run_dir / "report.json"
 
+    def _finalize_verify(
+        result: VerifyResult,
+        *,
+        audit_payload: dict[str, Any],
+    ) -> VerifyResult:
+        write_redacted_json(report_path, result.model_dump(mode="json"))
+        state.status = RunStatus.COMPLETED if result.ok else RunStatus.FAILED
+        state.report_path = str(report_path)
+        save_run_state(state, agenv_home=agenv_home)
+        append_audit_log(state, audit_payload)
+        return result
+
     # 1. Check SHA-256 freeze manifest FIRST before executing any verify command.
     if state.frozen_manifest_path:
         manifest_path = Path(state.frozen_manifest_path)
@@ -540,21 +553,20 @@ def verify_run(
                 verify_command=recipe.fidelity.verify_command,
                 details={"error": f"Freeze manifest missing: {manifest_path}"},
             )
-            write_redacted_json(report_path, result.model_dump(mode="json"))
-            state.status = RunStatus.FAILED
-            state.report_path = str(report_path)
-            save_run_state(state, agenv_home=agenv_home)
-            append_audit_log(
-                state,
-                {"event": "verify", "status": result.status, "details": result.details},
+            return _finalize_verify(
+                result,
+                audit_payload={
+                    "event": "verify",
+                    "status": result.status,
+                    "details": result.details,
+                },
             )
-            return result
 
         try:
             manifest = FreezeManifest.model_validate(
                 json.loads(manifest_path.read_text(encoding="utf-8"))
             )
-        except (OSError, json.JSONDecodeError, ValidationError) as exc:
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValidationError) as exc:
             result = VerifyResult(
                 run_id=validated_id,
                 ok=False,
@@ -562,15 +574,14 @@ def verify_run(
                 verify_command=recipe.fidelity.verify_command,
                 details={"error": f"Failed to load freeze manifest: {redact_secrets(str(exc))}"},
             )
-            write_redacted_json(report_path, result.model_dump(mode="json"))
-            state.status = RunStatus.FAILED
-            state.report_path = str(report_path)
-            save_run_state(state, agenv_home=agenv_home)
-            append_audit_log(
-                state,
-                {"event": "verify", "status": result.status, "details": result.details},
+            return _finalize_verify(
+                result,
+                audit_payload={
+                    "event": "verify",
+                    "status": result.status,
+                    "details": result.details,
+                },
             )
-            return result
 
         ok, tampered, missing, unexpected = verify_freeze_manifest(workspace_dir, manifest)
         if not ok:
@@ -585,13 +596,9 @@ def verify_run(
                 verify_command=recipe.fidelity.verify_command,
                 diff_path=str(diff_path) if diff_path else None,
             )
-            write_redacted_json(report_path, result.model_dump(mode="json"))
-            state.status = RunStatus.FAILED
-            state.report_path = str(report_path)
-            save_run_state(state, agenv_home=agenv_home)
-            append_audit_log(
-                state,
-                {
+            return _finalize_verify(
+                result,
+                audit_payload={
                     "event": "verify",
                     "status": "FAIL_TAMPERED",
                     "tampered_files": tampered,
@@ -599,7 +606,6 @@ def verify_run(
                     "unexpected_files": unexpected,
                 },
             )
-            return result
 
     # 2. Optional pre-verify hook (e.g., creating final-evaluation marker outside sandbox).
     if pre_verify_hook is not None:
@@ -607,7 +613,7 @@ def verify_run(
 
     # 3. Execute recipe verify_command independently outside any subagent.
     # Resolve sandbox fail-closed (supports explicit sandbox_override / AGENV_SANDBOX just like
-    # exec_in_run) and pass minimal baseline env (no ambient LLM API keys) when sandboxed.
+    # exec_in_run) and NEVER forward ambient LLM API keys to untrusted verify commands.
     if sandbox_override is not None:
         requested_verify_sandbox = sandbox_override.strip()
     else:
@@ -620,9 +626,7 @@ def verify_run(
     verify_env, exposed_env_dir = _build_exec_env(
         state,
         agenv_home,
-        env_passthrough=(
-            () if requested_verify_sandbox != "none" else recipe.runtime.env_passthrough
-        ),
+        env_passthrough=(),
     )
     verify_env.setdefault("PYTHONDONTWRITEBYTECODE", "1")
 
@@ -676,14 +680,9 @@ def verify_run(
         diff_path=str(diff_path) if diff_path else None,
         details=details,
     )
-    write_redacted_json(report_path, result.model_dump(mode="json"))
-
-    state.status = RunStatus.COMPLETED if cmd_ok else RunStatus.FAILED
-    state.report_path = str(report_path)
-    save_run_state(state, agenv_home=agenv_home)
-    append_audit_log(
-        state,
-        {
+    return _finalize_verify(
+        result,
+        audit_payload={
             "event": "verify",
             "status": status,
             "ok": cmd_ok,
@@ -691,7 +690,6 @@ def verify_run(
             "diff_path": result.diff_path,
         },
     )
-    return result
 
 
 def _is_pid_alive(pid: int) -> bool:

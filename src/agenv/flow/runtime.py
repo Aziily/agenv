@@ -18,6 +18,7 @@ and nested `.flow.md` files), and `[tool]` (`gate::`, `loop`, and event-driven `
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import operator
 import os
@@ -34,7 +35,7 @@ from pathlib import Path
 from typing import Any
 
 from agenv.adapters.base import guard_not_home_target
-from agenv.errors import AgenvError, RecipeValidationError, TamperDetectedError
+from agenv.errors import AgenvError, RecipeValidationError, SandboxError, TamperDetectedError
 from agenv.fidelity import build_freeze_manifest, run_verify_command, verify_freeze_manifest
 from agenv.flow.parser import detect_flow_cycles, load_flow_md
 from agenv.flow.schema import (
@@ -51,10 +52,12 @@ from agenv.flow.schema import (
     WorkflowStep,
     resolve_flow_ref,
 )
+from agenv.lineage import RegistryEntry, list_registry
 from agenv.orchestrator import execute_agent_run
 from agenv.paths import (
     ensure_agenv_layout,
     get_agenv_home,
+    is_same_or_parent,
     run_dir_for,
     sanitize_json_value,
     validate_run_id,
@@ -65,8 +68,12 @@ from agenv.profiles import get_active_profile_name
 from agenv.project import DEFAULT_MANIFEST_FILENAME, load_project_manifest
 from agenv.quickstart import ALL_HARNESSES, detect_installed_harnesses
 from agenv.redaction import redact_secrets
-from agenv.runner import finish_run, load_run_state
-from agenv.sandbox import VALID_SANDBOX_MODES, resolve_effective_sandbox
+from agenv.runner import finish_run, load_run_state, resolve_allowed_git_root
+from agenv.sandbox import (
+    VALID_SANDBOX_MODES,
+    resolve_effective_sandbox,
+    run_in_sandbox,
+)
 from agenv.schema import FreezeManifest, HarnessName, SandboxMode
 from agenv.store import isolated_git_env, run_git
 from agenv.workspace import cleanup_workspace, prepare_workspace
@@ -332,6 +339,7 @@ def _load_flow_input(
     agenv_home: Path | None,
     recipes_dir: Path | None,
     max_depth: int,
+    registry: list[RegistryEntry] | None = None,
 ) -> tuple[FlowDocument, Path | None, list[Path]]:
     """Load FlowDocument from path or instance and validate nested workflow graph."""
     if isinstance(flow_path_or_doc, FlowDocument):
@@ -356,6 +364,7 @@ def _load_flow_input(
         resolve_recipes=True,
         agenv_home=agenv_home,
         recipes_dir=recipes_dir,
+        registry=registry,
     )
     return doc, resolved_path, nested_paths
 
@@ -388,7 +397,6 @@ def _resolve_runtime_settings(
     resolved_home = get_agenv_home(agenv_home).resolve()
     proj_defaults = _resolve_project_defaults(resolved_target)
 
-    probes = detect_installed_harnesses(workspace_root=resolved_target)
     if harness:
         chosen = harness.strip().lower()
         if chosen not in ALL_HARNESSES:
@@ -400,6 +408,7 @@ def _resolve_runtime_settings(
     elif proj_defaults.get("harnesses"):
         selected_harness = proj_defaults["harnesses"][0]
     else:
+        probes = detect_installed_harnesses(workspace_root=resolved_target)
         detected = [h for h in ALL_HARNESSES if probes[h]["available"]]
         selected_harness = detected[0] if detected else "claude"
 
@@ -439,8 +448,15 @@ def _describe_ref(
     *,
     agenv_home: Path,
     recipes_dir: Path | None,
+    registry: list[RegistryEntry] | None = None,
 ) -> dict[str, Any]:
-    resolved = resolve_flow_ref(ref, recipes_dir=recipes_dir, agenv_home=agenv_home, strict=False)
+    resolved = resolve_flow_ref(
+        ref,
+        recipes_dir=recipes_dir,
+        agenv_home=agenv_home,
+        registry=registry,
+        strict=False,
+    )
     return {
         "raw": resolved.raw,
         "canonical": resolved.canonical,
@@ -472,6 +488,7 @@ def _plan_steps(
     recipes_dir: Path | None,
     resolved_coords: list[str],
     gates: list[str],
+    registry: list[RegistryEntry] | None = None,
 ) -> list[dict[str, Any]]:
     planned: list[dict[str, Any]] = []
     for step in steps:
@@ -495,6 +512,7 @@ def _plan_steps(
                         recipes_dir=recipes_dir,
                         resolved_coords=resolved_coords,
                         gates=gates,
+                        registry=registry,
                     ),
                 }
             )
@@ -514,6 +532,7 @@ def _plan_steps(
                     recipes_dir=recipes_dir,
                     resolved_coords=resolved_coords,
                     gates=gates,
+                    registry=registry,
                 )
                 chain_items.append(item)
             planned.append(
@@ -538,6 +557,7 @@ def _plan_steps(
             recipes_dir=recipes_dir,
             resolved_coords=resolved_coords,
             gates=gates,
+            registry=registry,
         )
         planned.append(
             {
@@ -562,8 +582,14 @@ def _plan_single_ref(
     recipes_dir: Path | None,
     resolved_coords: list[str],
     gates: list[str],
+    registry: list[RegistryEntry] | None = None,
 ) -> dict[str, Any]:
-    desc = _describe_ref(ref, agenv_home=agenv_home, recipes_dir=recipes_dir)
+    desc = _describe_ref(
+        ref,
+        agenv_home=agenv_home,
+        recipes_dir=recipes_dir,
+        registry=registry,
+    )
     if ref.primitive == "tool" and ref.tool_kind == "gate":
         gates.append(desc["canonical"])
     elif ref.primitive == "tool":
@@ -591,6 +617,7 @@ def _plan_single_ref(
             resolve_recipes=True,
             agenv_home=agenv_home,
             recipes_dir=recipes_dir,
+            registry=registry,
         )
         desc["nested_flow_resolved"] = str(nested_path)
         desc["nested_flow_name"] = nested_doc.name
@@ -605,6 +632,7 @@ def _plan_single_ref(
             recipes_dir=recipes_dir,
             resolved_coords=resolved_coords,
             gates=gates,
+            registry=registry,
         )
     return desc
 
@@ -629,11 +657,13 @@ def plan_flow_run(
         agenv_home=agenv_home,
     )
     resolved_home: Path = settings["agenv_home"]
+    registry = list_registry(recipes_dir=recipes_dir, agenv_home=resolved_home)
     doc, flow_path, nested_paths = _load_flow_input(
         flow_path_or_doc,
         agenv_home=resolved_home,
         recipes_dir=recipes_dir,
         max_depth=max_depth,
+        registry=registry,
     )
 
     resolved_coords: list[str] = []
@@ -652,6 +682,7 @@ def plan_flow_run(
         recipes_dir=recipes_dir,
         resolved_coords=resolved_coords,
         gates=gates,
+        registry=registry,
     )
 
     planned_hooks: list[dict[str, Any]] = []
@@ -668,6 +699,7 @@ def plan_flow_run(
                 recipes_dir=recipes_dir,
                 resolved_coords=resolved_coords,
                 gates=gates,
+                registry=registry,
             )
             for r in hook.run
         ]
@@ -738,29 +770,84 @@ class _FlowExecState:
     verify_failed: bool = False
     last_handoff: str = ""
     last_step_result: dict[str, Any] | None = None
-    prev_diff_signature: str = ""
+    prev_diff_signatures: dict[str, str] = field(default_factory=dict)
     cached_pytest: tuple[str, int] | None = None
     cached_lint: tuple[str, bool] | None = None
     active_flow_stack: list[Path] = field(default_factory=list)
+    registry: list[RegistryEntry] | None = None
     halted: bool = False
     halt_reason: str | None = None
 
 
+def _run_flow_check_command(
+    command: list[str],
+    state: _FlowExecState,
+    *,
+    timeout_s: float,
+) -> subprocess.CompletedProcess[str]:
+    """Run a check or gate::verify command inside the flow's configured OS sandbox."""
+    env = _safe_check_env()
+    if state.effective_sandbox == "none":
+        return subprocess.run(
+            command,
+            cwd=str(state.workspace_dir),
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=timeout_s,
+            check=False,
+        )
+    readonly_paths = (
+        list(state.active_freeze_manifest.protected_dirs)
+        if state.active_freeze_manifest is not None
+        else []
+    )
+    return run_in_sandbox(
+        command,
+        workspace_dir=state.workspace_dir,
+        sandbox=state.requested_sandbox,
+        readonly_paths=readonly_paths,
+        env=env,
+        timeout_s=timeout_s,
+        allowed_git_root=resolve_allowed_git_root(state.target_root),
+    )
+
+
+def _apply_state_rollback(state: _FlowExecState, target_sha: str) -> None:
+    """Roll back workspace_dir to target_sha and reconcile checkpoints + cached test verdicts."""
+    _rollback_to_checkpoint(state.workspace_dir, target_sha)
+    idx_match: int | None = None
+    for idx in range(len(state.checkpoints) - 1, -1, -1):
+        if str(state.checkpoints[idx].get("commit")) == target_sha:
+            idx_match = idx
+            break
+    if idx_match is not None:
+        state.checkpoints = state.checkpoints[: idx_match + 1]
+    remaining_commits = {str(cp.get("commit")) for cp in state.checkpoints}
+    if state.last_safe_checkpoint not in remaining_commits:
+        state.last_safe_checkpoint = target_sha
+    state.last_tests_passed = None
+    state.last_tests_failed = False
+    state.last_tests_failed_count = 0
+    state.cached_pytest = None
+    state.cached_lint = None
+    state.prev_diff_signatures.clear()
+
+
 def _run_pytest_check(state: _FlowExecState) -> int:
-    """Run pytest -q inside the isolated workspace and return its exit code (cached by state)."""
+    """Run pytest -q inside the isolated workspace (sandboxed) and return its exit code."""
     fp = _workspace_fingerprint(state.workspace_dir)
     if state.cached_pytest is not None and state.cached_pytest[0] == fp:
         return state.cached_pytest[1]
-    proc = subprocess.run(
-        [sys.executable, "-m", "pytest", "-q"],
-        cwd=str(state.workspace_dir),
-        env=_safe_check_env(),
-        capture_output=True,
-        text=True,
-        timeout=min(state.timeout_s, 180.0),
-        check=False,
-    )
-    rc = proc.returncode
+    try:
+        proc = _run_flow_check_command(
+            [sys.executable, "-m", "pytest", "-q"],
+            state,
+            timeout_s=min(state.timeout_s, 180.0),
+        )
+        rc = proc.returncode
+    except (subprocess.TimeoutExpired, OSError, SandboxError):
+        rc = 1
     state.cached_pytest = (fp, rc)
     state.last_tests_passed = rc == 0
     state.last_tests_failed = rc not in (0, 5)
@@ -775,16 +862,15 @@ def _run_lint_check(state: _FlowExecState) -> bool:
     ruff_bin = shutil.which("ruff")
     if not ruff_bin:
         return False
-    proc = subprocess.run(
-        [ruff_bin, "check", "."],
-        cwd=str(state.workspace_dir),
-        env=_safe_check_env(),
-        capture_output=True,
-        text=True,
-        timeout=min(state.timeout_s, 120.0),
-        check=False,
-    )
-    passed = proc.returncode == 0
+    try:
+        proc = _run_flow_check_command(
+            [ruff_bin, "check", "."],
+            state,
+            timeout_s=min(state.timeout_s, 120.0),
+        )
+        passed = proc.returncode == 0
+    except (subprocess.TimeoutExpired, OSError, SandboxError):
+        passed = False
     state.cached_lint = (fp, passed)
     return passed
 
@@ -1063,6 +1149,7 @@ def _default_nl_judge(
             dry_run=False,
             agenv_home=state.agenv_home,
             recipes_dir=state.recipes_dir,
+            disallow_shell=True,
         )
     except (AgenvError, OSError, ValueError, RuntimeError) as exc:
         return False, f"fail-closed: judge execution error: {redact_secrets(str(exc))[:300]}"
@@ -1071,8 +1158,11 @@ def _default_nl_judge(
         rc = run_result.get("harness_returncode", 1)
         return False, f"fail-closed: judge run failed (rc={rc})"
 
+    judge_text = str(
+        run_result.get("final_assistant_text") or run_result.get("stdout_excerpt") or ""
+    )
     return _parse_judge_verdict_json(
-        str(run_result.get("stdout_excerpt") or ""),
+        judge_text,
         harness=state.harness,
     )
 
@@ -1139,9 +1229,20 @@ def evaluate_condition(
             "last_result": state.last_step_result,
         }
         if state.judge_fn is not None:
-            val = bool(state.judge_fn(clause, judge_ctx))
-            nl_bools.append(val)
-            nl_results.append({"clause": clause, "evaluated": True, "result": val})
+            try:
+                val = bool(state.judge_fn(clause, judge_ctx))
+                nl_bools.append(val)
+                nl_results.append({"clause": clause, "evaluated": True, "result": val})
+            except Exception as exc:
+                nl_bools.append(False)
+                nl_results.append(
+                    {
+                        "clause": clause,
+                        "evaluated": True,
+                        "result": False,
+                        "reason": f"fail-closed: judge_fn error: {redact_secrets(str(exc))[:200]}",
+                    }
+                )
         elif state.step_executor is None:
             val, reason = _default_nl_judge(clause, judge_ctx, state)
             nl_bools.append(val)
@@ -1262,6 +1363,63 @@ def _sync_child_workspace_into_shared(
 
     _git_in_ws(child_workspace, ["add", "-A"], commit_env=True)
     git_bin = shutil.which("git") or "git"
+
+    # Reject staged symlinks (git mode 120000) that are absolute or resolve outside child_workspace.
+    raw_tree = subprocess.run(
+        [git_bin, "-C", str(child_workspace), "diff", "--cached", "--raw", "-z", shared_head],
+        env=isolated_git_env(),
+        capture_output=True,
+        text=False,
+        check=False,
+    )
+    if raw_tree.returncode != 0:
+        raw_err = (raw_tree.stderr or raw_tree.stdout or b"").decode("utf-8", errors="replace")
+        raise AgenvError(
+            f"Failed to inspect child workspace staged entries: {redact_secrets(raw_err.strip())}"
+        )
+    if raw_tree.stdout:
+        tokens = raw_tree.stdout.split(b"\x00")
+        idx = 0
+        child_root_resolved = child_workspace.resolve()
+        while idx < len(tokens):
+            meta = tokens[idx].decode("utf-8", errors="replace")
+            idx += 1
+            if not meta.startswith(":"):
+                continue
+            parts = meta[1:].split()
+            if len(parts) < 5:
+                continue
+            new_mode = parts[1]
+            status_code = parts[4]
+            if idx >= len(tokens):
+                break
+            rel_path_str = tokens[idx].decode("utf-8", errors="replace")
+            idx += 1
+            if status_code[:1] in ("R", "C") and idx < len(tokens):
+                rel_path_str = tokens[idx].decode("utf-8", errors="replace")
+                idx += 1
+            if new_mode == "120000":
+                link_path = child_workspace / rel_path_str
+                if not link_path.is_symlink():
+                    raise AgenvError(
+                        f"Refusing staged symlink entry missing on disk: {rel_path_str}"
+                    )
+                try:
+                    raw_target = os.readlink(link_path)
+                    if Path(raw_target).is_absolute():
+                        raise AgenvError(
+                            f"Refusing absolute symlink in child workspace: {rel_path_str}"
+                        )
+                    resolved_target = link_path.resolve(strict=False)
+                except (OSError, RuntimeError) as exc:
+                    raise AgenvError(
+                        f"Refusing unsafe symlink in child workspace: {rel_path_str}"
+                    ) from exc
+                if not is_same_or_parent(child_root_resolved, resolved_target):
+                    raise AgenvError(
+                        f"Refusing child workspace symlink escaping workspace: {rel_path_str}"
+                    )
+
     patch_proc = subprocess.run(
         [git_bin, "-C", str(child_workspace), "diff", "--binary", "--cached", shared_head],
         env=isolated_git_env(),
@@ -1452,7 +1610,7 @@ def _execute_gate(
             else:
                 target_sha = state.baseline_commit
 
-        _rollback_to_checkpoint(state.workspace_dir, target_sha)
+        _apply_state_rollback(state, target_sha)
         rb_rec = {
             "reason": f"gate:rollback ({step_id})",
             "target_commit": target_sha,
@@ -1485,12 +1643,33 @@ def _execute_gate(
 
         if verify_ok and ref.gate_args:
             for cmd in ref.gate_args:
-                proc = run_verify_command(
-                    cmd,
-                    state.workspace_dir,
-                    env=_safe_check_env(),
-                    timeout_s=min(state.timeout_s, 180.0),
-                )
+                try:
+                    if state.effective_sandbox == "none":
+                        proc = run_verify_command(
+                            cmd,
+                            state.workspace_dir,
+                            env=_safe_check_env(),
+                            timeout_s=min(state.timeout_s, 180.0),
+                        )
+                    else:
+                        proc = _run_flow_check_command(
+                            ["/bin/sh", "-c", cmd],
+                            state,
+                            timeout_s=min(state.timeout_s, 180.0),
+                        )
+                except (subprocess.TimeoutExpired, OSError, SandboxError) as exc:
+                    cmd_outputs.append(
+                        {
+                            "command": redact_secrets(cmd),
+                            "returncode": None,
+                            "stdout": "",
+                            "stderr": redact_secrets(str(exc))[:1000],
+                        }
+                    )
+                    verify_ok = False
+                    status = "FAIL_ERROR"
+                    state.last_exit_code = 1
+                    break
                 cmd_outputs.append(
                     {
                         "command": redact_secrets(cmd),
@@ -1527,7 +1706,7 @@ def _execute_gate(
         state.verify_passed = False
         state.verify_failed = True
         rollback_target = state.last_safe_checkpoint
-        _rollback_to_checkpoint(state.workspace_dir, rollback_target)
+        _apply_state_rollback(state, rollback_target)
         rb_rec = {
             "reason": f"gate:verify failed ({status}) at {step_id}",
             "target_commit": rollback_target,
@@ -1563,6 +1742,7 @@ def _execute_single_ref(
         ref,
         recipes_dir=state.recipes_dir,
         agenv_home=state.agenv_home,
+        registry=state.registry,
         strict=False,
     )
 
@@ -1599,7 +1779,9 @@ def _execute_single_ref(
             resolve_recipes=True,
             agenv_home=state.agenv_home,
             recipes_dir=state.recipes_dir,
+            registry=state.registry,
         )
+        pre_nested_commit = str(state.checkpoints[-1]["commit"])
         state.active_flow_stack.append(nested_path)
         try:
             nested_step_traces, nested_ok = _execute_flow_steps(
@@ -1621,13 +1803,13 @@ def _execute_single_ref(
             cp_sha = _create_git_checkpoint(state.workspace_dir, nested_label)
             state.checkpoints.append({"label": nested_label, "commit": cp_sha})
         else:
-            rollback_target = str(state.checkpoints[-1]["commit"])
-            if _workspace_is_dirty(state.workspace_dir):
-                _rollback_to_checkpoint(state.workspace_dir, rollback_target)
+            cur_head = _git_rev_parse(state.workspace_dir, "HEAD")
+            if cur_head != pre_nested_commit or _workspace_is_dirty(state.workspace_dir):
+                _apply_state_rollback(state, pre_nested_commit)
                 state.rollbacks.append(
                     {
                         "reason": f"nested workflow {nested_doc.name} failed at {step_id}",
-                        "target_commit": rollback_target,
+                        "target_commit": pre_nested_commit,
                     }
                 )
 
@@ -1661,7 +1843,8 @@ def _execute_single_ref(
         "handoff": state.last_handoff,
     }
 
-    pre_step_fp = _workspace_fingerprint(state.workspace_dir)
+    need_fp = state.last_tests_passed is not None or state.last_tests_failed
+    pre_step_fp = _workspace_fingerprint(state.workspace_dir) if need_fp else None
     if state.step_executor is not None:
         raw_out = state.step_executor(resolved_ref, ctx)
         if isinstance(raw_out, bool):
@@ -1684,7 +1867,7 @@ def _execute_single_ref(
     elif "tests_failed" in exec_res:
         state.last_tests_failed = bool(exec_res["tests_failed"])
         state.last_tests_passed = not state.last_tests_failed
-    elif _workspace_fingerprint(state.workspace_dir) != pre_step_fp:
+    elif pre_step_fp is not None and _workspace_fingerprint(state.workspace_dir) != pre_step_fp:
         # Workspace changed without an explicit test verdict: invalidate stale test status.
         state.last_tests_passed = None
         state.last_tests_failed = False
@@ -1709,7 +1892,7 @@ def _execute_single_ref(
         state.checkpoints.append({"label": cp_label, "commit": cp_sha_step})
     else:
         rollback_target = str(state.checkpoints[-1]["commit"])
-        _rollback_to_checkpoint(state.workspace_dir, rollback_target)
+        _apply_state_rollback(state, rollback_target)
         rolled_back_to = rollback_target
         state.rollbacks.append(
             {
@@ -1803,6 +1986,7 @@ def _fire_hooks(
                     r,
                     recipes_dir=state.recipes_dir,
                     agenv_home=state.agenv_home,
+                    registry=state.registry,
                     strict=False,
                 ).canonical
                 for r in hook.run
@@ -1831,14 +2015,26 @@ def _maybe_fire_diff_changed_hooks(
 ) -> tuple[list[dict[str, Any]], bool]:
     if in_hook or not any(h.on == "on_diff_changed" for h in hooks):
         return [], True
-    diff_sig = _git_in_ws(
+    diff_raw = _git_in_ws(
         state.workspace_dir,
-        ["diff", "--numstat", metric_base_commit],
+        ["diff", metric_base_commit],
         check=False,
     ).stdout
-    if diff_sig == state.prev_diff_signature:
+    status_raw = _git_in_ws(
+        state.workspace_dir,
+        ["status", "--porcelain"],
+        check=False,
+    ).stdout
+    if not diff_raw and not status_raw:
+        state.prev_diff_signatures[metric_base_commit] = ""
         return [], True
-    state.prev_diff_signature = diff_sig
+    diff_sig = hashlib.sha256(
+        f"{diff_raw}\n---\n{status_raw}".encode("utf-8", errors="replace")
+    ).hexdigest()
+    prev_sig = state.prev_diff_signatures.get(metric_base_commit, "")
+    if diff_sig == prev_sig:
+        return [], True
+    state.prev_diff_signatures[metric_base_commit] = diff_sig
     return _fire_hooks(
         hooks,
         trigger="on_diff_changed",
@@ -1963,7 +2159,11 @@ def _execute_flow_steps(
                     exit_reason = "hook_failed"
                     break
 
-                post_hook_metrics = compute_git_diff_metrics(state.workspace_dir, loop_base_commit)
+                post_hook_metrics = (
+                    compute_git_diff_metrics(state.workspace_dir, loop_base_commit)
+                    if combined_hooks
+                    else iter_metrics
+                )
                 until_ok, until_eval = evaluate_condition(
                     step.until,
                     state=state,
@@ -2164,16 +2364,20 @@ def execute_flow(
     resolved_target: Path = settings["target_root"]
     resolved_home: Path = settings["agenv_home"]
 
+    registry = list_registry(recipes_dir=recipes_dir, agenv_home=resolved_home)
     doc, flow_path, _ = _load_flow_input(
         flow_path_or_doc,
         agenv_home=resolved_home,
         recipes_dir=recipes_dir,
         max_depth=max_depth,
+        registry=registry,
     )
 
     ensure_agenv_layout(resolved_home)
     flow_run_id = validate_run_id(run_id) if run_id else _generate_flow_run_id(doc.name)
     run_dir = run_dir_for(flow_run_id, resolved_home)
+    if (run_dir / "flow_report.json").exists():
+        raise AgenvError(f"Flow run already exists: {flow_run_id!r}")
     run_dir.mkdir(parents=True, exist_ok=True)
 
     workspace_dir, worktree_branch = prepare_workspace(
@@ -2208,6 +2412,7 @@ def execute_flow(
             last_safe_checkpoint=baseline_commit,
             checkpoints=[{"label": "baseline", "commit": baseline_commit}],
             active_flow_stack=[flow_path] if flow_path is not None else [],
+            registry=registry,
         )
 
         step_traces, steps_ok = _execute_flow_steps(
@@ -2234,6 +2439,9 @@ def execute_flow(
                 step_id="before_promote",
                 in_hook=False,
             )
+            if not promote_hooks_ok and not state.halt_reason:
+                state.halted = True
+                state.halt_reason = "before_promote hook failed"
 
         overall_ok = steps_ok and promote_hooks_ok
         final_metrics = compute_git_diff_metrics(workspace_dir, baseline_commit)

@@ -233,7 +233,7 @@
     )
     .join("");
 
-  // ---------- 3. Dual-Layer Workflow Studio for ALL 13 Agents ----------
+  // ---------- 3. Dual-Layer Workflow Studio for ALL 17 Agents (15 Recipes + 2 MCP) ----------
   let selectedAgentId = DATA.agents[0].id;
   let activeCategory = "ALL";
   let wfMode = "dual";
@@ -267,8 +267,6 @@
   function renderAgentGrid() {
     const filtered = DATA.agents.filter((a) => {
       if (activeCategory === "ALL") return true;
-      if (activeCategory === "Research") return a.category === "Research" || a.category === "Science";
-      if (activeCategory === "Security") return a.category === "Security" || a.category === "Verify";
       return a.category === activeCategory;
     });
     agentGrid.innerHTML = filtered

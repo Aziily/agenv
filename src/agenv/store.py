@@ -170,10 +170,35 @@ def fetch_upstream(recipe: Recipe, agenv_home: Path | None = None) -> Path | Non
     upstream_repo = recipe.agent.upstream_repo.strip()
     if not upstream_repo:
         return None
-    if upstream_repo.startswith("-") or "\x00" in upstream_repo:
+    if upstream_repo.startswith("-") or "\x00" in upstream_repo or "::" in upstream_repo:
         raise RecipeValidationError(
-            f"Invalid upstream_repo {redact_secrets(upstream_repo)!r}: must not start with '-'"
+            f"Invalid upstream_repo {redact_secrets(upstream_repo)!r}: unsafe git remote syntax"
         )
+    if upstream_repo.startswith("ssh://"):
+        authority = upstream_repo[len("ssh://") :].split("/", 1)[0]
+        if "@" in authority:
+            userinfo, host_port = authority.rsplit("@", 1)
+            if not userinfo or userinfo.startswith("-"):
+                raise RecipeValidationError(
+                    f"Invalid upstream_repo {redact_secrets(upstream_repo)!r}: unsafe SSH userinfo"
+                )
+        else:
+            host_port = authority
+        hostname = (
+            host_port.split("]", 1)[0] + "]"
+            if host_port.startswith("[")
+            else host_port.split(":", 1)[0]
+        )
+        if not hostname or hostname.startswith("-"):
+            raise RecipeValidationError(
+                f"Invalid upstream_repo {redact_secrets(upstream_repo)!r}: unsafe SSH hostname"
+            )
+    elif upstream_repo.startswith("git@") and ":" in upstream_repo:
+        hostname = upstream_repo.split(":", 1)[0][len("git@") :]
+        if not hostname or hostname.startswith("-"):
+            raise RecipeValidationError(
+                f"Invalid upstream_repo {redact_secrets(upstream_repo)!r}: unsafe SSH hostname"
+            )
 
     upstream_ref = _validate_upstream_ref(recipe.agent.upstream_ref)
     ensure_agenv_layout(agenv_home)
@@ -205,7 +230,7 @@ def fetch_upstream(recipe: Recipe, agenv_home: Path | None = None) -> Path | Non
 
     staging_dir = store_root / f".{target_dir.name}.tmp-{uuid.uuid4().hex[:8]}"
     try:
-        clone_args = ["clone"]
+        clone_args = ["-c", "protocol.ext.allow=never", "clone"]
         if upstream_ref:
             clone_args.append("--no-checkout")
         clone_args.extend(["--", clone_source, str(staging_dir)])
@@ -228,7 +253,7 @@ def fetch_upstream(recipe: Recipe, agenv_home: Path | None = None) -> Path | Non
             _rmtree_force(target_dir)
         staging_dir.rename(target_dir)
         return target_dir
-    except Exception:
+    except BaseException:
         if staging_dir.exists() or staging_dir.is_symlink():
             from agenv.workspace import _rmtree_force
 

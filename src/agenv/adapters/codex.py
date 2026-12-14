@@ -74,26 +74,26 @@ description: "Manage isolated agent envs and dispatch <pkg>::<role> subagents vi
 
 # agenv Control Plane
 
-Use `agenv` to dispatch specialized agents (`<pkg>::<role>` or 4-level
-`<kind>::<source>::<agent_name>::<branch>[@<role>]`) in isolated worktrees and OS sandboxes
-(`bwrap` on Linux, Seatbelt `sandbox-exec` on macOS, or Docker) with zero global pollution.
+Dispatch isolated agents (`<kind>::<source>::<name>::<branch>[@<role>]`) in OS sandboxes
+(`bwrap` / macOS Seatbelt / Docker) with zero global pollution.
 
-## Multi-Subagent Dispatch Loop (Zero-Restart)
+## Subagent Dispatch Loop
 
-1. Discover catalog & roles: `agenv registry --json`, `agenv roles <pkg> --json`,
-   `agenv env create <pkg> --json` (or `agenv derive` for domain branches).
-2. Prepare a role contract (reuse `--run-id` across phases):
-   `agenv prepare <ref> --target . [--run-id <run_id>] --json`
-3. Spawn the matching subagent:
-   - Writable roles (`agent_type="agenv-runner"`, `shell_tool = true`): pass
-     `boot_doc_path` (`BOOT.md` / `BOOT-<role>.md`) cleanly.
-   - Read-only roles (`agent_type="agenv-runner-ro"`, `shell_tool = false`): Codex has no
-     standalone `read_file` tool without shell, so the coordinator MUST read
-     `BOOT-<role>.md` and target file excerpts itself and inline them into the
-     `spawn_agent` message.
-4. Run `agenv freeze <run_id> --json` between multi-phase roles.
-5. Verify & clean up: `agenv verify <run_id> --json`, then
+1. Discover: `agenv registry --json`, `agenv playbook <ref>`, `agenv roles <pkg> --json`,
+   `agenv derive`.
+2. Prepare: `agenv prepare <ref> --target . [--run-id <run_id>] --json`.
+3. Spawn:
+   - Writable (`agent_type="agenv-runner"`, `shell_tool = true`): pass `boot_doc_path`.
+   - Read-only (`agent_type="agenv-runner-ro"`, `shell_tool = false`): Codex has no standalone
+     `read_file` without shell, so inline `BOOT-<role>.md` and file excerpts in `spawn_agent`.
+4. Gate & clean: `agenv freeze <run_id> --json`, `agenv verify <run_id> --json`,
    `agenv finish <run_id> --cleanup --json`.
+
+## Flows & Authoring
+
+- Flows (`[agent]`/`[workflow]`/`[tool]`): `agenv flow render|run <file.flow.md>`.
+- New agent: `agenv recipe new <name> --kind <domain> [--from-repo <url>] --install --json`,
+  `agenv recipe validate <dir> --json`.
 """
 
 _CODEX_RUNNER_INSTRUCTIONS = """# agenv-runner (Zero-Restart Bootloader Subagent)

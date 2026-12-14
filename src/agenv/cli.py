@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import importlib
 import json
 import os
 import shutil
@@ -13,89 +15,122 @@ from typing import Annotated, Any, Literal
 import typer
 
 from agenv import __version__
-from agenv.adapters import get_adapter
-from agenv.adapters.base import dedupe_preserve_order
-from agenv.bootloader import init_harness, render_boot_md
-from agenv.bridges.gemini_proxy import run_gemini_bridge
-from agenv.bridges.responses_proxy import run_responses_bridge
-from agenv.env_manager import create_env, inspect_env, list_envs, remove_env
 from agenv.errors import AgenvError, RecipeValidationError, RunStateError
-from agenv.flow.compiler import compile_flow_for_harness
-from agenv.flow.html_compiler import compile_flow_html, decompile_flow_html
-from agenv.flow.parser import detect_flow_cycles, format_flow_md, load_flow_md
-from agenv.flow.runtime import execute_flow
-from agenv.integrations.nanolize import (
-    cleanup_nanolize_run,
-    provision_nanolize_cli_run,
-    verify_nanolize_run,
-)
-from agenv.integrations.researchboost import (
-    freeze_rba_phase1,
-    verify_rba_accept_gate,
-)
-from agenv.lineage import (
-    check_derivative_drift,
-    derive_recipe,
-    get_lineage_tree,
-    list_registry,
-    load_workflow_playbook,
-    rebase_derivative,
-)
-from agenv.orchestrator import execute_agent_run
 from agenv.paths import (
     atomic_write_text,
+    dedupe_preserve_order,
     get_agenv_home,
     get_envs_dir,
     run_dir_for,
     sanitize_json_value,
     validate_run_id,
     write_redacted_json,
-)
-from agenv.profiles import (
-    ProviderKind,
-    add_profile,
-    check_profile,
-    get_active_profile_name,
-    list_profiles,
-    remove_profile,
-    use_profile,
-)
-from agenv.project import (
-    export_env_manifest,
-    init_project_manifest,
-    project_status,
-    render_env_activate_script,
-    render_env_deactivate_script,
-    sync_project,
-)
-from agenv.quickstart import ALL_HARNESSES, detect_installed_harnesses, run_quickstart
-from agenv.recipe_authoring import scaffold_recipe, validate_recipe_dir
-from agenv.recipe_store import (
-    install_recipe,
-    list_installed_recipes,
-    remove_installed_recipe,
+    write_redacted_text,
 )
 from agenv.redaction import redact_secrets
-from agenv.runner import (
-    append_audit_log,
-    create_run,
-    exec_in_run,
-    finish_run,
-    freeze_run,
-    inspect_run,
-    load_run_state,
-    save_run_state,
-    verify_run,
+
+HarnessName = Literal["claude", "agy", "codex", "dsh"]
+ProviderKind = Literal[
+    "anthropic",
+    "openai",
+    "deepseek",
+    "gemini",
+    "openai-compatible",
+    "ollama",
+]
+ALL_HARNESSES: tuple[HarnessName, ...] = ("claude", "agy", "codex", "dsh")
+VALID_SANDBOX_MODES: frozenset[str] = frozenset({"bwrap", "seatbelt", "docker", "auto", "none"})
+
+
+def _lazy_callable(module_name: str, attr_name: str) -> Any:
+    """Defer heavy module imports until a CLI command actually invokes them.
+
+    Preserves ``monkeypatch.setattr("agenv.cli.<name>", fake)`` because the proxy
+    already lives in ``globals()[attr_name]``.
+    """
+
+    def _wrapper(*args: Any, **kwargs: Any) -> Any:
+        fn = getattr(importlib.import_module(module_name), attr_name)
+        globals()[attr_name] = fn
+        return fn(*args, **kwargs)
+
+    _wrapper.__name__ = attr_name
+    return _wrapper
+
+
+get_adapter = _lazy_callable("agenv.adapters", "get_adapter")
+init_harness = _lazy_callable("agenv.bootloader", "init_harness")
+render_boot_md = _lazy_callable("agenv.bootloader", "render_boot_md")
+run_gemini_bridge = _lazy_callable("agenv.bridges.gemini_proxy", "run_gemini_bridge")
+run_responses_bridge = _lazy_callable("agenv.bridges.responses_proxy", "run_responses_bridge")
+create_env = _lazy_callable("agenv.env_manager", "create_env")
+inspect_env = _lazy_callable("agenv.env_manager", "inspect_env")
+list_envs = _lazy_callable("agenv.env_manager", "list_envs")
+remove_env = _lazy_callable("agenv.env_manager", "remove_env")
+compile_flow_for_harness = _lazy_callable("agenv.flow.compiler", "compile_flow_for_harness")
+compile_flow_html = _lazy_callable("agenv.flow.html_compiler", "compile_flow_html")
+decompile_flow_html = _lazy_callable("agenv.flow.html_compiler", "decompile_flow_html")
+detect_flow_cycles = _lazy_callable("agenv.flow.parser", "detect_flow_cycles")
+format_flow_md = _lazy_callable("agenv.flow.parser", "format_flow_md")
+load_flow_md = _lazy_callable("agenv.flow.parser", "load_flow_md")
+execute_flow = _lazy_callable("agenv.flow.runtime", "execute_flow")
+cleanup_nanolize_run = _lazy_callable("agenv.integrations.nanolize", "cleanup_nanolize_run")
+provision_nanolize_cli_run = _lazy_callable(
+    "agenv.integrations.nanolize", "provision_nanolize_cli_run"
 )
-from agenv.sandbox import VALID_SANDBOX_MODES, probe_sandbox_backends
-from agenv.schema import HarnessName, RunStatus, load_recipe, parse_agent_coord
-from agenv.wrap import wrap_repository
+verify_nanolize_run = _lazy_callable("agenv.integrations.nanolize", "verify_nanolize_run")
+freeze_rba_phase1 = _lazy_callable("agenv.integrations.researchboost", "freeze_rba_phase1")
+verify_rba_accept_gate = _lazy_callable(
+    "agenv.integrations.researchboost", "verify_rba_accept_gate"
+)
+check_derivative_drift = _lazy_callable("agenv.lineage", "check_derivative_drift")
+derive_recipe = _lazy_callable("agenv.lineage", "derive_recipe")
+get_lineage_tree = _lazy_callable("agenv.lineage", "get_lineage_tree")
+list_registry = _lazy_callable("agenv.lineage", "list_registry")
+load_workflow_playbook = _lazy_callable("agenv.lineage", "load_workflow_playbook")
+rebase_derivative = _lazy_callable("agenv.lineage", "rebase_derivative")
+execute_agent_run = _lazy_callable("agenv.orchestrator", "execute_agent_run")
+add_profile = _lazy_callable("agenv.profiles", "add_profile")
+check_profile = _lazy_callable("agenv.profiles", "check_profile")
+get_active_profile_name = _lazy_callable("agenv.profiles", "get_active_profile_name")
+list_profiles = _lazy_callable("agenv.profiles", "list_profiles")
+remove_profile = _lazy_callable("agenv.profiles", "remove_profile")
+use_profile = _lazy_callable("agenv.profiles", "use_profile")
+export_env_manifest = _lazy_callable("agenv.project", "export_env_manifest")
+init_project_manifest = _lazy_callable("agenv.project", "init_project_manifest")
+project_status = _lazy_callable("agenv.project", "project_status")
+render_env_activate_script = _lazy_callable("agenv.project", "render_env_activate_script")
+render_env_deactivate_script = _lazy_callable("agenv.project", "render_env_deactivate_script")
+sync_project = _lazy_callable("agenv.project", "sync_project")
+detect_installed_harnesses = _lazy_callable("agenv.quickstart", "detect_installed_harnesses")
+run_quickstart = _lazy_callable("agenv.quickstart", "run_quickstart")
+scaffold_recipe = _lazy_callable("agenv.recipe_authoring", "scaffold_recipe")
+validate_recipe_dir = _lazy_callable("agenv.recipe_authoring", "validate_recipe_dir")
+install_recipe = _lazy_callable("agenv.recipe_store", "install_recipe")
+list_installed_recipes = _lazy_callable("agenv.recipe_store", "list_installed_recipes")
+remove_installed_recipe = _lazy_callable("agenv.recipe_store", "remove_installed_recipe")
+append_audit_log = _lazy_callable("agenv.runner", "append_audit_log")
+create_run = _lazy_callable("agenv.runner", "create_run")
+exec_in_run = _lazy_callable("agenv.runner", "exec_in_run")
+finish_run = _lazy_callable("agenv.runner", "finish_run")
+freeze_run = _lazy_callable("agenv.runner", "freeze_run")
+inspect_run = _lazy_callable("agenv.runner", "inspect_run")
+load_run_state = _lazy_callable("agenv.runner", "load_run_state")
+save_run_state = _lazy_callable("agenv.runner", "save_run_state")
+verify_run = _lazy_callable("agenv.runner", "verify_run")
+probe_sandbox_backends = _lazy_callable("agenv.sandbox", "probe_sandbox_backends")
+load_recipe = _lazy_callable("agenv.schema", "load_recipe")
+parse_agent_coord = _lazy_callable("agenv.schema", "parse_agent_coord")
+wrap_repository = _lazy_callable("agenv.wrap", "wrap_repository")
 
 _VALID_RECIPE_TIERS: tuple[str, ...] = ("verified_live", "install_tested", "experimental")
 
 app = typer.Typer(
     name="agenv",
-    help="Declarative agent environment manager & native subagent runtime adapter.",
+    help=(
+        "Isolated agent environment manager, 4-harness subagent builder, OS sandbox, "
+        "and composable FLOW.md workflow engine."
+    ),
     no_args_is_help=True,
 )
 env_app = typer.Typer(
@@ -105,7 +140,7 @@ env_app = typer.Typer(
 )
 recipe_app = typer.Typer(
     name="recipe",
-    help="Install, list, and remove community/local recipes under $AGENV_HOME/recipes/installed.",
+    help="Scaffold (new), validate, install (add), list, and remove agent recipes.",
     no_args_is_help=True,
 )
 bridge_app = typer.Typer(
@@ -750,15 +785,21 @@ def recipe_new_cmd(
         list[str] | None,
         typer.Option("--role", help="Role ID(s) to scaffold (repeatable; defaults to [<name>])."),
     ] = None,
-    verify_command: str = typer.Option(
-        "pytest -q",
-        "--verify-command",
-        help="Deterministic verification command written to [fidelity].verify_command.",
-    ),
+    verify_command: Annotated[
+        str | None,
+        typer.Option(
+            "--verify-command",
+            help=(
+                "Deterministic verification command written to [fidelity].verify_command "
+                "(defaults to '' when --readonly, otherwise 'pytest -q')."
+            ),
+        ),
+    ] = None,
     out: Annotated[
         Path | None,
         typer.Option(
             "--out",
+            "--out-dir",
             help="Output directory for the new recipe (default: ./recipes/<name>).",
         ),
     ] = None,
@@ -1139,13 +1180,20 @@ def _mount_impl(
         validated_run_id = validate_run_id(run_id) if run_id else None
         pkg_ref, role_id, _ = parse_agent_coord(recipe_ref)
         recipe, recipe_path = load_recipe(pkg_ref)
-        store_dir, shims_dir = _resolve_env_paths(recipe.agent.name)
+        from agenv.env_manager import env_name_for_recipe
+
+        target_env_name = env_name_for_recipe(recipe)
+        store_dir, shims_dir = _resolve_env_paths(target_env_name)
+        if store_dir is None and shims_dir is None and target_env_name != recipe.agent.name:
+            store_dir, shims_dir = _resolve_env_paths(recipe.agent.name)
 
         selected_role = recipe.get_role(role_id) if role_id is not None else None
         effective_phase = selected_role.phase if selected_role is not None else (phase or 1)
 
         existing_state = _existing_run_state(validated_run_id)
         if existing_state is not None:
+            from agenv.schema import RunStatus
+
             if existing_state.status in (
                 RunStatus.CLEANED,
                 RunStatus.FAILED,
@@ -1390,7 +1438,16 @@ def exec_cmd(
     if cmd and cmd[0] == "--":
         cmd = cmd[1:]
     if not cmd:
-        typer.echo("[ERROR] No command provided to agenv exec (pass after --).", err=True)
+        if json_output:
+            _emit_json(
+                {
+                    "ok": False,
+                    "error": "UsageError",
+                    "message": "No command provided to agenv exec (pass after --).",
+                }
+            )
+        else:
+            typer.echo("[ERROR] No command provided to agenv exec (pass after --).", err=True)
         raise typer.Exit(code=2)
 
     try:
@@ -1534,6 +1591,8 @@ def _emit_verify_failure(
         "status": status,
         "detail": detail,
     }
+    from agenv.schema import RunStatus
+
     report_path = run_dir / "report.json"
     write_redacted_json(report_path, payload)
     state.status = RunStatus.FAILED
@@ -1586,6 +1645,8 @@ def verify_cmd(
 
         # 1. ResearchBoost deterministic 4-gate Accept Gate dispatch (fail-closed if unfrozen)
         if state.agent_name == "researchboost":
+            from agenv.schema import RunStatus
+
             if state.status == RunStatus.CLEANED:
                 raise RunStateError(f"Cannot verify cleaned run {validated_id!r}")
             if not state.metadata.get("rba_judge_manifest_path"):
@@ -1601,7 +1662,11 @@ def verify_cmd(
                     event="rba_verify_unfrozen",
                     json_output=json_output,
                 )
-            rba_verdict = verify_rba_accept_gate(validated_id, min_speedup=min_speedup)
+            rba_verdict = verify_rba_accept_gate(
+                validated_id,
+                min_speedup=min_speedup,
+                sandbox_override=sandbox_clean,
+            )
             if json_output:
                 _emit_json(rba_verdict)
             else:
@@ -1670,7 +1735,8 @@ def finish_cmd(
                 state.agent_name == "nanolize"
                 and (get_envs_dir() / "nanolize" / "env.json").is_file()
             ):
-                cleanup_nanolize_run(inspect_env("nanolize"), state)
+                with contextlib.suppress(AgenvError):
+                    cleanup_nanolize_run(inspect_env("nanolize"), state)
 
         summary = finish_run(validated_id, cleanup=cleanup)
     except AgenvError as exc:
@@ -1833,7 +1899,14 @@ def derive_cmd(
     if prompt_overlay:
         maybe_file = Path(prompt_overlay)
         if maybe_file.is_file():
-            overlay_text = maybe_file.read_text(encoding="utf-8")
+            try:
+                overlay_text = maybe_file.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError) as exc:
+                _handle_error(
+                    RecipeValidationError(f"Failed to read prompt overlay {maybe_file}: {exc}"),
+                    json_output=json_output,
+                )
+                return
 
     try:
         result = derive_recipe(
@@ -2316,7 +2389,7 @@ def run_cmd(
             "codex or agy targets a Chat Completions provider (e.g. DeepSeek)."
         ),
     ),
-    engine: str = typer.Option(
+    engine: Literal["playbook", "native"] = typer.Option(
         "playbook",
         "--engine",
         help=(
@@ -2567,11 +2640,11 @@ def flow_render_cmd(
     """Render a FLOW.md document to an interactive, self-contained offline HTML Studio."""
     try:
         doc = load_flow_md(flow_file, resolve_recipes=True, recipes_dir=recipes_dir)
-        html_text = compile_flow_html(doc, title=title)
+        html_text = compile_flow_html(doc, title=title, recipes_dir=recipes_dir)
         if output is not None:
             if output.is_symlink():
                 raise RecipeValidationError(f"Refusing to overwrite symlinked output: {output}")
-            atomic_write_text(output, html_text)
+            write_redacted_text(output, html_text)
     except AgenvError as exc:
         _handle_error(exc, json_output=False)
         return
@@ -2603,7 +2676,7 @@ def flow_decompile_cmd(
             raise RecipeValidationError(f"HTML file not found: {html_file}")
         try:
             html_text = html_file.read_text(encoding="utf-8")
-        except OSError as exc:
+        except (OSError, UnicodeDecodeError) as exc:
             raise RecipeValidationError(f"Failed to read HTML file {html_file}: {exc}") from exc
         doc = decompile_flow_html(html_text)
         formatted = format_flow_md(doc, canonical_refs=canonical)

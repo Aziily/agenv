@@ -160,16 +160,15 @@ def _split_top_level(text: str, delimiter: str) -> list[str]:
     return parts
 
 
+_YAML_ESCAPE_RE = re.compile(r'\\([nt"\\])')
+_YAML_ESCAPE_MAP = {"n": "\n", "t": "\t", '"': '"', "\\": "\\"}
+
+
 def _parse_yaml_scalar(value: str) -> str:
     cleaned = value.strip()
     if len(cleaned) >= 2 and cleaned[0] == '"' and cleaned[-1] == '"':
         inner = cleaned[1:-1]
-        return (
-            inner.replace("\\n", "\n")
-            .replace("\\t", "\t")
-            .replace('\\"', '"')
-            .replace("\\\\", "\\")
-        )
+        return _YAML_ESCAPE_RE.sub(lambda m: _YAML_ESCAPE_MAP[m.group(1)], inner)
     if len(cleaned) >= 2 and cleaned[0] == "'" and cleaned[-1] == "'":
         return cleaned[1:-1].replace("''", "'")
     return cleaned
@@ -610,6 +609,7 @@ def parse_flow_md(
     resolve_recipes: bool = True,
     agenv_home: Path | None = None,
     recipes_dir: Path | None = None,
+    registry: list[RegistryEntry] | None = None,
 ) -> FlowDocument:
     """Parse a compact FLOW.md document into a validated FlowDocument IR."""
     normalized = text.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
@@ -667,9 +667,9 @@ def parse_flow_md(
     if not seen_flow_section:
         raise RecipeValidationError("FLOW.md is missing required '## Flow' section")
 
-    registry: list[RegistryEntry] | None = None
-    if resolve_recipes:
-        registry = list_registry(recipes_dir=recipes_dir, agenv_home=agenv_home)
+    resolved_registry = registry
+    if resolve_recipes and resolved_registry is None:
+        resolved_registry = list_registry(recipes_dir=recipes_dir, agenv_home=agenv_home)
 
     steps, next_idx = _parse_step_block(
         flow_lines,
@@ -678,7 +678,7 @@ def parse_flow_md(
         id_prefix="step",
         allow_bullets=False,
         resolve_recipes=resolve_recipes,
-        registry=registry,
+        registry=resolved_registry,
     )
     for rem_idx in range(next_idx, len(flow_lines)):
         rem_line_no, rem_line = flow_lines[rem_idx]
@@ -700,7 +700,7 @@ def parse_flow_md(
                 line_no,
                 line,
                 resolve_recipes=resolve_recipes,
-                registry=registry,
+                registry=resolved_registry,
             )
         )
 
@@ -738,20 +738,24 @@ def load_flow_md(
     resolve_recipes: bool = True,
     agenv_home: Path | None = None,
     recipes_dir: Path | None = None,
+    registry: list[RegistryEntry] | None = None,
 ) -> FlowDocument:
     """Read and parse a .flow.md file from disk."""
     flow_path = Path(path)
+    if flow_path.is_symlink():
+        raise RecipeValidationError(f"Flow symlink is disallowed for security: {flow_path}")
     if not flow_path.is_file():
         raise RecipeValidationError(f"Flow file not found: {flow_path}")
     try:
         text = flow_path.read_text(encoding="utf-8")
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         raise RecipeValidationError(f"Failed to read flow file {flow_path}: {exc}") from exc
     return parse_flow_md(
         text,
         resolve_recipes=resolve_recipes,
         agenv_home=agenv_home,
         recipes_dir=recipes_dir,
+        registry=registry,
     )
 
 
@@ -904,6 +908,11 @@ def detect_flow_cycles(
 
     visited: list[Path] = []
     visited_set: set[Path] = set()
+    shared_registry = (
+        list_registry(recipes_dir=recipes_dir, agenv_home=agenv_home)
+        if resolve_recipes
+        else None
+    )
 
     def _dfs(current_path: Path, stack: list[Path], depth: int) -> None:
         if depth > max_depth:
@@ -920,6 +929,7 @@ def detect_flow_cycles(
             resolve_recipes=resolve_recipes,
             agenv_home=agenv_home,
             recipes_dir=recipes_dir,
+            registry=shared_registry,
         )
         for ref in doc.all_refs():
             if not ref.is_nested_flow or ref.nested_flow_path is None:

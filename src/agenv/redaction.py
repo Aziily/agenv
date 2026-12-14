@@ -22,6 +22,8 @@ SECRET_ENV_VARS: tuple[str, ...] = (
     "OPENROUTER_API_KEY",
 )
 
+_SECRET_ENV_VAR_SET: frozenset[str] = frozenset(SECRET_ENV_VARS)
+
 _SECRET_ENV_SUFFIXES: tuple[str, ...] = (
     "_API_KEY",
     "_AUTH_TOKEN",
@@ -35,6 +37,10 @@ _KEY_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"AIza[0-9A-Za-z_-]{35}"),
     re.compile(r"(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{22,})"),
     re.compile(r"AKIA[0-9A-Z]{16}"),
+)
+
+_COMBINED_KEY_RE: re.Pattern[str] = re.compile(
+    "|".join(f"(?:{p.pattern})" for p in _KEY_PATTERNS)
 )
 
 _PREFIXED_SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
@@ -65,43 +71,76 @@ _PREFIXED_SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
 def _collect_env_secrets() -> list[str]:
     values: list[str] = []
     seen: set[str] = set()
+    environ = os.environ
     for var in SECRET_ENV_VARS:
-        raw = os.environ.get(var, "")
-        for candidate in (raw, raw.strip()):
-            if candidate and len(candidate) >= 6 and candidate not in seen:
+        raw = environ.get(var, "")
+        if not raw:
+            continue
+        stripped = raw.strip()
+        for candidate in (raw, stripped):
+            if len(candidate) >= 6 and candidate not in seen:
                 seen.add(candidate)
                 values.append(candidate)
 
-    for var, raw in os.environ.items():
-        if var in SECRET_ENV_VARS:
+    for var, raw in environ.items():
+        if not raw or var in _SECRET_ENV_VAR_SET:
             continue
-        upper = var.upper()
-        if any(upper.endswith(suffix) for suffix in _SECRET_ENV_SUFFIXES):
-            for candidate in (raw, raw.strip()):
-                if candidate and len(candidate) >= 8 and candidate not in seen:
+        if var.upper().endswith(_SECRET_ENV_SUFFIXES):
+            stripped = raw.strip()
+            for candidate in (raw, stripped):
+                if len(candidate) >= 8 and candidate not in seen:
                     seen.add(candidate)
                     values.append(candidate)
     return values
 
 
+def collect_sorted_env_secrets() -> tuple[str, ...]:
+    """Collect active env secrets sorted longest-first for bulk redaction."""
+    values = _collect_env_secrets()
+    if len(values) > 1:
+        values.sort(key=len, reverse=True)
+    return tuple(values)
+
+
+def redact_text_with_secrets(text: str, sorted_secrets: tuple[str, ...]) -> str:
+    """Redact pre-collected secrets and token patterns from text (fast path for short strings)."""
+    if len(text) < 6:
+        return text
+
+    redacted = text
+    for secret in sorted_secrets:
+        if secret in redacted:
+            redacted = redacted.replace(secret, "[REDACTED]")
+
+    if len(redacted) >= 15:
+        redacted = _COMBINED_KEY_RE.sub("[REDACTED_KEY]", redacted)
+
+    if ":" in redacted or "=" in redacted or "@" in redacted:
+        for pattern in _PREFIXED_SECRET_PATTERNS:
+            redacted = pattern.sub(r"\1[REDACTED]", redacted)
+    return redacted
+
+
 def redact_secrets(text: str, extra_secrets: Iterable[str] = ()) -> str:
     """Mask known secret values and API token patterns in arbitrary text."""
-    redacted = text
+    if len(text) < 6:
+        return text
+
     candidates = _collect_env_secrets()
-    for raw_extra in extra_secrets:
-        for candidate in (raw_extra, raw_extra.strip()):
-            if candidate and len(candidate) >= 6 and candidate not in candidates:
-                candidates.append(candidate)
+    if extra_secrets:
+        seen = set(candidates)
+        for raw_extra in extra_secrets:
+            if not raw_extra:
+                continue
+            for candidate in (raw_extra, raw_extra.strip()):
+                if len(candidate) >= 6 and candidate not in seen:
+                    seen.add(candidate)
+                    candidates.append(candidate)
 
     # Replace longest secrets first so shorter substrings do not leave fragments behind.
-    for secret in sorted(candidates, key=len, reverse=True):
-        redacted = redacted.replace(secret, "[REDACTED]")
-
-    for pattern in _KEY_PATTERNS:
-        redacted = pattern.sub("[REDACTED_KEY]", redacted)
-    for pattern in _PREFIXED_SECRET_PATTERNS:
-        redacted = pattern.sub(r"\1[REDACTED]", redacted)
-    return redacted
+    if len(candidates) > 1:
+        candidates.sort(key=len, reverse=True)
+    return redact_text_with_secrets(text, tuple(candidates))
 
 
 class SecretRedactingFilter(logging.Filter):

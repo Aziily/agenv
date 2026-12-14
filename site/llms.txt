@@ -1,37 +1,40 @@
-# agenv — Declarative Control Plane & OS Sandbox for AI Agent Workflows
+# agenv — Isolated Agent Environments, 4-Harness Subagent Builder & Composable FLOW.md Engine
 
 > Repository: https://github.com/Aziily/agenv
 > Version: 0.1.0
 > Platforms: Linux (bwrap / Docker), macOS (Seatbelt sandbox-exec / Docker)
-> Harnesses: Claude Code (claude), OpenAI Codex CLI (codex), DeepSeek Harness (dsh), Antigravity (agy)
+> Harnesses: Claude Code (claude), Antigravity (agy), OpenAI Codex CLI (codex), DeepSeek Harness (dsh)
 
-## Why agenv + OS Sandbox
-- Reasoning loops & subagent scheduling stay 100% native inside the host coding harness (zero Python agent frameworks).
-- `agenv exec` enforces per-path kernel isolation that host harness defaults do not provide:
-  - Read-only Frozen Judge paths (`bench/`, `numerics/`, `task/`, `tests/`) inside a writable workspace
-  - Cross-phase hidden-path firewalls (`formulation/`, `prep/`, `ideation_scratch/`)
-  - Hardlink denial (`file-link`), ancestor directory rename protection (`file-write-unlink`), cross-process signal isolation, sibling 0600 secret & host dotdir masking
-  - Deterministic SHA-256 tamper verification (`agenv freeze` / `agenv verify`)
+## What agenv Does
+- Turns specialist open-source agents and custom workflows into isolated, cross-harness native subagents (`agenv-runner` / `agenv-runner-ro`) for Claude Code, Antigravity, Codex CLI, and DeepSeek Harness with zero Main-Agent context pollution and zero host dotfile edits.
+- Enforces OS-kernel isolation (`bwrap` / macOS Seatbelt / Docker), ephemeral `git-worktree` / `ro-snapshot` workspaces, and deterministic SHA-256 `freeze` / `verify` anti-tamper gates.
+- Composes `[agent]`, `[workflow]` (including recursive `.flow.md`), and `[tool]` (`loop`/`while`, `hook`, `gate::freeze|verify|checkpoint|rollback`, `mcp::*`) on a single shared isolated worktree with lossless bidirectional `FLOW.md` <-> full-screen draw.io HTML Studio compilation.
+- Lets Main Agents scaffold, SHA-pin (`--from-repo github:owner/repo`), validate, and install new isolated agents via `agenv recipe new` / `validate` / `add` / `rm`.
 
-## Conda-Style Project Environment Commands
-- `agenv profile add|list|use|rm|check` — Manage non-secret model/provider routing profiles under `$AGENV_HOME/profiles.json`
-- `agenv project init --target . -w <workflow> -t <tool>` — Scaffold declarative `agenv.project.toml`
-- `agenv sync [--frozen] [--install-envs] [--dry-run]` — Reconcile bootloaders & deterministic `agenv.lock.json` (recipe-tree SHA-256 + collision checks)
-- `agenv status` — Single-glance manifest, lockfile, installed envs, sandbox backends & recent runs dashboard
-- `agenv run <ref> --target . --task "..." [--dry-run] [--auto-env] [--strict-platform]` — One-command isolated orchestration (`prepare -> freeze -> harness -> verify -> finish`)
-- `eval "$(agenv env activate <name>)"` / `eval "$(agenv env deactivate)"` / `agenv env export` — Zero-pollution subshell activation (POSIX & Fish) & reproducible export
+## Core CLI Commands (all support --json)
+- `agenv quickstart --target . --harness claude,agy,codex,dsh` — Project-local 4-harness bootloader setup (zero global pollution)
+- `agenv profile add|list|use|rm|check` — Non-secret model/provider routing profiles under `$AGENV_HOME/profiles.json`
+- `agenv project init` / `agenv sync [--frozen]` / `agenv status` — Declarative `agenv.project.toml` + `agenv.lock.json`
+- `agenv run <ref> --target . --task "..." [--engine playbook|native] [--auto-bridge]` — Multi-stage Playbook DAG or true upstream engine (`openevolve-run`, `STORMWikiRunner`)
+- `agenv flow validate|format|render|decompile|compile|run <file.flow.md>` — 3-pillar composable workflow engine & bidirectional HTML Studio
+- `agenv recipe new|validate|add|list|rm` — Self-authoring & community recipe management
+- `agenv derive` / `agenv lineage` / `agenv sync-check` / `agenv rebase` — 4-level coordinate lineage & derivative branches
 
-## Curated Workflows (11 verified_live + 2 MCP Tools)
-1. simplify::nvlabs::nanolize::main — NVlabs/nanolize (51-tool MCP + 4-role firewall)
-2. optimize::dagroup-pku::researchboost::main — DAGroup-PKU/ResearchBoost-Agent (6 Skill Cards + 4-Gate A-B-A Frozen Judge)
-3. optimize::local::researchboost::asm-opt — 4-level derivative for x86-64 AVX2/FMA & ARM64 NEON SIMD/ASM optimization
-4. evolve::codelion::openevolve::main — MAP-Elites evolutionary coding with frozen evaluator.py
-5. repair::openautocoder::agentless::main — 3-stage SWE repair (localizer[ro] -> repairer[rw] -> validator[ro])
-6. review::codium-ai::pr-agent::main — PR review & improvement (remote PR + offline --stdin/--diff-file)
-7. research::stanford-oval::storm::main — Multi-perspective deep research with frozen evidence log
-8. science::sakanaai::ai-scientist-v2::main — 4-phase scientific discovery with blind peer review
-9. security::trailofbits::trailofbits-skills::main — 0-dep 9 upstream SKILL.md cards on ro-snapshot
-10. review::local::deep-code-review::main — 3-phase local reference review workflow (4/4 harnesses verified)
-11. smoke::local::smoke-refactor::main — Tier-0 anti-tamper & sandbox gate fixture
-12. code-nav::oraios::serena::main (tools/serena) — Scoped LSP semantic navigation & editing MCP tool
-13. web::browser-use::browser-use::main (tools/browser-use) — Scoped CDP browser automation & QA MCP tool
+## Curated 5-Domain Catalog (15 verified_live Recipes + 2 MCP Tools)
+1. plan::local::brainstorm::main — Atomic read-only architectural planner
+2. build::local::coder::main — Atomic writable coder with frozen tests/**
+3. build::local::debugger::main — Atomic root-cause surgical debugger with frozen tests/**
+4. build::openautocoder::agentless::main — 3-stage SWE repair (localizer[ro] -> repairer[rw] -> validator[ro], 5/5 SWE parity)
+5. build::local::smoke-refactor::main — Tier-0 anti-tamper & sandbox gate fixture
+6. optimize::dagroup-pku::researchboost::main — DAGroup-PKU/ResearchBoost-Agent (6 Skill Cards + 4-Gate A-B-A Frozen Judge)
+7. optimize::local::researchboost::asm-opt — Derivative branch for x86-64 AVX2/FMA & ARM64 NEON SIMD/ASM optimization
+8. optimize::nvlabs::nanolize::main — NVlabs/nanolize (51-tool MCP + 4-role simplification firewall)
+9. optimize::codelion::openevolve::main — MAP-Elites evolutionary coding (`--engine native`, frozen evaluator.py)
+10. verify::local::verifier::main — Atomic read-only diff/test certifier & Flow NL judge
+11. verify::local::deep-code-review::main — 3-phase local review workflow (4/4 harnesses live verified)
+12. verify::codium-ai::pr-agent::main — Local-diff PR review & improvement (reviewer[ro] -> improver[rw])
+13. verify::trailofbits::trailofbits-skills::main — 9 upstream Trail of Bits security SKILL.md cards compiled for all 4 harnesses on ro-snapshot
+14. research::stanford-oval::storm::main — Multi-perspective research (`--engine native`, Phase 1 -> SHA-256 freeze -> Phase 2)
+15. research::sakanaai::ai-scientist-v2::main — 4-phase scientific discovery with blind peer review
+16. code-nav::oraios::serena::main (tools/serena) — Scoped LSP semantic navigation & editing MCP tool
+17. web::browser-use::browser-use::main (tools/browser-use) — Scoped CDP browser automation & QA MCP tool

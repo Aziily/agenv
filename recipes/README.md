@@ -2,7 +2,7 @@
 
 Declarative Workflow Agent recipes (`recipes/<name>/agenv.toml` and `recipes/derivatives/<name>--<branch>/agenv.toml`) following Schema v1.0/v1.1.
 
-Every entry in `recipes/` is a genuine, structured **Workflow Agent** paired with a `workflow.md` playbook (`[workflow]`) that explains its role topology, isolation firewalls, handoff artifacts, and flexible orchestration loops for the host's main agent.
+Every entry in `recipes/` is either a focused **atomic `[agent]`** (`brainstorm`, `coder`, `debugger`, `verifier`, `smoke-refactor`) or a **multi-stage `[workflow]`** paired with a `workflow.md` playbook (`[workflow]`) that explains its role topology, isolation firewalls, handoff artifacts, and orchestration loops for the host's main agent.
 
 > Reusable MCP capability servers (`serena`, `browser-use`) live separately under [`tools/`](../tools/README.md) so the workflow registry stays focused on end-to-end workflows.
 
@@ -10,7 +10,7 @@ Every entry in `recipes/` is a genuine, structured **Workflow Agent** paired wit
 
 | Recipe | Canonical Coordinate | Tier | Mode | Roles |
 | --- | --- | --- | --- | --- |
-| `brainstorm` | `plan::local::brainstorm::main` | `verified_live` | `native_subagent` | `planner` |
+| `brainstorm` | `plan::local::brainstorm::main` | `verified_live` | `native_subagent` | `brainstorm` |
 | `coder` | `build::local::coder::main` | `verified_live` | `native_subagent` | `coder` |
 | `debugger` | `build::local::debugger::main` | `verified_live` | `native_subagent` | `debugger` |
 | `agentless` | `build::openautocoder::agentless::main` | `verified_live` | `multi_phase_subagent` | `localizer`, `repairer`, `validator` |

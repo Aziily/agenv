@@ -31,25 +31,21 @@ def _serialize_ir_json_safe(data: Any) -> str:
     )
 
 
-def _build_recipe_catalog(recipes_dir: Path | None = None) -> list[dict[str, Any]]:
+def _build_recipe_catalog(
+    recipes_dir: Path | None = None,
+    agenv_home: Path | None = None,
+) -> list[dict[str, Any]]:
     """Build deterministic read-only recipe catalog for interactive Studio pickers."""
     try:
         from agenv.lineage import list_registry
-        from agenv.schema import load_recipe
 
-        entries = list_registry(recipes_dir=recipes_dir)
+        entries = list_registry(recipes_dir=recipes_dir, agenv_home=agenv_home)
     except Exception:
         return []
 
     catalog: list[dict[str, Any]] = []
     for entry in entries:
         roles = list(entry.roles)
-        if not roles and entry.recipe_path:
-            try:
-                recipe, _ = load_recipe(Path(entry.recipe_path))
-                roles = recipe.role_ids()
-            except Exception:
-                roles = []
         catalog.append(
             {
                 "coord": entry.coord,
@@ -4339,6 +4335,8 @@ def compile_flow_html(
     *,
     title: str | None = None,
     catalog: list[dict[str, Any]] | None = None,
+    recipes_dir: Path | None = None,
+    agenv_home: Path | None = None,
 ) -> str:
     """Compile a FlowDocument IR into a 100% self-contained interactive HTML Studio document."""
     if not isinstance(doc, FlowDocument):
@@ -4346,14 +4344,23 @@ def compile_flow_html(
             f"compile_flow_html expected FlowDocument, got {type(doc).__name__}"
         )
 
-    ir_dict = doc.to_ir_dict()
+    from agenv.paths import sanitize_json_value
+    from agenv.redaction import redact_secrets
+
+    ir_dict = sanitize_json_value(doc.to_ir_dict())
     ir_json_safe = _serialize_ir_json_safe(ir_dict)
-    catalog_entries = _build_recipe_catalog() if catalog is None else catalog
+    raw_catalog = (
+        _build_recipe_catalog(recipes_dir=recipes_dir, agenv_home=agenv_home)
+        if catalog is None
+        else catalog
+    )
+    catalog_entries = sanitize_json_value(raw_catalog)
     catalog_json_safe = _serialize_ir_json_safe(catalog_entries)
-    page_title = title.strip() if title and title.strip() else f"{doc.name} — agenv Flow"
+    raw_title = title.strip() if title and title.strip() else f"{doc.name} — agenv Flow"
+    page_title = redact_secrets(raw_title)
     title_escaped = _escape_html(page_title)
-    name_escaped = _escape_html(doc.name)
-    ssr_summary = _render_ssr_summary(doc)
+    name_escaped = _escape_html(redact_secrets(doc.name))
+    ssr_summary = redact_secrets(_render_ssr_summary(doc))
 
     return f"""<!DOCTYPE html>
 <html lang="en">

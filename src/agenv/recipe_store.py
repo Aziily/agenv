@@ -226,7 +226,15 @@ def parse_recipe_source(source: str) -> ParsedRecipeSource:
                 )
             if prefix == "ssh://":
                 authority = repo_part.split("/", 1)[0]
-                host_port = authority.rsplit("@", 1)[-1]
+                if "@" in authority:
+                    userinfo, host_port = authority.rsplit("@", 1)
+                    if not userinfo or userinfo.startswith("-"):
+                        raise RecipeValidationError(
+                            f"Invalid SSH Git recipe source {redact_secrets(raw)!r}: "
+                            "userinfo must not be empty or start with '-'"
+                        )
+                else:
+                    host_port = authority
                 hostname = (
                     host_port.split("]", 1)[0] + "]"
                     if host_port.startswith("[")
@@ -521,7 +529,7 @@ def install_recipe(
             clone_dir = Path(tempfile.mkdtemp(prefix="agenv-recipe-clone-", dir=cache_dir))
             env = isolated_git_env(agenv_home)
 
-            clone_args = ["clone"]
+            clone_args = ["-c", "protocol.ext.allow=never", "clone"]
             if clean_ref:
                 clone_args.append("--no-checkout")
             clone_args.extend(["--", parsed.url, str(clone_dir)])
@@ -641,7 +649,7 @@ def install_recipe(
             try:
                 staging_dir.rename(target_dir)
                 staging_dir = None
-            except Exception:
+            except BaseException:
                 with contextlib.suppress(OSError):
                     if (backup_dir.exists() or backup_dir.is_symlink()) and not (
                         target_dir.exists() or target_dir.is_symlink()
@@ -687,7 +695,7 @@ def list_installed_recipes(*, agenv_home: Path | None = None) -> list[InstalledR
                     raw_meta.setdefault("name", entry.name)
                     raw_meta["recipe_path"] = str(toml_path.resolve())
                     record = InstalledRecipeRecord.model_validate(raw_meta)
-            except (OSError, json.JSONDecodeError, ValidationError):
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValidationError):
                 record = None
 
         if record is None:
@@ -712,8 +720,26 @@ def remove_installed_recipe(
     *,
     agenv_home: Path | None = None,
 ) -> dict[str, Any]:
-    """Safely remove an installed recipe under ``$AGENV_HOME/recipes/installed/<name>/``."""
-    cleaned = validate_installed_recipe_name(name)
+    """Safely remove an installed recipe by installed name OR canonical 4-level coord."""
+    raw_ref = name.strip()
+    resolved_name = raw_ref
+    if "::" in raw_ref:
+        matches = [
+            rec for rec in list_installed_recipes(agenv_home=agenv_home) if rec.coord == raw_ref
+        ]
+        if len(matches) == 1:
+            resolved_name = matches[0].name
+        elif len(matches) > 1:
+            names = ", ".join(m.name for m in matches)
+            raise RecipeValidationError(
+                f"Ambiguous installed recipe coord {raw_ref!r}; remove by installed name ({names})"
+            )
+        else:
+            raise RecipeValidationError(
+                f"Installed recipe {raw_ref!r} not found under "
+                f"{installed_recipes_dir(agenv_home).resolve()}"
+            )
+    cleaned = validate_installed_recipe_name(resolved_name)
     installed_root = installed_recipes_dir(agenv_home).resolve()
     target_dir = installed_root / cleaned
     if target_dir.parent != installed_root:
@@ -728,7 +754,7 @@ def remove_installed_recipe(
     coord = ""
     meta_path = target_dir / _SOURCE_METADATA_FILE
     if not target_dir.is_symlink() and meta_path.is_file() and not meta_path.is_symlink():
-        with contextlib.suppress(OSError, json.JSONDecodeError):
+        with contextlib.suppress(OSError, UnicodeDecodeError, json.JSONDecodeError):
             raw_meta = json.loads(meta_path.read_text(encoding="utf-8"))
             if isinstance(raw_meta, dict) and isinstance(raw_meta.get("coord"), str):
                 coord = raw_meta["coord"]

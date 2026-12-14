@@ -135,6 +135,11 @@ def _normalize_and_validate_repo_url(repo_url: str) -> tuple[str, str | None]:
                 )
             if "@" in authority:
                 userinfo, host_port = authority.rsplit("@", 1)
+                if scheme in ("http://", "https://") or ":" in userinfo:
+                    raise RecipeValidationError(
+                        f"Invalid repo_url {redact_secrets(raw)!r}: "
+                        "embedded credentials in repository URLs are not allowed"
+                    )
                 if not userinfo or userinfo.startswith("-"):
                     raise RecipeValidationError(
                         f"Invalid repo_url {redact_secrets(raw)!r}: "
@@ -527,7 +532,7 @@ def _render_scaffold_toml(
 ) -> str:
     integration_mode = "multi_phase_subagent" if len(role_ids) > 1 else "native_subagent"
     if readonly:
-        recommended_flow = [*role_ids, "verify"]
+        recommended_flow = [*role_ids, "verify"] if verify_command.strip() else list(role_ids)
         capabilities = ["file_read", "shell_exec", "search"]
         role_tools = ["file_read", "shell_exec", "search"]
         iso_ro: list[str] = []
@@ -717,7 +722,7 @@ def scaffold_recipe(
     repo_ref: str = "HEAD",
     readonly: bool = False,
     roles: Sequence[str] | None = None,
-    verify_command: str = "pytest -q",
+    verify_command: str | None = None,
     out_dir: str | Path | None = None,
     install: bool = False,
     force: bool = False,
@@ -729,6 +734,9 @@ def scaffold_recipe(
     clean_branch = _validate_slug(branch, field_name="branch")
     clean_source_opt = (
         _validate_slug(source, field_name="source") if source is not None else None
+    )
+    resolved_verify_command = (
+        verify_command if verify_command is not None else ("" if readonly else "pytest -q")
     )
 
     if roles is None or len(roles) == 0:
@@ -816,7 +824,7 @@ def scaffold_recipe(
         upstream_ref=upstream_ref,
         readonly=readonly,
         role_ids=role_ids,
-        verify_command=verify_command,
+        verify_command=resolved_verify_command,
         install_steps=install_steps,
         system_bins=system_bins,
         shims=shims,
@@ -827,7 +835,7 @@ def scaffold_recipe(
         description=effective_description,
         readonly=readonly,
         role_ids=role_ids,
-        verify_command=verify_command,
+        verify_command=resolved_verify_command,
         upstream_repo=upstream_repo,
         upstream_ref=upstream_ref,
     )
@@ -845,7 +853,7 @@ def scaffold_recipe(
             role_id=role_id,
             kind=clean_kind,
             readonly=readonly,
-            verify_command=verify_command,
+            verify_command=resolved_verify_command,
             upstream_repo=upstream_repo,
         )
         write_redacted_text(prompt_path, prompt_text)
@@ -877,7 +885,7 @@ def scaffold_recipe(
         "tier": "experimental",
         "readonly": readonly,
         "roles": role_ids,
-        "upstream_repo": upstream_repo,
+        "upstream_repo": redact_secrets(upstream_repo),
         "upstream_ref": upstream_ref,
         "recipe_dir": str(target_dir),
         "recipe_path": str(toml_path),

@@ -19,14 +19,8 @@ def compute_sha256(path: Path) -> str:
     """Compute the lowercase SHA-256 hex digest of a regular file (never following symlinks)."""
     if path.is_symlink():
         raise OSError(f"Refusing to hash symlink: {path}")
-    digest = hashlib.sha256()
     with path.open("rb") as fh:
-        while True:
-            chunk = fh.read(_HASH_CHUNK_SIZE)
-            if not chunk:
-                break
-            digest.update(chunk)
-    return digest.hexdigest()
+        return hashlib.file_digest(fh, "sha256").hexdigest()
 
 
 def _lexical_rel_posix(workspace_dir: Path, target: Path) -> str | None:
@@ -46,23 +40,30 @@ def _add_path_entries(
     files_out: dict[str, Path],
     symlinks_out: set[str],
 ) -> None:
-    rel = _lexical_rel_posix(workspace_dir, target)
-    if rel is None:
+    norm = Path(os.path.normpath(str(target)))
+    is_workspace_root = norm == workspace_dir
+    if not is_workspace_root:
+        rel = _lexical_rel_posix(workspace_dir, target)
+        if rel is None:
+            return
+
+        if target.is_symlink() or has_symlink_ancestor(workspace_dir, workspace_dir / rel):
+            symlinks_out.add(rel)
+            return
+
+        if target.is_file():
+            files_out[rel] = target
+            return
+    elif target.is_symlink():
         return
 
-    if target.is_symlink() or has_symlink_ancestor(workspace_dir, workspace_dir / rel):
-        symlinks_out.add(rel)
-        return
-
-    if target.is_file():
-        files_out[rel] = target
-        return
-
-    if target.is_dir():
-        for root, dirs, filenames in os.walk(target, topdown=True, followlinks=False):
+    if norm.is_dir():
+        for root, dirs, filenames in os.walk(norm, topdown=True, followlinks=False):
             root_path = Path(root)
             kept_dirs: list[str] = []
             for d_name in sorted(dirs):
+                if is_workspace_root and root_path == workspace_dir and d_name == ".git":
+                    continue
                 d_path = root_path / d_name
                 if d_path.is_symlink():
                     d_rel = _lexical_rel_posix(workspace_dir, d_path)
@@ -73,6 +74,8 @@ def _add_path_entries(
             dirs[:] = kept_dirs
 
             for f_name in sorted(filenames):
+                if is_workspace_root and root_path == workspace_dir and f_name == ".git":
+                    continue
                 child = root_path / f_name
                 c_rel = _lexical_rel_posix(workspace_dir, child)
                 if c_rel is None:
@@ -168,7 +171,10 @@ def verify_freeze_manifest(
     for rel_path in sorted(manifest.files):
         expected_hash = manifest.files[rel_path]
         abs_path = ws / rel_path
-        if abs_path.is_symlink() or has_symlink_ancestor(ws, abs_path):
+        if rel_path in current_symlinks or abs_path.is_symlink():
+            tampered_files.append(rel_path)
+            continue
+        if rel_path not in current_files and has_symlink_ancestor(ws, abs_path):
             tampered_files.append(rel_path)
             continue
         if not abs_path.is_file():

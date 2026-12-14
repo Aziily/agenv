@@ -54,6 +54,11 @@ _SEATBELT_EXTRA_SENSITIVE_HOME_PATHS: tuple[str, ...] = (
     ".pypirc",
     ".docker",
 )
+_EXTRA_SENSITIVE_HOME_CONFIG_SUBPATHS: tuple[str, ...] = (
+    ".config/gh",
+    ".config/gcloud",
+    ".config/git",
+)
 _SEATBELT_DENIED_MACH_SERVICES: tuple[str, ...] = (
     "com.apple.SecurityServer",
     "com.apple.securityd.xpc",
@@ -263,31 +268,35 @@ def _resolve_worktree_git_ro_binds(
     if not raw_gitdir or "\x00" in raw_gitdir:
         return []
 
-    gitdir_raw = Path(raw_gitdir)
-    gitdir_candidate = gitdir_raw if gitdir_raw.is_absolute() else ws / gitdir_raw
-    gitdir_norm = _normalize_macos_os_root_symlink(Path(os.path.normpath(str(gitdir_candidate))))
-    if has_symlink_ancestor(Path("/"), gitdir_norm):
-        return []
-    try:
-        gitdir_real = gitdir_candidate.resolve(strict=True)
-    except OSError:
-        return []
-    if gitdir_real != gitdir_norm:
-        return []
+    def _validate_git_meta_dir(raw_path: str, *, base_dir: Path) -> Path | None:
+        candidate_raw = Path(raw_path)
+        candidate = candidate_raw if candidate_raw.is_absolute() else base_dir / candidate_raw
+        norm = _normalize_macos_os_root_symlink(Path(os.path.normpath(str(candidate))))
+        if has_symlink_ancestor(Path("/"), norm):
+            return None
+        try:
+            real = candidate.resolve(strict=True)
+        except OSError:
+            return None
+        if real != norm:
+            return None
+        if pinned_git_root is not None and (
+            not is_same_or_parent(pinned_git_root, real)
+            or has_symlink_ancestor(pinned_git_root, norm)
+        ):
+            return None
+        if not _is_safe_worktree_git_mount(
+            real,
+            ws=ws,
+            home_dirs=home_dirs,
+            hidden_real_pairs=hidden_real_pairs,
+            extra_rw_paths=extra_rw_paths,
+        ):
+            return None
+        return real
 
-    if pinned_git_root is not None and (
-        not is_same_or_parent(pinned_git_root, gitdir_real)
-        or has_symlink_ancestor(pinned_git_root, gitdir_norm)
-    ):
-        return []
-
-    if not _is_safe_worktree_git_mount(
-        gitdir_real,
-        ws=ws,
-        home_dirs=home_dirs,
-        hidden_real_pairs=hidden_real_pairs,
-        extra_rw_paths=extra_rw_paths,
-    ):
+    gitdir_real = _validate_git_meta_dir(raw_gitdir, base_dir=ws)
+    if gitdir_real is None:
         return []
 
     common_real: Path | None = None
@@ -306,35 +315,9 @@ def _resolve_worktree_git_ro_binds(
         raw_common = common_lines[0].strip() if common_lines else ""
         if not raw_common or "\x00" in raw_common:
             return []
-        common_raw = Path(raw_common)
-        common_candidate = (
-            common_raw if common_raw.is_absolute() else gitdir_real / common_raw
-        )
-        common_norm = _normalize_macos_os_root_symlink(
-            Path(os.path.normpath(str(common_candidate)))
-        )
-        if has_symlink_ancestor(Path("/"), common_norm):
+        common_real = _validate_git_meta_dir(raw_common, base_dir=gitdir_real)
+        if common_real is None:
             return []
-        try:
-            resolved_common = common_candidate.resolve(strict=True)
-        except OSError:
-            return []
-        if resolved_common != common_norm:
-            return []
-        if pinned_git_root is not None and (
-            not is_same_or_parent(pinned_git_root, resolved_common)
-            or has_symlink_ancestor(pinned_git_root, common_norm)
-        ):
-            return []
-        if not _is_safe_worktree_git_mount(
-            resolved_common,
-            ws=ws,
-            home_dirs=home_dirs,
-            hidden_real_pairs=hidden_real_pairs,
-            extra_rw_paths=extra_rw_paths,
-        ):
-            return []
-        common_real = resolved_common
 
     mounts: list[Path] = []
     if common_real is not None:
@@ -536,7 +519,11 @@ def build_bwrap_command(
     ]
     hidden_host_targets: set[Path] = set()
     for home_dir in home_dirs:
-        for dirname in _HOST_HIDDEN_DOTDIRS:
+        for dirname in (
+            *_HOST_HIDDEN_DOTDIRS,
+            *_SEATBELT_EXTRA_SENSITIVE_HOME_PATHS,
+            *_EXTRA_SENSITIVE_HOME_CONFIG_SUBPATHS,
+        ):
             host_cfg = home_dir / dirname
             if not (host_cfg.exists() or host_cfg.is_symlink()):
                 continue
@@ -557,6 +544,28 @@ def build_bwrap_command(
             elif target_cfg.is_file():
                 bwrap_cmd.extend(["--ro-bind", "/dev/null", str(target_cfg)])
                 hidden_host_targets.add(target_cfg)
+
+    # Hide sibling run-scoped secret files (e.g. runner-env.json / *_mcp_restore.json) in
+    # ws.parent and any sibling $AGENV_HOME/runs/<other_run>/ directories.
+    run_secret_dirs: list[Path] = [ws.parent]
+    runs_container = ws.parent.parent
+    if runs_container.name == "runs" and runs_container.is_dir():
+        with contextlib.suppress(OSError):
+            for sibling in sorted(runs_container.iterdir()):
+                if sibling.is_dir() and not sibling.is_symlink() and sibling != ws.parent:
+                    run_secret_dirs.append(sibling)
+    for secret_dir in run_secret_dirs:
+        for secret_name in sorted(_FORBIDDEN_SECRET_FILENAMES):
+            sec_path = secret_dir / secret_name
+            if not sec_path.is_file() or sec_path.is_symlink():
+                continue
+            if sec_path in hidden_host_targets or any(
+                is_same_or_parent(sec_path, t) or is_same_or_parent(t, sec_path)
+                for t in protected_mount_targets
+            ):
+                continue
+            bwrap_cmd.extend(["--ro-bind", "/dev/null", str(sec_path)])
+            hidden_host_targets.add(sec_path)
 
     # Expose extra read-only paths and validated git-worktree .git metadata dirs read-only
     # AFTER --tmpfs /tmp and BEFORE binding workspace read-write so ws is never downgraded
@@ -597,11 +606,30 @@ def build_bwrap_command(
             mounted_ro_overlays.add(ro_path)
 
     # Overlay hidden paths LAST so they are invisible even inside rw or ro directories.
+    # Also mirror workspace-relative hidden_paths onto target_repo (from allowed_git_root)
+    # so sandboxed processes cannot read <target_repo>/<hidden_path> through `--ro-bind / /`.
+    resolved_hidden_with_mirrors: list[Path] = list(resolved_hidden)
+    resolved_allowed_git_root = (
+        allowed_git_root.expanduser().resolve() if allowed_git_root is not None else None
+    )
+    if resolved_allowed_git_root is not None and resolved_allowed_git_root.name == ".git":
+        target_repo_root = resolved_allowed_git_root.parent
+        for raw_hp in hidden_paths:
+            hp_str = str(raw_hp).strip()
+            if not hp_str:
+                continue
+            hp_candidate = Path(hp_str).expanduser()
+            if hp_candidate.is_absolute():
+                continue
+            mirrored = Path(os.path.normpath(str(target_repo_root / hp_candidate)))
+            if is_same_or_parent(target_repo_root, mirrored) and mirrored != target_repo_root:
+                resolved_hidden_with_mirrors.append(mirrored)
+
     # Handle symlinks safely: never pass a symlink-to-dir to `--ro-bind /dev/null` (ENOTDIR)
     # and never pass a dangling symlink to bwrap.
     mounted_hidden: set[Path] = set()
     mounted_hidden_dirs: list[Path] = []
-    for hidden_path in resolved_hidden:
+    for hidden_path in resolved_hidden_with_mirrors:
         if hidden_path.is_symlink():
             if not hidden_path.exists():
                 continue
@@ -803,28 +831,34 @@ def build_docker_command(
     return docker_cmd
 
 
-def _ensure_docker_ready(docker_bin: str, image: str) -> None:
+def _ensure_docker_ready(
+    docker_bin: str,
+    image: str,
+    *,
+    skip_daemon_check: bool = False,
+) -> None:
     """Fail closed if the Docker daemon is unreachable or the sandbox image is absent locally."""
-    try:
-        daemon_probe = subprocess.run(
-            [docker_bin, "info", "--format", "{{.ServerVersion}}"],
-            capture_output=True,
-            text=True,
-            timeout=10.0,
-            check=False,
-        )
-    except (subprocess.TimeoutExpired, OSError) as exc:
-        raise SandboxError(
-            "Docker daemon is not reachable (refusing to silently degrade to unsandboxed "
-            f"execution): {exc}"
-        ) from exc
+    if not skip_daemon_check:
+        try:
+            daemon_probe = subprocess.run(
+                [docker_bin, "info", "--format", "{{.ServerVersion}}"],
+                capture_output=True,
+                text=True,
+                timeout=10.0,
+                check=False,
+            )
+        except (subprocess.TimeoutExpired, OSError) as exc:
+            raise SandboxError(
+                "Docker daemon is not reachable (refusing to silently degrade to unsandboxed "
+                f"execution): {exc}"
+            ) from exc
 
-    if daemon_probe.returncode != 0:
-        detail = (daemon_probe.stderr or daemon_probe.stdout).strip()
-        raise SandboxError(
-            "Docker daemon is not reachable (refusing to silently degrade to unsandboxed "
-            f"execution): {detail}"
-        )
+        if daemon_probe.returncode != 0:
+            detail = (daemon_probe.stderr or daemon_probe.stdout).strip()
+            raise SandboxError(
+                "Docker daemon is not reachable (refusing to silently degrade to unsandboxed "
+                f"execution): {detail}"
+            )
 
     try:
         image_probe = subprocess.run(
@@ -1060,20 +1094,32 @@ def build_seatbelt_profile(
             ):
                 _append_sbpl_deny_rules(deny_rw_filters, mirrored_hidden)
 
-    # Unconditionally deny sibling run-scoped secret/restore files in ws.parent (even if created
-    # concurrently after profile generation, closing the TOCTOU window).
-    for secret_filename in sorted(_FORBIDDEN_SECRET_FILENAMES):
-        sibling_secret = ws.parent / secret_filename
-        if not any(
-            is_same_or_parent(sibling_secret, t) or is_same_or_parent(t, sibling_secret)
-            for t in protected_mount_targets
-        ):
-            rule = _sbpl_literal(sibling_secret)
-            if rule not in deny_rw_filters:
-                deny_rw_filters.append(rule)
+    # Unconditionally deny sibling run-scoped secret/restore files in ws.parent and sibling
+    # $AGENV_HOME/runs/<other_run>/ directories (closing concurrent-run TOCTOU windows).
+    sbpl_secret_dirs: list[Path] = [ws.parent]
+    sbpl_runs_root = ws.parent.parent
+    if sbpl_runs_root.name == "runs" and sbpl_runs_root.is_dir():
+        with contextlib.suppress(OSError):
+            for sibling in sorted(sbpl_runs_root.iterdir()):
+                if sibling.is_dir() and not sibling.is_symlink() and sibling != ws.parent:
+                    sbpl_secret_dirs.append(sibling)
+    for sec_dir in sbpl_secret_dirs:
+        for secret_filename in sorted(_FORBIDDEN_SECRET_FILENAMES):
+            sibling_secret = sec_dir / secret_filename
+            if not any(
+                is_same_or_parent(sibling_secret, t) or is_same_or_parent(t, sibling_secret)
+                for t in protected_mount_targets
+            ):
+                rule = _sbpl_literal(sibling_secret)
+                if rule not in deny_rw_filters:
+                    deny_rw_filters.append(rule)
 
     for home_dir in home_dirs:
-        for dirname in (*_HOST_HIDDEN_DOTDIRS, *_SEATBELT_EXTRA_SENSITIVE_HOME_PATHS):
+        for dirname in (
+            *_HOST_HIDDEN_DOTDIRS,
+            *_SEATBELT_EXTRA_SENSITIVE_HOME_PATHS,
+            *_EXTRA_SENSITIVE_HOME_CONFIG_SUBPATHS,
+        ):
             host_cfg = home_dir / dirname
             target_cfg = _safe_resolve(host_cfg)
             if any(
@@ -1406,7 +1452,11 @@ def run_in_sandbox(
                 image=docker_image,
                 allowed_git_root=allowed_git_root,
             )
-            _ensure_docker_ready(exec_cmd[0], docker_image.strip())
+            _ensure_docker_ready(
+                exec_cmd[0],
+                docker_image.strip(),
+                skip_daemon_check=(sandbox == "auto"),
+            )
             if env:
                 # Pass only env var names via `-e KEY` so secret values never appear in argv.
                 # Skip host-specific path vars and Docker CLI connection vars.

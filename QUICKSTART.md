@@ -26,7 +26,7 @@ Configure and run an `agenv` workflow in this project (strictly project-local, z
 
 ## Install on Linux & macOS (`uv tool install` or `scripts/install.sh`)
 
-`agenv` wheels bundle all 11 curated workflow recipes (including `workflow.md` playbooks and local role prompts) inside `agenv/_bundled_recipes`, so standalone installs work from any directory outside a source checkout.
+`agenv` wheels bundle all 15 curated recipes (across 5 domains: `plan`, `build`, `optimize`, `verify`, `research`, including `workflow.md` playbooks and local role prompts) plus 2 MCP tools (`serena`, `browser-use`) inside `agenv/_bundled_recipes` and `agenv/_bundled_tools`, so standalone installs work from any directory outside a source checkout.
 
 ### Linux Prerequisites & Install
 
@@ -91,11 +91,19 @@ agenv sync --target . --json
 agenv sync --target . --frozen --json    # Fails closed if manifest, prompts, or skills drift
 agenv status --target .
 
-# 3. Preview or execute a full isolated run in one command
+# 3. Preview or execute a full isolated run (Playbook DAG, native engine, or composable FLOW.md)
 agenv run deep-code-review::reviewer --target . --task "Audit auth flow" --dry-run --json
-agenv run deep-code-review::reviewer --target . --task "Audit auth flow"
+agenv run deep-code-review --target . --task "Audit auth flow"
+agenv run openevolve --engine native --iterations 5 --target .
+agenv flow render flows/dev-ship-loop.flow.md -o dev-ship-loop.html
+agenv flow run flows/dev-ship-loop.flow.md --target . --task "Implement and verify change"
 
-# 4. Zero-pollution subshell activation & export (POSIX bash/zsh & Fish)
+# 4. Scaffold, validate & install a brand-new isolated agent (local or external GitHub repo)
+agenv recipe new sql-auditor --kind verify --readonly --install --json
+agenv recipe new my-upstream --kind optimize --from-repo github:org/repo --install --json
+agenv recipe validate ./recipes/my-upstream --json
+
+# 5. Zero-pollution subshell activation & export (POSIX bash/zsh & Fish)
 eval "$(agenv env activate researchboost)"
 eval "$(agenv env deactivate)"
 agenv env export > agenv.project.toml
@@ -160,7 +168,7 @@ agenv inspect-run <run_id> --json
 
 | Harness | ID | Status & Native Multi-Subagent Proof |
 |---|---|---|
-| **Claude Code** | `claude` (`2.1.337`) | **Verified Live (Native Multi-Subagent + `bwrap`)** — all 11 curated workflows including real-catalog `deep-code-review` (`74.17s`, `agenv-runner-ro: 1` + `agenv-runner: 1`, `verify: PASS`), `agentless`, `pr-agent`, `storm`, `ai-scientist-v2`, `nanolize`, `researchboost`, `researchboost::asm-opt`, `openevolve`, `smoke-refactor` |
+| **Claude Code** | `claude` (`2.1.337`) | **Verified Live (Native Multi-Subagent + `bwrap` / Seatbelt)** — all 15 curated recipes including `deep-code-review`, `agentless` (5/5 SWE parity), `pr-agent`, `storm` (`--engine native`), `ai-scientist-v2`, `nanolize`, `researchboost`, `researchboost::asm-opt`, `openevolve` (`--engine native`), `brainstorm`/`coder`/`debugger`/`verifier`, `smoke-refactor`, plus `agenv flow run` & `recipe new` |
 | **DeepSeek Harness** | `dsh` (`0.2.2-rc.5`) | **Verified Live (Native Multi-Subagent + `bwrap`)** — real-catalog `deep-code-review` (`101.80s`, `2` catalog presets, `2` child `session.v4.jsonl.zstd` sessions, `0` coordinator edits, child `bwrap` `pytest -q` `rc=0`, `verify: PASS`), `trailofbits-skills` (`3/3` vulns, `41.01s`), `smoke-refactor` (`15.01s`) |
 | **OpenAI Codex CLI** | `codex` (`0.175.0`) | **Verified Live (Native Multi-Subagent + `bwrap`)** — via `agenv bridge responses` -> DeepSeek: real-catalog `deep-code-review` (`71.06s`, `6` `collab_tool_call` events, `2` child threads, child `bwrap` `pytest -q` `rc=0`, `verify: PASS`), `smoke-refactor` (`11.24s`) |
 | **Google Antigravity CLI** | `agy` (`1.5.29`) | **Verified Live (Native Multi-Subagent + `bwrap`, zero Google OAuth)** — via `agenv bridge gemini` -> DeepSeek: real-catalog `deep-code-review` (`116.68s`, `subagent_done=2`, `2` distinct child conversations, `coordinator_agenv_exec=0`, `fixer_bwrap_ok=2`, `verify: PASS`), `smoke-refactor` (`12.57s`) |

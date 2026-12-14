@@ -128,12 +128,49 @@ def _clone_remote_for_inspection(repo_ref: str, *, agenv_home: Path | None = Non
     staging_dir = inspect_root / f".{slug}.tmp-{uuid.uuid4().hex[:8]}"
     env = _isolated_git_env(agenv_home)
 
+    cleaned_ref = repo_ref.strip()
+    if cleaned_ref.startswith("-") or "\x00" in cleaned_ref or "::" in cleaned_ref:
+        raise AgenvError(f"Refusing unsafe repository URL: {redact_secrets(cleaned_ref)!r}")
+    if cleaned_ref.startswith("ssh://"):
+        authority = cleaned_ref[len("ssh://") :].split("/", 1)[0]
+        if "@" in authority:
+            userinfo, host_port = authority.rsplit("@", 1)
+            if not userinfo or userinfo.startswith("-"):
+                raise AgenvError(f"Refusing unsafe SSH userinfo: {redact_secrets(cleaned_ref)!r}")
+        else:
+            host_port = authority
+        hostname = (
+            host_port.split("]", 1)[0] + "]"
+            if host_port.startswith("[")
+            else host_port.split(":", 1)[0]
+        )
+        if not hostname or hostname.startswith("-"):
+            raise AgenvError(f"Refusing unsafe SSH hostname: {redact_secrets(cleaned_ref)!r}")
+    elif cleaned_ref.startswith("git@") and ":" in cleaned_ref:
+        hostname = cleaned_ref.split(":", 1)[0][len("git@") :]
+        if not hostname or hostname.startswith("-"):
+            raise AgenvError(f"Refusing unsafe SSH hostname: {redact_secrets(cleaned_ref)!r}")
+
     try:
-        proc = _run_git(["clone", "--depth=1", repo_ref, str(staging_dir)], env=env)
+        proc = _run_git(
+            [
+                "-c",
+                "protocol.ext.allow=never",
+                "clone",
+                "--depth=1",
+                "--",
+                cleaned_ref,
+                str(staging_dir),
+            ],
+            env=env,
+        )
         if proc.returncode != 0:
             with contextlib.suppress(OSError):
                 _rmtree_force(staging_dir)
-            proc = _run_git(["clone", repo_ref, str(staging_dir)], env=env)
+            proc = _run_git(
+                ["-c", "protocol.ext.allow=never", "clone", "--", cleaned_ref, str(staging_dir)],
+                env=env,
+            )
         if proc.returncode != 0:
             detail = redact_secrets((proc.stderr or proc.stdout).strip())
             raise AgenvError(

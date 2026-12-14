@@ -411,6 +411,7 @@ def resolve_coord(
     recipes_dir: Path | None = None,
     *,
     agenv_home: Path | None = None,
+    entries: list[RegistryEntry] | None = None,
 ) -> RegistryEntry:
     """Resolve a 4-level coordinate, '<agent>--<branch>', '<agent>', or path to a RegistryEntry."""
     candidate = Path(ref)
@@ -425,32 +426,41 @@ def resolve_coord(
     if not raw:
         raise RecipeValidationError(f"Invalid empty agent reference: {ref!r}")
 
-    entries = list_registry(recipes_dir=recipes_dir, agenv_home=agenv_home)
+    resolved_entries = (
+        entries
+        if entries is not None
+        else list_registry(recipes_dir=recipes_dir, agenv_home=agenv_home)
+    )
 
     if "::" in raw:
         pkg_ref, role_id, coord = parse_agent_coord(raw)
         if coord is not None:
-            exact = [e for e in entries if e.coord == coord.canonical]
+            exact = [e for e in resolved_entries if e.coord == coord.canonical]
             if not exact:
                 raise RecipeValidationError(
                     f"Agent coordinate not found: {coord.canonical!r}"
                 )
             return _validate_role_on_entry(_require_unique(exact, raw), role_id)
         # 2-part '<pkg>::<role>'
-        entry = resolve_coord(pkg_ref, recipes_dir=recipes_dir, agenv_home=agenv_home)
+        entry = resolve_coord(
+            pkg_ref,
+            recipes_dir=recipes_dir,
+            agenv_home=agenv_home,
+            entries=resolved_entries,
+        )
         return _validate_role_on_entry(entry, role_id)
 
     # 1-part lookup: directory slug -> <agent>--<branch> -> unique agent_name
-    by_dirname = [e for e in entries if Path(e.recipe_path).parent.name == raw]
+    by_dirname = [e for e in resolved_entries if Path(e.recipe_path).parent.name == raw]
     if by_dirname:
         return _require_unique(by_dirname, raw)
 
     if "--" in raw:
-        by_slug = [e for e in entries if f"{e.agent_name}--{e.branch}" == raw]
+        by_slug = [e for e in resolved_entries if f"{e.agent_name}--{e.branch}" == raw]
         if by_slug:
             return _require_unique(by_slug, raw)
 
-    by_agent_name = [e for e in entries if e.agent_name == raw]
+    by_agent_name = [e for e in resolved_entries if e.agent_name == raw]
     if by_agent_name:
         return _require_unique(by_agent_name, raw)
 
@@ -865,6 +875,68 @@ def _collect_descendants(
     return visited
 
 
+def _build_lineage_graph(
+    entries: list[RegistryEntry],
+) -> tuple[
+    dict[str, RegistryEntry],
+    dict[str, RegistryEntry | None],
+    dict[str, list[str]],
+]:
+    """Build O(N) parent/children lookup maps for registry entries."""
+    entry_by_path = {e.recipe_path: e for e in entries}
+    by_coord: dict[str, list[RegistryEntry]] = {}
+    by_name_branch: dict[tuple[str, str], list[RegistryEntry]] = {}
+    by_dirname: dict[str, list[RegistryEntry]] = {}
+    by_root_name: dict[str, list[RegistryEntry]] = {}
+    for e in entries:
+        by_coord.setdefault(e.coord, []).append(e)
+        by_name_branch.setdefault((e.agent_name, e.branch), []).append(e)
+        by_dirname.setdefault(Path(e.recipe_path).parent.name, []).append(e)
+        if not e.is_derivative:
+            by_root_name.setdefault(e.agent_name, []).append(e)
+
+    def _lookup_parent(entry: RegistryEntry) -> RegistryEntry | None:
+        if not entry.parent:
+            return None
+        exact = [e for e in by_coord.get(entry.parent, ()) if e.recipe_path != entry.recipe_path]
+        if len(exact) == 1:
+            return exact[0]
+        if "::" in entry.parent:
+            try:
+                _, _, parent_coord = parse_agent_coord(entry.parent)
+            except RecipeValidationError:
+                parent_coord = None
+            if parent_coord is not None:
+                matches = [
+                    e
+                    for e in by_name_branch.get((parent_coord.agent_name, parent_coord.branch), ())
+                    if e.recipe_path != entry.recipe_path
+                ]
+                if len(matches) == 1:
+                    return matches[0]
+            return None
+        dir_matches = [
+            e for e in by_dirname.get(entry.parent, ()) if e.recipe_path != entry.recipe_path
+        ]
+        if len(dir_matches) == 1:
+            return dir_matches[0]
+        name_matches = [
+            e for e in by_root_name.get(entry.parent, ()) if e.recipe_path != entry.recipe_path
+        ]
+        if len(name_matches) == 1:
+            return name_matches[0]
+        return None
+
+    parent_by_path: dict[str, RegistryEntry | None] = {}
+    children_by_path: dict[str, list[str]] = {e.recipe_path: [] for e in entries}
+    for entry in entries:
+        parent_entry = _lookup_parent(entry)
+        parent_by_path[entry.recipe_path] = parent_entry
+        if parent_entry is not None:
+            children_by_path[parent_entry.recipe_path].append(entry.recipe_path)
+    return entry_by_path, parent_by_path, children_by_path
+
+
 def check_derivative_drift(
     ref: str | Path | None = None,
     recipes_dir: Path | None = None,
@@ -873,21 +945,13 @@ def check_derivative_drift(
 ) -> list[DriftEntry]:
     """Compare derivatives' parent_upstream_ref against their parent's current upstream_ref."""
     entries = list_registry(recipes_dir=recipes_dir, agenv_home=agenv_home)
-    entry_by_path = {e.recipe_path: e for e in entries}
-    parent_by_path: dict[str, RegistryEntry | None] = {}
-    children_by_path: dict[str, list[str]] = {e.recipe_path: [] for e in entries}
-
-    for entry in entries:
-        parent_entry = _find_parent_entry(entry, entries)
-        parent_by_path[entry.recipe_path] = parent_entry
-        if parent_entry is not None:
-            children_by_path[parent_entry.recipe_path].append(entry.recipe_path)
+    entry_by_path, parent_by_path, children_by_path = _build_lineage_graph(entries)
 
     if ref is None:
         targets = [e for e in entries if e.parent]
         return [_assess_drift(e, parent_by_path[e.recipe_path]) for e in targets]
 
-    focus = resolve_coord(ref, recipes_dir=recipes_dir, agenv_home=agenv_home)
+    focus = resolve_coord(ref, recipes_dir=recipes_dir, agenv_home=agenv_home, entries=entries)
     descendants = _collect_descendants(focus.recipe_path, children_by_path)
     if focus.parent:
         selected_paths = {focus.recipe_path, *descendants}
@@ -912,7 +976,8 @@ def rebase_derivative(
     Preserves overlay notes, tier, roles, prompts, isolation, fidelity, and MCP specs,
     re-validates round-trip via ``load_recipe``, and returns a structured before/after SHA diff.
     """
-    entry = resolve_coord(ref, recipes_dir=recipes_dir, agenv_home=agenv_home)
+    entries = list_registry(recipes_dir=recipes_dir, agenv_home=agenv_home)
+    entry = resolve_coord(ref, recipes_dir=recipes_dir, agenv_home=agenv_home, entries=entries)
     deriv_path = Path(entry.recipe_path).resolve()
     deriv_recipe, _ = load_recipe(deriv_path)
 
@@ -921,7 +986,6 @@ def rebase_derivative(
             f"Recipe {entry.coord!r} has no lineage.parent and cannot be rebased."
         )
 
-    entries = list_registry(recipes_dir=recipes_dir, agenv_home=agenv_home)
     parent_entry = _find_parent_entry(entry, entries)
     if parent_entry is None:
         raise RecipeValidationError(
@@ -987,22 +1051,15 @@ def get_lineage_tree(
 ) -> LineageTree:
     """Build parent -> child ancestry graph with drift status (root/in_sync/drifted/orphaned)."""
     entries = list_registry(recipes_dir=recipes_dir, agenv_home=agenv_home)
-    entry_by_path = {e.recipe_path: e for e in entries}
-    parent_by_path: dict[str, RegistryEntry | None] = {}
-    children_by_path: dict[str, list[str]] = {e.recipe_path: [] for e in entries}
-    drift_by_path: dict[str, DriftEntry] = {}
-
-    for entry in entries:
-        parent_entry = _find_parent_entry(entry, entries)
-        parent_by_path[entry.recipe_path] = parent_entry
-        drift_by_path[entry.recipe_path] = _assess_drift(entry, parent_entry)
-        if parent_entry is not None:
-            children_by_path[parent_entry.recipe_path].append(entry.recipe_path)
+    entry_by_path, parent_by_path, children_by_path = _build_lineage_graph(entries)
+    drift_by_path = {
+        e.recipe_path: _assess_drift(e, parent_by_path[e.recipe_path]) for e in entries
+    }
 
     focus_coord: str | None = None
     allowed_paths: set[str] | None = None
     if ref is not None:
-        focus = resolve_coord(ref, recipes_dir=recipes_dir, agenv_home=agenv_home)
+        focus = resolve_coord(ref, recipes_dir=recipes_dir, agenv_home=agenv_home, entries=entries)
         focus_coord = focus.coord
         allowed_paths = {focus.recipe_path}
         # Include ancestors up to root (cycle-safe)
@@ -1274,7 +1331,12 @@ def load_workflow_playbook(
     if role_id is not None:
         recipe.get_role(role_id)
 
-    store_dir = _resolve_installed_store_dir(recipe.agent.name, agenv_home=agenv_home)
+    from agenv.env_manager import env_name_for_recipe
+
+    env_name = env_name_for_recipe(recipe)
+    store_dir = _resolve_installed_store_dir(env_name, agenv_home=agenv_home)
+    if store_dir is None and env_name != recipe.agent.name:
+        store_dir = _resolve_installed_store_dir(recipe.agent.name, agenv_home=agenv_home)
     guide_source = recipe.workflow.guide.strip()
     guide_text = _resolve_workflow_guide(
         guide_source,

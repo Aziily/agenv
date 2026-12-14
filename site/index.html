@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>agenv Docs — Declarative Control Plane &amp; OS Sandbox for AI Agent Workflows</title>
-  <meta name="description" content="SGLang-style interactive documentation for agenv: visual architecture, why OS sandbox complements harness subagents, and dual-layer animated workflows for all 11 integrated agents + 2 MCP tools." />
+  <meta name="description" content="Interactive documentation for agenv: isolated agent environments, 4-harness native subagent building, OS kernel sandboxing, 3-pillar FLOW.md composition, and dual-layer animated workflows for all 15 recipes + 2 MCP tools." />
   <link rel="stylesheet" href="./assets/styles.css" />
 </head>
 <body>
@@ -20,7 +20,7 @@
         <button class="top-tab active" data-jump="#overview">Overview</button>
         <button class="top-tab" data-jump="#architecture">Architecture</button>
         <button class="top-tab" data-jump="#why-sandbox">Why Sandbox</button>
-        <button class="top-tab" data-jump="#workflow-studio">Agents &amp; Workflows (13)</button>
+        <button class="top-tab" data-jump="#workflow-studio">Agents &amp; Workflows (17)</button>
         <button class="top-tab" data-jump="#benchmarks">Benchmarks</button>
         <button class="top-tab" data-jump="#harnesses">Harnesses</button>
       </nav>
@@ -53,7 +53,7 @@
       </div>
 
       <div class="nav-group">
-        <div class="nav-group-title">Integrated Agents (11 + 2 MCP)</div>
+        <div class="nav-group-title">Integrated Agents (15 + 2 MCP)</div>
         <div id="sidebarAgentList"></div>
       </div>
 
@@ -77,16 +77,14 @@
           <span class="gradient">Sandboxed, Anti-Tamper, Zero Pollution</span>
         </h1>
         <p class="lead">
-          <strong>agenv</strong> 是一个极简声明式控制平面（仅依赖 <code>pydantic</code> + <code>typer</code>，零第三方 Agent 框架）：
-          将 <strong>NVlabs/nanolize</strong>、<strong>ResearchBoost-Agent</strong>、<strong>OpenEvolve</strong>、<strong>Agentless</strong>、<strong>STORM</strong>、<strong>AI-Scientist-v2</strong>、<strong>Trail of Bits</strong> 等顶级开源工作流原生接入
-          <strong>Claude Code</strong>、<strong>Codex CLI</strong>、<strong>DeepSeek Harness</strong> 与 <strong>Antigravity</strong>，
-          同时提供内核级路径防火墙、SHA-256 冻结裁判与宿主机零全局污染保障。
+          <strong>agenv</strong> 是面向日常编程主 Agent 的<strong>隔离环境管理器 + 4 端原生子代理构建器 + 可组合 <code>FLOW.md</code> 工作流运行时</strong>（仅依赖 <code>pydantic</code> + <code>typer</code>）：
+          内置 <strong>15 个实测配方 + 2 个 MCP 工具</strong>（覆盖 <code>plan</code> / <code>build</code> / <code>optimize</code> / <code>verify</code> / <code>research</code> 五大标准域），将 <strong>ResearchBoost-Agent</strong>、<strong>NVlabs/nanolize</strong>、<strong>OpenEvolve</strong>、<strong>Agentless</strong>、<strong>STORM</strong>、<strong>AI-Scientist-v2</strong>、<strong>PR-Agent</strong>、<strong>Trail of Bits</strong> 等开源工作流独立封装为 <strong>Claude Code</strong>、<strong>Antigravity</strong>、<strong>Codex CLI</strong> 与 <strong>DeepSeek Harness</strong> 原生子代理，并通过 <code>[agent]</code> · <code>[workflow]</code> · <code>[tool]</code> 三大一级元语与双向 draw.io 画布自由拼装。
         </p>
 
         <div class="stats-grid" id="heroStats">
           <div class="stat-card">
-            <div class="stat-num" data-count="11">11</div>
-            <div class="stat-label">Verified Live Workflows</div>
+            <div class="stat-num" data-count="15">15</div>
+            <div class="stat-label">Verified Live Recipes</div>
           </div>
           <div class="stat-card">
             <div class="stat-num" data-count="2">2</div>
@@ -101,7 +99,7 @@
             <div class="stat-label">OS Sandbox Backends</div>
           </div>
           <div class="stat-card">
-            <div class="stat-num" data-count="331">331</div>
+            <div class="stat-num" data-count="559">559+</div>
             <div class="stat-label">Offline + Kernel Tests</div>
           </div>
         </div>
@@ -139,14 +137,11 @@
         </div>
       </section>
 
-      <!-- 3. Why OS Sandbox vs Harness Default -->
+      <!-- 3. Responsibility Separation: Harness Subagents + OS Sandbox -->
       <section class="doc-section" id="why-sandbox">
-        <h2>Why OS Sandbox + Harness Subagents? · 职责边界设计</h2>
+        <h2>Harness Subagents + OS Sandbox · 分层隔离与防作弊架构</h2>
         <p>
-          一个常见而关键的架构问题：<strong>既然已经继承了宿主 Harness（Claude / Codex / DSH / Antigravity）的原生子代理配置，为什么 <code>agenv exec</code> 还要提供 OS 级沙盒（Linux <code>bwrap</code> / macOS Seatbelt / Docker）？</strong>
-        </p>
-        <p>
-          核心答案在于<strong>职责解耦</strong>：<strong>推理循环、工具调用与子代理调度 100% 继承宿主 Harness</strong>；而 <code>agenv exec</code> 的 OS 沙盒专门补齐宿主默认沙盒<strong>无法表达的“同一工作区内细粒度路径级防作弊契约”</strong>（例如 ResearchBoost 要求 <code>candidate/</code> 可写、<code>bench/numerics/task/</code> 只读、<code>formulation/prep/</code> 隐藏，且阻断硬链接、父目录重命名、跨进程信号与 <code>target_repo</code> 旁路读取）。对于像 <code>NVlabs/nanolize</code> 这种上游已自带内部沙盒的工作流，<code>agenv</code> 显式禁止外层重复套壳。
+          <code>agenv</code> 采用<strong>职责解耦的双层设计</strong>：<strong>推理循环、工具调用与子代理调度 100% 复用宿主 Harness（Claude Code / Antigravity / Codex / DSH）原生能力</strong>；而 <code>agenv exec</code> 的 OS 内核沙盒（Linux <code>bwrap</code> / macOS Seatbelt / Docker）与 <code>agenv freeze / verify</code> 专门提供<strong>同一工作区内细粒度路径级契约</strong>（例如 ResearchBoost 要求 <code>candidate/</code> 可写、<code>bench/numerics/task/</code> 只读、<code>formulation/prep/</code> 隐藏，且阻断硬链接、父目录重命名、跨进程信号与 <code>target_repo</code> 旁路读取）。对于像 <code>NVlabs/nanolize</code> 这种上游已自带内部沙盒的工作流，<code>agenv</code> 显式避免重复套壳。
         </p>
 
         <table class="compare-table" id="sandboxCompareTable">
@@ -161,24 +156,22 @@
         </table>
       </section>
 
-      <!-- 4. Interactive Dual-Layer Workflow Studio for ALL 13 Integrated Agents -->
+      <!-- 4. Interactive Dual-Layer Workflow Studio for ALL 17 Integrated Agents -->
       <section class="doc-section" id="workflow-studio">
-        <h2>Integrated Agents &amp; Workflows · 全量 11+2 动态双层逻辑演示</h2>
+        <h2>Integrated Agents &amp; Workflows · 全量 15 配方 + 2 MCP 动态双层逻辑演示</h2>
         <p class="lead">
-          选择任意已接入的 Agent / MCP 工具，使用下方的<strong>双层动态逻辑演示台</strong>查看：
-          <strong>上层（Upstream Flow）</strong>该开源 Agent 本身是如何运行的；
-          <strong>下层（agenv Integration Overlay）</strong>它是如何被 <code>agenv</code> 锁定 SHA、拆分角色、加装只读/隐藏防火墙并确定性验收的。
+          选择任意已接入的原子代理 / 多阶段工作流 / MCP 工具（覆盖 <code>plan</code> · <code>build</code> · <code>optimize</code> · <code>verify</code> · <code>research</code> 五大标准域），查看：
+          <strong>上层（Upstream Flow）</strong>该开源 Agent 本身如何运行；
+          <strong>下层（agenv Integration Overlay）</strong>它如何被 <code>agenv</code> 锁定 40 位 SHA、编译为 4 端原生子代理、加装只读/隐藏防火墙并支持 <code>[agent]</code> · <code>[workflow]</code> · <code>[tool]</code> 自由串联。
         </p>
 
         <div class="filter-bar" id="agentFilterBar">
-          <button class="ctrl-btn active" data-filter="ALL">全部 (13)</button>
-          <button class="ctrl-btn" data-filter="Optimize">Optimize (2)</button>
-          <button class="ctrl-btn" data-filter="Simplify">Simplify (1)</button>
-          <button class="ctrl-btn" data-filter="Repair">Repair (1)</button>
-          <button class="ctrl-btn" data-filter="Evolve">Evolve (1)</button>
-          <button class="ctrl-btn" data-filter="Review">Review (2)</button>
-          <button class="ctrl-btn" data-filter="Research">Research &amp; Science (2)</button>
-          <button class="ctrl-btn" data-filter="Security">Security &amp; Verify (2)</button>
+          <button class="ctrl-btn active" data-filter="ALL">全部 (17)</button>
+          <button class="ctrl-btn" data-filter="plan">plan (1)</button>
+          <button class="ctrl-btn" data-filter="build">build (4)</button>
+          <button class="ctrl-btn" data-filter="optimize">optimize (4)</button>
+          <button class="ctrl-btn" data-filter="verify">verify (4)</button>
+          <button class="ctrl-btn" data-filter="research">research (2)</button>
           <button class="ctrl-btn" data-filter="MCP Tool">MCP Tools (2)</button>
         </div>
 
@@ -281,8 +274,11 @@ agenv sync --target . --json
 agenv sync --target . --frozen --json
 agenv status --target .
 
-# 3. 一键隔离编排（prepare -&gt; freeze -&gt; harness -&gt; verify -&gt; finish）与子 Shell 激活
-agenv run deep-code-review::reviewer --target . --task "Audit auth flow" --dry-run --json
+# 3. 一键隔离编排、可组合 FLOW.md 运行、双向画布与自建新 Agent
+agenv run deep-code-review --target . --task "Audit auth flow"
+agenv flow render flows/dev-ship-loop.flow.md -o dev-ship-loop.html
+agenv flow run flows/dev-ship-loop.flow.md --target . --task "Implement &amp; verify feature"
+agenv recipe new sql-auditor --kind verify --readonly --install --json
 eval "$(agenv env activate researchboost)"
 eval "$(agenv env deactivate)"
 agenv env export &gt; agenv.project.toml</pre>
@@ -321,7 +317,7 @@ agenv doctor --json</pre>
       <a href="#overview" class="active">Overview</a>
       <a href="#architecture">Dynamic Architecture</a>
       <a href="#why-sandbox">Why OS Sandbox</a>
-      <a href="#workflow-studio">Agents &amp; Workflows (13)</a>
+      <a href="#workflow-studio">Agents &amp; Workflows (17)</a>
       <a href="#benchmarks">A/B Parity Benchmarks</a>
       <a href="#harnesses">4 Harness Adapters</a>
       <a href="#quickstart">1-Prompt Quickstart</a>

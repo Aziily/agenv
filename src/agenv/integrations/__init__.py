@@ -1,24 +1,38 @@
 """High-fidelity upstream agent integrations for agenv."""
 
-from agenv.integrations.nanolize import (
-    NANOLIZE_UPSTREAM_SHA,
-    cleanup_nanolize_run,
-    install_runner_env_shim,
-    prepare_nanolize_run_assets,
-    probe_nanolize_mcp_stdio,
-    verify_nanolize_job,
-    verify_nanolize_run,
-)
-from agenv.integrations.openevolve import (
-    build_openevolve_config_yaml,
-    run_openevolve_engine,
-)
-from agenv.integrations.storm import (
-    freeze_storm_phase1,
-    run_storm_engine_phase1,
-    run_storm_engine_phase2,
-    storm_article_dir_name,
-)
+from __future__ import annotations
+
+import importlib
+from typing import Any
+
+_LAZY_EXPORTS: dict[str, tuple[str, str]] = {
+    "NANOLIZE_UPSTREAM_SHA": ("agenv.integrations.nanolize", "NANOLIZE_UPSTREAM_SHA"),
+    "cleanup_nanolize_run": ("agenv.integrations.nanolize", "cleanup_nanolize_run"),
+    "install_runner_env_shim": ("agenv.integrations.nanolize", "install_runner_env_shim"),
+    "prepare_nanolize_run_assets": ("agenv.integrations.nanolize", "prepare_nanolize_run_assets"),
+    "probe_nanolize_mcp_stdio": ("agenv.integrations.nanolize", "probe_nanolize_mcp_stdio"),
+    "verify_nanolize_job": ("agenv.integrations.nanolize", "verify_nanolize_job"),
+    "verify_nanolize_run": ("agenv.integrations.nanolize", "verify_nanolize_run"),
+    "build_openevolve_config_yaml": (
+        "agenv.integrations.openevolve",
+        "build_openevolve_config_yaml",
+    ),
+    "run_openevolve_engine": ("agenv.integrations.openevolve", "run_openevolve_engine"),
+    "freeze_storm_phase1": ("agenv.integrations.storm", "freeze_storm_phase1"),
+    "run_storm_engine_phase1": ("agenv.integrations.storm", "run_storm_engine_phase1"),
+    "run_storm_engine_phase2": ("agenv.integrations.storm", "run_storm_engine_phase2"),
+    "storm_article_dir_name": ("agenv.integrations.storm", "storm_article_dir_name"),
+}
+
+
+def __getattr__(name: str) -> Any:
+    spec = _LAZY_EXPORTS.get(name)
+    if spec is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    mod_name, attr_name = spec
+    value = getattr(importlib.import_module(mod_name), attr_name)
+    globals()[name] = value
+    return value
 
 __all__ = [
     "NANOLIZE_UPSTREAM_SHA",

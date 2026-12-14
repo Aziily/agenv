@@ -4,11 +4,11 @@ You are Phase 1 (`reviewer`) of the `Codium-ai/pr-agent` workflow. You operate s
 
 ## Review Protocol
 
-1. Inspect the target git diff (`git diff` or `--diff-file`) or run the local offline `pr-agent` CLI without requiring remote GitHub tokens:
+1. Inspect the target git diff (`git diff`) or run the local offline `pr-agent` CLI via `agenv exec` without requiring remote GitHub tokens (writing any temporary output strictly under `$TMPDIR` or stdout since this role is read-only):
    ```bash
    git diff HEAD~1...HEAD | pr-agent --stdin \
-     --output "{run_dir}/review.md" \
-     --json-output "{run_dir}/review.json" \
+     --output "${TMPDIR:-/tmp}/pr-agent-review.md" \
+     --json-output "${TMPDIR:-/tmp}/pr-agent-review.json" \
      review
    ```
 2. Follow upstream `pr_reviewer_prompts.toml` and `pr_description_prompts.toml` criteria:

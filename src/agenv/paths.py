@@ -8,11 +8,16 @@ import os
 import re
 import sys
 import uuid
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
 from agenv.errors import RunStateError
-from agenv.redaction import redact_secrets
+from agenv.redaction import (
+    collect_sorted_env_secrets,
+    redact_secrets,
+    redact_text_with_secrets,
+)
 
 RUN_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
@@ -85,17 +90,36 @@ def ensure_agenv_layout(agenv_home: Path | None = None) -> Path:
     return root
 
 
+def dedupe_preserve_order(items: Iterable[str]) -> list[str]:
+    """Deduplicate non-empty strings while preserving insertion order."""
+    seen: set[str] = set()
+    out: list[str] = []
+    for item in items:
+        if item and item not in seen:
+            seen.add(item)
+            out.append(item)
+    return out
+
+
 def sanitize_json_value(value: Any) -> Any:
     """Recursively redact secrets in any JSON-serializable structure (including dict keys)."""
-    if isinstance(value, str):
-        return redact_secrets(value)
-    if isinstance(value, list):
-        return [sanitize_json_value(item) for item in value]
-    if isinstance(value, tuple):
-        return [sanitize_json_value(item) for item in value]
-    if isinstance(value, dict):
-        return {redact_secrets(str(k)): sanitize_json_value(v) for k, v in value.items()}
-    return value
+    sorted_secrets = collect_sorted_env_secrets()
+
+    def _walk(item: Any) -> Any:
+        if isinstance(item, str):
+            return redact_text_with_secrets(item, sorted_secrets)
+        if isinstance(item, list):
+            return [_walk(x) for x in item]
+        if isinstance(item, tuple):
+            return [_walk(x) for x in item]
+        if isinstance(item, dict):
+            return {
+                redact_text_with_secrets(str(k), sorted_secrets): _walk(v)
+                for k, v in item.items()
+            }
+        return item
+
+    return _walk(value)
 
 
 def atomic_write_text(path: Path, text: str) -> None:
@@ -105,7 +129,7 @@ def atomic_write_text(path: Path, text: str) -> None:
     try:
         tmp_path.write_text(text, encoding="utf-8")
         tmp_path.replace(path)
-    except Exception:
+    except BaseException:
         if tmp_path.exists() or tmp_path.is_symlink():
             with contextlib.suppress(OSError):
                 tmp_path.unlink()

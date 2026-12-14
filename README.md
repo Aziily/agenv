@@ -1,6 +1,6 @@
 # agenv
 
-**Conda-Grade Isolation + Unified 3-Pillar Flow Algebra (`[agent]` · `[workflow]` · `[tool]`) + Bidirectional `FLOW.md` ↔ Interactive HTML Studio — built natively for Main Agents across Claude Code, Codex CLI, DeepSeek Harness, and Antigravity.**
+**Isolated agent environments, 4-harness native subagent building, OS kernel sandboxing, and composable `FLOW.md` workflows — so your coding agent can run specialist agents cleanly without polluting your session, your repository, or your machine.**
 
 [English](README.md) | [简体中文](README_CN.md)
 
@@ -9,28 +9,74 @@
 [![Platforms: Linux | macOS](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS-brightgreen.svg)](SECURITY.md)
 [![Interactive Docs](https://img.shields.io/badge/docs-Interactive%20Site-6366f1.svg)](https://aziily.github.io/agenv/)
 
-> **Interactive Architecture Docs:** Explore animated dual-layer diagrams at **[https://aziily.github.io/agenv/](https://aziily.github.io/agenv/)** (or locally via `python3 -m http.server 8000 --directory site`).
+> **Interactive Docs:** Explore animated architecture diagrams and all 15 agents + 2 MCP tools at **[https://aziily.github.io/agenv/](https://aziily.github.io/agenv/)** (or locally via `python3 -m http.server 8000 --directory site`).
 
 ---
 
-## 1. Why `agenv`? (Architecture Positioning)
+## 1. What Is `agenv` and What Does It Do?
 
-Today's agent ecosystem forces a false choice across three silos:
+`agenv` is a lightweight (`pydantic` + `typer`, zero daemon) **environment manager and composable subagent runtime for AI coding agents** — think **`conda` + OS sandboxing + multi-agent workflow composition** built directly for your daily Main Agent (**Claude Code**, **Antigravity**, **Codex CLI**, and **DeepSeek Harness**).
 
-| Ecosystem | Representative Tools | Strength | What's Missing (Where `agenv` Differs) |
-|---|---|---|---|
-| **App Orchestration SDKs** | LangGraph, CrewAI Flows, OpenAI Agents SDK | Programmable graphs & handoffs for backend apps | Requires building a separate Python/TS app — **not a plug-in tool for your daily Main Coding Agent**, and provides no OS-level sandboxing or upstream repo isolation. |
-| **Markdown / Prompt DSLs** | OpenProse (`.prose.md`), GitHub `gh-aw`, BMAD, Superpowers | Human-readable prose & prompt methodologies | Relies on soft prompt compliance (or cloud CI runners) — **no Conda-grade isolated runtimes, no per-role OS kernel sandboxing, no SHA-256 anti-tamper gates, no native upstream engine drivers, and no bidirectional visual HTML compiler**. |
-| **Heavy Multi-Agent Factories** | Gastown / Gas City | Spins up 20–30 concurrent daemon workers | Replaces your entire dev workflow with a heavy factory — instead of letting your existing Main Agent stay in charge and call isolated sub-workflows on demand. |
-
-**`agenv` combines all three layers into one lightweight (`pydantic` + `typer`), zero-daemon CLI & Main-Agent plugin:**
-1. **Hard Isolation Kernel (Layer 0)**: Pinned 40-char Git SHAs, isolated venvs under `$AGENV_HOME/envs/`, ephemeral `git-worktree` workspaces, Linux `bwrap` / macOS Seatbelt / Docker fail-closed sandboxes, and SHA-256 tamper-proof `freeze` / `verify` — **zero host dotfile pollution** (`~/.claude`, `~/.codex`, `~/.dsh`, `~/.gemini`, `~/.agenv` untouched) and **zero Main-Agent context pollution**.
-2. **5-Domain Standard Library + Self-Authoring (Layer 1)**: **15/15 `verified_live`** built-in recipes across 5 clean domains (`plan`, `build`, `optimize`, `verify`, `research`), plus **`agenv recipe new` / `validate` / `add` / `derive`** so a Main Agent can scaffold, SHA-pin, validate, and install brand-new custom agents or upstream repos on its own.
-3. **Unified 3-Pillar Flow Algebra + Bidirectional `FLOW.md` ↔ HTML Studio (Layer 2)**: Compose peer `[agent]`, recursive nested `[workflow]` (e.g., `ResearchBoost -> nanolize` or `./sub-repair.flow.md`), and unified `[tool]` control/guardrail primitives (`[tool] loop`/`while`, `[tool] hook`, `[tool] gate::freeze|verify|checkpoint|rollback`, `[tool] mcp::<name>`) in ultra-token-cheap Markdown (`FLOW.md`), with **lossless bidirectional compilation** to a full-screen draw.io-style offline interactive HTML canvas.
+### What You Can Do With It
+1. **Turn any specialist open-source agent into an isolated, cross-harness subagent**
+   - Top open-source workflows (`ResearchBoost-Agent`, `NVlabs/nanolize`, `OpenAutoCoder/Agentless`, `OpenEvolve`, `Stanford STORM`, `AI-Scientist-v2`, `PR-Agent`, `Trail of Bits skills`) were each built as standalone scripts or single-tool plugins — **none of them ship with multi-harness subagent adapters, read-only/writable role firewalls, automatic protocol bridges, or cross-OS kernel sandboxing**.
+   - `agenv` pins each upstream repo to an exact 40-char Git SHA, installs its dependencies into an isolated `$AGENV_HOME/envs/` runtime, and compiles it into native subagents for **all 4 harnesses (`claude`, `agy`, `codex`, `dsh`)** with zero Main-Agent context pollution.
+2. **Protect your codebase, tests, and machine at the OS kernel level**
+   - Every run executes inside an ephemeral `git-worktree` or `ro-snapshot` with fail-closed OS sandboxing (**Linux `bwrap`**, **macOS native Seatbelt `/usr/bin/sandbox-exec`**, or **Docker**) and deterministic **SHA-256 `freeze` / `verify`** gates.
+   - Your main repo stays untouched until you accept `diff.patch`, and your global host dotfiles (`~/.claude`, `~/.codex`, `~/.dsh`, `~/.gemini`, `~/.agenv`) are never modified.
+3. **Compose agents, workflows, and control tools like Lego (`[agent]` · `[workflow]` · `[tool]`)**
+   - Chain single roles (`[agent]`), multi-stage or nested `.flow.md` pipelines (`[workflow]`, e.g., `ResearchBoost -> nanolize -> deep-code-review`), and control/guardrail tools (`[tool] loop`, `[tool] hook`, `[tool] gate::freeze|verify|checkpoint|rollback`, `[tool] mcp::*`) on a single shared isolated worktree.
+   - Compile any `FLOW.md` bidirectionally into a **zero-CDN, full-screen draw.io-style interactive HTML canvas** — view full-screen by default, click `Edit` for select-first visual editing, and decompile back to byte-for-byte canonical Markdown.
+4. **Let your Main Agent scaffold & install new isolated agents on its own**
+   - Run `agenv recipe new <name> --from-repo github:owner/repo --install` (or let your Main Agent run it) to auto-pin the upstream 40-char SHA via `git ls-remote`, validate Schema v1.1 + assets, and immediately expose the new agent in your registry and visual Studio.
 
 ---
 
-## 2. System Architecture & Runtime Execution Logic
+## 2. Quick Start — Start in 1 Prompt
+
+### Install & Check Your Machine (Zero Global Dotfile Changes)
+
+```bash
+# Install agenv as an isolated uv tool (or editable venv)
+uv tool install /path/to/agenv
+
+# Verify OS sandbox backend (Linux bwrap / macOS Seatbelt / Docker), uv, and git
+bash scripts/install.sh --check && agenv doctor --json
+```
+
+### Start in 1 Prompt Inside Your Project
+
+Initialize project-local bootloaders once (`agenv quickstart` — touches only your project directory, never `~/.claude`, `~/.codex`, `~/.dsh`, or `~/.gemini`), then paste a single prompt into your Main Agent (see [QUICKSTART.md](QUICKSTART.md) for per-harness 1-prompt templates):
+
+```bash
+# 1. Install project-local subagent bootloaders for your harness(es)
+agenv quickstart --target . --harness claude,agy,codex,dsh --json
+
+# 2. Configure a safe model routing profile (stores env var NAME only, never raw keys)
+agenv profile add live-flash --provider openai-compatible \
+  --base-url https://api.deepseek.com --api-key-env DEEPSEEK_API_KEY \
+  --fast deepseek-flash --balanced deepseek-flash --strong deepseek-flash
+agenv profile use live-flash
+
+# 3. Run a multi-stage workflow DAG, a true upstream engine, OR a composable FLOW.md
+agenv run deep-code-review --target . --task "Audit auth module"
+agenv run openevolve --engine native --iterations 5 --target . --model-profile live-flash
+agenv run storm --engine native --task "QuasarKV Architecture" --target . --model-profile live-flash
+agenv flow run flows/dev-ship-loop.flow.md --target . --task "Implement & verify feature"
+
+# 4. Visualize & edit any flow in the offline full-screen HTML Studio (lossless round-trip)
+agenv flow render flows/dev-ship-loop.flow.md -o dev-ship-loop.html
+agenv flow decompile dev-ship-loop.html -o flows/dev-ship-loop.flow.md --canonical
+
+# 5. Scaffold, validate & install a brand-new isolated agent (local or external GitHub repo)
+agenv recipe new sql-auditor --kind verify --readonly --install --json
+agenv recipe new my-upstream --kind optimize --from-repo github:org/repo --install --json
+agenv recipe validate ./recipes/my-upstream --json
+```
+
+---
+
+## 3. System Architecture & How Execution Works
 
 ```mermaid
 flowchart TB
@@ -46,9 +92,9 @@ flowchart TB
         FlowMD --> TrackB
     end
 
-    subgraph L1["Layer 1 — 5-Domain Catalog & Orchestrator"]
-        Catalog["15 Built-in Verified Recipes<br/>plan · build · optimize · verify · research"]
-        Author["Main-Agent Self-Authoring<br/>recipe new · validate · add · derive"]
+    subgraph L1["Layer 1 — 5-Domain Catalog & 4-Harness Orchestrator"]
+        Catalog["15 Verified Recipes + 2 MCP Tools<br/>plan · build · optimize · verify · research"]
+        Author["Self-Authoring & Lineage<br/>recipe new/validate/add · derive · rebase"]
         Orch["agenv run Orchestrator<br/>Playbook DAG · --engine native · --auto-bridge"]
         Catalog --> Orch
         Author --> Catalog
@@ -71,36 +117,31 @@ flowchart TB
     Gate -->|"Clean diff.patch + PASS/FAIL"| User
 ```
 
-### How Execution Works End-to-End
+### Four Ways to Run
 
-1. **Four-Mode Execution Paths** (choose the right level of control for your task):
-   - **Mode 1 — Main-Agent Plug-in Mode (`agenv init` / `quickstart` / `flow compile`)**: Your Main Agent reads a thin skill (`<200` words) and dispatches isolated native subagents (`agenv-runner-ro` for read-only roles, `agenv-runner` for writable roles) via `agenv prepare` → `agenv freeze` → `agenv exec` → `agenv verify` → `agenv finish --cleanup`. Main context stays completely clean.
-   - **Mode 2 — One-Command Multi-Stage Playbook DAG (`agenv run <workflow>`)**: Automatically sequences every role in `workflow.recommended_flow` (e.g., `agentless`: `freeze -> localizer(ro) -> repairer(rw) -> validator(ro) -> verify`), passes sanitized `<prior_stage_handoff untrusted_data="true">` summaries between stages, and auto-manages ephemeral loopback protocol bridges (`ResponsesToChatBridge` for `codex`, `GeminiToChatBridge` for `agy`) with real API keys strictly in bridge memory.
-   - **Mode 3 — True Upstream Native Engine (`agenv run <workflow> --engine native`)**: Directly drives upstream algorithm engines (`codelion/openevolve` `openevolve-run` MAP-Elites and `stanford-oval/storm` two-phase `STORMWikiRunner`) inside `agenv`'s OS sandbox with mandatory SHA-256 frozen `evaluator.py` / Phase-1 evidence and zero host `$HOME` pollution.
-   - **Mode 4 — Composable Multi-Workflow Flow Runtime (`agenv flow run <file.flow.md>`)**: Executes arbitrary nested combinations of `[agent]`, `[workflow]` (including recursive `.flow.md` files), and `[tool]` (`loop`, `hook`, `gate::*`) inside a **single shared isolated `git-worktree`** with:
-     - Automatic local git checkpoints after every successful step/workflow;
-     - Deterministic rollback on failure, failed `[tool] gate::verify`, or explicit `[tool] gate::rollback`;
-     - Real `git diff --numstat` metric computation (`diff_lines`, `files_changed`) + `every_n_iters` + `tests_failed` + built-in read-only LLM judge (`verify::local::verifier::main`) for `main_agent:` natural-language clauses;
-     - Clean `diff.patch` artifact + full worktree teardown (`0` edits to source repo).
+1. **Main-Agent Plug-in Mode (`agenv quickstart` / `init` / `flow compile`)**: Your Main Agent reads a thin skill (`<200` words) and dispatches isolated native subagents (`agenv-runner-ro` for read-only roles, `agenv-runner` for writable roles) via `agenv prepare` → `agenv freeze` → `agenv exec` → `agenv verify` → `agenv finish --cleanup`. Your main conversation stays concise and clean.
+2. **One-Command Multi-Stage Playbook DAG (`agenv run <workflow>`)**: Automatically sequences every role in `workflow.recommended_flow` (e.g., `agentless`: `freeze -> localizer(ro) -> repairer(rw) -> validator(ro) -> verify`), passes sanitized `<prior_stage_handoff untrusted_data="true">` summaries between stages, and auto-manages ephemeral loopback protocol bridges (`ResponsesToChatBridge` for `codex`, `GeminiToChatBridge` for `agy`) with real API keys kept strictly in bridge memory.
+3. **True Upstream Native Engine (`agenv run <workflow> --engine native`)**: Directly drives upstream algorithm engines (`codelion/openevolve` `openevolve-run` MAP-Elites and `stanford-oval/storm` two-phase `STORMWikiRunner`) inside `agenv`'s OS sandbox with mandatory SHA-256 frozen `evaluator.py` / Phase-1 evidence and zero host `$HOME` pollution.
+4. **Composable Multi-Workflow Runtime (`agenv flow run <file.flow.md>`)**: Runs arbitrary combinations of `[agent]`, `[workflow]` (including recursive `.flow.md` files), and `[tool]` (`loop`, `hook`, `gate::*`) on a **single shared isolated `git-worktree`** with automatic git checkpoints, deterministic rollback on failure or `[tool] gate::verify` / `[tool] gate::rollback`, real `git diff --numstat` metrics, and a built-in read-only LLM judge (`verify::local::verifier::main`) for `main_agent:` natural-language clauses.
 
 ---
 
-## 3. Unified 3-Pillar Primitives (`[agent]` · `[workflow]` · `[tool]`) & Two-Axis Grammar
+## 4. Unified 3-Pillar Flow Algebra (`[agent]` · `[workflow]` · `[tool]`)
 
-`agenv` cleanly separates **HOW a block executes (3 top-level peer pillars in `[...]`)** from **WHERE it comes from & WHAT domain it belongs to (4-level Provenance Coordinate with `::`)** — zero colon-soup ambiguity:
+`agenv` separates **how a block executes** (3 peer top-level pillars in `[...]`) from **where it comes from and what domain it belongs to** (4-level Provenance Coordinate `<domain>::<source>::<name>::<branch>[@<role>]`):
 
 | Pillar | Canonical Syntax | Sub-Kinds / Compact Form | Role in Flow |
 |---|---|---|---|
-| **`[agent]`** | `[agent] plan::local::brainstorm::main` | `[agent] plan::brainstorm` · `@role` | Single isolated role/subagent (also supports targeting one role in a multi-role recipe, e.g., `[agent] verify::local::deep-code-review::main@reviewer`). |
-| **`[workflow]`** | `[workflow] optimize::dagroup-pku::researchboost::main` | `[workflow] optimize::researchboost` · `[workflow] ./sub.flow.md` | Composable multi-stage recipe OR recursive nested `.flow.md` file — enables 2nd-level shared-worktree chaining like `sub-repair -> deep-code-review` or `researchboost -> nanolize`. |
-| **`[tool]`** | `[tool] loop` / `[tool] while` | `` `[tool] loop` (max=5, until: `pytest passes AND main_agent: ...`): `` | Bounded control-flow iteration (`1..50`) with deterministic + real read-only LLM `main_agent:` exit predicates. |
-| | `[tool] hook` | `` - **id** `[tool] hook` (on: `after_loop_iter`, when: `diff_lines >= 120 OR main_agent: ...`): run ... `` | Event-triggered (`after_step`, `after_loop_iter`, `before_promote`, `on_diff_changed`) isolated chain driven by real git diff metrics & optional Main-Agent judgment. |
-| | `[tool] gate::<op>` | `[tool] gate::freeze(tests/**)` · `gate::verify` · `gate::checkpoint` · `gate::rollback` | **Zero-LLM deterministic host-side guardrails**: SHA-256 file lock, sandboxed tamper + test certification (`FAIL_TAMPERED` on 1-byte mutation), worktree snapshot & rollback. |
-| | `[tool] mcp::<name>` | `[tool] mcp::serena` · `[tool] mcp::browser-use` | Reusable MCP server tools mounted cleanly from [`tools/`](tools/README.md). |
+| **`[agent]`** | `[agent] plan::local::brainstorm::main` | `[agent] plan::brainstorm` · `@role` | Single isolated role/subagent (can also target one role inside a multi-role recipe, e.g., `[agent] verify::local::deep-code-review::main@reviewer`). |
+| **`[workflow]`** | `[workflow] optimize::dagroup-pku::researchboost::main` | `[workflow] optimize::researchboost` · `[workflow] ./sub.flow.md` | Multi-stage recipe OR recursive nested `.flow.md` file — supports 2nd-level shared-worktree chaining like `sub-repair -> deep-code-review` or `researchboost -> nanolize`. |
+| **`[tool]`** | `[tool] loop` / `[tool] while` | `` `[tool] loop` (max=5, until: `pytest passes AND main_agent: ...`): `` | Bounded control-flow iteration (`1..50`) with deterministic + read-only LLM `main_agent:` exit predicates. |
+| | `[tool] hook` | `` - **id** `[tool] hook` (on: `after_loop_iter`, when: `diff_lines >= 120 OR main_agent: ...`): run ... `` | Event-triggered (`after_step`, `after_loop_iter`, `before_promote`, `on_diff_changed`) isolated chain driven by real git diff metrics & optional LLM judgment. |
+| | `[tool] gate::<op>` | `[tool] gate::freeze(tests/**)` · `gate::verify` · `gate::checkpoint` · `gate::rollback` | **Zero-LLM deterministic host-side guardrails**: SHA-256 file lock, sandboxed tamper + test verification (`FAIL_TAMPERED` on 1-byte edit), worktree checkpoint & rollback. |
+| | `[tool] mcp::<name>` | `[tool] mcp::serena` · `[tool] mcp::browser-use` | Reusable MCP servers mounted cleanly from [`tools/`](tools/README.md). |
 
-*(Legacy `[gate]`, bare `loop`/`while`, and bare `## Hooks` syntax remain 100% backward compatible in the parser and auto-normalize on `agenv flow format`.)*
+*(Legacy `[gate]`, bare `loop`/`while`, and bare `## Hooks` remain 100% backward compatible and auto-normalize on `agenv flow format`.)*
 
-### Example `FLOW.md` (`flows/dev-ship-loop.flow.md` — ~180 Tokens for Main Agents)
+### Example `FLOW.md` ([flows/dev-ship-loop.flow.md](flows/dev-ship-loop.flow.md) — ~180 Tokens)
 
 ```markdown
 ---
@@ -127,120 +168,67 @@ harnesses: [claude, agy, codex, dsh]
 - **polish_large_diff** `[tool] hook` (on: `after_loop_iter`, when: `diff_lines >= 120 OR main_agent: diff feels complex or shows performance regressions`): run `[workflow] optimize::dagroup-pku::researchboost::main` -> `[workflow] optimize::nvlabs::nanolize::main` -> `[workflow] verify::local::deep-code-review::main`
 ```
 
-### Bidirectional `FLOW.md` ↔ Full-Screen Draw.io HTML Studio
-
-```bash
-# Compile Markdown -> self-contained, zero-CDN, full-screen interactive draw.io canvas
-agenv flow render flows/dev-ship-loop.flow.md -o dev-ship-loop.html
-
-# Decompile visually edited HTML -> exact canonical Markdown (byte-for-byte lossless round-trip)
-agenv flow decompile dev-ship-loop.html -o flows/dev-ship-loop.flow.md --canonical
-```
-
-- **Pure Full-Screen Viewing by Default (`100vw × 100vh`)**: Clean light-first dot-grid canvas (with Dark mode toggle), cursor-centered zoom, drag pan, multi-viewport auto-fit, unmistakable visual separation between the 3 pillars (`AGENT` / `WORKFLOW` / `TOOL · GATE` / `TOOL · LOOP` / `TOOL · HOOK` / `TOOL · MCP`) and 5-domain Provenance pills (`plan` / `build` / `optimize` / `verify` / `research`).
-- **On-Demand Select-First `Edit` Drawer (Hidden by Default)**: Click `Edit` in the top-right floating pill to slide open a catalog-driven editor (backed by embedded read-only `#agenv-flow-catalog`) — pick `Agent | Workflow | Tool`, Domain, Recipe, `@Role`, Gate/MCP/Loop/Hook presets, and Condition presets with **almost zero manual typing** (only custom IDs / optional natural-language text). Includes an opt-in Trigger Simulator tab and live `FLOW.md` Copy / Download / Export Updated `.html`.
+- **Full-Screen View-First Studio (`100vw × 100vh`)**: Clean light-first dot-grid canvas (with Dark mode toggle), cursor-centered zoom, drag pan, multi-viewport auto-fit, distinct left-bar accents for `AGENT`, `WORKFLOW`, and `TOOL · GATE/LOOP/HOOK/MCP`, plus 5-domain pills.
+- **Select-First `Edit` Drawer (Hidden by Default)**: Click `Edit` in the top-right pill to edit using embedded catalog dropdowns (`#agenv-flow-catalog`) — pick `Agent | Workflow | Tool`, Domain, Recipe, `@Role`, Gate/Loop/Hook presets with minimal typing, test triggers in the built-in Simulator, and export byte-for-byte lossless `.flow.md` or `.html`.
 
 ---
 
-## 4. Complete Main-Agent & CLI Tooling Reference
+## 5. Built-in 5-Domain Catalog (`15/15 verified_live` + `2` MCP Tools) & Unique `agenv` Isolation
 
-Every capability below is available both directly in the terminal and as structured `--json` tools for Main Agents (`claude`, `agy`, `codex`, `dsh`):
+Every external upstream repo below is **pinned to a real 40-char Git SHA** and wrapped with **4-harness subagent compilation (`claude` / `agy` / `codex` / `dsh`), role-split read-only vs writable firewalls, isolated `.venv`/shims, ephemeral worktrees, OS kernel sandboxing, and SHA-256 verification** — capabilities none of these upstream projects provide natively:
+
+| Domain | # | Canonical 4-Level Coordinate | Source & Materialized Upstream Assets | What `agenv` Adds Beyond Upstream |
+|---|---|---|---|---|
+| **`plan`** | 1 | `plan::local::brainstorm::main` | Local atomic `[agent]` (`brainstorm`, ro) | Read-only architectural planning in isolated worktree across all 4 harnesses. |
+| **`build`** | 2 | `build::local::coder::main` | Local atomic `[agent]` (`coder`, rw) | Minimal verified implementation with `tests/**` read-only + SHA-256 locked. |
+| | 3 | `build::local::debugger::main` | Local atomic `[agent]` (`debugger`, rw) | Root-cause surgical bug repair with frozen tests & deterministic verify. |
+| | 4 | `build::openautocoder::agentless::main` | `OpenAutoCoder/Agentless` (`5ce5888b...`, 4 upstream modules) | Splits into 3-phase firewall (`localizer[ro] -> repairer[rw] -> validator[ro]`) + Seatbelt/`bwrap` + 4 harnesses (5/5 SWE parity, 0 source-repo edits). |
+| | 5 | `build::local::smoke-refactor::main` | Local atomic `[agent]` (`worker`, rw) | Tier-0 cross-harness anti-tamper & sandbox verification fixture. |
+| **`optimize`** | 6 | `optimize::dagroup-pku::researchboost::main` | `DAGroup-PKU/ResearchBoost-Agent` (`f55512ba...`, 6 upstream `SKILL.md` cards + `numerics/` + 4-Gate judge) | Cross-OS Seatbelt/`bwrap`/Docker firewall, host-only `task/final-evaluation` marker, dual SHA-256 judge lock, 4-harness subagents (`13.6x–38.4x`, `N1`). |
+| | 7 | `optimize::local::researchboost::asm-opt` | Derived branch (`lineage.parent = researchboost`, isolated `envs/researchboost--asm-opt`) | Swaps PyTorch/GPU optimization for x86-64 AVX2+FMA (`34.9x`) & Apple Silicon NEON `fmla` (`12.6x`) while inheriting Frozen Judge & lineage drift tracking. |
+| | 8 | `optimize::nvlabs::nanolize::main` | `NVlabs/nanolize` (`7924214e...`, pip CLI + `nanolize` shim + 51-tool MCP + 0600 credential shim) | Zero-global `XDG_CACHE_HOME`/`CODEX_HOME`, 0600 secret isolation, 4-harness compilation, deterministic verify (`-51.7%` to `-58.6%` tokens, `3/3` checks). |
+| | 9 | `optimize::codelion::openevolve::main` | `codelion/openevolve` (`a183518d...`, `openevolve-run` shim + native engine driver + 3 upstream prompts) | Fail-closed SHA-256 lock on `evaluator.py`/`bench/**`, OS sandbox around `--engine native` MAP-Elites, independent RO `evaluator_auditor` (`20.8s`, score `23,598.82`). |
+| **`verify`** | 10 | `verify::local::verifier::main` | Local atomic `[agent]` (`verifier`, ro) | Independent read-only diff/test certification & built-in Flow NL judge. |
+| | 11 | `verify::local::deep-code-review::main` | Local 3-role `[workflow]` (`triage`, `reviewer`, `fixer`) | `triage(ro) -> reviewer(ro) -> fixer -> reviewer(ro)` with frozen tests (4/4 harnesses live verified). |
+| | 12 | `verify::codium-ai::pr-agent::main` | `Codium-ai/pr-agent` (`c5af43a1...`, `pr-agent` CLI shim + 4 upstream TOML prompt suites) | Offline local-diff review without GitHub tokens, RO `reviewer` vs RW `improver` split in isolated worktree across 4 harnesses. |
+| | 13 | `verify::trailofbits::trailofbits-skills::main` | `trailofbits/skills` (`c8b88217...`, 9 upstream security `SKILL.md` cards) | Upstream is Claude-plugin-only; `agenv` compiles all 9 cards to **all 4 harnesses** on `ro-snapshot` with RO `auditor -> triage` split. |
+| **`research`** | 14 | `research::stanford-oval::storm::main` | `stanford-oval/storm` (`fb951af7...`, `knowledge_storm` pkg + native 2-phase `STORMWikiRunner` driver) | Phase 1 → SHA-256 frozen evidence/outline → Phase 2 writer (`14 citations`), redirects `$HOME/.storm_local_cache` & `HF_HOME` into sandbox (`0` host pollution). |
+| | 15 | `research::sakanaai::ai-scientist-v2::main` | `SakanaAI/AI-Scientist-v2` (`e248f3b4...`, 6 upstream protocol & config artifacts) | 4-phase firewall (`ideator -> experimenter -> writer -> reviewer(ro)`) freezing `data/` & `logs/` and hiding `ideation_scratch/` from blind reviewer. |
+
+Reusable MCP servers live under [`tools/`](tools/README.md):
+- **`serena`** (`tools/serena`, `oraios/serena` @ `09b14b9b...`): LSP semantic navigation & editing MCP server with isolated `SERENA_HOME` and 4-harness lossless MCP config restore.
+- **`browser-use`** (`tools/browser-use`, `browser-use/browser-use` @ `8e6a1c11...`): Scoped CDP browser automation & QA MCP server with telemetry disabled and dedicated workspace cleanup.
+
+---
+
+## 6. Supported Harnesses (4/4 Live-Verified) & Complete CLI Tooling
+
+| Harness | ID | Native Subagent Mechanism & Auto-Bridge | Project-Local Entrypoints | Live Multi-Stage Proof (`agenv run agentless`, Seatbelt + `deepseek-flash`) | Host Dotfiles Touched |
+|---|---|---|---|---|---|
+| **Antigravity CLI** | `agy` | `invoke_subagent` + auto-managed `GeminiToChatBridge` | `.agents/skills/agenv/SKILL.md`, `.agents/agents/agenv-runner*/agent.md` | **PASS** (`83.90s`, `tampered=[]`) | **None** (`~/.gemini` untouched) |
+| **DeepSeek Harness** | `dsh` | Cordis presets (`--patch .dsh/agenv-runner.yml`) + native API | `.dsh/skills/agenv/SKILL.md`, `.dsh/agenv-runner.yml`, `AGENTS.md` | **PASS** (`146.78s`, `tampered=[]`) | **None** (`~/.dsh` untouched) |
+| **Claude Code** | `claude` | Native Agent Tool (`agenv-runner` / `agenv-runner-ro`) + isolated `HOME` | `.claude/skills/agenv/SKILL.md`, `.claude/agents/agenv-runner*.md` | **PASS** (`159.16s`, `tampered=[]`) | **None** (`~/.claude` untouched) |
+| **OpenAI Codex CLI** | `codex` | `spawn_agent` + auto-managed `ResponsesToChatBridge` | `.codex/skills/agenv/SKILL.md`, `.codex/agents/agenv-runner*.toml` | **PASS** (`286.38s`, `tampered=[]`) | **None** (`~/.codex` untouched) |
+
+### CLI & Main-Agent Tooling Reference (All Commands Support `--json`)
 
 | Category | Commands | Purpose |
 |---|---|---|
-| **Bootstrap & Readiness** | `agenv quickstart` · `agenv init` · `agenv doctor` · `agenv status` | Zero-pollution project-local bootloader install for 4 harnesses, OS sandbox kernel probe, single-glance dashboard. |
-| **Environment & Project** | `agenv env create/list/inspect/rm/activate/deactivate/export` · `agenv project init` · `agenv sync [--frozen]` | Conda-style isolated runtimes under `$AGENV_HOME/envs/`, deterministic `agenv.lock.json` drift gates. |
-| **Model Profiles & Bridges** | `agenv profile add/list/use/check/rm` · `agenv bridge responses` · `agenv bridge gemini` | Safe non-secret routing profiles (stores env var *names* only) + loopback protocol translators (auto-managed by `agenv run --auto-bridge`). |
-| **Discovery & Lineage** | `agenv registry` · `agenv playbook <ref>` · `agenv roles <ref>` · `agenv derive` · `agenv lineage` · `agenv sync-check` · `agenv rebase` | Browse 5-domain catalog, read original playbooks, derive & rebase domain variants without copying upstream repos. |
-| **Main-Agent Self-Authoring** | `agenv recipe new <name> [--from-repo <url>] [--readonly] [--install]` · `agenv recipe validate <dir>` · `agenv recipe add/list/rm` | **Let Main Agents build new isolated agents themselves**: auto-pins 40-char SHA via `git ls-remote`, validates Schema v1.1 + `local://` assets, installs directly into the live registry & HTML catalog. |
-| **Composable Flow Engine** | `agenv flow validate/format/render/decompile/compile/run` | Validate/normalize `FLOW.md`, compile/decompile interactive HTML Studio, compile 4-harness Main-Agent protocols, run shared-worktree flows with `loop`/`hook`/`gate`/checkpoints. |
-| **Workflow & Sandbox Control** | `agenv run <ref> [--engine playbook\|native]` · `agenv prepare` · `agenv freeze` · `agenv exec` · `agenv verify` · `agenv inspect-run` · `agenv finish --cleanup` | One-command DAG/native execution OR fine-grained subagent lifecycle primitives (`prepare -> freeze -> exec -> verify -> finish`). |
+| **Bootstrap & Health** | `agenv quickstart` · `agenv init` · `agenv doctor` · `agenv status` | Zero-pollution project-local bootloader install for 4 harnesses, OS sandbox kernel probe, project dashboard. |
+| **Environments & Locks** | `agenv env create/list/inspect/rm/activate/deactivate/export` · `agenv project init` · `agenv sync [--frozen]` | Conda-style isolated `.venv`s & shims under `$AGENV_HOME/envs/` (derivative branches namespaced to prevent collisions), deterministic `agenv.lock.json`. |
+| **Profiles & Bridges** | `agenv profile add/list/use/check/rm` · `agenv bridge responses` · `agenv bridge gemini` | Safe non-secret routing profiles (stores env var *names* only) + loopback protocol translators (auto-managed by `agenv run --auto-bridge`). |
+| **Discovery & Lineage** | `agenv registry` · `agenv playbook <ref>` · `agenv roles <ref>` · `agenv derive` · `agenv lineage` · `agenv sync-check` · `agenv rebase` | Browse the 5-domain catalog, inspect playbooks, derive & rebase domain variants without duplicating upstream repos. |
+| **Self-Authoring** | `agenv recipe new <name> [--from-repo <url>] [--readonly] [--install]` · `agenv recipe validate <dir>` · `agenv recipe add/list/rm` | Scaffold, auto-SHA-pin, validate, and install new isolated agents (by short name or 4-level coord) directly into the registry & HTML Studio. |
+| **Composable Flows** | `agenv flow validate/format/render/decompile/compile/run` | Validate/format `FLOW.md`, render/decompile the draw.io HTML Studio, compile 4-harness Main-Agent protocols, run shared-worktree flows. |
+| **Execution & Sandbox** | `agenv run <ref> [--engine playbook\|native]` · `agenv prepare` · `agenv freeze` · `agenv exec` · `agenv verify` · `agenv inspect-run` · `agenv finish --cleanup` | One-command DAG/native execution OR fine-grained subagent lifecycle primitives (`prepare -> freeze -> exec -> verify -> finish`). |
 
 ---
 
-## 5. Built-in 5-Domain Standard Library (`15/15 verified_live`)
-
-All 15 bundled recipes use 5 clean orthogonal domains (`plan`, `build`, `optimize`, `verify`, `research`), pin exact 40-char Git SHAs for remote upstreams, and are live E2E verified (custom domains remain fully supported via `NAME_RE`):
-
-| Domain | # | Canonical 4-Level Coordinate | Kind / Mode | Roles / Summary |
-|---|---|---|---|---|
-| **`plan`** | 1 | `plan::local::brainstorm::main` | Atomic Agent (ro) | Structured architectural options & concrete execution plan (0 edits). |
-| **`build`** | 2 | `build::local::coder::main` | Atomic Agent (rw) | Minimal verified implementation with `tests/**` read-only & SHA-256 locked. |
-| | 3 | `build::local::debugger::main` | Atomic Agent (rw) | Root-cause localization & surgical bug repair with frozen tests. |
-| | 4 | `build::openautocoder::agentless::main` | Multi-Stage Workflow | `localizer(ro) -> repairer -> validator(ro)` (5/5 live SWE benchmark parity). |
-| | 5 | `build::local::smoke-refactor::main` | Atomic Agent (rw) | Tier-0 cross-harness smoke verification across all 4 harnesses. |
-| **`optimize`** | 6 | `optimize::dagroup-pku::researchboost::main` | Multi-Stage Workflow | `formulator -> freeze -> optimizer` (CPU MLP 13.6x–38.4x, 4-Gate `N1`, 0 tampering). |
-| | 7 | `optimize::local::researchboost::asm-opt` | Derivative Workflow | x86-64 AVX2+FMA (34.9x) & Apple Silicon ARM64 NEON `fmla` (12.6x). |
-| | 8 | `optimize::nvlabs::nanolize::main` | MCP Workflow | 4-role code simplification firewall (`-51.7%` to `-58.6%` tokens, 3/3 checks). |
-| | 9 | `optimize::codelion::openevolve::main` | Hybrid / `--engine native` | Upstream `openevolve-run` MAP-Elites with frozen `evaluator.py` (20.8s, score `23,598.82`). |
-| **`verify`** | 10 | `verify::local::verifier::main` | Atomic Agent (ro) | Independent read-only test, diff-scope & contract certification. |
-| | 11 | `verify::local::deep-code-review::main` | Multi-Stage Workflow | `triage(ro) -> reviewer(ro) -> fixer -> reviewer(ro)` (4/4 harnesses live verified). |
-| | 12 | `verify::codium-ai::pr-agent::main` | Hybrid Workflow | `reviewer(ro) -> improver` automated PR audit & fixes. |
-| | 13 | `verify::trailofbits::trailofbits-skills::main` | Security Agent (ro) | Read-only security audit on `ro-snapshot` + 9 upstream Trail of Bits skills. |
-| **`research`** | 14 | `research::stanford-oval::storm::main` | Multi-Stage / `--engine native` | Upstream `STORMWikiRunner` (`Phase 1 -> freeze -> Phase 2`, 14 citations, 0 `~/.storm_local_cache`). |
-| | 15 | `research::sakanaai::ai-scientist-v2::main` | Multi-Stage Workflow | 4-phase `ideator -> experimenter -> writer -> reviewer(ro)` with frozen logs/data. |
-
-Reusable MCP servers live separately under [`tools/`](tools/README.md) (`tools/serena`, `tools/browser-use`).
-
----
-
-## 6. Supported Harnesses (4/4 Live-Verified) & Cross-Platform Sandboxes
-
-| Harness | ID | Protocol / Auto-Bridge | Project-Local Entrypoints | Live Multi-Stage Proof (`agenv run agentless`, Seatbelt + `deepseek-flash`) | Host Dotfiles Touched |
-|---|---|---|---|---|---|
-| **Antigravity CLI** | `agy` | Auto-managed `GeminiToChatBridge` (`--auto-bridge`) | `.agents/skills/agenv/SKILL.md`, `.agents/agents/agenv-runner*/agent.md` | **PASS** (`83.90s`, `tampered=[]`) | **None** (`~/.gemini` untouched) |
-| **DeepSeek Harness** | `dsh` | Native DeepSeek API | `.dsh/skills/agenv/SKILL.md`, `.dsh/agenv-runner.yml`, `AGENTS.md` | **PASS** (`146.78s`, `tampered=[]`) | **None** (`~/.dsh` untouched) |
-| **Claude Code** | `claude` | Direct Anthropic API (isolated `HOME` + `CLAUDE_CONFIG_DIR`) | `.claude/skills/agenv/SKILL.md`, `.claude/agents/agenv-runner*.md` | **PASS** (`159.16s`, `tampered=[]`) | **None** (`~/.claude` untouched) |
-| **OpenAI Codex CLI** | `codex` | Auto-managed `ResponsesToChatBridge` (`--auto-bridge`) | `.codex/skills/agenv/SKILL.md`, `.codex/agents/agenv-runner*.toml` | **PASS** (`286.38s`, `tampered=[]`) | **None** (`~/.codex` untouched) |
-
-**Cross-Platform Fail-Closed Sandbox Backends:**
-- **Linux**: `bwrap` (`--unshare-pid`, `--die-with-parent`, `--ro-bind`, `--tmpfs`, masked home dotdirs) + `docker` fallback.
-- **macOS (`darwin`)**: Native Apple Seatbelt `/usr/bin/sandbox-exec` (auto-maps Linux `bwrap` recipes fail-closed; hardened SBPL `0600` profile, `0700` per-invocation scratch dir, `deny file-link`, Keychain/clipboard Mach deny, mirrored hidden paths) + `docker` fallback. Never silently degrades to `none`.
-
----
-
-## 7. Quick Start — Start in 1 Prompt
-
-Initialize your repository once (`agenv quickstart`), then paste a single prompt into your Main Agent (`claude`, `agy`, `codex`, or `dsh` — see [QUICKSTART.md](QUICKSTART.md) for tailored 1-prompt templates per harness):
-
-```bash
-# 1. Install (isolated uv tool or project-local editable venv)
-uv tool install /path/to/agenv
-# Or check prerequisites (Linux bwrap / macOS Seatbelt / Docker, uv, git)
-bash scripts/install.sh --check && agenv doctor --json
-
-# 2. Initialize a project for your Main Agent (zero global dotfile edits)
-agenv quickstart --target . --harness claude,agy,codex,dsh --json
-
-# 3. Configure a safe model routing profile (stores env var NAME only, never raw keys)
-agenv profile add live-flash --provider openai-compatible \
-  --base-url https://api.deepseek.com --api-key-env DEEPSEEK_API_KEY \
-  --fast deepseek-flash --balanced deepseek-flash --strong deepseek-flash
-agenv profile use live-flash
-
-# 4. Run single role, multi-stage Playbook DAG, OR true upstream native engine
-agenv run deep-code-review --target . --task "Audit auth module"
-agenv run openevolve --engine native --iterations 5 --target . --model-profile deepseek-test
-agenv run storm --engine native --task "QuasarKV Architecture" --target . --model-profile deepseek-test
-
-# 5. Compose, visualize (draw.io HTML Studio), and run multi-primitive Flows
-agenv flow render flows/dev-ship-loop.flow.md -o dev-ship-loop.html
-agenv flow decompile dev-ship-loop.html -o flows/dev-ship-loop.flow.md --canonical
-agenv flow run flows/dev-ship-loop.flow.md --target . --task "Implement & verify feature"
-
-# 6. Let your Main Agent (or you) author & install a brand-new isolated agent in seconds
-agenv recipe new sql-auditor --kind verify --readonly --install --json
-agenv recipe new my-upstream --kind optimize --from-repo github:org/repo --install --json
-agenv recipe validate ./recipes/my-upstream --json
-```
-
----
-
-## 8. Verified Real-Machine Benchmark Summary
+## 7. Real-Machine Benchmark & Stress-Test Summary
 
 Full methodology, logs, and exact telemetry live in [docs/benchmarks/MACOS_LIVE_AB_REPORT.md](docs/benchmarks/MACOS_LIVE_AB_REPORT.md) and [docs/benchmarks/AB_BENCHMARK_REPORT.md](docs/benchmarks/AB_BENCHMARK_REPORT.md).
 
-| Live Benchmark (macOS Seatbelt / Linux `bwrap`, DeepSeek `deepseek-flash`) | Arm A (Raw Upstream / Unisolated) | Arm B (`agenv` Isolated) | Result |
+| Live Verification (macOS Seatbelt / Linux `bwrap`, DeepSeek `deepseek-flash`) | Arm A (Raw Upstream / Unisolated) | Arm B (`agenv` Isolated) | Result |
 |---|---|---|---|
 | **5-Bug Multi-File SWE Suite** (`agentless_5bug_suite.py`) | **5/5 PASS** (mutated all 5 repos in-place) | **5/5 PASS** (`Seatbelt`, `5/5` `tampered=[]`, `5/5` source repos untouched) | **100% pass-rate parity + zero tampering/mutation** |
 | **OpenEvolve True Engine** (`openevolve-run`, 3 iters) | `PASS`, `25.14s`, `score=18,376.61` | **`PASS`, `20.79s`, `score=23,598.82`** (`--engine native`, frozen `evaluator.py`) | Higher score, faster wall time, locked evaluator |
@@ -248,14 +236,13 @@ Full methodology, logs, and exact telemetry live in [docs/benchmarks/MACOS_LIVE_
 | **ResearchBoost-Agent** (CPU MLP, 4-Gate A-B-A) | `PASS`, `38.41x`, `N1`, `$1.11` | `PASS`, `13.63x`, `N1`, **`$0.57` (-48.7% cost)**, 26 frozen files | Equivalent `N1` 4-Gate + half cost |
 | **NVlabs/nanolize** (`capability_project`, Linux `bwrap`) | `PASS` (`3/3`), `-66.34%` tokens | `PASS` (`3/3`), `-51.67%` tokens, 4-role firewall, 0 repo edits | Full 4-role firewall fidelity |
 | **Composable `agenv flow run` Live E2E** (all 3 pillars) | — | **`PASS` (`72.18s`)**: `brainstorm` → `gate::freeze` → `[tool] loop(coder)` → real `git diff` `[tool] hook` (`verifier`) → `gate::verify` | 6 checkpoints, 0 tampering, clean source repo |
-| **2nd-Level `workflow -> workflow` Chaining** (`./sub-repair.flow.md` → `deep-code-review`) | — | **`PASS` (`446.03s`, Seatbelt)**: shared worktree, `7` checkpoints, `+9/-7` (`1` file), `gate::verify` PASS | Nested `.flow.md` + 4-stage built-in workflow chained cleanly, `0` host repo edits |
+| **2nd-Level `workflow -> workflow` Chaining** (`./sub-repair.flow.md` → `deep-code-review`) | — | **`PASS` (`446.03s`, Seatbelt)**: shared worktree, `7` checkpoints, `+9/-7` (`1` file), `gate::verify` PASS | Nested `.flow.md` + 4-stage built-in workflow chained cleanly |
 | **`[tool] loop` + `when: tests_failed` + Real `main_agent:` LLM Judge + Rollback** | — | **`PASS` (`161.05s` + `17.71s`)**: conditional `debugger` fired, read-only LLM judge verified both `until` & `[tool] hook`, explicit `gate::rollback` restored `diff_lines=0` | Full deterministic + real LLM judge + rollback loop verified live |
-| **Track A (`agenv flow compile`) + External GitHub Self-Authoring (`github:hukkin/tomli`)** | — | **`PASS` (`claude` + Seatbelt)**: Main Agent ran compiled flow AND scaffolded/SHA-pinned (`43a86ade...`)/validated/installed/ran `verify::hukkin::tomli-checker::main` | End-to-end Main-Agent autonomy, `0` host repo edits (total 5-scenario live cost: `0.84 CNY`) |
-| **Main-Agent Self-Authoring Live E2E** (`claude` + `SKILL.md`) | — | **`PASS` (`50s`, 6/6 steps)**: `recipe new` → prompt → `validate` → `add` → `registry` → Seatbelt `run` | Caught 2/2 vulns in `app.py`, 0 edits |
+| **Track A (`agenv flow compile`) + External GitHub Self-Authoring (`github:hukkin/tomli`)** | — | **`PASS` (`claude` + Seatbelt)**: Main Agent ran compiled flow AND scaffolded/SHA-pinned (`43a86ade...`)/validated/installed/ran `verify::hukkin::tomli-checker::main` | End-to-end Main-Agent autonomy, `0` host repo edits (`0.84 CNY` across all 5 stress tests) |
 
 ---
 
-## 9. Security Model, Docs & Development
+## 8. Security Model, Docs & Development
 
 - **Threat model & honest boundaries**: [SECURITY.md](SECURITY.md)
 - **Quickstart & per-harness 1-prompt onboarding**: [QUICKSTART.md](QUICKSTART.md)
@@ -263,7 +250,7 @@ Full methodology, logs, and exact telemetry live in [docs/benchmarks/MACOS_LIVE_
 - **Contributing & Development**: [CONTRIBUTING.md](CONTRIBUTING.md) · [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) · [CHANGELOG.md](CHANGELOG.md)
 
 ```bash
-# Offline developer verification (0 LLM API cost — 544+ tests, ruff clean)
+# Offline developer verification (0 LLM API cost — 559+ tests, ruff clean)
 uv sync --dev
 uv run ruff check .
 uv run pytest tests/unit tests/integration -q

@@ -13,12 +13,12 @@ _TOML_BARE_KEY_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 
 def toml_key(key: str) -> str:
     """Format a TOML key as bare when legal, otherwise as a basic string."""
-    return key if _TOML_BARE_KEY_RE.match(key) else json.dumps(key, ensure_ascii=False)
+    return key if _TOML_BARE_KEY_RE.match(key) else toml_basic_string(key)
 
 
 def toml_basic_string(value: str) -> str:
-    """Serialize a single-line TOML basic string."""
-    return json.dumps(value, ensure_ascii=False)
+    """Serialize a single-line TOML basic string (including U+007F DEL escape)."""
+    return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
 
 
 def toml_value(
