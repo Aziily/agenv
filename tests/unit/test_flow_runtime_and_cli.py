@@ -125,10 +125,10 @@ name: short-compose
 # short-compose
 
 ## Flow
-1. `agent:brainstorm`
-2. `gate:freeze(tests/**)`
-3. `workflow:researchboost` -> `workflow:nanolize` -> `agent:verifier`
-4. `gate:verify`
+1. `[agent] brainstorm`
+2. `[tool] gate::freeze(tests/**)`
+3. `[workflow] researchboost` -> `[workflow] nanolize` -> `[agent] verifier`
+4. `[tool] gate::verify`
 """
     flow_file = tmp_path / "short-compose.flow.md"
     flow_file.write_text(short_md, encoding="utf-8")
@@ -175,13 +175,13 @@ def test_workspace_chaining_shared_worktree_and_zero_pollution(tmp_path: Path) -
     branches_before = _git(repo, "branch", "--list").stdout
 
     chain_line = (
-        "1. `workflow:optimize::dagroup-pku::researchboost::main` -> "
-        "`workflow:optimize::nvlabs::nanolize::main` -> "
-        "`agent:verify::local::verifier::main`"
+        "1. `[workflow] optimize::dagroup-pku::researchboost::main` -> "
+        "`[workflow] optimize::nvlabs::nanolize::main` -> "
+        "`[agent] verify::local::verifier::main`"
     )
     flow_doc = parse_flow_md(
         f"---\nagenv_flow: 1\nname: chain-demo\n---\n\n# chain-demo\n\n"
-        f"## Flow\n{chain_line}\n2. `gate:verify`\n"
+        f"## Flow\n{chain_line}\n2. `[tool] gate::verify`\n"
     )
 
     seen_workspaces: list[Path] = []
@@ -248,8 +248,8 @@ name: fail-rollback
 # fail-rollback
 
 ## Flow
-1. `agent:build::local::coder::main`
-2. `agent:build::local::debugger::main`
+1. `[agent] build::local::coder::main`
+2. `[agent] build::local::debugger::main`
 """
     )
 
@@ -296,9 +296,9 @@ name: tamper-rollback
 # tamper-rollback
 
 ## Flow
-1. `gate:freeze(tests/**)`
-2. `agent:build::local::coder::main`
-3. `gate:verify`
+1. `[tool] gate::freeze(tests/**)`
+2. `[agent] build::local::coder::main`
+3. `[tool] gate::verify`
 """
     )
 
@@ -344,10 +344,10 @@ name: explicit-cp
 # explicit-cp
 
 ## Flow
-1. `agent:build::local::coder::main`
-2. `gate:checkpoint(savepoint)`
-3. `agent:build::local::debugger::main`
-4. `gate:rollback(savepoint)`
+1. `[agent] build::local::coder::main`
+2. `[tool] gate::checkpoint(savepoint)`
+3. `[agent] build::local::debugger::main`
+4. `[tool] gate::rollback(savepoint)`
 """
     )
 
@@ -396,7 +396,7 @@ name: child-flow
 # child-flow
 
 ## Flow
-1. `agent:build::local::coder::main`
+1. `[agent] build::local::coder::main`
 """,
         encoding="utf-8",
     )
@@ -410,8 +410,8 @@ name: parent-flow
 # parent-flow
 
 ## Flow
-1. `workflow:./child.flow.md`
-2. `agent:verify::local::verifier::main`
+1. `[workflow] ./child.flow.md`
+2. `[agent] verify::local::verifier::main`
 """,
         encoding="utf-8",
     )
@@ -451,11 +451,11 @@ def test_nested_workflow_rejects_cycles_depth_symlink_and_escape(tmp_path: Path)
     cyc_dir = tmp_path / "cyc"
     cyc_dir.mkdir()
     (cyc_dir / "a.flow.md").write_text(
-        "---\nagenv_flow: 1\nname: a\n---\n\n## Flow\n1. `workflow:./b.flow.md`\n",
+        "---\nagenv_flow: 1\nname: a\n---\n\n## Flow\n1. `[workflow] ./b.flow.md`\n",
         encoding="utf-8",
     )
     (cyc_dir / "b.flow.md").write_text(
-        "---\nagenv_flow: 1\nname: b\n---\n\n## Flow\n1. `workflow:./a.flow.md`\n",
+        "---\nagenv_flow: 1\nname: b\n---\n\n## Flow\n1. `[workflow] ./a.flow.md`\n",
         encoding="utf-8",
     )
     with pytest.raises(RecipeValidationError, match="cycle"):
@@ -465,7 +465,11 @@ def test_nested_workflow_rejects_cycles_depth_symlink_and_escape(tmp_path: Path)
     dep_dir = tmp_path / "dep"
     dep_dir.mkdir()
     for i in range(4):
-        nxt = f"`workflow:./f{i + 1}.flow.md`" if i < 3 else "`agent:verify::local::verifier::main`"
+        nxt = (
+            f"`[workflow] ./f{i + 1}.flow.md`"
+            if i < 3
+            else "`[agent] verify::local::verifier::main`"
+        )
         (dep_dir / f"f{i}.flow.md").write_text(
             f"---\nagenv_flow: 1\nname: f{i}\n---\n\n## Flow\n1. {nxt}\n",
             encoding="utf-8",
@@ -482,11 +486,12 @@ def test_nested_workflow_rejects_cycles_depth_symlink_and_escape(tmp_path: Path)
     esc_dir = tmp_path / "esc"
     esc_dir.mkdir()
     (tmp_path / "outside.flow.md").write_text(
-        "---\nagenv_flow: 1\nname: out\n---\n\n## Flow\n1. `agent:verify::local::verifier::main`\n",
+        "---\nagenv_flow: 1\nname: out\n---\n\n"
+        "## Flow\n1. `[agent] verify::local::verifier::main`\n",
         encoding="utf-8",
     )
     (esc_dir / "root.flow.md").write_text(
-        "---\nagenv_flow: 1\nname: root\n---\n\n## Flow\n1. `workflow:../outside.flow.md`\n",
+        "---\nagenv_flow: 1\nname: root\n---\n\n## Flow\n1. `[workflow] ../outside.flow.md`\n",
         encoding="utf-8",
     )
     with pytest.raises(RecipeValidationError, match="escapes"):
@@ -498,12 +503,12 @@ def test_nested_workflow_rejects_cycles_depth_symlink_and_escape(tmp_path: Path)
     real_child = sym_dir / "real.flow.md"
     real_child.write_text(
         "---\nagenv_flow: 1\nname: real\n---\n\n"
-        "## Flow\n1. `agent:verify::local::verifier::main`\n",
+        "## Flow\n1. `[agent] verify::local::verifier::main`\n",
         encoding="utf-8",
     )
     (sym_dir / "link.flow.md").symlink_to(real_child)
     (sym_dir / "entry.flow.md").write_text(
-        "---\nagenv_flow: 1\nname: entry\n---\n\n## Flow\n1. `workflow:./link.flow.md`\n",
+        "---\nagenv_flow: 1\nname: entry\n---\n\n## Flow\n1. `[workflow] ./link.flow.md`\n",
         encoding="utf-8",
     )
     with pytest.raises(RecipeValidationError, match="[Ss]ymlink"):
@@ -675,17 +680,17 @@ def test_hook_every_n_iters_and_before_promote_files_changed(tmp_path: Path) -> 
     agenv_home = tmp_path / "agenv-home"
 
     hook_1 = (
-        "- **periodic_check** (on: `after_loop_iter`, when: `every_n_iters == 2`): "
-        "run `agent:verify::local::verifier::main`"
+        "- **periodic_check** `[tool] hook` (on: `after_loop_iter`, when: `every_n_iters == 2`): "
+        "run `[agent] verify::local::verifier::main`"
     )
     hook_2 = (
-        "- **many_files_guard** (on: `before_promote`, when: `files_changed >= 5`): "
-        "run `workflow:verify::local::deep-code-review::main`"
+        "- **many_files_guard** `[tool] hook` (on: `before_promote`, when: `files_changed >= 5`): "
+        "run `[workflow] verify::local::deep-code-review::main`"
     )
     flow_doc = parse_flow_md(
         "---\nagenv_flow: 1\nname: multi-hooks\n---\n\n# multi-hooks\n\n"
-        "## Flow\n1. `loop` (max=3, until: `iter >= 3`):\n"
-        "   - `agent:build::local::coder::main`\n\n"
+        "## Flow\n1. `[tool] loop` (max=3, until: `iter >= 3`):\n"
+        "   - `[agent] build::local::coder::main`\n\n"
         f"## Hooks\n{hook_1}\n{hook_2}\n"
     )
 
@@ -728,7 +733,7 @@ name: redact-check
 # redact-check
 
 ## Flow
-1. `agent:verify::local::verifier::main`
+1. `[agent] verify::local::verifier::main`
 """
     )
 
@@ -814,8 +819,8 @@ name: short-fmt
 # short-fmt
 
 ## Flow
-1. `agent:brainstorm`
-2. `workflow:researchboost` -> `workflow:nanolize` -> `agent:verifier`
+1. `[agent] brainstorm`
+2. `[workflow] researchboost` -> `[workflow] nanolize` -> `[agent] verifier`
 """,
         encoding="utf-8",
     )
@@ -964,9 +969,9 @@ name: gates-only
 # gates-only
 
 ## Flow
-1. `gate:freeze(tests/**)`
-2. `gate:checkpoint(ready)`
-3. `gate:verify`
+1. `[tool] gate::freeze(tests/**)`
+2. `[tool] gate::checkpoint(ready)`
+3. `[tool] gate::verify`
 """,
         encoding="utf-8",
     )

@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "package": "agentless",
+  "coord": "build::openautocoder::agentless::main",
+  "version": "1.5.0",
+  "upstream_repo": "https://github.com/OpenAutoCoder/Agentless",
+  "upstream_ref": "5ce5888b9f149beaace393957a55ea8ee46c9f71",
+  "store_subdir": "agentless-5ce5888b9f14",
+  "shims": [
+    "python"
+  ],
+  "mcp_servers": []
+}

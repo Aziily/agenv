@@ -20,6 +20,7 @@ from pydantic import ValidationError
 from agenv.errors import AgenvError, MissingDependencyError, RecipeValidationError, SandboxError
 from agenv.paths import (
     ensure_agenv_layout,
+    get_agenv_home,
     get_cache_dir,
     get_envs_dir,
     write_redacted_json,
@@ -27,7 +28,7 @@ from agenv.paths import (
 )
 from agenv.redaction import redact_secrets
 from agenv.sandbox import resolve_effective_sandbox
-from agenv.schema import EnvMetadata, Recipe, load_recipe
+from agenv.schema import EnvMetadata, Recipe, load_recipe, resolve_package_path
 from agenv.store import fetch_upstream
 from agenv.workspace import _rmtree_force
 
@@ -414,19 +415,14 @@ def resolve_env_dir_for_run_state(state: Any, agenv_home: Path | None = None) ->
     return envs_dir / state.agent_name
 
 
-def create_env(
-    recipe_ref: str | Path,
+def _create_env_from_recipe(
+    recipe: Recipe,
+    recipe_path: Path,
     *,
     agenv_home: Path | None = None,
     force: bool = False,
-    recipes_dir: Path | None = None,
 ) -> EnvMetadata:
-    """Create an isolated environment from a recipe under $AGENV_HOME/envs/<name>/."""
-    recipe, recipe_path = load_recipe(
-        recipe_ref,
-        recipes_dir=recipes_dir,
-        agenv_home=agenv_home,
-    )
+    """Create an isolated environment from an already-loaded ``(Recipe, Path)`` pair."""
     check_system_bins(recipe.runtime.system_bins)
 
     # Validate shim names up front before doing filesystem work.
@@ -502,6 +498,27 @@ def create_env(
         raise
 
 
+def create_env(
+    recipe_ref: str | Path,
+    *,
+    agenv_home: Path | None = None,
+    force: bool = False,
+    recipes_dir: Path | None = None,
+) -> EnvMetadata:
+    """Create an isolated environment from a recipe under $AGENV_HOME/envs/<name>/."""
+    recipe, recipe_path = load_recipe(
+        recipe_ref,
+        recipes_dir=recipes_dir,
+        agenv_home=agenv_home,
+    )
+    return _create_env_from_recipe(
+        recipe,
+        recipe_path,
+        agenv_home=agenv_home,
+        force=force,
+    )
+
+
 def _load_env_metadata(meta_path: Path) -> EnvMetadata:
     try:
         raw = json.loads(meta_path.read_text(encoding="utf-8"))
@@ -544,4 +561,131 @@ def remove_env(name: str, agenv_home: Path | None = None) -> dict[str, object]:
         "removed": True,
         "name": env_name,
         "env_dir": str(env_dir),
+    }
+
+
+def _is_remote_package_ref(ref: str) -> bool:
+    cleaned = ref.strip()
+    return cleaned.startswith(
+        ("github:", "https://", "http://", "ssh://", "git://", "git@")
+    )
+
+
+def install_package(
+    package_ref: str | Path,
+    *,
+    ref: str | None = None,
+    force: bool = False,
+    dry_run: bool = False,
+    agenv_home: Path | None = None,
+    recipes_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Conda-style one-command installer: resolve config + pinned upstream + isolated env.
+
+    Accepts a curated recipe name (``nanolize``, ``researchboost``), env-scoped tool pack
+    (``serena``, ``browser-use``), 4-level coordinate, local package directory / ``agenv.toml``,
+    or remote GitHub/Git source (``github:owner/repo[//subpath]``).
+    """
+    raw = str(package_ref).strip()
+    if not raw:
+        raise AgenvError("Package reference must not be empty.")
+
+    recipe_installed_from_remote = False
+    if _is_remote_package_ref(raw):
+        if dry_run:
+            return {
+                "ok": True,
+                "dry_run": True,
+                "remote_source": raw,
+                "ref": ref,
+                "action": "fetch_recipe_and_create_env",
+                "agenv_home": str(get_agenv_home(agenv_home)),
+            }
+        from agenv.recipe_store import install_recipe, list_installed_recipes
+
+        try:
+            rec_res = install_recipe(
+                raw,
+                ref=ref,
+                force=force,
+                agenv_home=agenv_home,
+            )
+            toml_path = Path(str(rec_res.recipe_path)).resolve()
+            recipe_installed_from_remote = True
+        except RecipeValidationError as exc:
+            if force or "already installed" not in str(exc).lower():
+                raise
+            existing = next(
+                (
+                    r
+                    for r in list_installed_recipes(agenv_home=agenv_home)
+                    if r.source == raw or Path(r.recipe_path).parent.name in raw
+                ),
+                None,
+            )
+            if existing is None:
+                raise
+            toml_path = Path(existing.recipe_path).resolve()
+    else:
+        toml_path = resolve_package_path(
+            package_ref,
+            recipes_dir=recipes_dir,
+            agenv_home=agenv_home,
+        )
+
+    recipe, resolved_toml = load_recipe(
+        toml_path,
+        recipes_dir=recipes_dir,
+        agenv_home=agenv_home,
+    )
+    env_name = env_name_for_recipe(recipe)
+    env_dir = get_envs_dir(agenv_home) / env_name
+    already_installed = (env_dir / "env.json").is_file()
+    upstream_lock_path = resolved_toml.parent / "upstream.lock"
+    install_script_path = resolved_toml.parent / "install.sh"
+
+    if dry_run:
+        return {
+            "ok": True,
+            "dry_run": True,
+            "name": env_name,
+            "coord": recipe.canonical_coord(),
+            "version": recipe.agent.version,
+            "recipe_path": str(resolved_toml),
+            "upstream_repo": recipe.agent.upstream_repo,
+            "upstream_ref": recipe.agent.upstream_ref,
+            "upstream_lock": str(upstream_lock_path) if upstream_lock_path.is_file() else None,
+            "install_script": str(install_script_path) if install_script_path.is_file() else None,
+            "env_dir": str(env_dir),
+            "already_installed": already_installed,
+            "shims": list(recipe.runtime.shims),
+            "mcp_servers": [spec.name for spec in recipe.mcp],
+            "install_steps": list(recipe.runtime.install_steps),
+            "sandbox": recipe.isolation.sandbox,
+        }
+
+    if already_installed and not force:
+        meta = inspect_env(env_name, agenv_home=agenv_home)
+        return {
+            "ok": True,
+            "dry_run": False,
+            "already_installed": True,
+            "remote_recipe_installed": recipe_installed_from_remote,
+            "coord": recipe.canonical_coord(),
+            **meta.model_dump(mode="json"),
+        }
+
+    meta = _create_env_from_recipe(
+        recipe,
+        resolved_toml,
+        agenv_home=agenv_home,
+        force=force,
+    )
+    return {
+        "ok": True,
+        "dry_run": False,
+        "already_installed": False,
+        "remote_recipe_installed": recipe_installed_from_remote,
+        "coord": recipe.canonical_coord(),
+        **meta.model_dump(mode="json"),
     }

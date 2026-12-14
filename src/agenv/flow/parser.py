@@ -38,11 +38,11 @@ _NUMBERED_ITEM_RE = re.compile(r"^(\d+)\.\s+(.*)$")
 _BULLET_ITEM_RE = re.compile(r"^[-*]\s+(.*)$")
 _EXPLICIT_ID_RE = re.compile(r"^\*\*([a-z0-9][a-z0-9_-]{0,63})\*\*\s*:\s*(.*)$")
 _HOOK_PREFIX_RE = re.compile(
-    r"^\*\*([a-z0-9][a-z0-9_-]{0,63})\*\*\s*"
-    r"(?:(?:`(?:\[tool\]\s+|tool:)hook`|(?:\[tool\]\s+|tool:)hook)\s*)?\(",
+    r"^\*\*([a-z0-9][a-z0-9_-]{0,63})\*\*\s+"
+    r"(?:`\[tool\]\s+hook`|\[tool\]\s+hook)\s*\(",
     re.IGNORECASE,
 )
-_LOOP_TOKEN_PAT = r"(?:(?:\[tool\]\s+|tool:)?(?:loop|while))"
+_LOOP_TOKEN_PAT = r"\[tool\]\s+(?:loop|while)"
 _LOOP_HEAD_RE = re.compile(
     rf"^(?:`{_LOOP_TOKEN_PAT}`|{_LOOP_TOKEN_PAT})\s*\(",
     re.IGNORECASE,
@@ -51,9 +51,7 @@ _LOOP_TUPLE_HEAD_RE = re.compile(
     rf"^\(\s*(?:`{_LOOP_TOKEN_PAT}`|{_LOOP_TOKEN_PAT})\s*,",
     re.IGNORECASE,
 )
-_LOOP_TUPLE_KEYWORDS = frozenset(
-    {"loop", "while", "[tool] loop", "[tool] while", "tool:loop", "tool:while"}
-)
+_LOOP_TUPLE_KEYWORDS = frozenset({"[tool] loop", "[tool] while"})
 
 
 def _format_code_span(text: str) -> str:

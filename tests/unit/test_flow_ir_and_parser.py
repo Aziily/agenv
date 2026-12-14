@@ -29,11 +29,10 @@ from agenv.flow import (
 
 class TestFlowRefParsingAndProvenance:
     @pytest.mark.parametrize(
-        ("canonical", "legacy", "primitive", "kind", "source", "name", "branch", "role", "compact"),
+        ("canonical", "primitive", "kind", "source", "name", "branch", "role", "compact"),
         [
             (
                 "[workflow] optimize::dagroup-pku::researchboost::main",
-                "workflow:optimize::dagroup-pku::researchboost::main",
                 "workflow",
                 "optimize",
                 "dagroup-pku",
@@ -44,7 +43,6 @@ class TestFlowRefParsingAndProvenance:
             ),
             (
                 "[workflow] optimize::nvlabs::nanolize::main",
-                "workflow:optimize::nvlabs::nanolize::main",
                 "workflow",
                 "optimize",
                 "nvlabs",
@@ -55,7 +53,6 @@ class TestFlowRefParsingAndProvenance:
             ),
             (
                 "[agent] verify::local::deep-code-review::main@reviewer",
-                "agent:verify::local::deep-code-review::main@reviewer",
                 "agent",
                 "verify",
                 "local",
@@ -66,7 +63,6 @@ class TestFlowRefParsingAndProvenance:
             ),
             (
                 "[agent] verify::local::verifier::main",
-                "agent:verify::local::verifier::main",
                 "agent",
                 "verify",
                 "local",
@@ -77,7 +73,6 @@ class TestFlowRefParsingAndProvenance:
             ),
             (
                 "[agent] plan::local::brainstorm::main",
-                "agent:plan::local::brainstorm::main",
                 "agent",
                 "plan",
                 "local",
@@ -88,7 +83,6 @@ class TestFlowRefParsingAndProvenance:
             ),
             (
                 "[agent] build::local::coder::main",
-                "agent:build::local::coder::main",
                 "agent",
                 "build",
                 "local",
@@ -99,7 +93,6 @@ class TestFlowRefParsingAndProvenance:
             ),
             (
                 "[agent] build::local::debugger::main",
-                "agent:build::local::debugger::main",
                 "agent",
                 "build",
                 "local",
@@ -113,7 +106,6 @@ class TestFlowRefParsingAndProvenance:
     def test_full_4level_provenance_preserved(
         self,
         canonical: str,
-        legacy: str,
         primitive: str,
         kind: str,
         source: str,
@@ -123,8 +115,6 @@ class TestFlowRefParsingAndProvenance:
         compact: str,
     ) -> None:
         ref = parse_flow_ref(canonical)
-        legacy_ref = parse_flow_ref(legacy)
-        assert legacy_ref == ref
         assert ref.primitive == primitive
         assert ref.provenance_kind == kind
         assert ref.source == source
@@ -141,7 +131,6 @@ class TestFlowRefParsingAndProvenance:
 
     def test_short_forms_parsed_cleanly(self) -> None:
         r1 = parse_flow_ref("[agent] brainstorm")
-        assert r1 == parse_flow_ref("agent:brainstorm")
         assert r1.primitive == "agent"
         assert r1.name == "brainstorm"
         assert r1.provenance_kind is None
@@ -151,7 +140,6 @@ class TestFlowRefParsingAndProvenance:
         assert r1.target == "brainstorm"
 
         r2 = parse_flow_ref("[workflow] optimize::researchboost")
-        assert r2 == parse_flow_ref("workflow:optimize::researchboost")
         assert r2.primitive == "workflow"
         assert r2.provenance_kind == "optimize"
         assert r2.name == "researchboost"
@@ -160,7 +148,6 @@ class TestFlowRefParsingAndProvenance:
         assert r2.compact == "[workflow] optimize::researchboost"
 
         r3 = parse_flow_ref("[agent] deep-code-review@reviewer")
-        assert r3 == parse_flow_ref("agent:deep-code-review@reviewer")
         assert r3.primitive == "agent"
         assert r3.name == "deep-code-review"
         assert r3.role == "reviewer"
@@ -173,9 +160,6 @@ class TestFlowRefParsingAndProvenance:
     def test_gate_refs_parsed_and_normalized(self) -> None:
         g1 = parse_flow_ref("[tool] gate::freeze(tests/**,bench/**)")
         assert g1 == parse_flow_ref("[tool] freeze(tests/**,bench/**)")
-        assert g1 == parse_flow_ref("[gate] freeze(tests/**,bench/**)")
-        assert g1 == parse_flow_ref("gate:freeze(tests/**,bench/**)")
-        assert g1 == parse_flow_ref("tool:gate::freeze(tests/**,bench/**)")
         assert g1.primitive == "tool"
         assert g1.tool_kind == "gate"
         assert g1.gate_op == "freeze"
@@ -187,9 +171,6 @@ class TestFlowRefParsingAndProvenance:
         for op in ("freeze", "verify", "checkpoint", "rollback"):
             g = parse_flow_ref(f"[tool] gate::{op}")
             assert g == parse_flow_ref(f"[tool] {op}")
-            assert g == parse_flow_ref(f"[gate] {op}")
-            assert g == parse_flow_ref(f"gate:{op}")
-            assert g == parse_flow_ref(f"tool:gate::{op}")
             assert g.primitive == "tool"
             assert g.tool_kind == "gate"
             assert g.gate_op == op
@@ -197,17 +178,8 @@ class TestFlowRefParsingAndProvenance:
             assert g.canonical == f"[tool] gate::{op}"
             assert g.compact == f"[tool] gate::{op}"
 
-        mcp = parse_flow_ref("[tool] mcp::filesystem")
-        assert mcp == parse_flow_ref("tool:mcp::filesystem")
-        assert mcp.primitive == "tool"
-        assert mcp.tool_kind == "mcp"
-        assert mcp.name == "filesystem"
-        assert mcp.canonical == "[tool] mcp::filesystem"
-        assert mcp.compact == "[tool] mcp::filesystem"
-
     def test_nested_flow_path_ref(self) -> None:
         ref = parse_flow_ref("[workflow] ./sub.flow.md")
-        assert ref == parse_flow_ref("workflow:./sub.flow.md")
         assert ref.primitive == "workflow"
         assert ref.is_nested_flow is True
         assert ref.nested_flow_path == "./sub.flow.md"
@@ -226,8 +198,15 @@ class TestFlowRefParsingAndProvenance:
             "[tool] gate::freeze()",
             "[tool] gate::freeze(../secrets/**)",
             "[tool] gate::freeze(/etc/passwd)",
+            "[tool] mcp::filesystem",
             "[tool] mcp::",
             "[tool] mcp::Bad Name",
+            "[gate] verify",
+            "[gate] freeze(tests/**)",
+            "agent:brainstorm",
+            "workflow:researchboost",
+            "gate:verify",
+            "tool:gate::verify",
             "[agent]",
             "[agent]   ",
             "[agent]brainstorm",
@@ -241,24 +220,8 @@ class TestFlowRefParsingAndProvenance:
             "[agent] deep-code-review@a@b",
             "[agent] ./sub.flow.md",
             "[workflow] ./sub.txt",
-            "[gate] deploy",
-            "[gate] freeze()",
-            "[gate] freeze(../secrets/**)",
-            "[gate] freeze(/etc/passwd)",
-            "tool:something",
             "agent::brainstorm",
             "agent:",
-            "agent:a::b::c",
-            "agent:a::b::c::d::e",
-            "agent:Bad Name",
-            "agent:deep-code-review@",
-            "agent:deep-code-review@a@b",
-            "agent:./sub.flow.md",
-            "workflow:./sub.txt",
-            "gate:deploy",
-            "gate:freeze()",
-            "gate:freeze(../secrets/**)",
-            "gate:freeze(/etc/passwd)",
         ],
     )
     def test_invalid_refs_rejected(self, bad_ref: str) -> None:
@@ -271,7 +234,6 @@ class TestFlowRefResolution:
         home = tmp_path / "agenv-home"
 
         rb = resolve_flow_ref("[workflow] researchboost", agenv_home=home)
-        assert rb == resolve_flow_ref("workflow:researchboost", agenv_home=home)
         assert rb.raw == "[workflow] researchboost"
         assert rb.provenance_kind == "optimize"
         assert rb.source == "dagroup-pku"
@@ -294,7 +256,6 @@ class TestFlowRefResolution:
         assert nano.compact == "[workflow] optimize::nanolize"
 
         dcr = resolve_flow_ref("[agent] deep-code-review@reviewer", agenv_home=home)
-        assert dcr == resolve_flow_ref("agent:deep-code-review@reviewer", agenv_home=home)
         assert dcr.provenance_kind == "verify"
         assert dcr.source == "local"
         assert dcr.name == "deep-code-review"
@@ -443,7 +404,7 @@ class TestFlowMdParserAndRoundTrip:
         "3. `[tool] while` (max=5, until: `pytest passes AND zero critical review findings`):\n"
         "   - `[agent] build::local::coder::main`\n"
         "   - `[agent] build::local::debugger::main` (when: `tests_failed`)\n"
-        "4. `[agent] verify::local::verifier::main` -> `[gate] verify`\n\n"
+        "4. `[agent] verify::local::verifier::main` -> `[tool] gate::verify`\n\n"
         "## Hooks\n"
         "- **large-diff-audit** [tool] hook (on: `after_loop_iter`, "
         "when: `diff_lines >= 120 OR main_agent: architecture feels over-engineered or duplicated`"
@@ -505,13 +466,11 @@ class TestFlowMdParserAndRoundTrip:
         reparsed = parse_flow_md(formatted, agenv_home=home)
         assert reparsed == doc
 
-        # Legacy colon-syntax FLOW.md parses identically and formats to unified [tool] syntax
-        legacy_doc = parse_flow_md(self.LEGACY_SAMPLE_FLOW, agenv_home=home)
-        assert legacy_doc == doc
-        assert format_flow_md(legacy_doc) == self.SAMPLE_FLOW
-        assert parse_flow_md(format_flow_md(legacy_doc), agenv_home=home) == legacy_doc
+        # Legacy colon / bare-loop / bare-hook FLOW.md is strictly rejected
+        with pytest.raises(RecipeValidationError):
+            parse_flow_md(self.LEGACY_SAMPLE_FLOW, agenv_home=home)
 
-        # [tool] while + gate shorthand + unbackticked [tool] hook also parse identically
+        # [tool] while + gate shorthand + unbackticked [tool] hook parse identically
         while_doc = parse_flow_md(self.WHILE_SYNTAX_FLOW, agenv_home=home)
         assert while_doc == doc
         assert format_flow_md(while_doc) == self.SAMPLE_FLOW
@@ -537,7 +496,7 @@ class TestFlowMdParserAndRoundTrip:
         hydrated = FlowDocument.from_ir_dict(json.loads(ir_json))
         assert hydrated == doc
 
-    def test_legacy_gate_ir_dict_hydrates_to_tool_primitive(self) -> None:
+    def test_legacy_gate_ir_dict_rejected(self) -> None:
         legacy_ir = {
             "agenv_flow": 1,
             "name": "legacy-ir-doc",
@@ -545,17 +504,6 @@ class TestFlowMdParserAndRoundTrip:
                 {
                     "kind": "gate",
                     "id": "step-1",
-                    "ref": {
-                        "raw": "[gate] freeze(tests/**)",
-                        "primitive": "gate",
-                        "gate_op": "freeze",
-                        "gate_args": ["tests/**"],
-                        "canonical": "[gate] freeze(tests/**)",
-                    },
-                },
-                {
-                    "kind": "gate",
-                    "id": "step-2",
                     "ref": {
                         "raw": "[gate] verify",
                         "primitive": "gate",
@@ -567,20 +515,8 @@ class TestFlowMdParserAndRoundTrip:
             ],
             "hooks": [],
         }
-        doc = FlowDocument.from_ir_dict(legacy_ir)
-        assert isinstance(doc.steps[0], GateStep)
-        assert doc.steps[0].ref.primitive == "tool"
-        assert doc.steps[0].ref.tool_kind == "gate"
-        assert doc.steps[0].ref.canonical == "[tool] gate::freeze(tests/**)"
-        assert isinstance(doc.steps[1], GateStep)
-        assert doc.steps[1].ref.primitive == "tool"
-        assert doc.steps[1].ref.tool_kind == "gate"
-        assert doc.steps[1].ref.canonical == "[tool] gate::verify"
-        # Round-trips cleanly to unified FLOW.md
-        md = format_flow_md(doc)
-        assert "`[tool] gate::freeze(tests/**)`" in md
-        assert "`[tool] gate::verify`" in md
-        assert parse_flow_md(md, resolve_recipes=False) == doc
+        with pytest.raises(RecipeValidationError):
+            FlowDocument.from_ir_dict(legacy_ir)
 
     def test_short_refs_and_canonical_formatting(self, tmp_path: Path) -> None:
         home = tmp_path / "agenv-home"
@@ -596,11 +532,12 @@ class TestFlowMdParserAndRoundTrip:
             "## Flow\n"
             "1. `[workflow] researchboost` -> `[workflow] nanolize`"
             " -> `[agent] deep-code-review@reviewer`\n"
-            "2. (`loop`, max=3, until: `pytest passes`):\n"
+            "2. (`[tool] loop`, max=3, until: `pytest passes`):\n"
             "   - `[workflow] optimize::researchboost`\n"
-            "   - `[gate] verify`\n\n"
+            "   - `[tool] gate::verify`\n\n"
             "## Hooks\n"
-            "- **periodic-check** (`on: after_loop_iter`, `when: every_n_iters == 2`): "
+            "- **periodic-check** `[tool] hook` (`on: after_loop_iter`, "
+            "`when: every_n_iters == 2`): "
             "run `[agent] deep-code-review@triage`\n"
         )
         doc = parse_flow_md(md, resolve_recipes=True, agenv_home=home)
@@ -669,7 +606,7 @@ class TestFlowMdParserAndRoundTrip:
                     when=parse_condition(
                         "files_changed >= 5 OR main_agent: verify </script> safe, clean"
                     ),
-                    run=[parse_flow_ref("[gate] verify")],
+                    run=[parse_flow_ref("[tool] gate::verify")],
                 )
             ],
         )
@@ -698,7 +635,7 @@ class TestFlowMdParserAndRoundTrip:
                         {
                             "kind": "agent",
                             "id": "step-1",
-                            "ref": parse_flow_ref("[gate] verify").model_dump(mode="json"),
+                            "ref": parse_flow_ref("[tool] gate::verify").model_dump(mode="json"),
                         }
                     ],
                 }
@@ -724,7 +661,9 @@ class TestFlowMdParserAndRoundTrip:
                                 {
                                     "kind": "gate",
                                     "id": "step-1-1",
-                                    "ref": parse_flow_ref("[gate] verify").model_dump(mode="json"),
+                                    "ref": parse_flow_ref("[tool] gate::verify").model_dump(
+                                        mode="json"
+                                    ),
                                 }
                             ],
                         }
@@ -903,7 +842,7 @@ class TestDetectFlowCycles:
         return path
 
     def test_acyclic_nested_flows_pass(self, tmp_path: Path) -> None:
-        c = self._write_flow(tmp_path / "sub" / "c.flow.md", "c", "[gate] verify")
+        c = self._write_flow(tmp_path / "sub" / "c.flow.md", "c", "[tool] gate::verify")
         b = self._write_flow(tmp_path / "b.flow.md", "b", "[workflow] ./sub/c.flow.md")
         a = self._write_flow(tmp_path / "a.flow.md", "a", "[workflow] ./b.flow.md")
 
@@ -924,7 +863,7 @@ class TestDetectFlowCycles:
             detect_flow_cycles(a)
 
     def test_max_depth_enforced(self, tmp_path: Path) -> None:
-        self._write_flow(tmp_path / "f3.flow.md", "f3", "[gate] verify")
+        self._write_flow(tmp_path / "f3.flow.md", "f3", "[tool] gate::verify")
         self._write_flow(tmp_path / "f2.flow.md", "f2", "[workflow] ./f3.flow.md")
         self._write_flow(tmp_path / "f1.flow.md", "f1", "[workflow] ./f2.flow.md")
         f0 = self._write_flow(tmp_path / "f0.flow.md", "f0", "[workflow] ./f1.flow.md")
@@ -935,7 +874,7 @@ class TestDetectFlowCycles:
 
     def test_path_escape_and_symlink_rejected(self, tmp_path: Path) -> None:
         root = tmp_path / "flows"
-        outside = self._write_flow(tmp_path / "outside.flow.md", "outside", "[gate] verify")
+        outside = self._write_flow(tmp_path / "outside.flow.md", "outside", "[tool] gate::verify")
 
         escape = self._write_flow(
             root / "escape.flow.md", "escape", "[workflow] ../outside.flow.md"

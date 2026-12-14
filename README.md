@@ -58,7 +58,10 @@ bash scripts/install.sh --check && agenv doctor --json
 Initialize project-local bootloaders once (`agenv quickstart` — touches only your project directory, never `~/.claude`, `~/.codex`, `~/.dsh`, or `~/.gemini`), then paste a single prompt into your Main Agent (see [QUICKSTART.md](QUICKSTART.md) for per-harness 1-prompt templates):
 
 ```bash
-# 1. Install project-local subagent bootloaders for your harness(es)
+# 1. Install agenv & install any isolated agent/tool package (Conda-style, zero global pollution)
+uv tool install /path/to/agenv
+agenv install nanolize --dry-run            # or: bash recipes/nanolize/install.sh
+agenv install serena --dry-run              # resolves recipes/ and tools/ automatically
 agenv quickstart --target . --harness claude,agy,codex,dsh --json
 
 # 2. Configure a safe model routing profile (stores env var NAME only, never raw keys)
@@ -96,7 +99,7 @@ flowchart TB
     User["User / Main Agent<br/>(Claude Code · Antigravity · Codex · DSH)"]
 
     subgraph L2["Layer 2 — 3-Pillar Flow Algebra & Visual Studio"]
-        FlowMD["FLOW.md<br/>([agent] · [workflow] · [tool]: loop / hook / gate / mcp)"]
+        FlowMD["FLOW.md<br/>([agent] · [workflow] · [tool]: loop / hook / gate)"]
         Studio["Offline Draw.io HTML Canvas<br/>(agenv flow render ↔ decompile)"]
         TrackA["Track A: Main-Agent Compiler<br/>(agenv flow compile --harness all)"]
         TrackB["Track B: Deterministic Runner<br/>(agenv flow run — Shared Worktree Chain)"]
@@ -153,7 +156,18 @@ flowchart TB
 
 > **Where Do External Tools / `[[mcp]]` Live?** `agenv`'s own control plane is **100% native Harness subagents + CLI** (no MCP needed). External capability servers (e.g., `nanolize` 51-tool MCP, `serena` LSP, `browser-use` CDP under [`tools/`](tools/README.md)) are packaged as **part of an `[agent]`'s isolated `env`** (`[[mcp]]` in `agenv.toml`, inspectable via `agenv env inspect`), mounted strictly inside `run_dir` / `harness_home` per run across all 4 harnesses (`claude`, `codex`, `agy`, `dsh`) without touching global dotfiles.
 
-*(Legacy `[gate]`, bare `loop`/`while`, bare `## Hooks`, and legacy `[tool] mcp::<name>` remain 100% backward compatible.)*
+### Standardized Conda-Style Package Layout (`recipes/<name>/` & `tools/<name>/`)
+
+Every external upstream agent or env-scoped tool pack is self-contained under its own named directory:
+
+```text
+recipes/<name>/           # e.g., recipes/nanolize/, recipes/researchboost/, tools/serena/
+├── agenv.toml            # Standardized declarative config (.venv, shims, [[mcp]], sandbox, roles, verify)
+├── upstream.lock         # Pinned 40-char Git SHA submodule pointer (materialized into $AGENV_HOME/store/)
+├── install.sh            # Zero-pollution 1-command installer (`bash install.sh` == `agenv install <name>`)
+├── workflow.md           # Role topology & orchestration playbook
+└── prompts/              # Role prompt cards
+```
 
 ### Example `FLOW.md` ([flows/dev-ship-loop.flow.md](flows/dev-ship-loop.flow.md) — ~180 Tokens)
 
@@ -182,7 +196,7 @@ harnesses: [claude, agy, codex, dsh]
 - **polish_large_diff** `[tool] hook` (on: `after_loop_iter`, when: `diff_lines >= 120 OR main_agent: diff feels complex or shows performance regressions`): run `[workflow] optimize::dagroup-pku::researchboost::main` -> `[workflow] optimize::nvlabs::nanolize::main` -> `[workflow] verify::local::deep-code-review::main`
 ```
 
-- **Full-Screen View-First Studio (`100vw × 100vh`)**: Clean light-first dot-grid canvas (with Dark mode toggle), cursor-centered zoom, drag pan, multi-viewport auto-fit, distinct left-bar accents for `AGENT`, `WORKFLOW`, and `TOOL · GATE/LOOP/HOOK/MCP`, plus 5-domain pills.
+- **Full-Screen View-First Studio (`100vw × 100vh`)**: Clean light-first dot-grid canvas (with Dark mode toggle), cursor-centered zoom, drag pan, multi-viewport auto-fit, distinct left-bar accents for `AGENT`, `WORKFLOW`, and `TOOL · GATE/LOOP/HOOK`, plus 5-domain pills.
 - **Select-First `Edit` Drawer (Hidden by Default)**: Click `Edit` in the top-right pill to edit using embedded catalog dropdowns (`#agenv-flow-catalog`) — pick `Agent | Workflow | Tool`, Domain, Recipe, `@Role`, Gate/Loop/Hook presets with minimal typing, test triggers in the built-in Simulator, and export byte-for-byte lossless `.flow.md` or `.html`.
 
 ---
@@ -224,13 +238,13 @@ Reusable MCP servers live under [`tools/`](tools/README.md):
 | **Claude Code** | `claude` | Native Agent Tool (`agenv-runner` / `agenv-runner-ro`) + isolated `HOME` | `.claude/skills/agenv/SKILL.md`, `.claude/agents/agenv-runner*.md` | **PASS** (`159.16s`, `tampered=[]`) | **None** (`~/.claude` untouched) |
 | **OpenAI Codex CLI** | `codex` | `spawn_agent` + auto-managed `ResponsesToChatBridge` | `.codex/skills/agenv/SKILL.md`, `.codex/agents/agenv-runner*.toml` | **PASS** (`286.38s`, `tampered=[]`) | **None** (`~/.codex` untouched) |
 
-### CLI & Main-Agent Tooling Reference (5 Core Verbs First — All Support `--json`)
+### CLI & Main-Agent Tooling Reference (Core Verbs First — All Support `--json`)
 
-Start with the **5 Core Verbs**: `agenv quickstart` · `agenv env` · `agenv run` · `agenv flow` · `agenv apply` (run `agenv --help` for grouped panels):
+Start with the **Core Verbs**: `agenv install` · `agenv quickstart` · `agenv env` · `agenv run` · `agenv flow` · `agenv apply` (run `agenv --help` for grouped panels):
 
 | Group | Commands | Purpose |
 |---|---|---|
-| **Core Workflow (Start Here)** | `agenv quickstart` · `agenv env create/list/inspect/rm/activate` · `agenv run <ref>` · `agenv flow render/run/compile` · `agenv apply <run_id>` | Zero-pollution 4-harness setup, isolated agent envs (`.venv` + shims + env-scoped `[[mcp]]`), one-command DAG/native execution, composable flows, and fail-closed verified patch landing. |
+| **Core Workflow (Start Here)** | `agenv install <pkg>` · `agenv uninstall <pkg>` · `agenv quickstart` · `agenv env` · `agenv run <ref>` · `agenv flow` · `agenv apply <run_id>` | Conda-style isolated package install (`nanolize`, `researchboost`, `serena`, `github:org/repo`), zero-pollution 4-harness setup, one-command DAG/native execution, composable flows, and fail-closed verified patch landing. |
 | **Catalog & Self-Authoring** | `agenv registry` · `agenv playbook <ref>` · `agenv roles <ref>` · `agenv recipe new/validate/add/list/rm` · `agenv derive` · `agenv lineage` · `agenv sync-check` · `agenv rebase` | Browse the 5-domain catalog, scaffold & SHA-pin new declarative recipes, derive & rebase domain branches. |
 | **Project, Profiles & Health** | `agenv project init` · `agenv sync [--frozen]` · `agenv profile add/list/use/check/rm` · `agenv init` · `agenv doctor` · `agenv status` | Team-reproducible `agenv.project.toml` + `agenv.lock.json`, non-secret model routing profiles, OS sandbox kernel probe. |
 | **Low-Level Subagent Primitives** | `agenv prepare` · `agenv mount` · `agenv freeze` · `agenv exec` · `agenv verify` · `agenv inspect-run` · `agenv finish --cleanup` | Fine-grained primitives invoked by Main Agents / custom orchestrators (`prepare -> freeze -> exec -> verify -> finish`). |

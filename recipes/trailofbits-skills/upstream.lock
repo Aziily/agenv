@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "package": "trailofbits-skills",
+  "coord": "verify::trailofbits::trailofbits-skills::main",
+  "version": "0.1.0",
+  "upstream_repo": "https://github.com/trailofbits/skills",
+  "upstream_ref": "c8b882174a4a67ef0ff56ea9eb1f02fd62e764e5",
+  "store_subdir": "trailofbits-skills-c8b882174a4a",
+  "shims": [],
+  "mcp_servers": []
+}

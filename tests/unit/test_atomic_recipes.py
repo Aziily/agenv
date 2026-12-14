@@ -124,9 +124,8 @@ def test_atomic_recipe_loads_by_short_name_and_4level_coord(
     assert playbook["guide_text"].strip()
     assert len(playbook["roles"]) == 1
 
-    # Short FlowRef (canonical bracket & legacy colon) resolves to 4-level provenance coordinate
+    # Short FlowRef (canonical bracket syntax) resolves to 4-level provenance coordinate
     short_ref = parse_flow_ref(f"[agent] {name}")
-    assert short_ref == parse_flow_ref(f"agent:{name}")
     resolved_ref = resolve_flow_ref(
         short_ref,
         recipes_dir=RECIPES_DIR,

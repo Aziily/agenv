@@ -21,7 +21,7 @@ from agenv.bridges._common import resolve_chat_completions_url
 from agenv.bridges.gemini_proxy import GeminiToChatBridge
 from agenv.bridges.responses_proxy import ResponsesToChatBridge
 from agenv.cli import app
-from agenv.env_manager import create_env, inspect_env
+from agenv.env_manager import create_env, inspect_env, install_package
 from agenv.errors import AgenvError, RunStateError
 from agenv.orchestrator import execute_agent_run
 from agenv.paths import run_dir_for
@@ -644,5 +644,91 @@ def test_cli_help_orders_core_workflow_panel_first() -> None:
     opt_idx = out.index("Optional Bridges & Tools")
     assert core_idx < cat_idx < proj_idx < prim_idx < opt_idx
     core_section = out[core_idx:cat_idx]
-    for verb in ("quickstart", "env", "run", "flow", "apply"):
+    for verb in ("install", "uninstall", "quickstart", "env", "run", "flow", "apply"):
         assert verb in core_section
+
+
+def test_conda_style_install_dry_run_local_and_uninstall(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    agenv_home = tmp_path / "agenv-home"
+    monkeypatch.setenv("AGENV_HOME", str(agenv_home))
+
+    # 1. Dry-run resolves curated recipes/ AND env-scoped tools/ seamlessly
+    dry_nano = install_package("nanolize", dry_run=True, agenv_home=agenv_home)
+    assert dry_nano["ok"] is True
+    assert dry_nano["name"] == "nanolize"
+    assert dry_nano["mcp_servers"] == ["nanolize"]
+    assert dry_nano["upstream_lock"] is not None
+    assert dry_nano["install_script"] is not None
+
+    dry_serena = install_package("serena", dry_run=True, agenv_home=agenv_home)
+    assert dry_serena["ok"] is True
+    assert dry_serena["name"] == "serena"
+    assert dry_serena["mcp_servers"] == ["serena"]
+    assert dry_serena["upstream_lock"] is not None
+
+    # Remote github: dry-run returns structured plan without crashing
+    dry_remote = install_package("github:org/demo-agent", dry_run=True, agenv_home=agenv_home)
+    assert dry_remote["ok"] is True
+    assert dry_remote["dry_run"] is True
+    assert dry_remote["remote_source"] == "github:org/demo-agent"
+    assert str(agenv_home.resolve()) == dry_remote["agenv_home"]
+
+    # Symlinked package directory under $AGENV_HOME/tools must be ignored/rejected
+    outside_pkg = tmp_path / "outside-evil-pkg"
+    _create_mcp_recipe(outside_pkg)
+    tools_home = agenv_home / "tools"
+    tools_home.mkdir(parents=True, exist_ok=True)
+    (tools_home / "mcp-smoke").symlink_to(outside_pkg)
+    with pytest.raises(AgenvError, match="not found|symlink"):
+        install_package("mcp-smoke", dry_run=True, agenv_home=agenv_home)
+    with pytest.raises(AgenvError, match="symlink"):
+        install_package(tools_home / "mcp-smoke", dry_run=True, agenv_home=agenv_home)
+
+    # 2. End-to-end CLI install + idempotent re-install + uninstall on local package dir
+    pkg_dir = tmp_path / "local-pkg"
+    _create_mcp_recipe(pkg_dir)
+    res_inst = runner.invoke(app, ["install", str(pkg_dir), "--json"])
+    assert res_inst.exit_code == 0, res_inst.output
+    data_inst = json.loads(res_inst.output)
+    assert data_inst["ok"] is True
+    assert data_inst["already_installed"] is False
+    assert data_inst["mcp_servers"] == ["demo-lsp"]
+
+    res_again = runner.invoke(app, ["install", str(pkg_dir), "--json"])
+    assert res_again.exit_code == 0, res_again.output
+    assert json.loads(res_again.output)["already_installed"] is True
+
+    res_uninst = runner.invoke(app, ["uninstall", "mcp-smoke", "--json"])
+    assert res_uninst.exit_code == 0, res_uninst.output
+    assert json.loads(res_uninst.output)["removed"] is True
+
+
+def test_all_external_packages_have_synced_upstream_lock_and_install_sh() -> None:
+    repo_root = Path(__file__).resolve().parents[2]
+    checked = 0
+    for parent in (repo_root / "recipes", repo_root / "tools"):
+        for pdir in sorted(parent.iterdir()):
+            toml_path = pdir / "agenv.toml"
+            if not toml_path.is_file():
+                continue
+            recipe, _ = load_recipe(toml_path)
+            if not recipe.agent.upstream_repo:
+                continue
+            lock_path = pdir / "upstream.lock"
+            sh_path = pdir / "install.sh"
+            assert lock_path.is_file(), f"Missing upstream.lock in {pdir}"
+            assert sh_path.is_file(), f"Missing install.sh in {pdir}"
+            assert bool(sh_path.stat().st_mode & stat.S_IXUSR), f"install.sh not +x: {sh_path}"
+            lock_data = json.loads(lock_path.read_text(encoding="utf-8"))
+            assert lock_data["package"] == recipe.agent.name
+            assert lock_data["coord"] == recipe.canonical_coord()
+            assert lock_data["upstream_repo"] == recipe.agent.upstream_repo
+            assert lock_data["upstream_ref"] == recipe.agent.upstream_ref
+            assert lock_data["mcp_servers"] == [m.name for m in recipe.mcp]
+            chk = subprocess.run(["bash", "-n", str(sh_path)], capture_output=True, text=True)
+            assert chk.returncode == 0, chk.stderr
+            checked += 1
+    assert checked == 10

@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "package": "nanolize",
+  "coord": "optimize::nvlabs::nanolize::main",
+  "version": "1.0.0",
+  "upstream_repo": "https://github.com/NVlabs/nanolize",
+  "upstream_ref": "7924214e0b423096f5aa33aa61e98450fb0cdc4a",
+  "store_subdir": "nanolize-7924214e0b42",
+  "shims": [
+    "nanolize"
+  ],
+  "mcp_servers": [
+    "nanolize"
+  ]
+}

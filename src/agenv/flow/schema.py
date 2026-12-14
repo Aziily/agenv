@@ -15,14 +15,13 @@ from agenv.schema import NAME_RE, HarnessName
 FLOW_SCHEMA_VERSION = 1
 
 PrimitiveKind = Literal["agent", "workflow", "tool"]
-ToolKind = Literal["gate", "loop", "hook", "mcp"]
+ToolKind = Literal["gate", "loop", "hook"]
 GateOp = Literal["freeze", "verify", "checkpoint", "rollback"]
 HookTrigger = Literal["after_step", "after_loop_iter", "before_promote", "on_diff_changed"]
 ConditionCombinator = Literal["and", "or", "single"]
 
 VALID_PRIMITIVES: frozenset[str] = frozenset({"agent", "workflow", "tool"})
-_LEGACY_PRIMITIVES: frozenset[str] = frozenset({"gate"})
-VALID_TOOL_KINDS: frozenset[str] = frozenset({"gate", "loop", "hook", "mcp"})
+VALID_TOOL_KINDS: frozenset[str] = frozenset({"gate", "loop", "hook"})
 VALID_GATE_OPS: frozenset[str] = frozenset({"freeze", "verify", "checkpoint", "rollback"})
 VALID_HOOK_TRIGGERS: frozenset[str] = frozenset(
     {"after_step", "after_loop_iter", "before_promote", "on_diff_changed"}
@@ -156,34 +155,6 @@ class FlowRef(BaseModel):
     nested_flow_path: str | None = None
     canonical: str
 
-    @model_validator(mode="before")
-    @classmethod
-    def _normalize_legacy_gate_ref(cls, data: Any) -> Any:
-        """Normalize legacy primitive='gate' IR dicts to primitive='tool', tool_kind='gate'."""
-        if not isinstance(data, dict):
-            return data
-        normalized = dict(data)
-        prim = normalized.get("primitive")
-        if prim == "gate":
-            normalized["primitive"] = "tool"
-            if normalized.get("tool_kind") is None and normalized.get("gate_op") is not None:
-                normalized["tool_kind"] = "gate"
-            for field_name in ("raw", "canonical"):
-                val = normalized.get(field_name)
-                if (
-                    isinstance(val, str)
-                    and val.startswith("[gate] ")
-                    and not any(ch in val for ch in ("\x00", "\n", "\r"))
-                ):
-                    normalized[field_name] = f"[tool] gate::{val[len('[gate] ') :]}"
-        elif (
-            prim == "tool"
-            and normalized.get("gate_op") is not None
-            and normalized.get("tool_kind") is None
-        ):
-            normalized["tool_kind"] = "gate"
-        return normalized
-
     @property
     def coord(self) -> str | None:
         """Canonical 4-level provenance coordinate '<kind>::<source>::<name>::<branch>'."""
@@ -216,10 +187,6 @@ class FlowRef(BaseModel):
     def compact(self) -> str:
         """Human-compact representation keeping domain classification separated from primitive."""
         if self.primitive == "tool":
-            if self.tool_kind == "gate" and self.gate_op is not None:
-                return _format_gate_canonical(self.gate_op, self.gate_args)
-            if self.tool_kind == "mcp" and self.name:
-                return f"[tool] mcp::{self.name}"
             return self.canonical
         if self.nested_flow_path is not None:
             return f"[workflow] {self.nested_flow_path}"
@@ -272,34 +239,8 @@ class FlowRef(BaseModel):
                         f"{expected_gate_canonical!r}"
                     )
                 return self
-            if self.tool_kind == "mcp":
-                if self.gate_op is not None or self.gate_args:
-                    raise ValueError("MCP tool FlowRef cannot specify gate_op or gate_args")
-                if any(
-                    val is not None
-                    for val in (
-                        self.provenance_kind,
-                        self.source,
-                        self.branch,
-                        self.role,
-                        self.nested_flow_path,
-                    )
-                ):
-                    raise ValueError(
-                        "MCP tool FlowRef cannot carry agent/workflow provenance fields"
-                    )
-                if self.name is None:
-                    raise ValueError("MCP tool FlowRef requires name")
-                _validate_name_segment(self.name, "mcp tool name")
-                expected_mcp_canonical = f"[tool] mcp::{self.name}"
-                if self.canonical != expected_mcp_canonical:
-                    raise ValueError(
-                        f"MCP tool FlowRef.canonical {self.canonical!r} does not match "
-                        f"{expected_mcp_canonical!r}"
-                    )
-                return self
             raise ValueError(
-                f"Tool FlowRef requires tool_kind='gate' or 'mcp' (got {self.tool_kind!r})"
+                f"Tool FlowRef requires tool_kind='gate' (got {self.tool_kind!r})"
             )
 
         if self.tool_kind is not None:
@@ -387,69 +328,44 @@ def _parse_gate_call_ref(target: str, raw_ref: str) -> FlowRef:
 
 
 def parse_flow_ref(raw_ref: str) -> FlowRef:
-    """Parse an orthogonal FlowRef string across the 3 peer primitives: [agent], [workflow], [tool].
+    """Parse a pure 3-pillar FlowRef: `[agent]`, `[workflow]`, or `[tool]`.
 
-    - `[agent]` self-contains its isolated env (`.venv`, shims, and any env-scoped `[[mcp]]` tools).
-    - `[workflow]` composes multi-role recipes or nested `.flow.md` pipelines.
-    - `[tool]` represents Flow control & deterministic host guardrails (`loop`/`while`, `hook`,
-      `gate::freeze|verify|checkpoint|rollback`). Legacy `[gate] <op>`, colon forms (`agent:`,
-      `workflow:`, `gate:`, `tool:gate::`), and legacy `[tool] mcp::<name>` remain accepted for
-      backward compatibility.
+    - `[agent] <coord-or-name>[@<role>]` — isolated atomic agent (self-contains its `env`).
+    - `[workflow] <coord-or-name>` or `[workflow] ./sub.flow.md` — multi-stage or nested flow.
+    - `[tool] gate::<op>[(args)]` (or `[tool] <op>[(args)]`) — deterministic host guardrail.
     """
     cleaned = raw_ref.strip()
     if not cleaned:
         raise RecipeValidationError("Empty FlowRef")
 
-    accepted_primitives = VALID_PRIMITIVES | _LEGACY_PRIMITIVES
+    if not cleaned.startswith("["):
+        raise RecipeValidationError(
+            f"Invalid FlowRef {raw_ref!r}: must start with '[agent] ', '[workflow] ', or '[tool] '"
+        )
 
-    if cleaned.startswith("["):
-        bracket_match = _BRACKET_REF_RE.match(cleaned)
-        if not bracket_match:
-            raise RecipeValidationError(
-                f"Invalid FlowRef {raw_ref!r}: unclosed '[' primitive prefix"
-            )
-        primitive_clean = bracket_match.group(1).strip()
-        if primitive_clean not in accepted_primitives:
-            raise RecipeValidationError(
-                f"Invalid FlowRef primitive {primitive_clean!r} in {raw_ref!r}: "
-                "expected 'agent', 'workflow', or 'tool' (or legacy 'gate')"
-            )
-        rest = bracket_match.group(2)
-        if not rest or not rest.strip():
-            raise RecipeValidationError(f"Empty target in FlowRef {raw_ref!r}")
-        if not rest[0].isspace():
-            raise RecipeValidationError(
-                f"Invalid FlowRef {raw_ref!r}: expected whitespace after '[{primitive_clean}]'"
-            )
-        target = rest.strip()
-        if target.startswith(":"):
-            raise RecipeValidationError(
-                f"Invalid FlowRef target in {raw_ref!r}: unexpected leading ':'"
-            )
-    else:
-        if ":" not in cleaned:
-            raise RecipeValidationError(
-                f"Invalid FlowRef {raw_ref!r}: must start with '[agent] ', '[workflow] ', "
-                "'[tool] ' (or legacy '[gate] ', 'agent:', 'workflow:', 'gate:', 'tool:')"
-            )
-        primitive_raw, target_raw = cleaned.split(":", 1)
-        primitive_clean = primitive_raw.strip()
-        if primitive_clean not in accepted_primitives:
-            raise RecipeValidationError(
-                f"Invalid FlowRef primitive {primitive_clean!r} in {raw_ref!r}: "
-                "expected 'agent', 'workflow', or 'tool' (or legacy 'gate')"
-            )
-        if not target_raw or target_raw.startswith(":"):
-            raise RecipeValidationError(
-                f"Invalid FlowRef target in {raw_ref!r}: "
-                f"expected single ':' after {primitive_clean!r}"
-            )
-        target = target_raw.strip()
-        if not target:
-            raise RecipeValidationError(f"Empty target in FlowRef {raw_ref!r}")
-
-    if primitive_clean == "gate":
-        return _parse_gate_call_ref(target, raw_ref)
+    bracket_match = _BRACKET_REF_RE.match(cleaned)
+    if not bracket_match:
+        raise RecipeValidationError(
+            f"Invalid FlowRef {raw_ref!r}: unclosed '[' primitive prefix"
+        )
+    primitive_clean = bracket_match.group(1).strip()
+    if primitive_clean not in VALID_PRIMITIVES:
+        raise RecipeValidationError(
+            f"Invalid FlowRef primitive {primitive_clean!r} in {raw_ref!r}: "
+            "expected 'agent', 'workflow', or 'tool'"
+        )
+    rest = bracket_match.group(2)
+    if not rest or not rest.strip():
+        raise RecipeValidationError(f"Empty target in FlowRef {raw_ref!r}")
+    if not rest[0].isspace():
+        raise RecipeValidationError(
+            f"Invalid FlowRef {raw_ref!r}: expected whitespace after '[{primitive_clean}]'"
+        )
+    target = rest.strip()
+    if target.startswith(":"):
+        raise RecipeValidationError(
+            f"Invalid FlowRef target in {raw_ref!r}: unexpected leading ':'"
+        )
 
     if primitive_clean == "tool":
         if target.startswith("gate::"):
@@ -457,21 +373,6 @@ def parse_flow_ref(raw_ref: str) -> FlowRef:
             if not gate_target:
                 raise RecipeValidationError(f"Empty gate op in {raw_ref!r}")
             return _parse_gate_call_ref(gate_target, raw_ref)
-        if target.startswith("mcp::"):
-            mcp_name = target[len("mcp::") :].strip()
-            if not mcp_name or not NAME_RE.match(mcp_name):
-                raise RecipeValidationError(
-                    f"Invalid MCP tool name {mcp_name!r} in {raw_ref!r}: "
-                    f"must match {NAME_RE.pattern}"
-                )
-            canonical = f"[tool] mcp::{mcp_name}"
-            return FlowRef(
-                raw=canonical,
-                primitive="tool",
-                tool_kind="mcp",
-                name=mcp_name,
-                canonical=canonical,
-            )
         # Shorthand `[tool] freeze(tests/**)` / `[tool] verify` -> `[tool] gate::<op>`
         match = _GATE_CALL_RE.match(target)
         if match and match.group(1) in VALID_GATE_OPS:
@@ -479,12 +380,12 @@ def parse_flow_ref(raw_ref: str) -> FlowRef:
         allowed_gates = ", ".join(sorted(VALID_GATE_OPS))
         raise RecipeValidationError(
             f"Invalid [tool] target {target!r} in {raw_ref!r}: expected "
-            f"'gate::<op>' (ops: {allowed_gates}), gate shorthand '<op>', or 'mcp::<name>'"
+            f"'gate::<op>' (ops: {allowed_gates}) or gate shorthand '<op>'"
         )
 
     primitive: Literal["agent", "workflow"] = primitive_clean  # type: ignore[assignment]
 
-    # Check nested workflow file path (e.g. [workflow] ./sub.flow.md or workflow:./sub.flow.md)
+    # Check nested workflow file path (e.g. [workflow] ./sub.flow.md)
     is_path_like = (
         target.endswith(".flow.md")
         or target.endswith(".md")

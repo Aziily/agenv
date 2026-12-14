@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "package": "researchboost",
+  "coord": "optimize::dagroup-pku::researchboost::main",
+  "version": "0.1.0",
+  "upstream_repo": "https://github.com/DAGroup-PKU/ResearchBoost-Agent",
+  "upstream_ref": "f55512babed53dbe80f81c76eebcbf94b439b44a",
+  "store_subdir": "researchboost-f55512babed5",
+  "shims": [
+    "python"
+  ],
+  "mcp_servers": []
+}

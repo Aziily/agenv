@@ -485,22 +485,38 @@ def parse_agent_ref(ref: str | Path) -> tuple[str, str | None]:
     return pkg_ref, role_id
 
 
-def _iter_recipe_toml_paths(root: Path) -> list[Path]:
-    """Return sorted agenv.toml paths under <root>/*/ and <root>/derivatives/*/."""
-    if not root.is_dir():
+def _iter_recipe_toml_paths(
+    root: Path,
+    *,
+    include_derivatives: bool = True,
+) -> list[Path]:
+    """Return sorted non-symlinked agenv.toml paths strictly inside ``root``."""
+    if root.is_symlink() or not root.is_dir():
         return []
+    resolved_root = root.resolve()
     found: list[Path] = []
     for entry in sorted(root.iterdir(), key=lambda p: p.name):
-        if entry.is_dir() and entry.name != "derivatives":
-            toml_path = entry / "agenv.toml"
-            if toml_path.is_file():
-                found.append(toml_path)
-    derivatives_dir = root / "derivatives"
-    if derivatives_dir.is_dir():
-        for entry in sorted(derivatives_dir.iterdir(), key=lambda p: p.name):
-            if entry.is_dir():
+        if entry.is_symlink() or not entry.is_dir() or entry.name == "derivatives":
+            continue
+        toml_path = entry / "agenv.toml"
+        if (
+            not toml_path.is_symlink()
+            and toml_path.is_file()
+            and toml_path.resolve().is_relative_to(resolved_root)
+        ):
+            found.append(toml_path)
+    if include_derivatives:
+        derivatives_dir = root / "derivatives"
+        if not derivatives_dir.is_symlink() and derivatives_dir.is_dir():
+            for entry in sorted(derivatives_dir.iterdir(), key=lambda p: p.name):
+                if entry.is_symlink() or not entry.is_dir():
+                    continue
                 toml_path = entry / "agenv.toml"
-                if toml_path.is_file():
+                if (
+                    not toml_path.is_symlink()
+                    and toml_path.is_file()
+                    and toml_path.resolve().is_relative_to(resolved_root)
+                ):
                     found.append(toml_path)
     return found
 
@@ -531,6 +547,39 @@ def get_bundled_recipes_dir() -> Path:
     return Path(__file__).resolve().parent / "_bundled_recipes"
 
 
+def get_bundled_tools_dir() -> Path:
+    """Return the wheel-bundled env-scoped tool packs directory (agenv/_bundled_tools)."""
+    return Path(__file__).resolve().parent / "_bundled_tools"
+
+
+def _dedupe_resolved_roots(candidates: list[Path | None]) -> list[Path]:
+    """Deduplicate non-None search root directories while preserving priority order."""
+    search_roots: list[Path] = []
+    seen_roots: set[Path] = set()
+    for root in candidates:
+        if root is None:
+            continue
+        resolved_root = root.resolve()
+        if resolved_root not in seen_roots:
+            seen_roots.add(resolved_root)
+            search_roots.append(resolved_root)
+    return search_roots
+
+
+def get_tool_search_roots(*, agenv_home: Path | None = None) -> list[Path]:
+    """Return deduplicated env-scoped tool pack search roots in priority order."""
+    parents = Path(__file__).resolve().parents
+    repo_tools = (parents[2] / "tools") if len(parents) > 2 else None
+    return _dedupe_resolved_roots(
+        [
+            get_agenv_home(agenv_home) / "tools",
+            repo_tools,
+            Path.cwd() / "tools",
+            get_bundled_tools_dir(),
+        ]
+    )
+
+
 def get_recipe_search_roots(
     recipes_dir: Path | None = None,
     *,
@@ -548,52 +597,50 @@ def get_recipe_search_roots(
     """
     parents = Path(__file__).resolve().parents
     repo_recipes = (parents[2] / "recipes") if len(parents) > 2 else None
-    candidates: list[Path | None] = [
-        recipes_dir,
-        get_agenv_home(agenv_home) / "recipes",
-        installed_recipes_dir(agenv_home),
-        repo_recipes,
-        Path.cwd() / "recipes",
-        get_bundled_recipes_dir(),
-    ]
-    search_roots: list[Path] = []
-    seen_roots: set[Path] = set()
-    for root in candidates:
-        if root is None:
-            continue
-        resolved_root = root.resolve()
-        if resolved_root not in seen_roots:
-            seen_roots.add(resolved_root)
-            search_roots.append(resolved_root)
-    return search_roots
+    return _dedupe_resolved_roots(
+        [
+            recipes_dir,
+            get_agenv_home(agenv_home) / "recipes",
+            installed_recipes_dir(agenv_home),
+            repo_recipes,
+            Path.cwd() / "recipes",
+            get_bundled_recipes_dir(),
+        ]
+    )
 
 
-def resolve_recipe_path(
-    name_or_path: str | Path,
-    recipes_dir: Path | None = None,
-    *,
-    agenv_home: Path | None = None,
-) -> Path:
-    """Resolve a recipe name, 4-part coordinate, derivative slug, or file/dir path to agenv.toml."""
+def _resolve_direct_candidate_path(name_or_path: str | Path) -> Path | None:
+    """Resolve an explicit local file/dir path if it exists and is not symlinked."""
     candidate = Path(name_or_path)
+    if candidate.is_symlink():
+        raise RecipeValidationError(f"Refusing symlinked recipe path: {candidate}")
     if candidate.is_file():
         return candidate.resolve()
-    if candidate.is_dir() and (candidate / "agenv.toml").is_file():
-        return (candidate / "agenv.toml").resolve()
+    if candidate.is_dir():
+        toml_path = candidate / "agenv.toml"
+        if toml_path.is_symlink():
+            raise RecipeValidationError(f"Refusing symlinked agenv.toml: {toml_path}")
+        if toml_path.is_file():
+            return toml_path.resolve()
+    return None
 
-    search_roots = get_recipe_search_roots(recipes_dir=recipes_dir, agenv_home=agenv_home)
 
-    raw = str(name_or_path)
-    coord: AgentCoord | None = None
-    if "::" in raw:
-        _, _, coord = parse_agent_coord(raw)
-
+def _resolve_toml_in_roots(
+    raw: str,
+    roots: list[Path],
+    *,
+    coord: AgentCoord | None,
+    include_derivatives: bool,
+) -> Path | None:
+    """Search ``roots`` for a non-symlinked ``agenv.toml`` matching ``coord`` or short name."""
     if coord is not None:
         target = (coord.kind, coord.source, coord.agent_name, coord.branch)
-        for root in search_roots:
+        for root in roots:
             matches = [
                 toml_path.resolve()
-                for toml_path in _iter_recipe_toml_paths(root)
+                for toml_path in _iter_recipe_toml_paths(
+                    root, include_derivatives=include_derivatives
+                )
                 if _read_recipe_coord_tuple(toml_path) == target
             ]
             if len(matches) == 1:
@@ -603,17 +650,85 @@ def resolve_recipe_path(
                 raise RecipeValidationError(
                     f"Ambiguous agent coordinate {coord.canonical!r}: matched {joined}"
                 )
-        raise RecipeValidationError(f"Recipe not found for coordinate: {coord.canonical!r}")
+        return None
 
-    for root in search_roots:
-        toml_path = root / raw / "agenv.toml"
-        if toml_path.is_file() and toml_path.resolve().is_relative_to(root):
+    for root in roots:
+        entry = root / raw
+        toml_path = entry / "agenv.toml"
+        if (
+            not entry.is_symlink()
+            and not toml_path.is_symlink()
+            and toml_path.is_file()
+            and toml_path.resolve().is_relative_to(root)
+        ):
             return toml_path.resolve()
-        deriv_path = root / "derivatives" / raw / "agenv.toml"
-        if deriv_path.is_file() and deriv_path.resolve().is_relative_to(root):
-            return deriv_path.resolve()
+        if include_derivatives:
+            deriv_entry = root / "derivatives" / raw
+            deriv_path = deriv_entry / "agenv.toml"
+            if (
+                not deriv_entry.is_symlink()
+                and not deriv_path.is_symlink()
+                and deriv_path.is_file()
+                and deriv_path.resolve().is_relative_to(root)
+            ):
+                return deriv_path.resolve()
+    return None
 
+
+def resolve_recipe_path(
+    name_or_path: str | Path,
+    recipes_dir: Path | None = None,
+    *,
+    agenv_home: Path | None = None,
+) -> Path:
+    """Resolve a recipe name, 4-part coordinate, derivative slug, or file/dir path to agenv.toml."""
+    direct = _resolve_direct_candidate_path(name_or_path)
+    if direct is not None:
+        return direct
+
+    raw = str(name_or_path).strip()
+    coord: AgentCoord | None = None
+    if "::" in raw:
+        _, _, coord = parse_agent_coord(raw)
+
+    search_roots = get_recipe_search_roots(recipes_dir=recipes_dir, agenv_home=agenv_home)
+    matched = _resolve_toml_in_roots(raw, search_roots, coord=coord, include_derivatives=True)
+    if matched is not None:
+        return matched
+    if coord is not None:
+        raise RecipeValidationError(f"Recipe not found for coordinate: {coord.canonical!r}")
     raise RecipeValidationError(f"Recipe not found: {name_or_path!r}")
+
+
+def resolve_package_path(
+    name_or_path: str | Path,
+    recipes_dir: Path | None = None,
+    *,
+    agenv_home: Path | None = None,
+) -> Path:
+    """Resolve any curated recipe, derivative, env-scoped tool pack, or path to ``agenv.toml``."""
+    direct = _resolve_direct_candidate_path(name_or_path)
+    if direct is not None:
+        return direct
+
+    raw = str(name_or_path).strip()
+    coord: AgentCoord | None = None
+    if "::" in raw:
+        _, _, coord = parse_agent_coord(raw)
+
+    recipe_roots = get_recipe_search_roots(recipes_dir=recipes_dir, agenv_home=agenv_home)
+    matched = _resolve_toml_in_roots(raw, recipe_roots, coord=coord, include_derivatives=True)
+    if matched is not None:
+        return matched
+
+    tool_roots = get_tool_search_roots(agenv_home=agenv_home)
+    matched_tool = _resolve_toml_in_roots(raw, tool_roots, coord=coord, include_derivatives=False)
+    if matched_tool is not None:
+        return matched_tool
+
+    if coord is not None:
+        raise RecipeValidationError(f"Package not found for coordinate: {coord.canonical!r}")
+    raise RecipeValidationError(f"Package not found in recipes/ or tools/: {name_or_path!r}")
 
 
 def load_recipe(

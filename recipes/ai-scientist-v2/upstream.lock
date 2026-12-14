@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "package": "ai-scientist-v2",
+  "coord": "research::sakanaai::ai-scientist-v2::main",
+  "version": "2.0.0",
+  "upstream_repo": "https://github.com/SakanaAI/AI-Scientist-v2",
+  "upstream_ref": "e248f3b4cc49bf583d675087da232282754b1bdc",
+  "store_subdir": "ai-scientist-v2-e248f3b4cc49",
+  "shims": [
+    "python"
+  ],
+  "mcp_servers": []
+}

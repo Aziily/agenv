@@ -63,35 +63,26 @@ _HARNESS_DISPATCH_HINTS: dict[HarnessName, dict[str, str]] = {
 }
 
 
-def _display_ref(ref: FlowRef) -> str:
-    """Format a FlowRef preserving full 4-level provenance coordinates."""
-    return ref.canonical
-
-
 def _format_ref_invocation(ref: FlowRef, run_flag: str) -> str:
     """Render concise invocation instruction for a single FlowRef."""
     if ref.primitive == "tool":
-        if ref.tool_kind == "gate":
-            if ref.gate_op == "freeze":
-                targets = ", ".join(ref.gate_args) if ref.gate_args else "protected globs"
-                return f"`{ref.canonical}` (lock SHA-256 freeze manifest on {targets})"
-            if ref.gate_op == "verify":
-                extra = f" ({', '.join(ref.gate_args)})" if ref.gate_args else ""
-                return f"`{ref.canonical}` (independent verify{extra}; rollback on fail)"
-            if ref.gate_op == "checkpoint":
-                label = f" {ref.gate_args[0]}" if ref.gate_args else ""
-                return f"`{ref.canonical}` (git checkpoint commit{label})"
-            return f"`{ref.canonical}` (rollback to prior checkpoint)"
-        if ref.tool_kind == "mcp":
-            return f"`{ref.canonical}` (MCP tool `{ref.name}`)"
-        return f"`{ref.canonical}`"
+        if ref.gate_op == "freeze":
+            targets = ", ".join(ref.gate_args) if ref.gate_args else "protected globs"
+            return f"`{ref.canonical}` (lock SHA-256 freeze manifest on {targets})"
+        if ref.gate_op == "verify":
+            extra = f" ({', '.join(ref.gate_args)})" if ref.gate_args else ""
+            return f"`{ref.canonical}` (independent verify{extra}; rollback on fail)"
+        if ref.gate_op == "checkpoint":
+            label = f" {ref.gate_args[0]}" if ref.gate_args else ""
+            return f"`{ref.canonical}` (git checkpoint commit{label})"
+        return f"`{ref.canonical}` (rollback to prior checkpoint)"
     if ref.is_nested_flow and ref.nested_flow_path is not None:
         return (
             f"`{ref.canonical}` -> `agenv flow run {ref.nested_flow_path} "
             f"--target . {run_flag}`"
         )
     coord = ref.coord_with_role or ref.target
-    return f"`{_display_ref(ref)}` -> `agenv run {coord} --target . {run_flag}`"
+    return f"`{ref.canonical}` -> `agenv run {coord} --target . {run_flag}`"
 
 
 def _format_condition_compact(cond: ConditionSpec) -> str:
@@ -128,7 +119,7 @@ def _render_steps(
                 _render_steps(step.steps, run_flag=run_flag, indent=indent + 3, numbered=False)
             )
         elif isinstance(step, ChainStep):
-            chain_str = " -> ".join(f"`{_display_ref(r)}`" for r in step.refs)
+            chain_str = " -> ".join(f"`{r.canonical}`" for r in step.refs)
             lines.append(
                 f"{pad}{marker} **{step.id}** chain (shared worktree): {chain_str}{when_note}"
             )
@@ -145,7 +136,7 @@ def _render_steps(
 def _render_hooks(hooks: list[HookSpec], *, run_flag: str) -> list[str]:
     lines: list[str] = []
     for hook in hooks:
-        chain_str = " -> ".join(f"`{_display_ref(r)}`" for r in hook.run)
+        chain_str = " -> ".join(f"`{r.canonical}`" for r in hook.run)
         lines.append(
             f"- **{hook.id}** `[tool] hook` on=`{hook.on}` "
             f"when={_format_condition_compact(hook.when)} => {chain_str}"

@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "package": "serena",
+  "coord": "code-nav::oraios::serena::main",
+  "version": "2.1.1",
+  "upstream_repo": "https://github.com/oraios/serena",
+  "upstream_ref": "09b14b9bdb688bb911d7084b729283fe38de913c",
+  "store_subdir": "serena-09b14b9bdb68",
+  "shims": [
+    "serena",
+    "serena-agent"
+  ],
+  "mcp_servers": [
+    "serena"
+  ]
+}

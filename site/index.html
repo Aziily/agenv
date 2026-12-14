@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>agenv Docs — Declarative Control Plane &amp; OS Sandbox for AI Agent Workflows</title>
-  <meta name="description" content="Interactive documentation for agenv: isolated agent environments, 4-harness native subagent building, OS kernel sandboxing, 3-pillar FLOW.md composition, and dual-layer animated workflows for all 15 recipes + 2 MCP tools." />
+  <title>agenv Docs — Conda for AI Agents · 4-Harness Isolated Runtime &amp; FLOW.md Engine</title>
+  <meta name="description" content="Interactive documentation for agenv: Conda-style isolated agent environments, 4-harness native subagent building, OS kernel sandboxing, pure 3-pillar FLOW.md composition, and dual-layer animated workflows for all 15 recipes + 2 env-scoped tool packs." />
   <link rel="stylesheet" href="./assets/styles.css" />
 </head>
 <body>
@@ -17,10 +17,10 @@
       </a>
       <span class="version-pill mono">v0.1.0</span>
       <nav class="top-tabs" aria-label="Primary sections">
-        <button class="top-tab active" data-jump="#overview">Overview</button>
+        <button class="top-tab active" data-jump="#overview">Mission</button>
         <button class="top-tab" data-jump="#architecture">Architecture</button>
-        <button class="top-tab" data-jump="#why-sandbox">Why Sandbox</button>
-        <button class="top-tab" data-jump="#workflow-studio">Agents &amp; Workflows (17)</button>
+        <button class="top-tab" data-jump="#flow-algebra">3-Pillar Flow</button>
+        <button class="top-tab" data-jump="#workflow-studio">Packages (17)</button>
         <button class="top-tab" data-jump="#benchmarks">Benchmarks</button>
         <button class="top-tab" data-jump="#harnesses">Harnesses</button>
       </nav>
@@ -37,79 +37,143 @@
   </header>
 
   <div class="shell">
-    <!-- Left Collapsible Documentation Sidebar (SGLang-style hierarchy) -->
+    <!-- Left Collapsible Documentation Sidebar -->
     <aside class="sidebar" aria-label="Documentation navigation">
       <div class="nav-group">
-        <div class="nav-group-title">Getting Started</div>
-        <a class="nav-item active" href="#overview">Overview &amp; 30s Pitch</a>
-        <a class="nav-item" href="#quickstart">1-Prompt Quickstart</a>
+        <div class="nav-group-title">Mission &amp; Packages</div>
+        <a class="nav-item active" href="#overview">North Star &amp; Core Goal</a>
+        <a class="nav-item" href="#package-anatomy">Conda-Style Package Layout</a>
+        <a class="nav-item" href="#quickstart">Core CLI Verbs &amp; Quickstart</a>
       </div>
 
       <div class="nav-group">
-        <div class="nav-group-title">Core Design &amp; Isolation</div>
-        <a class="nav-item" href="#architecture">Dynamic Architecture Flow</a>
-        <a class="nav-item" href="#why-sandbox">Why OS Sandbox vs Harness</a>
+        <div class="nav-group-title">Core Design &amp; Composition</div>
+        <a class="nav-item" href="#architecture">Dynamic Lifecycle Flow</a>
+        <a class="nav-item" href="#flow-algebra">3-Pillar FLOW.md Simulator</a>
+        <a class="nav-item" href="#why-sandbox">OS Sandbox vs Harness</a>
         <a class="nav-item" href="#harnesses">4 Harness Adapters</a>
       </div>
 
       <div class="nav-group">
-        <div class="nav-group-title">Integrated Agents (15 + 2 MCP)</div>
+        <div class="nav-group-title">Packages (15 Agents + 2 Env Tools)</div>
         <div id="sidebarAgentList"></div>
       </div>
 
       <div class="nav-group">
-        <div class="nav-group-title">Verification &amp; Benchmarks</div>
+        <div class="nav-group-title">Verification &amp; Lineage</div>
         <a class="nav-item" href="#benchmarks">A/B Parity &amp; Acceptance</a>
-        <a class="nav-item" href="#cli-reference">CLI &amp; 4-Level Coordinates</a>
+        <a class="nav-item" href="#cli-reference">4-Level Coordinates</a>
       </div>
     </aside>
 
     <!-- Main Center Documentation Pane -->
     <main class="content">
-      <!-- 1. Overview -->
+      <!-- 1. Overview & North Star Mission -->
       <section class="doc-section" id="overview">
         <div class="eyebrow">
           <span class="pulse-dot"></span>
-          <span>Zero-Framework Control Plane · Linux bwrap · macOS Seatbelt · Docker</span>
+          <span>Conda for AI Agents · 4 Native Harnesses · Linux bwrap · macOS Seatbelt · Docker</span>
         </div>
         <h1>
-          Run Any Multi-Step AI Workflow Natively —
-          <span class="gradient">Sandboxed, Anti-Tamper, Zero Pollution</span>
+          Standardized, Non-Intrusive Agent Environments —
+          <span class="gradient">Install, Sandbox, Compose, Apply</span>
         </h1>
         <p class="lead">
-          <strong>agenv</strong> 是面向日常编程主 Agent 的<strong>隔离环境管理器 + 4 端原生子代理构建器 + 可组合 <code>FLOW.md</code> 工作流运行时</strong>（仅依赖 <code>pydantic</code> + <code>typer</code>）：
-          内置 <strong>15 个实测配方 + 2 个 MCP 工具</strong>（覆盖 <code>plan</code> / <code>build</code> / <code>optimize</code> / <code>verify</code> / <code>research</code> 五大标准域），将 <strong>ResearchBoost-Agent</strong>、<strong>NVlabs/nanolize</strong>、<strong>OpenEvolve</strong>、<strong>Agentless</strong>、<strong>STORM</strong>、<strong>AI-Scientist-v2</strong>、<strong>PR-Agent</strong>、<strong>Trail of Bits</strong> 等开源工作流独立封装为 <strong>Claude Code</strong>、<strong>Antigravity</strong>、<strong>Codex CLI</strong> 与 <strong>DeepSeek Harness</strong> 原生子代理，并通过 <code>[agent]</code> · <code>[workflow]</code> · <code>[tool]</code> 三大一级元语与双向 draw.io 画布自由拼装。
+          <strong>agenv</strong> 是面向 AI 编程主 Agent（<strong>Claude Code</strong> · <strong>Antigravity</strong> · <strong>Codex CLI</strong> · <strong>DeepSeek Harness</strong>）的<strong>非侵入隔离环境管理器（Agent 版 <code>conda</code>）+ 4 端原生子代理构建器 + 纯净 3 元语 <code>FLOW.md</code> 组合引擎</strong>。核心零守护进程，仅依赖 <code>pydantic</code> + <code>typer</code>。
         </p>
 
         <div class="stats-grid" id="heroStats">
           <div class="stat-card">
             <div class="stat-num" data-count="15">15</div>
-            <div class="stat-label">Verified Live Recipes</div>
+            <div class="stat-label">Verified Live Agents</div>
           </div>
           <div class="stat-card">
             <div class="stat-num" data-count="2">2</div>
-            <div class="stat-label">Reusable MCP Tools</div>
+            <div class="stat-label">Env Tool Packs</div>
           </div>
           <div class="stat-card">
             <div class="stat-num" data-count="4">4 / 4</div>
-            <div class="stat-label">Native Harnesses Verified</div>
+            <div class="stat-label">Native Harnesses</div>
           </div>
           <div class="stat-card">
             <div class="stat-num" data-count="3">3</div>
-            <div class="stat-label">OS Sandbox Backends</div>
+            <div class="stat-label">OS Kernel Sandboxes</div>
           </div>
           <div class="stat-card">
-            <div class="stat-num" data-count="559">559+</div>
+            <div class="stat-num" data-count="580">580+</div>
             <div class="stat-label">Offline + Kernel Tests</div>
+          </div>
+        </div>
+
+        <div class="mission-grid">
+          <div class="mission-card">
+            <div class="mission-card-kicker">01 · Zero Pollution</div>
+            <h3>零全局污染 · 零上下文膨胀</h3>
+            <p>宿主机 <code>~/.claude</code> / <code>~/.codex</code> / <code>~/.dsh</code> / <code>~/.gemini</code> 永远零修改；主 Agent 只留 &lt;200 词项目级薄入口，重依赖和私有 MCP 工具仅在单次沙盒内按需生灭。</p>
+          </div>
+          <div class="mission-card">
+            <div class="mission-card-kicker">02 · Conda for Agents</div>
+            <h3>标准化 <code>env</code> 封装（含私有工具）</h3>
+            <p>一条 <code>agenv install nanolize</code> 或 <code>agenv install serena</code> 即在 <code>$AGENV_HOME/envs/</code> 建好独立 <code>.venv</code>、<code>shims</code>、40 位 SHA 上游源码与 env 级 <code>[[mcp]]</code>，团队可用 <code>agenv.lock.json</code> 复现。</p>
+          </div>
+          <div class="mission-card">
+            <div class="mission-card-kicker">03 · 4-Harness Native</div>
+            <h3>一份声明编译 4 端原生子代理</h3>
+            <p>覆盖 90% 无官方 plugin、无沙盒或单端锁定的开源/科研工作流，100% 复用宿主原生子代理推理与工具循环，统一加装 OS 沙盒与 SHA-256 防篡改裁判。</p>
+          </div>
+          <div class="mission-card">
+            <div class="mission-card-kicker">04 · Pure 3-Pillar Flow</div>
+            <h3>共享隔离工作树多流组合</h3>
+            <p>用纯净的 <code>[agent]</code> · <code>[workflow]</code> · <code>[tool]</code>（<code>loop</code> / <code>hook</code> / <code>gate::*</code>）串联多个异构工作流，验收通过后用 <code>agenv apply</code> 安全合入主仓库。</p>
+          </div>
+        </div>
+
+        <div class="boundary-callout">
+          <strong>诚实的边界（与单工具官方 Plugin 的关系）：</strong>
+          如果你只在 Linux 上单独跑 <code>NVlabs/nanolize</code>，直接装官方 Claude/Codex plugin 就够用。
+          <code>agenv</code> 解决的是单个全局 plugin 无法解决的 4 件事：① 避免同时装 5+ 插件把全局 dotfiles 和主会话塞满 50+ 工具 schema；② 把 <code>ResearchBoost</code> / <code>Agentless</code> / <code>OpenEvolve</code> / <code>STORM</code> / <code>AI-Scientist-v2</code> / <code>trailofbits</code> 等无 plugin 或单端锁定仓库一键赋能 4 端 + OS 沙盒；③ 在同一条共享隔离 worktree 上把多个工作流拼成可回滚流水线；④ 项目级 <code>agenv.project.toml</code> + <code>agenv.lock.json</code> 团队复现。
+        </div>
+      </section>
+
+      <!-- 1b. Standardized Conda-Style Package Anatomy -->
+      <section class="doc-section" id="package-anatomy">
+        <h2>Standardized Package Layout · 类 Conda 的独立包结构</h2>
+        <p class="lead">
+          每个外部开源 Agent（<code>recipes/&lt;name&gt;/</code>）或 Env 级工具包（<code>tools/&lt;name&gt;/</code>）均独立自包含：一份声明式配置 <code>agenv.toml</code>、一份精确 40 位 SHA 锁定指针 <code>upstream.lock</code>、一个零污染一键安装脚本 <code>install.sh</code>，以及角色剧本 <code>workflow.md</code>。
+        </p>
+
+        <div class="pkg-anatomy-grid">
+          <div class="pkg-tree-card">
+            <pre class="mono">recipes/nanolize/              # tools/serena/, recipes/researchboost/ ...
+├── <span style="color:var(--accent-2);font-weight:700;">agenv.toml</span>                # 标准化声明式 Config (.venv, shims, [[mcp]], roles, sandbox)
+├── <span style="color:var(--amber);font-weight:700;">upstream.lock</span>             # 精确 40 位 Git SHA 上游 Submodule 指针 → $AGENV_HOME/store/
+├── <span style="color:var(--emerald);font-weight:700;">install.sh</span>                # 零污染一键安装脚本 (bash install.sh == agenv install)
+├── workflow.md               # 原工作流角色拓扑与编排剧本
+└── prompts/                  # 只读/可写角色指令卡</pre>
+          </div>
+          <div class="code-box" style="margin:0;">
+            <button class="copy-btn" data-copy-target="pkgInstallCode">Copy</button>
+            <pre class="mono" id="pkgInstallCode"># 像 conda install 一样一键安装任意隔离 Agent 或 Env 工具包
+agenv install nanolize --dry-run
+agenv install researchboost
+agenv install serena                # 自动识别 recipes/ 与 tools/
+agenv install github:org/my-agent   # 远程配方拉取 + 建环境一步完成
+
+# 或直接执行每个包目录内自带的一键脚本
+bash recipes/nanolize/install.sh --dry-run --json
+
+# 查看该隔离 env 的 .venv / shims / env-scoped mcp_servers
+agenv env inspect nanolize --json
+agenv uninstall nanolize</pre>
           </div>
         </div>
       </section>
 
       <!-- 2. Interactive Architecture Animator -->
       <section class="doc-section" id="architecture">
-        <h2>Core Architecture · 动态控制平面与生命周期</h2>
+        <h2>Core Architecture · 动态控制平面与闭环生命周期</h2>
         <p class="lead">
-          点击 <strong>Play Animation</strong> 或 <strong>Next Step</strong>，观察一条指令如何穿越宿主原生子代理、临时工作区、内核级路径防火墙、SHA-256 冻结裁判并最终零残留回收。点击任意节点可查看细节。
+          点击 <strong>Play Animation</strong> 或任意节点，观察从 <code>agenv install</code> 隔离建环境、原生子代理分派、OS 内核路径防火墙、SHA-256 冻结终检到 <code>agenv apply</code> 安全合入补丁的完整闭环。
         </p>
 
         <div class="canvas-panel">
@@ -120,19 +184,54 @@
               <button class="ctrl-btn" id="archResetBtn">↺ Reset</button>
             </div>
             <div class="toolbar-group">
-              <span class="pill-cyan mono">0 Python Agent Loop</span>
+              <span class="pill-cyan mono">100% Native Subagents</span>
               <span class="pill-yes mono">Fail-Closed OS Sandbox</span>
+              <span class="pill-amber mono">SHA-256 + agenv apply</span>
             </div>
           </div>
           <div class="svg-stage" id="archSvgHost"></div>
           <div class="stage-narration">
             <div>
-              <div class="narration-title" id="archStepTitle">Step 1 — Host Harness Receives User Goal</div>
-              <p class="narration-desc" id="archStepDesc">
-                主 Agent（Claude Code / Codex / DSH / Antigravity）在当前项目内运行 <code>agenv registry</code> 与 <code>agenv playbook</code> 发现工作流拓扑，全程保留原生推理能力。
-              </p>
+              <div class="narration-title" id="archStepTitle">Step 1</div>
+              <p class="narration-desc" id="archStepDesc"></p>
             </div>
             <span class="step-counter mono" id="archStepCounter">1 / 6</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2b. Interactive 3-Pillar FLOW.md Shared-Worktree Simulator -->
+      <section class="doc-section" id="flow-algebra">
+        <h2>Pure 3-Pillar Flow Algebra · <code>[agent]</code> · <code>[workflow]</code> · <code>[tool]</code> 动态推演</h2>
+        <p class="lead">
+          零历史语法负担的 3 大一级同格元语：<code>[agent]</code>（自包含隔离 <code>env</code> 与私有工具）、<code>[workflow]</code>（多阶段或递归嵌套 <code>.flow.md</code>）、<code>[tool]</code>（流程控制 <code>loop</code> / <code>hook</code> 与宿主机确定性门禁 <code>gate::freeze|verify|checkpoint|rollback</code>）。点击下方按钮体验共享隔离 Worktree 接力、自动触发大改动 Hook 与篡改回滚！
+        </p>
+
+        <div class="canvas-panel">
+          <div class="canvas-toolbar">
+            <div class="toolbar-group">
+              <button class="ctrl-btn primary" id="flowSimPlayBtn">▶ Play Flow</button>
+              <button class="ctrl-btn" id="flowSimNextBtn">⏭ Next Event</button>
+              <button class="ctrl-btn" id="flowSimHookBtn">⚡ Trigger Diff ≥ 120 Hook</button>
+              <button class="ctrl-btn" id="flowSimRollbackBtn">↩ Simulate Tamper Rollback</button>
+              <button class="ctrl-btn" id="flowSimResetBtn">↺ Reset</button>
+            </div>
+            <div class="toolbar-group">
+              <span class="pill-cyan mono" id="flowSimDiffPill">diff_lines: +0</span>
+              <span class="pill-yes mono" id="flowSimStatusPill">READY</span>
+            </div>
+          </div>
+          <div class="svg-stage" id="flowSimSvgHost"></div>
+          <div class="flow-sim-bar">
+            <div class="ckpt-strip" id="flowSimCkpts"></div>
+            <span class="mono" style="color:var(--text-muted);" id="flowSimWorktree">worktree: shared · target_repo untouched</span>
+          </div>
+          <div class="stage-narration">
+            <div>
+              <div class="narration-title" id="flowSimTitle">Event 1</div>
+              <p class="narration-desc" id="flowSimDesc"></p>
+            </div>
+            <span class="step-counter mono" id="flowSimCounter">1 / 7</span>
           </div>
         </div>
       </section>
@@ -141,7 +240,7 @@
       <section class="doc-section" id="why-sandbox">
         <h2>Harness Subagents + OS Sandbox · 分层隔离与防作弊架构</h2>
         <p>
-          <code>agenv</code> 采用<strong>职责解耦的双层设计</strong>：<strong>推理循环、工具调用与子代理调度 100% 复用宿主 Harness（Claude Code / Antigravity / Codex / DSH）原生能力</strong>；而 <code>agenv exec</code> 的 OS 内核沙盒（Linux <code>bwrap</code> / macOS Seatbelt / Docker）与 <code>agenv freeze / verify</code> 专门提供<strong>同一工作区内细粒度路径级契约</strong>（例如 ResearchBoost 要求 <code>candidate/</code> 可写、<code>bench/numerics/task/</code> 只读、<code>formulation/prep/</code> 隐藏，且阻断硬链接、父目录重命名、跨进程信号与 <code>target_repo</code> 旁路读取）。对于像 <code>NVlabs/nanolize</code> 这种上游已自带内部沙盒的工作流，<code>agenv</code> 显式避免重复套壳。
+          <code>agenv</code> 采用<strong>职责解耦的双层设计</strong>：<strong>推理循环、工具调用与子代理调度 100% 复用宿主 Harness 原生能力</strong>；而 <code>agenv exec</code> 的 OS 内核沙盒（Linux <code>bwrap</code> / macOS Seatbelt / Docker）与 <code>agenv freeze / verify</code> 专门提供<strong>同一工作区内细粒度路径级契约</strong>（例如 ResearchBoost 要求 <code>candidate/</code> 可写、<code>bench/numerics/task/</code> 只读、<code>formulation/prep/</code> 隐藏，且阻断硬链接、父目录重命名、跨进程信号与 <code>target_repo</code> 旁路读取）。
         </p>
 
         <table class="compare-table" id="sandboxCompareTable">
@@ -156,13 +255,13 @@
         </table>
       </section>
 
-      <!-- 4. Interactive Dual-Layer Workflow Studio for ALL 17 Integrated Agents -->
+      <!-- 4. Interactive Dual-Layer Workflow Studio for ALL 17 Integrated Packages -->
       <section class="doc-section" id="workflow-studio">
-        <h2>Integrated Agents &amp; Workflows · 全量 15 配方 + 2 MCP 动态双层逻辑演示</h2>
+        <h2>Integrated Packages · 全量 15 Agent/Workflow + 2 Env 工具包双层逻辑演示</h2>
         <p class="lead">
-          选择任意已接入的原子代理 / 多阶段工作流 / MCP 工具（覆盖 <code>plan</code> · <code>build</code> · <code>optimize</code> · <code>verify</code> · <code>research</code> 五大标准域），查看：
-          <strong>上层（Upstream Flow）</strong>该开源 Agent 本身如何运行；
-          <strong>下层（agenv Integration Overlay）</strong>它如何被 <code>agenv</code> 锁定 40 位 SHA、编译为 4 端原生子代理、加装只读/隐藏防火墙并支持 <code>[agent]</code> · <code>[workflow]</code> · <code>[tool]</code> 自由串联。
+          选择任意已接入的原子代理 / 多阶段工作流 / Env 级工具包（覆盖 <code>plan</code> · <code>build</code> · <code>optimize</code> · <code>verify</code> · <code>research</code> 五大标准域 + <code>Env Tool Pack</code>），查看：
+          <strong>Layer A（Upstream Flow）</strong>上游本身如何运行；
+          <strong>Layer B（agenv Integration Overlay）</strong>它如何以 <code>agenv.toml</code> + <code>upstream.lock</code> + <code>install.sh</code> 独立封装进隔离 <code>env</code>、编译 4 端原生子代理并支持 <code>FLOW.md</code> 串联。
         </p>
 
         <div class="filter-bar" id="agentFilterBar">
@@ -172,7 +271,7 @@
           <button class="ctrl-btn" data-filter="optimize">optimize (4)</button>
           <button class="ctrl-btn" data-filter="verify">verify (4)</button>
           <button class="ctrl-btn" data-filter="research">research (2)</button>
-          <button class="ctrl-btn" data-filter="MCP Tool">MCP Tools (2)</button>
+          <button class="ctrl-btn" data-filter="Env Tool Pack">Env Tools (2)</button>
         </div>
 
         <div class="agent-grid" id="agentGrid"></div>
@@ -184,7 +283,7 @@
               <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
                 <h3 id="studioName" style="margin:0; font-size:20px;">NVlabs/nanolize</h3>
                 <span class="pill-yes mono" id="studioTier">verified_live</span>
-                <span class="pill-cyan mono" id="studioPackaging">Upstream CLI + 51-Tool MCP Runtime</span>
+                <span class="pill-cyan mono" id="studioPackaging">Upstream CLI + Env-Scoped 51-Tool MCP</span>
               </div>
               <div class="mono" id="studioCoord" style="font-size:12.5px; color:var(--accent-2); margin-top:6px;"></div>
               <p id="studioSummary" style="margin:8px 0 0; font-size:13.5px; color:var(--text-muted); max-width:740px;"></p>
@@ -240,7 +339,7 @@
       <section class="doc-section" id="benchmarks">
         <h2>Upstream Parity Benchmarks &amp; macOS Acceptance</h2>
         <p class="lead">
-          以 <strong>NVlabs/nanolize</strong> 与 <strong>ResearchBoost-Agent (RBA)</strong> 为核心标杆，对比原生上游直跑（Arm A）与 <code>agenv</code> Playbook + 原生多子代理（Arm B）在能力保真、加速比、成本与防篡改上的实测表现。
+          以 <strong>NVlabs/nanolize</strong>、<strong>ResearchBoost-Agent</strong>、<strong>Agentless 5-Bug SWE</strong>、<strong>OpenEvolve</strong>、<strong>STORM</strong> 与 <strong>5 项 FLOW.md 压力测试</strong>为真机实测标杆，验证零污染隔离与上游结果质量对齐。
         </p>
 
         <div class="bench-grid" id="benchmarksGrid"></div>
@@ -250,77 +349,90 @@
       <section class="doc-section" id="harnesses">
         <h2>4 Native Harness Adapters · 零全局污染接入矩阵</h2>
         <p class="lead">
-          所有适配器严格在项目目录内生成轻量 Bootloader 入口（<code>agenv-runner-ro</code> / <code>agenv-runner</code>）与受控 MCP 配置，绝不写入宿主机 <code>~/.claude</code>、<code>~/.codex</code>、<code>~/.dsh</code> 或 <code>~/.gemini</code>。
+          所有适配器严格在项目目录内生成轻量 Bootloader 入口（<code>agenv-runner-ro</code> / <code>agenv-runner</code>），运行级 <code>[[mcp]]</code> 与按次随机回环桥 Token 严格限定在 <code>run_dir</code> / <code>harness-home</code>，绝不写入宿主机 <code>~/.claude</code>、<code>~/.codex</code>、<code>~/.dsh</code> 或 <code>~/.gemini</code>。
         </p>
         <div class="harness-grid" id="harnessGrid"></div>
       </section>
 
-      <!-- 7. Quickstart & CLI Reference -->
+      <!-- 7. Quickstart & Core CLI Verbs -->
       <section class="doc-section" id="quickstart">
-        <h2>Conda-Style Project Workflow, 1-Prompt Quickstart &amp; CLI Reference</h2>
-        <p>像使用 <code>conda</code> / <code>uv</code> 管理 Python 环境一样，用 <code>agenv.project.toml</code> + <code>agenv.lock.json</code> 声明、锁定并一键运行多 Agent 工作流（零全局 dotfile 污染、零明文密钥落盘）：</p>
+        <h2>Core CLI Verbs &amp; Conda-Style Quickstart</h2>
+        <p>日常只需记住最核心的 6 个主路径动词（执行 <code>agenv --help</code> 即可在首屏 <code>Core Workflow</code> 面板查看，全命令支持 <code>--json</code>）：</p>
+
+        <div class="verb-grid">
+          <div class="verb-card">
+            <div class="verb-name mono">agenv install</div>
+            <div class="verb-desc">类 <code>conda install</code> 一键装好隔离 <code>.venv</code>、shims 与 env 级 <code>[[mcp]]</code>。</div>
+          </div>
+          <div class="verb-card">
+            <div class="verb-name mono">agenv quickstart</div>
+            <div class="verb-desc">零全局污染写入 4 端项目级薄 Bootloader 与 1-Prompt 引导。</div>
+          </div>
+          <div class="verb-card">
+            <div class="verb-name mono">agenv env</div>
+            <div class="verb-desc">列出、体检（含 <code>mcp_servers</code>）、激活、导出或卸载隔离环境。</div>
+          </div>
+          <div class="verb-card">
+            <div class="verb-name mono">agenv run</div>
+            <div class="verb-desc">一键编排多阶段 Playbook DAG 或驱动真上游引擎（<code>--engine native</code>）。</div>
+          </div>
+          <div class="verb-card">
+            <div class="verb-name mono">agenv flow</div>
+            <div class="verb-desc">双向编译离线满屏 draw.io 画布，或在共享 Worktree 上运行多流组合。</div>
+          </div>
+          <div class="verb-card">
+            <div class="verb-name mono">agenv apply</div>
+            <div class="verb-desc">Fail-Closed 验收合入：仅对 <code>verify PASS</code> 补丁支持预览与建分支合入。</div>
+          </div>
+        </div>
+
         <div class="code-box">
           <button class="copy-btn" data-copy-target="condaFlowCode">Copy</button>
-          <pre class="mono" id="condaFlowCode"># 1. 配置无密钥模型路由 Profile（仅存环境变量名，拒绝原始 API Key 落盘）
-agenv profile add local-sglang --provider openai-compatible \
-  --base-url http://127.0.0.1:30000/v1 --api-key-env SGLANG_API_KEY \
-  --fast qwen3-8b --balanced qwen3-32b --strong qwen3-235b
-agenv profile use local-sglang &amp;&amp; agenv profile check
+          <pre class="mono" id="condaFlowCode"># 1. 类 conda 一键安装隔离 Agent / Env 工具包 &amp; 4 端项目级初始化（零全局污染）
+agenv install nanolize --dry-run
+agenv install serena --dry-run
+agenv quickstart --target . --harness claude,agy,codex,dsh --json
 
-# 2. 声明项目级 Agent + MCP 工具栈并生成确定性锁文件（含完整 recipe 树 SHA-256 + 冲突检查）
-agenv project init --target . --harness claude,codex \
-  -w deep-code-review -w trailofbits-skills -w researchboost -t tools/serena
-agenv sync --target . --json
+# 2. 配置无密钥模型路由（仅存环境变量名）并锁定团队级项目声明
+agenv profile add live-flash --provider openai-compatible \
+  --base-url https://api.deepseek.com --api-key-env DEEPSEEK_API_KEY \
+  --fast deepseek-flash --balanced deepseek-flash --strong deepseek-flash
+agenv profile use live-flash &amp;&amp; agenv profile check
+agenv project init --target . --harness claude,codex -w deep-code-review -w researchboost -t tools/serena
 agenv sync --target . --frozen --json
-agenv status --target .
 
-# 3. 一键隔离编排、可组合 FLOW.md 运行、双向画布与自建新 Agent
+# 3. 一键隔离运行 DAG / 真上游引擎 / 可组合 FLOW.md，并通过 agenv apply 安全合入
 agenv run deep-code-review --target . --task "Audit auth flow"
 agenv flow render flows/dev-ship-loop.flow.md -o dev-ship-loop.html
 agenv flow run flows/dev-ship-loop.flow.md --target . --task "Implement &amp; verify feature"
-agenv recipe new sql-auditor --kind verify --readonly --install --json
-eval "$(agenv env activate researchboost)"
-eval "$(agenv env deactivate)"
-agenv env export &gt; agenv.project.toml</pre>
+agenv apply &lt;run_id&gt; --check
+agenv apply &lt;run_id&gt; --branch feat/verified-change</pre>
         </div>
 
-        <p style="margin-top:16px;">或者直接把下方 1-Prompt 流程交给当前项目里的 Claude Code / Codex / DSH / Antigravity：</p>
-        <div class="code-box">
-          <button class="copy-btn" data-copy-target="onePromptCode">Copy</button>
-          <pre class="mono" id="onePromptCode">agenv quickstart --target . --harness auto --json
-agenv registry --tier verified_live --json
-agenv playbook optimize::dagroup-pku::researchboost::main
-agenv prepare optimize::dagroup-pku::researchboost::main@formulator --target . --json
-agenv freeze &lt;run_id&gt; --json
-agenv prepare optimize::dagroup-pku::researchboost::main@optimizer --target . --run-id &lt;run_id&gt; --json
-agenv verify &lt;run_id&gt; --min-speedup 1.5 --json
-agenv inspect-run &lt;run_id&gt; --json
-agenv finish &lt;run_id&gt; --cleanup --json</pre>
-        </div>
-
-        <h3 id="cli-reference">4-Level Coordinate &amp; Derivative Lineage</h3>
+        <h3 id="cli-reference">4-Level Coordinate, Self-Authoring &amp; Derivative Lineage</h3>
         <div class="code-box">
           <button class="copy-btn" data-copy-target="lineageCode">Copy</button>
-          <pre class="mono" id="lineageCode"># &lt;kind&gt;::&lt;source&gt;::&lt;agent_name&gt;::&lt;branch&gt;[@&lt;role&gt;]
+          <pre class="mono" id="lineageCode"># &lt;domain&gt;::&lt;source&gt;::&lt;name&gt;::&lt;branch&gt;[@&lt;role&gt;]
+agenv recipe new my-agent --kind verify --from-repo github:owner/repo --install --json
 agenv derive optimize::dagroup-pku::researchboost::main --branch arm64-neon --overlay-notes "Apple Silicon NEON"
-agenv lineage --json
-agenv sync-check --strict --json
-agenv recipe add github:org/my-recipes//workflows/sec-review --ref &lt;40-char-sha&gt;
+agenv lineage --json &amp;&amp; agenv sync-check --strict --json
 agenv doctor --json</pre>
         </div>
       </section>
     </main>
 
-    <!-- Right On-This-Page Sticky ToC (SGLang / Mintlify style) -->
+    <!-- Right On-This-Page Sticky ToC -->
     <aside class="toc" aria-label="On this page">
       <div class="toc-title">On This Page</div>
-      <a href="#overview" class="active">Overview</a>
-      <a href="#architecture">Dynamic Architecture</a>
+      <a href="#overview" class="active">Mission &amp; Goal</a>
+      <a href="#package-anatomy">Package Layout</a>
+      <a href="#architecture">Dynamic Lifecycle</a>
+      <a href="#flow-algebra">3-Pillar Flow Sim</a>
       <a href="#why-sandbox">Why OS Sandbox</a>
-      <a href="#workflow-studio">Agents &amp; Workflows (17)</a>
-      <a href="#benchmarks">A/B Parity Benchmarks</a>
-      <a href="#harnesses">4 Harness Adapters</a>
-      <a href="#quickstart">1-Prompt Quickstart</a>
+      <a href="#workflow-studio">Packages (17)</a>
+      <a href="#benchmarks">A/B Benchmarks</a>
+      <a href="#harnesses">4 Harnesses</a>
+      <a href="#quickstart">Core CLI Verbs</a>
       <a href="#cli-reference">4-Level Coordinates</a>
     </aside>
   </div>
@@ -328,7 +440,7 @@ agenv doctor --json</pre>
   <!-- Cmd+K Instant Search Modal -->
   <div class="modal-backdrop" id="searchModal" role="dialog" aria-modal="true" aria-label="Search documentation">
     <div class="search-modal">
-      <input class="search-input" id="searchInput" type="text" placeholder="搜索 Agent（如 nanolize、researchboost、serena）或概念（seatbelt、freeze）…" />
+      <input class="search-input" id="searchInput" type="text" placeholder="搜索 Agent（nanolize、researchboost、serena）或概念（install、apply、seatbelt、flow）…" />
       <div class="search-results" id="searchResults"></div>
     </div>
   </div>

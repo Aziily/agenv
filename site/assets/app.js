@@ -48,26 +48,26 @@
   // ---------- 1. Hero Interactive Architecture Animator ----------
   const ARCH_STEPS = [
     {
-      title: "Step 1 — Host Harness Receives Goal & Reads Playbook",
-      desc: "主 Agent（Claude / Codex / DSH / Antigravity）保持 100% 原生推理能力，执行 agenv registry 与 agenv playbook <coord> 获取工作流角色拓扑与防火边界。",
+      title: "Step 1 — Conda-Style Package Install (agenv install <pkg>)",
+      desc: "从标准包目录（agenv.toml + upstream.lock + install.sh）按 40 位 Git SHA 物化上游源码至 $AGENV_HOME/store/，在 $AGENV_HOME/envs/<pkg>/ 建好独立 .venv、CLI shims 与 env 级 [[mcp]]，宿主机零污染。",
       activeNode: 0,
       wireIdx: -1,
     },
     {
-      title: "Step 2 — agenv prepare Provisions Ephemeral Worktree & BOOT*.md",
-      desc: "agenv 从 $AGENV_HOME/store/<40-char-sha> 物化上游 Skill Cards / 隔离 Shim / 项目级 MCP，并切出独立 git-worktree 或 ro-snapshot 与极简 BOOT-<role>.md。",
+      title: "Step 2 — Ephemeral Worktree & BOOT*.md (agenv prepare / run)",
+      desc: "为本次运行切出独立 git-worktree 或 ro-snapshot 与极简 BOOT-<role>.md，主会话只保留 <200 词薄入口，彻底隔离父上下文。",
       activeNode: 1,
       wireIdx: 0,
     },
     {
       title: "Step 3 — Native Subagent Dispatch (agenv-runner-ro / agenv-runner)",
-      desc: "主 Agent 仅传入 boot_doc_path，按角色只读属性分派原生只读子代理（agenv-runner-ro）或可写子代理（agenv-runner），隔离父上下文且零第三方 Agent 框架。",
+      desc: "100% 复用 Claude Code / Codex / DSH / Antigravity 原生子代理与推理循环，按角色只读属性分派 agenv-runner-ro 或 agenv-runner，运行级 [[mcp]] 与随机回环桥 Token 严锁在 run_dir 内。",
       activeNode: 2,
       wireIdx: 1,
     },
     {
       title: "Step 4 — agenv freeze Locks Judge & OS Sandbox Enforces Firewalls",
-      desc: "跨阶段调用 agenv freeze 生成 SHA-256 哈希清单；所有命令经 agenv exec 进入 Linux bwrap / macOS Seatbelt / Docker：锁死只读裁判、隐藏机密目录、阻断硬链接/父目录重命名/跨进程信号。",
+      desc: "跨阶段调用 agenv freeze 生成 SHA-256 哈希清单；所有命令经 agenv exec 进入 Linux bwrap / macOS Seatbelt / Docker：锁死只读裁判、隐藏机密目录、阻断硬链接/父目录重命名与越权写。",
       activeNode: 3,
       wireIdx: 2,
     },
@@ -78,20 +78,20 @@
       wireIdx: 3,
     },
     {
-      title: "Step 6 — Zero-Residue Cleanup (agenv finish --cleanup)",
-      desc: "自动清理临时 worktree、卸载项目级 MCP 并从 0600 备份无损还原原配置、回收后台进程，确保原仓库与宿主机 ~/.claude / ~/.codex / ~/.dsh / ~/.gemini 零污染。",
+      title: "Step 6 — Fail-Closed Landing & Cleanup (agenv apply + finish)",
+      desc: "仅当 verify PASS 且 diff.patch 严格在 run_dir 内无符号链接时，agenv apply [--branch] 安全合入主仓库；agenv finish --cleanup 彻底回收临时 worktree，零宿主机污染。",
       activeNode: 5,
       wireIdx: 4,
     },
   ];
 
   const ARCH_NODES = [
-    { x: 24, y: 74, w: 138, h: 86, label: "Host Harness", sub: "Claude·Codex·DSH·Agy", accent: "#6366f1" },
-    { x: 186, y: 74, w: 138, h: 86, label: "agenv prepare", sub: "Worktree + BOOT*.md", accent: "#06b6d4" },
-    { x: 348, y: 74, w: 138, h: 86, label: "Native Subagent", sub: "runner-ro / runner", accent: "#8b5cf6" },
+    { x: 24, y: 74, w: 138, h: 86, label: "agenv install", sub: "config + lock + env", accent: "#6366f1" },
+    { x: 186, y: 74, w: 138, h: 86, label: "Worktree + BOOT", sub: "Ephemeral Isolation", accent: "#06b6d4" },
+    { x: 348, y: 74, w: 138, h: 86, label: "Native Subagent", sub: "4 Harnesses · 0 Loop", accent: "#8b5cf6" },
     { x: 510, y: 74, w: 146, h: 86, label: "OS Sandbox", sub: "bwrap·Seatbelt·Docker", accent: "#f59e0b" },
     { x: 680, y: 74, w: 138, h: 86, label: "Frozen Verify", sub: "SHA-256 + 4-Gate", accent: "#10b981" },
-    { x: 842, y: 74, w: 122, h: 86, label: "Zero Cleanup", sub: "0 Pollution · 0 Leak", accent: "#22d3ee" },
+    { x: 842, y: 74, w: 122, h: 86, label: "apply & clean", sub: "PASS Only · 0 Leak", accent: "#22d3ee" },
   ];
 
   let archStep = 0;
@@ -115,8 +115,8 @@
 
     const nodes = ARCH_NODES.map((n, idx) => {
       const isAct = idx === archStep;
-      const fill = isAct ? "rgba(99,102,241,0.18)" : "rgba(15,23,42,0.55)";
-      const stroke = isAct ? n.accent : "rgba(148,163,184,0.28)";
+      const fill = isAct ? `${n.accent}26` : "var(--svg-node-bg)";
+      const stroke = isAct ? n.accent : "var(--svg-node-stroke)";
       return `
         <g class="node-card ${isAct ? "active" : ""}" data-arch-idx="${idx}">
           <rect class="node-rect" x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" fill="${fill}" stroke="${stroke}" />
@@ -214,6 +214,264 @@
 
   updateArchView();
 
+  // ---------- 1b. Interactive 3-Pillar FLOW.md Shared-Worktree Simulator ----------
+  const FLOW_SIM_NODES = [
+    { id: "plan", x: 24, y: 38, w: 132, h: 74, tag: "AGENT", title: "brainstorm", sub: "plan · RO", color: "#3b82f6" },
+    { id: "freeze", x: 180, y: 38, w: 132, h: 74, tag: "TOOL · GATE", title: "gate::freeze", sub: "tests/** SHA-256", color: "#f59e0b" },
+    { id: "loop", x: 336, y: 38, w: 158, h: 74, tag: "TOOL · LOOP", title: "coder + debugger", sub: "max=5 · tests_failed", color: "#10b981" },
+    { id: "verify_ag", x: 518, y: 38, w: 134, h: 74, tag: "AGENT", title: "verifier", sub: "verify · RO", color: "#3b82f6" },
+    { id: "verify_gt", x: 676, y: 38, w: 136, h: 74, tag: "TOOL · GATE", title: "gate::verify", sub: "0 tamper + pytest", color: "#f59e0b" },
+    { id: "apply", x: 836, y: 38, w: 128, h: 74, tag: "LANDING", title: "agenv apply", sub: "PASS → target", color: "#06b6d4" },
+    { id: "hook_rba", x: 210, y: 174, w: 176, h: 74, tag: "WORKFLOW", title: "ResearchBoost", sub: "optimize · 4-Gate", color: "#8b5cf6" },
+    { id: "hook_nano", x: 422, y: 174, w: 176, h: 74, tag: "WORKFLOW", title: "NVlabs/nanolize", sub: "simplify · env MCP", color: "#8b5cf6" },
+    { id: "hook_dcr", x: 634, y: 174, w: 178, h: 74, tag: "WORKFLOW", title: "deep-code-review", sub: "verify · 3-role", color: "#8b5cf6" },
+  ];
+
+  const FLOW_SIM_SCENES = [
+    {
+      activeId: "plan",
+      hookLit: false,
+      rollback: false,
+      diff: "+0",
+      status: "PLANNING (RO)",
+      ckpts: [{ id: "ckpt-0 (init)", state: "active" }],
+      title: "1. [agent] plan::local::brainstorm::main — 只读规划",
+      desc: "在共享隔离 worktree 上只读分析需求，产出变更方案；原仓库 target_repo 全程未触碰。",
+    },
+    {
+      activeId: "freeze",
+      hookLit: false,
+      rollback: false,
+      diff: "+0",
+      status: "FROZEN (SHA-256)",
+      ckpts: [
+        { id: "ckpt-0", state: "active" },
+        { id: "ckpt-1 (freeze)", state: "active" },
+      ],
+      title: "2. [tool] gate::freeze(tests/**) — 宿主机确定性锁定",
+      desc: "零 LLM 参与：宿主机计算 tests/** 全部文件的 SHA-256 指纹并在 OS 沙盒内设为只读，杜绝后续改测试作弊。",
+    },
+    {
+      activeId: "loop",
+      hookLit: false,
+      rollback: false,
+      diff: "+142 / -18",
+      status: "LOOP ITER 1/5",
+      ckpts: [
+        { id: "ckpt-0", state: "active" },
+        { id: "ckpt-1", state: "active" },
+        { id: "ckpt-2 (coder)", state: "active" },
+      ],
+      title: "3. [tool] loop (max=5, until: pytest passes) — coder + 条件 debugger",
+      desc: "coder 在沙盒内写入实现（+142 行），若测试失败自动触发 when: tests_failed 分支拉起 debugger 精准修复，并自动打 git checkpoint。",
+    },
+    {
+      activeId: "hook_rba",
+      hookLit: true,
+      rollback: false,
+      diff: "+142 → +118",
+      status: "HOOK FIRED (RBA)",
+      ckpts: [
+        { id: "ckpt-0", state: "active" },
+        { id: "ckpt-1", state: "active" },
+        { id: "ckpt-2", state: "active" },
+        { id: "ckpt-3 (rba)", state: "active" },
+      ],
+      title: "4a. [tool] hook (diff_lines >= 120) → [workflow] ResearchBoost",
+      desc: "真实 git diff --numstat 检测到改动 ≥ 120 行，自动在当前共享 worktree 触发优化钩子：先由 ResearchBoost 做性能加速。",
+    },
+    {
+      activeId: "hook_nano",
+      hookLit: true,
+      rollback: false,
+      diff: "+118 → +64 (-46%)",
+      status: "HOOK CHAIN (NANOLIZE)",
+      ckpts: [
+        { id: "ckpt-0", state: "active" },
+        { id: "ckpt-1", state: "active" },
+        { id: "ckpt-2", state: "active" },
+        { id: "ckpt-3", state: "active" },
+        { id: "ckpt-4 (nanolize)", state: "active" },
+      ],
+      title: "4b. 共享 Worktree 接力 → [workflow] nanolize → deep-code-review",
+      desc: "紧接着在同一 worktree 交给 nanolize（使用其 env 私有 MCP，零主会话污染）精简多余抽象，再由 deep-code-review 独立审查。",
+    },
+    {
+      activeId: "verify_gt",
+      hookLit: false,
+      rollback: false,
+      diff: "+64 / -12",
+      status: "VERIFY PASS",
+      ckpts: [
+        { id: "ckpt-0", state: "active" },
+        { id: "ckpt-1", state: "active" },
+        { id: "ckpt-2", state: "active" },
+        { id: "ckpt-3", state: "active" },
+        { id: "ckpt-4", state: "active" },
+        { id: "ckpt-5 (verified)", state: "active" },
+      ],
+      title: "5. [agent] verifier → [tool] gate::verify — 双重认证 PASS",
+      desc: "只读 verifier 独立复核 diff，宿主机 gate::verify 校验全部冻结测试 0 字节篡改并在无密钥沙盒跑通 pytest。",
+    },
+    {
+      activeId: "apply",
+      hookLit: false,
+      rollback: false,
+      diff: "+64 / -12 (APPLIED)",
+      status: "APPLIED CLEANLY",
+      ckpts: [
+        { id: "ckpt-0..5", state: "active" },
+        { id: "diff.patch → target", state: "active" },
+      ],
+      title: "6. agenv apply <flow_run_id> --branch feat/verified-ship",
+      desc: "仅对通过 verify PASS 的流运行允许合入：先 git apply --check --binary，再安全落盘到新分支并清理临时 worktree。",
+    },
+    {
+      activeId: "verify_gt",
+      hookLit: false,
+      rollback: true,
+      diff: "ROLLED BACK → ckpt-2",
+      status: "FAIL_TAMPERED → ROLLBACK",
+      ckpts: [
+        { id: "ckpt-0", state: "active" },
+        { id: "ckpt-1", state: "active" },
+        { id: "ckpt-2 (restored)", state: "active" },
+        { id: "bad-edit (reverted)", state: "rolled" },
+      ],
+      title: "⚠ 异常演练：[tool] gate::verify 检出 1 字节篡改 → 自动 Rollback",
+      desc: "一旦发现受保护测试被篡改或验证失败，gate::verify 立即返回 FAIL_TAMPERED 并自动回滚到上一个安全 checkpoint，agenv apply 永久拒绝合入。",
+    },
+  ];
+
+  let flowSimIdx = 0;
+  let flowSimTimer = null;
+
+  function renderFlowSim() {
+    const host = $("#flowSimSvgHost");
+    if (!host) return;
+    const sc = FLOW_SIM_SCENES[flowSimIdx];
+    const topIds = ["plan", "freeze", "loop", "verify_ag", "verify_gt", "apply"];
+    const nodeById = Object.fromEntries(FLOW_SIM_NODES.map((n) => [n.id, n]));
+
+    let wires = "";
+    for (let i = 0; i < topIds.length - 1; i++) {
+      const a = nodeById[topIds[i]];
+      const b = nodeById[topIds[i + 1]];
+      const x1 = a.x + a.w;
+      const y1 = a.y + a.h / 2;
+      const x2 = b.x;
+      const y2 = b.y + b.h / 2;
+      const lit = !sc.rollback && topIds.indexOf(sc.activeId) > i;
+      wires += `<path class="flow-wire ${lit ? "animated" : ""}" d="M ${x1} ${y1} L ${x2} ${y2}" />`;
+    }
+
+    const loopN = nodeById.loop;
+    const rbaN = nodeById.hook_rba;
+    const nanoN = nodeById.hook_nano;
+    const dcrN = nodeById.hook_dcr;
+    const verN = nodeById.verify_ag;
+    const hookCls = sc.hookLit ? "flow-wire animated" : "flow-wire mapping";
+    wires += `
+      <path class="${hookCls}" style="stroke:${sc.hookLit ? "#a855f7" : "var(--border-strong)"}"
+        d="M ${loopN.x + loopN.w / 2} ${loopN.y + loopN.h} C ${loopN.x + loopN.w / 2} 148, ${rbaN.x + rbaN.w / 2} 142, ${rbaN.x + rbaN.w / 2} ${rbaN.y}" />
+      <path class="${hookCls}" style="stroke:${sc.hookLit ? "#a855f7" : "var(--border-strong)"}"
+        d="M ${rbaN.x + rbaN.w} ${rbaN.y + rbaN.h / 2} L ${nanoN.x} ${nanoN.y + nanoN.h / 2}" />
+      <path class="${hookCls}" style="stroke:${sc.hookLit ? "#a855f7" : "var(--border-strong)"}"
+        d="M ${nanoN.x + nanoN.w} ${nanoN.y + nanoN.h / 2} L ${dcrN.x} ${dcrN.y + dcrN.h / 2}" />
+      <path class="${hookCls}" style="stroke:${sc.hookLit ? "#10b981" : "var(--border-strong)"}"
+        d="M ${dcrN.x + dcrN.w / 2} ${dcrN.y} C ${dcrN.x + dcrN.w / 2} 142, ${verN.x + verN.w / 2} 148, ${verN.x + verN.w / 2} ${verN.y + verN.h}" />
+      <rect x="298" y="128" width="390" height="24" rx="8" fill="var(--svg-bar-bg)" stroke="rgba(168,85,247,0.35)" />
+      <text x="493" y="144" text-anchor="middle" fill="var(--svg-bar-text)" font-size="10.5" font-weight="700" font-family="monospace">
+        [tool] hook (on: after_loop_iter, when: diff_lines &gt;= 120) — Shared Worktree
+      </text>
+    `;
+
+    const nodesMarkup = FLOW_SIM_NODES.map((n) => {
+      const isAct = n.id === sc.activeId;
+      const accent = sc.rollback && isAct ? "#f43f5e" : n.color;
+      const fill = isAct ? `${accent}26` : "var(--svg-node-bg)";
+      const stroke = isAct ? accent : "var(--svg-node-stroke)";
+      return `
+        <g class="node-card ${isAct ? "active" : ""}" data-flow-node="${n.id}">
+          <rect class="node-rect" x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" fill="${fill}" stroke="${stroke}" />
+          <rect x="${n.x}" y="${n.y}" width="${n.w}" height="4" rx="2" fill="${accent}" opacity="${isAct ? 1 : 0.45}" />
+          <text x="${n.x + 10}" y="${n.y + 21}" fill="${accent}" font-size="9.5" font-weight="800" font-family="monospace">${n.tag}</text>
+          <text x="${n.x + 10}" y="${n.y + 42}" fill="var(--text-strong)" font-size="12.5" font-weight="700">${n.title}</text>
+          <text x="${n.x + 10}" y="${n.y + 60}" fill="var(--text-muted)" font-size="10.2" font-family="monospace">${n.sub}</text>
+        </g>
+      `;
+    }).join("");
+
+    host.innerHTML = `<svg viewBox="0 0 988 268" role="img" aria-label="3-pillar FLOW.md shared worktree simulator">${wires}${nodesMarkup}</svg>`;
+
+    const normalSceneCount = FLOW_SIM_SCENES.length - 1;
+    $("#flowSimTitle").textContent = sc.title;
+    $("#flowSimDesc").textContent = sc.desc;
+    $("#flowSimCounter").textContent =
+      flowSimIdx === normalSceneCount ? "ROLLBACK" : `${flowSimIdx + 1} / ${normalSceneCount}`;
+    $("#flowSimDiffPill").textContent = `diff_lines: ${sc.diff}`;
+    const stPill = $("#flowSimStatusPill");
+    stPill.textContent = sc.status;
+    stPill.className = sc.rollback ? "pill-no mono" : "pill-yes mono";
+    $("#flowSimCkpts").innerHTML =
+      `<span class="mono" style="color:var(--text-muted);font-weight:700;">Checkpoints:</span>` +
+      sc.ckpts.map((c) => `<span class="ckpt-pill ${c.state} mono">${c.id}</span>`).join("");
+
+    const nodeSceneMap = { plan: 0, freeze: 1, loop: 2, hook_rba: 3, hook_nano: 4, hook_dcr: 4, verify_ag: 5, verify_gt: 5, apply: 6 };
+    $$("[data-flow-node]", host).forEach((el) => {
+      el.addEventListener("click", () => {
+        stopFlowSimPlay();
+        flowSimIdx = nodeSceneMap[el.dataset.flowNode] ?? 0;
+        renderFlowSim();
+      });
+    });
+  }
+
+  function stopFlowSimPlay() {
+    if (flowSimTimer) {
+      clearInterval(flowSimTimer);
+      flowSimTimer = null;
+      const btn = $("#flowSimPlayBtn");
+      if (btn) btn.textContent = "▶ Play Flow";
+    }
+  }
+
+  if ($("#flowSimPlayBtn")) {
+    $("#flowSimPlayBtn").addEventListener("click", () => {
+      if (flowSimTimer) {
+        stopFlowSimPlay();
+        return;
+      }
+      const normalCount = FLOW_SIM_SCENES.length - 1;
+      $("#flowSimPlayBtn").textContent = "⏸ Pause";
+      flowSimTimer = setInterval(() => {
+        flowSimIdx = (flowSimIdx + 1) % normalCount;
+        renderFlowSim();
+      }, 2100);
+    });
+    $("#flowSimNextBtn").addEventListener("click", () => {
+      stopFlowSimPlay();
+      flowSimIdx = (flowSimIdx + 1) % (FLOW_SIM_SCENES.length - 1);
+      renderFlowSim();
+    });
+    $("#flowSimHookBtn").addEventListener("click", () => {
+      stopFlowSimPlay();
+      flowSimIdx = 3;
+      renderFlowSim();
+    });
+    $("#flowSimRollbackBtn").addEventListener("click", () => {
+      stopFlowSimPlay();
+      flowSimIdx = FLOW_SIM_SCENES.length - 1;
+      renderFlowSim();
+    });
+    $("#flowSimResetBtn").addEventListener("click", () => {
+      stopFlowSimPlay();
+      flowSimIdx = 0;
+      renderFlowSim();
+    });
+    renderFlowSim();
+  }
+
   // ---------- 2. Why OS Sandbox Comparison Table ----------
   const sbBody = $("#sandboxCompareTable tbody");
   sbBody.innerHTML = DATA.sandboxComparison
@@ -233,7 +491,7 @@
     )
     .join("");
 
-  // ---------- 3. Dual-Layer Workflow Studio for ALL 17 Agents (15 Recipes + 2 MCP) ----------
+  // ---------- 3. Dual-Layer Workflow Studio for ALL 17 Packages (15 Recipes + 2 Env Tools) ----------
   let selectedAgentId = DATA.agents[0].id;
   let activeCategory = "ALL";
   let wfMode = "dual";
@@ -248,7 +506,7 @@
       .map((a) => {
         const isSel = a.id === selectedAgentId;
         const badgeCls = a.kindGroup === "tool" ? "mcp" : "live";
-        const badgeTxt = a.kindGroup === "tool" ? "MCP" : a.category;
+        const badgeTxt = a.kindGroup === "tool" ? "ENV" : a.category;
         return `
           <button class="nav-item ${isSel ? "active" : ""}" data-select-agent="${a.id}">
             <span>${a.shortName}</span>
@@ -362,8 +620,8 @@
           }
         }
 
-        const fill = isAct ? `${c}24` : "rgba(15,23,42,0.55)";
-        const stroke = isAct ? c : "rgba(148,163,184,0.28)";
+        const fill = isAct ? `${c}24` : "var(--svg-node-bg)";
+        const stroke = isAct ? c : "var(--svg-node-stroke)";
         out += `
           <g class="node-card ${isAct ? "active" : ""}" data-wf-step="${i}">
             <rect class="node-rect" x="${x}" y="${y}" width="${nodeW}" height="${nodeH}" fill="${fill}" stroke="${stroke}" />
@@ -425,9 +683,9 @@
         }
       }
       svgBody += `
-        <rect x="32" y="138" width="924" height="28" rx="8" fill="rgba(245,158,11,0.1)" stroke="rgba(245,158,11,0.35)" />
-        <text x="494" y="156" text-anchor="middle" fill="#fbbf24" font-size="11" font-weight="700" font-family="monospace">
-          agenv Control Plane Bridge: SHA-Pinned Store  ⇄  BOOT-&lt;role&gt;.md  ⇄  OS Sandbox (bwrap / Seatbelt / Docker)  ⇄  SHA-256 Frozen Judge
+        <rect x="32" y="138" width="924" height="28" rx="8" fill="var(--svg-bar-bg)" stroke="rgba(245,158,11,0.35)" />
+        <text x="494" y="156" text-anchor="middle" fill="var(--svg-bar-text)" font-size="11" font-weight="700" font-family="monospace">
+          agenv Control Plane Bridge: agenv.toml + upstream.lock  ⇄  Isolated env  ⇄  OS Sandbox (bwrap / Seatbelt / Docker)  ⇄  SHA-256 Verify + apply
         </text>
       `;
     }
@@ -479,13 +737,13 @@
       `<span class="pill-yes mono">mode: ${agent.integrationMode}</span>`,
     ];
     if (agent.upstreamRef) {
-      pills.push(`<span class="nav-badge mono">SHA: ${agent.upstreamRef.slice(0, 10)}</span>`);
+      pills.push(`<span class="nav-badge mono">upstream.lock: ${agent.upstreamRef.slice(0, 10)}</span>`);
     }
     if (agent.shims.length) {
       pills.push(`<span class="nav-badge mono">shims: ${agent.shims.join(", ")}</span>`);
     }
     if (agent.mcp.length) {
-      pills.push(`<span class="nav-badge mcp mono">MCP: ${agent.mcp.join(", ")}</span>`);
+      pills.push(`<span class="nav-badge mcp mono">env.mcp: ${agent.mcp.join(", ")}</span>`);
     }
     $("#studioMetaPills").innerHTML = pills.join("");
 
@@ -517,18 +775,23 @@
       })
       .join("");
 
-    const firstRole = agent.roles[0]?.id || "worker";
+    const pkgDir = agent.kindGroup === "tool"
+      ? `tools/${agent.shortName}`
+      : (agent.parent ? `recipes/derivatives/${agent.shortName}` : `recipes/${agent.shortName}`);
+    const scriptHint = agent.parent ? "" : `   # or: bash ${pkgDir}/install.sh`;
     const envCmd = agent.upstreamRepo
-      ? `agenv env create ${agent.kindGroup === "tool" ? `tools/${agent.shortName}/agenv.toml` : agent.shortName} --json\n`
+      ? `# 1. Conda-style isolated install (config + upstream.lock + .venv + shims + env [[mcp]])\n` +
+        `agenv install ${agent.shortName}${scriptHint}\n` +
+        `agenv env inspect ${agent.shortName} --json\n\n`
       : "";
     $("#studioCmdCode").textContent =
-      `# 1. Inspect playbook & role topology\n` +
+      envCmd +
+      `# ${envCmd ? "2" : "1"}. Run isolated workflow & land verified patch (zero global pollution)\n` +
       `agenv playbook ${agent.coord}\n` +
-      (envCmd ? `# 2. Provision isolated pinned runtime\n${envCmd}` : "") +
-      `# 3. Prepare role contract & run inside OS sandbox\n` +
-      `agenv prepare ${agent.coord}@${firstRole} --target . --json\n` +
-      `agenv freeze <run_id> --json\n` +
-      `agenv verify <run_id> --json && agenv finish <run_id> --cleanup --json`;
+      (agent.kindGroup === "tool"
+        ? `agenv project init --target . -t ${pkgDir} && agenv sync --target . --json`
+        : `agenv run ${agent.coord} --target . --task "Your goal"\n` +
+          `agenv apply <run_id> --check && agenv apply <run_id> --branch feat/${agent.shortName}`);
 
     renderWorkflowSvg(agent);
     updateWfNarration(agent);
@@ -546,8 +809,12 @@
     stopWfPlay();
     selectedAgentId = id;
     wfStep = 0;
-    renderSidebarAgents();
-    renderAgentGrid();
+    $$("[data-select-agent]", sidebarList).forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.selectAgent === id);
+    });
+    $$("[data-tile-agent]", agentGrid).forEach((btn) => {
+      btn.classList.toggle("selected", btn.dataset.tileAgent === id);
+    });
     renderStudioDetails(getCurrentAgent());
     if (scrollToStudio) {
       $("#workflowStudioPanel").scrollIntoView({ behavior: "smooth", block: "start" });

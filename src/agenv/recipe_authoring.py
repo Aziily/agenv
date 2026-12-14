@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 from collections.abc import Sequence
@@ -806,6 +807,10 @@ def scaffold_recipe(
         role_prompt = prompts_dir / f"{role_id}.md"
         if role_prompt.is_symlink():
             raise RecipeValidationError(f"Refusing to overwrite symlink: {role_prompt}")
+    if upstream_repo:
+        for extra_p in (target_dir / "upstream.lock", target_dir / "install.sh"):
+            if extra_p.is_symlink():
+                raise RecipeValidationError(f"Refusing to overwrite symlink: {extra_p}")
 
     effective_description = (
         description.strip()
@@ -858,6 +863,46 @@ def scaffold_recipe(
         )
         write_redacted_text(prompt_path, prompt_text)
         files_written.append(str(prompt_path))
+
+    if upstream_repo:
+        lock_path = target_dir / "upstream.lock"
+        install_sh_path = target_dir / "install.sh"
+        lock_payload = {
+            "schema_version": 1,
+            "package": clean_name,
+            "coord": coord,
+            "version": "0.1.0",
+            "upstream_repo": upstream_repo,
+            "upstream_ref": upstream_ref,
+            "store_subdir": f"{clean_name}-{upstream_ref[:12]}",
+            "shims": list(shims),
+            "mcp_servers": [],
+        }
+        write_redacted_text(
+            lock_path,
+            json.dumps(lock_payload, indent=2, ensure_ascii=False) + "\n",
+        )
+        files_written.append(str(lock_path))
+        install_sh_text = (
+            "#!/usr/bin/env bash\n"
+            "# Zero-pollution Conda-style one-command installer for this agenv package.\n"
+            "# Usage: bash install.sh [--dry-run] [--force] [--json]\n"
+            "set -euo pipefail\n\n"
+            'PKG_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"\n\n'
+            "if command -v agenv >/dev/null 2>&1; then\n"
+            '  exec agenv install "${PKG_DIR}" "$@"\n'
+            "elif command -v uv >/dev/null 2>&1; then\n"
+            '  exec uv run agenv install "${PKG_DIR}" "$@"\n'
+            "else\n"
+            "  echo \"[ERROR] Neither 'agenv' nor 'uv' found on PATH.\" >&2\n"
+            "  exit 127\n"
+            "fi\n"
+        )
+        write_redacted_text(install_sh_path, install_sh_text)
+        install_sh_path.chmod(
+            install_sh_path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH
+        )
+        files_written.append(str(install_sh_path))
 
     validation = validate_recipe_dir(target_dir, agenv_home=agenv_home)
     if not validation["ok"]:

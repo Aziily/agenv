@@ -370,26 +370,15 @@ def test_embedded_js_syntax_ref_parser_and_markdown_serializer_parity(tmp_path: 
 
     ref_samples = [
         "[agent] plan::local::brainstorm::main",
-        "agent:plan::local::brainstorm::main",
         "[workflow] optimize::dagroup-pku::researchboost::main",
-        "workflow:optimize::dagroup-pku::researchboost::main",
         "[agent] verify::local::deep-code-review::main@reviewer",
         "[workflow] ./sub-check.flow.md",
-        "workflow:./sub-check.flow.md",
         "[tool] gate::freeze(tests/**, pyproject.toml)",
         "[tool] gate::verify",
         "[tool] gate::checkpoint",
         "[tool] gate::rollback",
         "[tool] freeze(tests/**, pyproject.toml)",
         "[tool] verify",
-        "tool:gate::verify",
-        "tool:freeze(tests/**)",
-        "[tool] mcp::github",
-        "tool:mcp::github",
-        "[gate] freeze(tests/**, pyproject.toml)",
-        "gate:freeze(tests/**, pyproject.toml)",
-        "[gate] verify",
-        "gate:verify",
         "[agent] brainstorm",
         "[workflow] optimize::researchboost",
     ]
@@ -645,118 +634,32 @@ def test_canonical_five_domains_order_and_custom_domain_extensibility(tmp_path: 
     ]
 
 
-def test_decompile_legacy_gate_primitive_ir_backward_compatible() -> None:
-    """Decompiling HTML with legacy primitive='gate' IR normalizes cleanly to [tool] gate::..."""
+def test_decompile_legacy_gate_primitive_ir_rejected() -> None:
+    """Decompiling HTML with removed legacy primitive='gate' IR fails closed."""
     legacy_ir = {
         "agenv_flow": 1,
         "name": "legacy-gate-flow",
-        "description": "Legacy IR with primitive='gate'",
-        "provenance": "flow::local::legacy-gate-flow::main",
-        "harnesses": ["claude", "agy"],
         "steps": [
             {
                 "kind": "gate",
                 "id": "step-1",
                 "ref": {
-                    "raw": "[gate] freeze(tests/**, pyproject.toml)",
-                    "primitive": "gate",
-                    "provenance_kind": None,
-                    "source": None,
-                    "name": None,
-                    "branch": None,
-                    "role": None,
-                    "gate_op": "freeze",
-                    "gate_args": ["tests/**", "pyproject.toml"],
-                    "nested_flow_path": None,
-                    "canonical": "[gate] freeze(tests/**, pyproject.toml)",
-                },
-                "when": None,
-            },
-            {
-                "kind": "agent",
-                "id": "step-2",
-                "ref": {
-                    "raw": "[agent] build::local::coder::main",
-                    "primitive": "agent",
-                    "provenance_kind": "build",
-                    "source": "local",
-                    "name": "coder",
-                    "branch": "main",
-                    "role": None,
-                    "gate_op": None,
-                    "gate_args": [],
-                    "nested_flow_path": None,
-                    "canonical": "[agent] build::local::coder::main",
-                },
-                "when": None,
-            },
-            {
-                "kind": "gate",
-                "id": "step-3",
-                "ref": {
                     "raw": "[gate] verify",
                     "primitive": "gate",
-                    "provenance_kind": None,
-                    "source": None,
-                    "name": None,
-                    "branch": None,
-                    "role": None,
                     "gate_op": "verify",
                     "gate_args": [],
-                    "nested_flow_path": None,
                     "canonical": "[gate] verify",
                 },
-                "when": None,
-            },
-        ],
-        "hooks": [
-            {
-                "id": "save-ckpt",
-                "on": "before_promote",
-                "when": {
-                    "raw": "files_changed >= 1",
-                    "deterministic_exprs": ["files_changed >= 1"],
-                    "nl_clauses": [],
-                    "combinator": "single",
-                },
-                "run": [
-                    {
-                        "raw": "[gate] checkpoint",
-                        "primitive": "gate",
-                        "provenance_kind": None,
-                        "source": None,
-                        "name": None,
-                        "branch": None,
-                        "role": None,
-                        "gate_op": "checkpoint",
-                        "gate_args": [],
-                        "nested_flow_path": None,
-                        "canonical": "[gate] checkpoint",
-                    }
-                ],
             }
         ],
+        "hooks": [],
     }
     legacy_html = (
         f'<!DOCTYPE html><html><body><script id="{FLOW_IR_SCRIPT_ID}" type="application/json">'
         f"{json.dumps(legacy_ir)}</script></body></html>"
     )
-    doc = decompile_flow_html(legacy_html)
-    assert isinstance(doc.steps[0], GateStep)
-    assert doc.steps[0].ref.primitive == "tool"
-    assert doc.steps[0].ref.tool_kind == "gate"
-    assert doc.steps[0].ref.canonical == "[tool] gate::freeze(tests/**, pyproject.toml)"
-    assert isinstance(doc.steps[2], GateStep)
-    assert doc.steps[2].ref.primitive == "tool"
-    assert doc.steps[2].ref.tool_kind == "gate"
-    assert doc.steps[2].ref.canonical == "[tool] gate::verify"
-    assert doc.hooks[0].run[0].primitive == "tool"
-    assert doc.hooks[0].run[0].tool_kind == "gate"
-    assert doc.hooks[0].run[0].canonical == "[tool] gate::checkpoint"
-
-    # Re-compiling normalized doc emits unified IR and round-trips identically
-    recompiled = compile_flow_html(doc)
-    assert decompile_flow_html(recompiled) == doc
+    with pytest.raises(RecipeValidationError):
+        decompile_flow_html(legacy_html)
 
     # Tampered legacy gate IR must still fail closed
     tampered_ir = json.loads(json.dumps(legacy_ir))

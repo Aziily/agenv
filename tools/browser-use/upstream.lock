@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "package": "browser-use",
+  "coord": "web::browser-use::browser-use::main",
+  "version": "1.0.12",
+  "upstream_repo": "https://github.com/browser-use/browser-use",
+  "upstream_ref": "8e6a1c11b8f869f066a8331f6c53975480946aee",
+  "store_subdir": "browser-use-8e6a1c11b8f8",
+  "shims": [
+    "browser-use"
+  ],
+  "mcp_servers": [
+    "browser-use"
+  ]
+}

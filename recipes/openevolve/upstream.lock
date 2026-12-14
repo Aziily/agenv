@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "package": "openevolve",
+  "coord": "optimize::codelion::openevolve::main",
+  "version": "0.4.1",
+  "upstream_repo": "https://github.com/codelion/openevolve",
+  "upstream_ref": "a183518d99c37c27024f459e644eafda492645f8",
+  "store_subdir": "openevolve-a183518d99c3",
+  "shims": [
+    "openevolve-run"
+  ],
+  "mcp_servers": []
+}

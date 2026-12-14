@@ -482,7 +482,9 @@ body.drawer-open .pill-actions {
 }
 .edge-line.edge-sim-active {
   stroke: var(--edge-active);
-  stroke-width: 2;
+  stroke-width: 2.1;
+  stroke-dasharray: 6 5;
+  animation: dashFlow 1.4s linear infinite;
 }
 .edge-loop-return {
   stroke: var(--loop);
@@ -655,18 +657,6 @@ body.drawer-open .pill-actions {
   border-color: var(--accent);
 }
 .form-field select { font-family: inherit; cursor: pointer; }
-.inline-pair {
-  display: grid;
-  grid-template-columns: 106px minmax(0, 1fr);
-  gap: 6px;
-}
-.ref-list-item {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  margin-bottom: 6px;
-}
-.ref-list-item input { flex: 1; }
 
 /* Structured Picker & Selection Controls */
 .seg-group {
@@ -1235,24 +1225,15 @@ _JS_TEMPLATE = r"""
   }
 
   function isGateRef(ref) {
-    return Boolean(ref && (
-      (ref.primitive === "tool" && ref.tool_kind === "gate") ||
-      ref.primitive === "gate"
-    ));
-  }
-
-  function isMcpRef(ref) {
-    return Boolean(ref && ref.primitive === "tool" && ref.tool_kind === "mcp");
+    return Boolean(ref && ref.primitive === "tool" && ref.tool_kind === "gate");
   }
 
   function isToolRef(ref) {
-    return Boolean(ref && (ref.primitive === "tool" || ref.primitive === "gate"));
+    return Boolean(ref && ref.primitive === "tool");
   }
 
   function refBadgeLabel(ref) {
     if (isGateRef(ref)) return "TOOL \u00b7 GATE";
-    if (isMcpRef(ref)) return "TOOL \u00b7 MCP";
-    if (ref && ref.primitive === "tool") return "TOOL";
     return (ref && ref.primitive === "workflow") ? "WORKFLOW" : "AGENT";
   }
 
@@ -1264,7 +1245,6 @@ _JS_TEMPLATE = r"""
 
   function refMainLabel(ref) {
     if (isGateRef(ref) && ref.gate_op) return ref.gate_op;
-    if (isMcpRef(ref) && ref.name) return ref.name;
     if (ref.nested_flow_path) {
       return ref.name || ref.nested_flow_path.split("/").pop().replace(/\.flow\.md$/, "");
     }
@@ -1283,43 +1263,24 @@ _JS_TEMPLATE = r"""
     const cleaned = String(rawInput || "").trim();
     if (!cleaned) throw new Error("FlowRef cannot be empty");
 
-    const acceptedPrimitives = ["agent", "workflow", "tool", "gate"];
-    let primitive = "";
-    let target = "";
-
-    if (cleaned.startsWith("[")) {
-      const bm = BRACKET_REF_RE.exec(cleaned);
-      if (!bm) throw new Error("Unclosed '[' primitive prefix");
-      primitive = bm[1].trim();
-      if (!acceptedPrimitives.includes(primitive)) {
-        throw new Error("Invalid primitive '" + primitive + "'");
-      }
-      const rest = bm[2];
-      if (!rest || !rest.trim()) throw new Error("Empty target in FlowRef");
-      if (!/^\s/.test(rest)) {
-        throw new Error("Expected whitespace after '[" + primitive + "]'");
-      }
-      target = rest.trim();
-      if (target.startsWith(":")) {
-        throw new Error("Unexpected leading ':' in target");
-      }
-    } else {
-      const colonIdx = cleaned.indexOf(":");
-      if (colonIdx === -1) {
-        throw new Error(
-          "FlowRef must start with [agent], [workflow], or [tool] (or legacy syntax)"
-        );
-      }
-      primitive = cleaned.slice(0, colonIdx).trim();
-      const targetRaw = cleaned.slice(colonIdx + 1);
-      if (!acceptedPrimitives.includes(primitive)) {
-        throw new Error("Invalid primitive '" + primitive + "'");
-      }
-      if (!targetRaw || targetRaw.startsWith(":")) {
-        throw new Error("Expected single ':' after " + primitive);
-      }
-      target = targetRaw.trim();
-      if (!target) throw new Error("Empty target in FlowRef");
+    const acceptedPrimitives = ["agent", "workflow", "tool"];
+    if (!cleaned.startsWith("[")) {
+      throw new Error("FlowRef must start with '[agent] ', '[workflow] ', or '[tool] '");
+    }
+    const bm = BRACKET_REF_RE.exec(cleaned);
+    if (!bm) throw new Error("Unclosed '[' primitive prefix");
+    const primitive = bm[1].trim();
+    if (!acceptedPrimitives.includes(primitive)) {
+      throw new Error("Invalid primitive '" + primitive + "' (expected agent, workflow, or tool)");
+    }
+    const rest = bm[2];
+    if (!rest || !rest.trim()) throw new Error("Empty target in FlowRef");
+    if (!/^\s/.test(rest)) {
+      throw new Error("Expected whitespace after '[" + primitive + "]'");
+    }
+    const target = rest.trim();
+    if (target.startsWith(":")) {
+      throw new Error("Unexpected leading ':' in target");
     }
 
     function parseGateCall(gateTarget) {
@@ -1365,43 +1326,18 @@ _JS_TEMPLATE = r"""
       };
     }
 
-    if (primitive === "gate") {
-      return parseGateCall(target);
-    }
-
     if (primitive === "tool") {
       if (target.startsWith("gate::")) {
         const gateTarget = target.slice(6).trim();
         if (!gateTarget) throw new Error("Empty gate op in [tool] gate::");
         return parseGateCall(gateTarget);
       }
-      if (target.startsWith("mcp::")) {
-        const mcpName = target.slice(5).trim();
-        if (!mcpName || !NAME_RE.test(mcpName)) {
-          throw new Error("Invalid MCP tool name '" + mcpName + "'");
-        }
-        const canonical = "[tool] mcp::" + mcpName;
-        return {
-          raw: canonical,
-          primitive: "tool",
-          tool_kind: "mcp",
-          provenance_kind: null,
-          source: null,
-          name: mcpName,
-          branch: null,
-          role: null,
-          gate_op: null,
-          gate_args: [],
-          nested_flow_path: null,
-          canonical: canonical
-        };
-      }
       const gm = /^([a-z0-9_-]+)(?:\((.*)\))?$/.exec(target);
       if (gm && GATE_OPS.has(gm[1])) {
         return parseGateCall(target);
       }
       throw new Error(
-        "Invalid [tool] target '" + target + "' (expected gate::<op>, <op>, or mcp::<name>)"
+        "Invalid [tool] target '" + target + "' (expected gate::<op> or <op>)"
       );
     }
 
@@ -1568,17 +1504,6 @@ _JS_TEMPLATE = r"""
 
   /* Deterministic Canonical FLOW.md Serializer matching agenv.flow.parser.format_flow_md */
   function refCompact(ref) {
-    if (
-      ((ref.primitive === "tool" && ref.tool_kind === "gate") || ref.primitive === "gate") &&
-      ref.gate_op
-    ) {
-      return ref.gate_args && ref.gate_args.length
-        ? "[tool] gate::" + ref.gate_op + "(" + ref.gate_args.join(", ") + ")"
-        : "[tool] gate::" + ref.gate_op;
-    }
-    if (ref.primitive === "tool" && ref.tool_kind === "mcp" && ref.name) {
-      return "[tool] mcp::" + ref.name;
-    }
     if (ref.primitive === "tool") {
       return ref.canonical || ref.raw;
     }
@@ -2221,8 +2146,7 @@ _JS_TEMPLATE = r"""
       }
 
       const isWf = ref.primitive === "workflow";
-      const isTool = isToolRef(ref);
-      const accent = isTool ? "var(--gate-amber)" : (isWf ? "var(--workflow)" : "var(--agent)");
+      const accent = isWf ? "var(--workflow)" : "var(--agent)";
       if (isWf) {
         parentG.appendChild(svgEl("rect", {
           x: x + 3, y: y + 3, width: w, height: h, rx: 10,
@@ -3113,15 +3037,15 @@ _JS_TEMPLATE = r"""
 
     function computeRefString() {
       if (pState.primitive === "tool") {
-        if (pState.gateOp === "freeze" && pState.gateArgs.length > 0) {
-          return "[tool] gate::freeze(" + pState.gateArgs.join(", ") + ")";
+        if (pState.gateArgs.length > 0) {
+          return "[tool] gate::" + pState.gateOp + "(" + pState.gateArgs.join(", ") + ")";
         }
         return "[tool] gate::" + pState.gateOp;
       }
       if (pState.selectedCoord === "__custom__") {
         const raw = String(pState.customTarget || "").trim();
         if (!raw) return "[" + pState.primitive + "] ";
-        if (raw.startsWith("[") || /^(?:agent|workflow|tool|gate):/.test(raw)) return raw;
+        if (raw.startsWith("[")) return raw;
         return "[" + pState.primitive + "] " + raw;
       }
       const roleSuffix = pState.role ? ("@" + pState.role) : "";

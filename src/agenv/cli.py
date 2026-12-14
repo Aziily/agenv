@@ -65,6 +65,7 @@ run_gemini_bridge = _lazy_callable("agenv.bridges.gemini_proxy", "run_gemini_bri
 run_responses_bridge = _lazy_callable("agenv.bridges.responses_proxy", "run_responses_bridge")
 create_env = _lazy_callable("agenv.env_manager", "create_env")
 inspect_env = _lazy_callable("agenv.env_manager", "inspect_env")
+install_package = _lazy_callable("agenv.env_manager", "install_package")
 list_envs = _lazy_callable("agenv.env_manager", "list_envs")
 remove_env = _lazy_callable("agenv.env_manager", "remove_env")
 compile_flow_for_harness = _lazy_callable("agenv.flow.compiler", "compile_flow_for_harness")
@@ -1755,6 +1756,72 @@ def finish_cmd(
         _emit_json({"ok": True, **summary})
     else:
         typer.echo(f"Finished run {validated_id} (status={summary['status']})")
+
+
+@app.command("install", rich_help_panel=_PANEL_CORE)
+def install_cmd(
+    package: str = typer.Argument(
+        ...,
+        help="Package name (nanolize, researchboost, serena), coord, path, or github:org/repo.",
+    ),
+    ref: str | None = typer.Option(
+        None, "--ref", help="Optional git SHA/tag/branch when installing from a remote source."
+    ),
+    force: bool = typer.Option(False, "--force", help="Rebuild environment if already installed."),
+    dry_run: bool = typer.Option(
+        False,
+        "--dry-run",
+        help="Preview resolved config, pinned upstream SHA, shims, and env-scoped MCP servers.",
+    ),
+    json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON output."),
+) -> None:
+    """Conda-style one-command install for an isolated agent or env-scoped tool package."""
+    try:
+        result = install_package(package, ref=ref, force=force, dry_run=dry_run)
+    except AgenvError as exc:
+        _handle_error(exc, json_output=json_output)
+        return
+
+    if json_output:
+        _emit_json(result)
+    elif result.get("dry_run"):
+        name = result.get("name") or result.get("remote_source")
+        typer.echo(f"[DRY-RUN] install {name} -> {result.get('env_dir', result.get('agenv_home'))}")
+        if result.get("upstream_repo"):
+            sha = str(result.get("upstream_ref") or "")[:12]
+            typer.echo(f"  upstream: {result['upstream_repo']} @ {sha}")
+        if result.get("shims"):
+            typer.echo(f"  shims: {', '.join(result['shims'])}")
+        if result.get("mcp_servers"):
+            typer.echo(f"  env mcp_servers: {', '.join(result['mcp_servers'])}")
+    elif result.get("already_installed"):
+        typer.echo(
+            f"Package {result['name']!r} is already installed at {result['env_dir']} "
+            "(pass --force to rebuild)."
+        )
+    else:
+        typer.echo(f"Installed isolated env {result['name']!r} at {result['env_dir']}")
+        if result.get("shims"):
+            typer.echo(f"  shims: {', '.join(result['shims'])}")
+        if result.get("mcp_servers"):
+            typer.echo(f"  env mcp_servers: {', '.join(result['mcp_servers'])}")
+
+
+@app.command("uninstall", rich_help_panel=_PANEL_CORE)
+def uninstall_cmd(
+    name: str = typer.Argument(..., help="Installed environment name to remove."),
+    json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON output."),
+) -> None:
+    """Remove an installed isolated agent/tool environment from $AGENV_HOME/envs."""
+    try:
+        result = remove_env(name)
+    except AgenvError as exc:
+        _handle_error(exc, json_output=json_output)
+        return
+    if json_output:
+        _emit_json({"ok": True, **result})
+    else:
+        typer.echo(f"Uninstalled isolated env {result['name']!r} ({result['env_dir']})")
 
 
 @app.command("apply", rich_help_panel=_PANEL_CORE)
