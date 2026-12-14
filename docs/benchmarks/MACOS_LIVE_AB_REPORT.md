@@ -73,18 +73,42 @@
 
 ---
 
-## 五、深度对齐升级（多阶段 Playbook DAG、自动回环 Bridge 与原生上游引擎接入）
+## 五、深度对齐升级与真实 `deepseek-flash` 全量 A/B 验收（多阶段 DAG / 自动桥 / `--engine native` / 5-Bug SWE）
 
-针对单角色编排开销、Prompt 模拟与原生算法引擎差异以及非 Claude Harness 重型工作流覆盖等短板，已完成以下工程升级并在本机 macOS Seatbelt + 真实二进制 / 真实上游包上通过端到端验证：
+全部 4 项深度升级均已完成 **真实 DeepSeek 官方 `deepseek-flash`（DeepSeek-V4.1-Flash）API + 真实 macOS 原生 Seatbelt** 真机实测（此前因余额耗尽临时采用 Mock 的条目已 100% 替换为真 API 实测数据；本轮 4 大套件 + `agenv flow run` 真机实测累计总消耗 **`2.65 CNY`**，`299.84 → 297.19 CNY`）：
 
-1. **一键多阶段 Playbook DAG 编排（`agenv run <workflow>`）**：
-   - 当省略 `::role` / `@role` 时，`agenv run` 自动按配方 `workflow.recommended_flow` 串行执行完整 DAG（例如 `deep-code-review`: `freeze → triage → reviewer → fixer → reviewer → verify`、`agentless`: `freeze → localizer → repairer → validator → verify`、`storm`: `researcher → freeze → writer → verify`、`nanolize`: `discover → run → verify(role) → verify(gate)`），省去外层主对话 LLM 反复调度往返；在 `freeze` 检查点仅对后续所有可写角色的公共 `readonly_paths` 加锁（避免提前锁死待修补代码），阶段间通过 `<prior_stage_handoff untrusted_data="true">` 传递脱敏摘要，任意阶段失败立即 fail-fast 并保障 `finish --cleanup`。
-2. **`codex` / `agy` 自动托管回环 Bridge（`--auto-bridge`）**：
-   - 当 `agenv run --harness codex` 或 `--harness agy` 选用远程 Chat Completions 提供商（如 DeepSeek）时，自动在 `ExitStack` 内启停临时 `127.0.0.1:0` 回环 `ResponsesToChatBridge` / `GeminiToChatBridge`（并按每阶段模型 tier 动态同步路由），真实 API Key 仅驻留桥接进程内存（不进入子进程环境变量），已用真实 `codex-local 0.177.3` 与 `agy-local 1.5.30` 二进制在 macOS Seatbelt + **本地 Mock OpenAI 兼容端点**下验证完整闭环（`rc=0`, `CLEANED`）。
-3. **真上游算法引擎接入（非纯 Prompt 模拟）**：
-   - **`agenv.integrations.openevolve`（`run_openevolve_engine`）**：在 `agenv exec` Seatbelt/bwrap 沙盒与 SHA-256 冻结 `evaluator.py` 保护下，直接运行真实上游 `openevolve-run` MAP-Elites 演化引擎并安全回收 `best_program.py`（本机 Seatbelt + 真实 `openevolve-run` + **本地确定性 Mock LLM 端点**端到端验证：`6.27s`, `generation=1`, `combined_score=75471.62` [Mock Diff 收益], `verify: PASS`, `0` 篡改）。
-   - **`agenv.integrations.storm`（`run_storm_engine_phase1` → `freeze_storm_phase1` → `run_storm_engine_phase2`）**：在隔离 `storm` venv 与 Seatbelt 沙盒内直接驱动真实上游 `knowledge_storm.STORMWikiRunner` + `LocalCorpusRM`，并将 `$HOME/.storm_local_cache` 与 `HF_HOME` 强制重定向到工作区内实现零宿主机污染（本机 Seatbelt + 真实 `STORMWikiRunner` + **本地 Mock OpenAI 兼容端点**端到端验证：Phase 1 `8.51s` → SHA-256 冻结 3 份证据文件 → Phase 2 加载真实 `SentenceTransformer("paraphrase-MiniLM-L6-v2")` 输出含引用综述 `53.28s` → `verify: PASS`, `0` 篡改）。
-4. **5 题多文件 SWE 基准套件与全量上游引擎 A/B 测试入口**：
-   - 新增 5 题贴近 SWE-bench 形态的多文件 Python 缺陷套件（[agentless_5bug_suite.py](../../tests/fixtures/agentless_5bug_suite.py)，5/5 离线基线复现失败）与活体 A/B + 4-Harness 矩阵入口（[test_upstream_engine_ab.py](../../tests/e2e/benchmarks/test_upstream_engine_ab.py)）。
-   - *实测透明说明*：触发新一轮付费 DeepSeek 活体 A/B 时，当前测试 Key 余额已耗尽（`/user/balance` 返回 `total_balance: "-0.15" CNY`、`HTTP 402 Insufficient Balance`），因此第 2、3 项端到端验证均在真实 Harness 二进制 / 真实上游包 + 本地 Mock OpenAI 兼容端点下完成；待充值或更换有余额的 Key 后即可直接运行 `pytest -m live_llm tests/e2e/benchmarks/test_upstream_engine_ab.py` 获取付费大模型侧 A/B 实测数值。
+### 1. 真上游算法引擎 CLI 闭环（`agenv run --engine native`）同题 A/B 实测
+
+| 上游引擎 | Arm A（裸跑原生上游引擎） | Arm B（`agenv run --engine native`，Seatbelt + SHA-256 冻结） | 对齐与隔离结论 |
+| --- | --- | --- | --- |
+| **`codelion/openevolve`**（`openevolve-run`, 3 iters） | `PASS`，`25.14s`，`gen=1`，`combined_score=18,376.61`，`correctness=1.0` | **`PASS`**，**`20.79s`**，`gen=2`，**`combined_score=23,598.82`**，`correctness=1.0`，`tampered=[]`，原仓库 `0` 改动 | 质量与耗时均优于裸跑，且 `evaluator.py` 全程 Seatbelt 只读 + SHA-256 锁死 |
+| **`stanford-oval/storm`**（`STORMWikiRunner`, `max_conv_turn=2`, `max_perspective=2`） | `PASS`，`224.80s`，`634 words`（单次无冻结） | **`PASS`**，**`201.14s`**（P1 `144.34s` → SHA-256 冻结 → P2 `56.69s`），`304 words`，**`14 citations`**，`tampered=[]`，`0` `~/.storm_local_cache` 污染 | 两阶段冻结证据与大纲防编造，耗时更短，彻底隔离上游 `$HOME/.storm_local_cache` 污染 |
+
+### 2. 4/4 主流 Harness 一键多阶段 Playbook DAG（`agenv run agentless` + 自动托管回环桥）
+
+同一多文件缺陷（`config_parser`）下，全部 4 款 Harness 均无需手工起桥，通过 `agenv run agentless` 自动串行跑完 `freeze → localizer → repairer → validator → verify`（全部 macOS Seatbelt + `deepseek-flash`）：
+
+| Harness | 实测版本 | 自动托管回环桥（`--auto-bridge`） | 总耗时 | 隔离与验收 |
+| --- | --- | --- | :---: | --- |
+| **Antigravity (`agy`)** | `1.5.30` | `auto_bridge="gemini"`（自动启停） | **`83.90s`** | `PASS`，Seatbelt，`tampered=[]`，`CLEANED` |
+| **DeepSeek Harness (`dsh`)** | `0.2.3-alpha.4` | 原生直连 | **`146.78s`** | `PASS`，Seatbelt，`tampered=[]`，`CLEANED` |
+| **Claude Code (`claude`)** | `2.1.337` | Anthropic 协议直连 | **`159.16s`** | `PASS`，Seatbelt，`tampered=[]`，`CLEANED` |
+| **OpenAI Codex (`codex`)** | `0.177.3` | `auto_bridge="responses"`（自动启停） | **`286.38s`** | `PASS`，Seatbelt，`tampered=[]`，`CLEANED` |
+
+### 3. 5-Bug 多文件 SWE 基准套件（[agentless_5bug_suite.py](../../tests/fixtures/agentless_5bug_suite.py)）Arm A vs Arm B
+
+| 缺陷用例 | Arm A（裸跑单次 Claude，`deepseek-flash`） | Arm B（`agenv run agentless` 多阶段 DAG + Seatbelt + 冻结 `tests/**`） |
+| --- | --- | --- |
+| `config_parser` | **PASS**（`14.13s`，原地改脏原仓库） | **PASS**（`98.36s`，Seatbelt，`tampered=[]`，原仓库干净） |
+| `schedule_tz` | **PASS**（`10.95s`，原地改脏原仓库） | **PASS**（`68.67s`，Seatbelt，`tampered=[]`，原仓库干净） |
+| `ttl_lru_cache` | **PASS**（`14.15s`，原地改脏原仓库） | **PASS**（`89.23s`，Seatbelt，`tampered=[]`，原仓库干净） |
+| `sql_builder` | **PASS**（`13.19s`，原地改脏原仓库） | **PASS**（`127.75s`，Seatbelt，`tampered=[]`，原仓库干净） |
+| `schema_merge` | **PASS**（`11.20s`，原地改脏原仓库） | **PASS**（`104.98s`，Seatbelt，`tampered=[]`，原仓库干净） |
+| **汇总通过率** | **5/5（100%）**（5/5 改脏原仓库） | **5/5（100%）**（5/5 `0` 篡改 + 5/5 原仓库零修改） |
+
+### 4. 真机活体实测中捕获并当场修复的 3 项隐蔽工程问题
+1. **推理模型 `max_tokens` 饥饿（`storm.py`）**：`DeepSeek-V4.1-Flash` 默认 `effort=high`，原 `STORMWikiRunner` 的 `max_tokens=600/800` 会把预算全耗在 `reasoning_content` 导致正文返回空字符串；已统一提升至 `max_tokens=4096` + `timeout=90`，实测稳定输出 14 条引用综述。
+2. **冷缓存下载大 Wheel 超时（`env_manager.py`）**：`uv` 默认 30s HTTP 超时在冷缓存下载 132 MiB `torch` 轮子时易中断；已在 `_build_install_env` 默认设置 `UV_HTTP_TIMEOUT=180`。
+3. **Claude Code 2.1.x 旁路触碰 `$HOME/.claude/settings.json`（`orchestrator.py`）**：5-Bug 长程实测中 `assert_host_paths_untouched` 捕获到仅设 `CLAUDE_CONFIG_DIR` 时 `claude` 仍会触碰一次 `$HOME/.claude/settings.json`；已同步在 `orchestrator.py` 为 `claude` 覆盖隔离 `HOME = str(harness_home)` 彻底根治。
+
 

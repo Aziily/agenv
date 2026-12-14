@@ -31,7 +31,13 @@ from agenv.integrations.nanolize import (
     provision_nanolize_cli_run,
     verify_nanolize_run,
 )
+from agenv.integrations.openevolve import run_openevolve_engine
 from agenv.integrations.researchboost import freeze_rba_phase1, verify_rba_accept_gate
+from agenv.integrations.storm import (
+    freeze_storm_phase1,
+    run_storm_engine_phase1,
+    run_storm_engine_phase2,
+)
 from agenv.paths import (
     atomic_write_text,
     current_host_platform,
@@ -610,6 +616,7 @@ def _build_harness_invocation(
     outer_writable_mode = "danger-full-access" if mac_nested_seatbelt else "workspace-write"
 
     if harness == "claude":
+        env_overrides["HOME"] = str(harness_home)
         env_overrides["CLAUDE_CONFIG_DIR"] = str(harness_home / ".claude")
         argv = [
             binary,
@@ -781,6 +788,37 @@ def _check_platform_compatibility(
     return warnings
 
 
+NATIVE_ENGINE_AGENTS: tuple[str, ...] = ("openevolve", "storm")
+VALID_RUN_ENGINES: frozenset[str] = frozenset({"playbook", "native"})
+
+
+def _resolve_native_engine_llm(
+    resolved_profile: str,
+    custom: ModelProfileSpec | None,
+) -> tuple[str, str, str]:
+    """Resolve `(api_base, model, api_key_env)` for OpenAI-compatible native engines."""
+    if custom is not None:
+        if custom.provider == "anthropic":
+            raise RecipeValidationError(
+                f"Model profile {resolved_profile!r} uses provider 'anthropic', but native "
+                "upstream engines speak OpenAI Chat Completions. Select a 'deepseek' or "
+                "'openai-compatible' profile instead."
+            )
+        api_base = custom.base_url.strip() or (
+            "https://api.deepseek.com"
+            if custom.provider == "deepseek"
+            else "https://api.openai.com/v1"
+        )
+        model = custom.model_for_tier("balanced")
+        key_env = custom.api_key_env or (
+            "DEEPSEEK_API_KEY" if custom.provider == "deepseek" else "OPENAI_API_KEY"
+        )
+        return api_base, model, key_env
+    if resolved_profile == "deepseek-test":
+        return "https://api.deepseek.com", "deepseek-flash", "DEEPSEEK_API_KEY"
+    return "https://api.openai.com/v1", "gpt-4o-mini", "OPENAI_API_KEY"
+
+
 def plan_agent_run(
     ref: str,
     *,
@@ -796,11 +834,24 @@ def plan_agent_run(
     strict_platform: bool = False,
     all_stages: bool | None = None,
     auto_bridge: bool = True,
+    engine: str = "playbook",
+    engine_iterations: int = 5,
     run_id: str | None = None,
     agenv_home: Path | None = None,
     recipes_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Compute a side-effect-free execution plan for `agenv run` (powers `--dry-run`)."""
+    engine_norm = engine.strip().lower()
+    if engine_norm not in VALID_RUN_ENGINES:
+        allowed_eng = ", ".join(sorted(VALID_RUN_ENGINES))
+        raise RecipeValidationError(
+            f"Unsupported engine {engine!r}; expected one of: {allowed_eng}"
+        )
+    if engine_iterations < 1:
+        raise RecipeValidationError(
+            f"engine_iterations must be >= 1, got {engine_iterations}"
+        )
+
     resolved_target = guard_not_home_target(target_root)
     if not resolved_target.is_dir():
         raise AgenvError(f"Target project directory does not exist: {resolved_target}")
@@ -884,6 +935,127 @@ def plan_agent_run(
         get_envs_dir(resolved_home) / recipe.agent.name / "env.json"
     ).is_file()
     env_needs_install = needs_env and not env_installed
+
+    if engine_norm == "native":
+        if recipe.agent.name not in NATIVE_ENGINE_AGENTS:
+            supported = ", ".join(NATIVE_ENGINE_AGENTS)
+            raise RecipeValidationError(
+                f"Native engine mode (--engine native) is supported for [{supported}], "
+                f"not {recipe.agent.name!r}. Use --engine playbook instead."
+            )
+        if role_id is not None:
+            raise RecipeValidationError(
+                f"Cannot combine --engine native with an explicit role ({role_id!r})."
+            )
+        if no_freeze:
+            raise RecipeValidationError(
+                f"Native {recipe.agent.name!r} engine refuses --no-freeze; cryptographic "
+                "SHA-256 freeze checkpoints are mandatory."
+            )
+        if recipe.agent.name == "storm" and not task.strip():
+            raise RecipeValidationError(
+                "Native STORM engine (--engine native) requires a non-empty --task <topic>."
+            )
+        native_api_base, native_model, native_key_env = _resolve_native_engine_llm(
+            resolved_profile,
+            custom,
+        )
+        native_stages: list[dict[str, Any]] = []
+        native_steps: list[str] = []
+        if env_needs_install:
+            native_steps.append(
+                f"env_create:{recipe.agent.name}"
+                if auto_env
+                else (
+                    f"require_env:{recipe.agent.name} "
+                    "(missing; pass --auto-env or run agenv env create)"
+                )
+            )
+        if recipe.agent.name == "openevolve":
+            native_stages.append({"kind": "freeze", "protect_paths": [], "mid_flow": False})
+            native_stages.append(
+                {
+                    "kind": "native_engine",
+                    "engine": "openevolve-run",
+                    "iterations": engine_iterations,
+                    "resolved_model": native_model,
+                }
+            )
+            native_steps.extend(
+                ["freeze", f"native_engine:openevolve-run(iters={engine_iterations})"]
+            )
+        else:
+            storm_model = native_model if "/" in native_model else f"openai/{native_model}"
+            native_stages.extend(
+                [
+                    {
+                        "kind": "native_engine",
+                        "engine": "storm-phase1",
+                        "topic": task.strip(),
+                        "resolved_model": storm_model,
+                    },
+                    {"kind": "freeze", "protect_paths": [], "mid_flow": True},
+                    {
+                        "kind": "native_engine",
+                        "engine": "storm-phase2",
+                        "topic": task.strip(),
+                        "resolved_model": storm_model,
+                    },
+                ]
+            )
+            native_steps.extend(
+                [
+                    "native_engine:storm-phase1",
+                    "freeze:storm_phase1",
+                    "native_engine:storm-phase2",
+                ]
+            )
+        if not no_verify:
+            native_stages.append({"kind": "verify"})
+            native_steps.append("verify")
+        native_steps.append("finish:keep" if keep_workspace else "finish:cleanup")
+        return {
+            "ok": True,
+            "dry_run": True,
+            "engine": "native",
+            "ref": ref,
+            "coord": recipe.canonical_coord(),
+            "agent_name": recipe.agent.name,
+            "role": None,
+            "multi_stage": True,
+            "readonly": False,
+            "target_root": str(resolved_target),
+            "project_manifest": proj_defaults.get("manifest_path"),
+            "agenv_home": str(resolved_home),
+            "recipe_path": str(recipe_path),
+            "harness": "native",
+            "harness_available": True,
+            "harness_binary": None,
+            "bootloader_installed": False,
+            "model_profile": resolved_profile,
+            "model_tier": tier,
+            "resolved_model": native_model,
+            "native_api_base": redact_secrets(native_api_base),
+            "native_api_key_env": native_key_env,
+            "engine_iterations": engine_iterations,
+            "auto_bridge": None,
+            "auto_bridge_upstream": None,
+            "auto_bridge_key_env": None,
+            "requested_sandbox": requested_sandbox,
+            "effective_sandbox": effective_sandbox,
+            "sandbox_reason": sandbox_reason,
+            "env_required": needs_env,
+            "env_installed": env_installed,
+            "env_needs_install": env_needs_install,
+            "auto_env": auto_env,
+            "command": [],
+            "isolated_env_vars": {},
+            "referenced_api_key_envs": [native_key_env],
+            "runtime_key_mappings": {},
+            "platform_warnings": platform_warnings,
+            "stages": native_stages,
+            "steps": native_steps,
+        }
 
     multi_stage, stage_specs = _resolve_execution_stages(
         recipe,
@@ -995,6 +1167,7 @@ def plan_agent_run(
     return {
         "ok": True,
         "dry_run": True,
+        "engine": "playbook",
         "ref": ref,
         "coord": recipe.canonical_coord(),
         "agent_name": recipe.agent.name,
@@ -1130,6 +1303,239 @@ def _run_verify_checkpoint(
     return ver_result.model_dump(mode="json")
 
 
+def _execute_native_engine_run(
+    *,
+    plan: dict[str, Any],
+    recipe_path: Path,
+    recipes_dir: Path | None,
+    resolved_home: Path,
+    resolved_target: Path,
+    task: str,
+    auto_env: bool,
+    no_verify: bool,
+    keep_workspace: bool,
+    timeout_s: float,
+    engine_iterations: int,
+    run_id: str | None,
+    run_t0: float,
+) -> dict[str, Any]:
+    """Execute a native upstream algorithm engine (`openevolve` or `storm`) via `agenv run`."""
+    recipe, _ = load_recipe(recipe_path, recipes_dir=recipes_dir, agenv_home=resolved_home)
+    resolved_profile: str = plan["model_profile"]
+    requested_sandbox: SandboxMode = plan["requested_sandbox"]
+    effective_sandbox: SandboxMode = plan["effective_sandbox"]
+    custom = resolve_custom_profile_spec(resolved_profile, agenv_home=resolved_home)
+    raw_api_base, native_model, native_key_env = _resolve_native_engine_llm(
+        resolved_profile,
+        custom,
+    )
+    if not os.environ.get(native_key_env, "").strip():
+        raise AgenvError(
+            f"Native engine profile {resolved_profile!r} requires environment variable "
+            f"{native_key_env!r}, which is not set."
+        )
+    if plan["env_needs_install"]:
+        if not auto_env:
+            raise AgenvError(
+                f"Upstream environment for {recipe.agent.name!r} is not installed. "
+                f"Run `agenv env create {recipe.agent.name}` first or pass `--auto-env`."
+            )
+        create_env(
+            recipe_path,
+            agenv_home=resolved_home,
+            force=False,
+            recipes_dir=recipes_dir,
+        )
+
+    run_recipe = recipe
+    if requested_sandbox != recipe.isolation.sandbox:
+        iso_copy = recipe.isolation.model_copy(update={"sandbox": requested_sandbox})
+        run_recipe = recipe.model_copy(update={"isolation": iso_copy})
+
+    state = create_run(
+        run_recipe,
+        recipe_path,
+        resolved_target,
+        harness=["claude"],
+        run_id=run_id,
+        agenv_home=resolved_home,
+    )
+    stage_results: list[dict[str, Any]] = []
+    engine_result: dict[str, Any] = {}
+    verification: dict[str, Any] | None = None
+    audit_summary: dict[str, Any] | None = None
+    cleanup_summary: dict[str, Any] | None = None
+    overall_ok = True
+    last_rc = 0
+    last_stdout = ""
+    last_stderr = ""
+
+    try:
+        if recipe.agent.name == "openevolve":
+            t_fr = time.monotonic()
+            manifest = freeze_run(state.run_id, agenv_home=resolved_home)
+            stage_results.append(
+                {
+                    "kind": "freeze",
+                    "ok": True,
+                    "protected_file_count": len(manifest.files),
+                    "duration_s": round(time.monotonic() - t_fr, 3),
+                }
+            )
+            oe_res = run_openevolve_engine(
+                state.run_id,
+                iterations=engine_iterations,
+                api_base=raw_api_base,
+                primary_model=native_model,
+                api_key_env=native_key_env,
+                sandbox_override=requested_sandbox,
+                timeout_s=timeout_s,
+                agenv_home=resolved_home,
+            )
+            engine_result = oe_res
+            last_rc = int(oe_res.get("returncode", -1))
+            last_stdout = str(oe_res.get("stdout_excerpt") or "")
+            last_stderr = str(oe_res.get("stderr_excerpt") or "")
+            stage_results.append(
+                {
+                    "kind": "native_engine",
+                    "engine": "openevolve-run",
+                    "ok": bool(oe_res.get("ok")),
+                    "returncode": last_rc,
+                    "resolved_model": native_model,
+                    "duration_s": oe_res.get("duration_s", 0.0),
+                }
+            )
+            if not oe_res.get("ok"):
+                overall_ok = False
+        else:
+            storm_model = native_model if "/" in native_model else f"openai/{native_model}"
+            p1 = run_storm_engine_phase1(
+                state.run_id,
+                topic=task.strip(),
+                model=storm_model,
+                api_base=raw_api_base,
+                api_key_env=native_key_env,
+                sandbox_override=requested_sandbox,
+                timeout_s=timeout_s,
+                agenv_home=resolved_home,
+            )
+            last_rc = int(p1.get("returncode", -1))
+            last_stdout = str(p1.get("stdout_excerpt") or "")
+            last_stderr = str(p1.get("stderr_excerpt") or "")
+            stage_results.append(
+                {
+                    "kind": "native_engine",
+                    "engine": "storm-phase1",
+                    "ok": bool(p1.get("ok")),
+                    "returncode": last_rc,
+                    "resolved_model": storm_model,
+                    "duration_s": p1.get("duration_s", 0.0),
+                }
+            )
+            engine_result = {"phase1": p1}
+            if not p1.get("ok"):
+                overall_ok = False
+            else:
+                t_fr = time.monotonic()
+                fr = freeze_storm_phase1(
+                    state.run_id,
+                    article_dir_rel=str(p1["article_dir_rel"]),
+                    agenv_home=resolved_home,
+                )
+                stage_results.append(
+                    {
+                        "kind": "freeze",
+                        "ok": bool(fr.get("ok")),
+                        "protected_file_count": len(fr.get("protected_files", [])),
+                        "duration_s": round(time.monotonic() - t_fr, 3),
+                    }
+                )
+                engine_result["freeze"] = fr
+                p2 = run_storm_engine_phase2(
+                    state.run_id,
+                    topic=task.strip(),
+                    model=storm_model,
+                    api_base=raw_api_base,
+                    api_key_env=native_key_env,
+                    sandbox_override=requested_sandbox,
+                    timeout_s=timeout_s,
+                    agenv_home=resolved_home,
+                )
+                last_rc = int(p2.get("returncode", -1))
+                last_stdout = str(p2.get("stdout_excerpt") or "")
+                last_stderr = str(p2.get("stderr_excerpt") or "")
+                stage_results.append(
+                    {
+                        "kind": "native_engine",
+                        "engine": "storm-phase2",
+                        "ok": bool(p2.get("ok")),
+                        "returncode": last_rc,
+                        "resolved_model": storm_model,
+                        "duration_s": p2.get("duration_s", 0.0),
+                    }
+                )
+                engine_result["phase2"] = p2
+                if not p2.get("ok"):
+                    overall_ok = False
+
+        if overall_ok and not no_verify:
+            t_ver = time.monotonic()
+            state = load_run_state(state.run_id, agenv_home=resolved_home)
+            verification = _run_verify_checkpoint(
+                state,
+                requested_sandbox=requested_sandbox,
+                agenv_home=resolved_home,
+            )
+            stage_results.append(
+                {
+                    "kind": "verify",
+                    "ok": bool(verification["ok"]),
+                    "status": verification["status"],
+                    "duration_s": round(time.monotonic() - t_ver, 3),
+                }
+            )
+            if not verification["ok"]:
+                overall_ok = False
+
+        audit_summary = inspect_run(state.run_id, agenv_home=resolved_home)
+    finally:
+        try:
+            cleanup_summary = finish_run(
+                state.run_id,
+                cleanup=not keep_workspace,
+                agenv_home=resolved_home,
+            )
+        except AgenvError as exc:
+            cleanup_summary = {"ok": False, "error": redact_secrets(str(exc))}
+
+    return {
+        "ok": overall_ok,
+        "dry_run": False,
+        "engine": "native",
+        "run_id": state.run_id,
+        "coord": recipe.canonical_coord(),
+        "agent_name": recipe.agent.name,
+        "role": None,
+        "multi_stage": True,
+        "harness": "native",
+        "model_profile": resolved_profile,
+        "resolved_model": native_model,
+        "auto_bridge": None,
+        "effective_sandbox": effective_sandbox,
+        "harness_returncode": last_rc,
+        "duration_s": round(time.monotonic() - run_t0, 3),
+        "stages": stage_results,
+        "engine_result": engine_result,
+        "verification": verification,
+        "audit_summary": audit_summary,
+        "cleanup": cleanup_summary,
+        "platform_warnings": plan["platform_warnings"],
+        "stdout_excerpt": last_stdout[-4000:],
+        "stderr_excerpt": last_stderr[-2000:],
+    }
+
+
 def execute_agent_run(
     ref: str,
     *,
@@ -1145,13 +1551,15 @@ def execute_agent_run(
     strict_platform: bool = False,
     all_stages: bool | None = None,
     auto_bridge: bool = True,
+    engine: str = "playbook",
+    engine_iterations: int = 5,
     timeout_s: float = 600.0,
     dry_run: bool = False,
     run_id: str | None = None,
     agenv_home: Path | None = None,
     recipes_dir: Path | None = None,
 ) -> dict[str, Any]:
-    """Execute an isolated single-role or multi-stage Playbook DAG workflow run."""
+    """Execute an isolated single-role, multi-stage Playbook DAG, or native engine run."""
     if timeout_s <= 0:
         raise AgenvError(f"Timeout must be > 0 seconds, got {timeout_s}")
 
@@ -1170,6 +1578,8 @@ def execute_agent_run(
         strict_platform=strict_platform,
         all_stages=all_stages,
         auto_bridge=auto_bridge,
+        engine=engine,
+        engine_iterations=engine_iterations,
         run_id=run_id,
         agenv_home=agenv_home,
         recipes_dir=recipes_dir,
@@ -1178,14 +1588,31 @@ def execute_agent_run(
         return plan
 
     resolved_target = Path(plan["target_root"])
+    resolved_home = Path(plan["agenv_home"])
+    recipe_path = Path(plan["recipe_path"])
+    if plan.get("engine") == "native":
+        return _execute_native_engine_run(
+            plan=plan,
+            recipe_path=recipe_path,
+            recipes_dir=recipes_dir,
+            resolved_home=resolved_home,
+            resolved_target=resolved_target,
+            task=task,
+            auto_env=auto_env,
+            no_verify=no_verify,
+            keep_workspace=keep_workspace,
+            timeout_s=timeout_s,
+            engine_iterations=engine_iterations,
+            run_id=run_id,
+            run_t0=run_t0,
+        )
+
     if not plan["harness_available"] or not plan["harness_binary"]:
         raise AgenvError(
             f"Selected harness {plan['harness']!r} is not installed or not on PATH. "
             "Install the harness CLI or select an installed one with `--harness`."
         )
 
-    resolved_home = Path(plan["agenv_home"])
-    recipe_path = Path(plan["recipe_path"])
     recipe, _ = load_recipe(recipe_path, recipes_dir=recipes_dir, agenv_home=resolved_home)
     role_id: str | None = plan["role"]
     selected_harness: HarnessName = plan["harness"]
@@ -1562,6 +1989,7 @@ def execute_agent_run(
     return {
         "ok": overall_ok,
         "dry_run": False,
+        "engine": "playbook",
         "run_id": state.run_id,
         "coord": recipe.canonical_coord(),
         "agent_name": recipe.agent.name,

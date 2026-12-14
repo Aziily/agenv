@@ -1036,3 +1036,183 @@ def test_storm_rejects_corpus_path_escape(tmp_path: Path) -> None:
             )
     finally:
         finish_run(state.run_id, cleanup=True, agenv_home=agenv_home)
+
+
+def test_agenv_run_native_engine_cli_and_orchestrator_guards(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify `agenv run --engine native` validation, dry-run, and end-to-end execution."""
+    agenv_home = tmp_path / "agenv-home"
+    monkeypatch.setenv("AGENV_HOME", str(agenv_home))
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-native-cli-test-secret-999999")
+    repo = tmp_path / "oe-repo"
+    init_git_repo(
+        repo,
+        files={
+            "solver.py": "def solve():\n    return 1\n",
+            "evaluator.py": "def evaluate(p):\n    return {'passed': True, 'score': 10.0}\n",
+        },
+        message="init",
+    )
+    # Strip PATH down to system /usr/bin:/bin so NO harness CLI (claude/codex/dsh/agy) exists!
+    empty_bin = tmp_path / "empty-bin"
+    empty_bin.mkdir()
+    monkeypatch.setenv("PATH", f"{empty_bin}{os.pathsep}/usr/bin{os.pathsep}/bin")
+
+    # Validation guards
+    with pytest.raises(RecipeValidationError, match="Unsupported engine"):
+        plan_agent_run("openevolve", target_root=repo, engine="bogus", agenv_home=agenv_home)
+    with pytest.raises(RecipeValidationError, match="supported for"):
+        plan_agent_run("agentless", target_root=repo, engine="native", agenv_home=agenv_home)
+    with pytest.raises(RecipeValidationError, match="explicit role"):
+        plan_agent_run(
+            "openevolve::evolver", target_root=repo, engine="native", agenv_home=agenv_home
+        )
+    with pytest.raises(RecipeValidationError, match="refuses --no-freeze"):
+        plan_agent_run(
+            "openevolve",
+            target_root=repo,
+            engine="native",
+            no_freeze=True,
+            agenv_home=agenv_home,
+        )
+    with pytest.raises(RecipeValidationError, match="requires a non-empty --task"):
+        plan_agent_run("storm", target_root=repo, engine="native", agenv_home=agenv_home)
+
+    # Anthropic profile rejected for OpenAI-speaking native engine
+    add_profile(
+        "anth-only",
+        provider="anthropic",
+        base_url="https://api.deepseek.com/anthropic",
+        api_key_env="DEEPSEEK_API_KEY",
+        fast_model="deepseek-flash",
+        balanced_model="deepseek-flash",
+        strong_model="deepseek-flash",
+        agenv_home=agenv_home,
+    )
+    with pytest.raises(RecipeValidationError, match="OpenAI Chat Completions"):
+        plan_agent_run(
+            "openevolve",
+            target_root=repo,
+            engine="native",
+            model_profile="anth-only",
+            agenv_home=agenv_home,
+        )
+
+    # Dry-run via CLI renders native-engine summary
+    runner = CliRunner()
+    dry = runner.invoke(
+        cli_app,
+        [
+            "run",
+            "openevolve",
+            "--target",
+            str(repo),
+            "--engine",
+            "native",
+            "--iterations",
+            "3",
+            "--model-profile",
+            "deepseek-test",
+            "--sandbox",
+            "none",
+            "--dry-run",
+        ],
+    )
+    assert dry.exit_code == 0, dry.output
+    assert "native-engine" in dry.output
+    assert "native_engine:openevolve-run(iters=3)" in dry.output
+
+    # Stub openevolve env + shim and execute via CLI `agenv run --engine native`
+    _stub_installed_env(agenv_home, "openevolve")
+    fake_oe = agenv_home / "envs" / "openevolve" / "shims" / "openevolve-run"
+    fake_oe.write_text(
+        f"""#!/bin/sh
+{sys.executable} - "$@" <<'PY'
+import json, pathlib, sys
+argv = sys.argv[1:]
+out_dir = pathlib.Path(argv[argv.index("--output") + 1])
+best = out_dir / "best"
+best.mkdir(parents=True, exist_ok=True)
+(best / "best_program.py").write_text("def solve():\\n    return 77\\n", encoding="utf-8")
+(best / "best_program_info.json").write_text(json.dumps({{"generation": 1}}), encoding="utf-8")
+PY
+exit 0
+""",
+        encoding="utf-8",
+    )
+    fake_oe.chmod(0o755)
+    # Restore minimal PATH containing /bin:/usr/bin so git worktree works while harness CLIs absent
+    monkeypatch.setenv("PATH", f"{empty_bin}{os.pathsep}/usr/bin{os.pathsep}/bin")
+
+    oe_live = runner.invoke(
+        cli_app,
+        [
+            "run",
+            "openevolve",
+            "--target",
+            str(repo),
+            "--engine",
+            "native",
+            "--iterations",
+            "2",
+            "--model-profile",
+            "deepseek-test",
+            "--sandbox",
+            "none",
+        ],
+    )
+    assert oe_live.exit_code == 0, oe_live.output
+    assert "engine=native" in oe_live.output
+    assert "native=openevolve-run" in oe_live.output
+    assert "verify status=PASS" in oe_live.output
+
+    # Stub storm env + shim and execute via execute_agent_run(..., engine="native")
+    _stub_installed_env(agenv_home, "storm")
+    fake_storm_py = agenv_home / "envs" / "storm" / "shims" / "python"
+    fake_storm_py.write_text(
+        f"""#!/bin/sh
+{sys.executable} - "$@" <<'PY'
+import argparse, json, pathlib
+p = argparse.ArgumentParser()
+p.add_argument("--phase", required=True)
+p.add_argument("--topic", required=True)
+p.add_argument("--output-dir", required=True)
+args, _ = p.parse_known_args()
+out = pathlib.Path(args.output_dir) / args.topic.replace(" ", "_")
+out.mkdir(parents=True, exist_ok=True)
+if args.phase == "1":
+    (out / "conversation_log.json").write_text(json.dumps([{{"q": "ok"}}]), encoding="utf-8")
+    (out / "storm_gen_outline.txt").write_text("# Outline\\n", encoding="utf-8")
+else:
+    (out / "storm_gen_article_polished.txt").write_text("Grounded overview [1].", encoding="utf-8")
+PY
+exit 0
+""",
+        encoding="utf-8",
+    )
+    fake_storm_py.chmod(0o755)
+    storm_ws = tmp_path / "storm-ws"
+    (storm_ws / "corpus").mkdir(parents=True)
+    (storm_ws / "corpus" / "doc.md").write_text("# Doc\nEvidence.\n", encoding="utf-8")
+
+    storm_res = execute_agent_run(
+        "storm",
+        target_root=storm_ws,
+        task="QuasarKV",
+        engine="native",
+        model_profile="deepseek-test",
+        sandbox="none",
+        agenv_home=agenv_home,
+    )
+    assert storm_res["ok"] is True, storm_res
+    assert storm_res["engine"] == "native"
+    assert [s["kind"] for s in storm_res["stages"]] == [
+        "native_engine",
+        "freeze",
+        "native_engine",
+        "verify",
+    ]
+    assert storm_res["verification"]["status"] == "PASS"
+    assert storm_res["cleanup"]["status"] == "CLEANED"

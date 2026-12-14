@@ -176,11 +176,14 @@ def main() -> None:
         "api_base": args.api_base,
         "temperature": 0.4,
         "top_p": 0.9,
+        "timeout": 90,
     }
     lm_configs = STORMWikiLMConfigs()
-    conv_lm = LitellmModel(model=args.model, max_tokens=600, **lm_kwargs)
-    outline_lm = LitellmModel(model=args.model, max_tokens=800, **lm_kwargs)
-    article_lm = LitellmModel(model=args.model, max_tokens=1500, **lm_kwargs)
+    # Use >=4096 max_tokens so reasoning-capable models (e.g. DeepSeek-V4.1-Flash) never
+    # exhaust their token budget inside reasoning_content and return empty content.
+    conv_lm = LitellmModel(model=args.model, max_tokens=4096, **lm_kwargs)
+    outline_lm = LitellmModel(model=args.model, max_tokens=4096, **lm_kwargs)
+    article_lm = LitellmModel(model=args.model, max_tokens=4096, **lm_kwargs)
     lm_configs.set_conv_simulator_lm(conv_lm)
     lm_configs.set_question_asker_lm(conv_lm)
     lm_configs.set_outline_gen_lm(outline_lm)

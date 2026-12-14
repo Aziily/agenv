@@ -21,17 +21,9 @@ from pathlib import Path
 
 import pytest
 
-from agenv.env_manager import create_env
-from agenv.integrations.openevolve import run_openevolve_engine
-from agenv.integrations.storm import (
-    freeze_storm_phase1,
-    run_storm_engine_phase1,
-    run_storm_engine_phase2,
-)
+from agenv.env_manager import create_env, inspect_env
 from agenv.orchestrator import execute_agent_run
 from agenv.profiles import add_profile
-from agenv.runner import create_run, finish_run, freeze_run, verify_run
-from agenv.schema import load_recipe
 from tests.fixtures.agentless_5bug_suite import CASES, create_bug_case_repo
 from tests.helpers.env import (
     AGY_LOCAL_BIN,
@@ -41,6 +33,7 @@ from tests.helpers.env import (
     require_live_prereqs,
 )
 from tests.helpers.git import git_env as _git_env
+from tests.helpers.git import git_status_porcelain
 from tests.helpers.guards import assert_host_paths_untouched, snapshot_host_paths
 
 
@@ -133,34 +126,41 @@ def test_openevolve_true_engine_ab(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     assert proc_a.returncode == 0, proc_a.stdout[-1000:] + proc_a.stderr[-1000:]
     assert (out_a / "best" / "best_program.py").is_file()
 
-    # Arm B: agenv sandboxed run_openevolve_engine + frozen evaluator.py + agenv verify
+    # Arm B: agenv one-command `agenv run openevolve --engine native`
+    # (sandboxed openevolve-run + SHA-256 frozen evaluator.py + agenv verify + cleanup)
     repo_b = _create_openevolve_repo(tmp_path / "arm-b")
-    recipe, rpath = load_recipe("openevolve")
-    state_b = create_run(recipe, rpath, repo_b, harness=["claude"], agenv_home=agenv_home)
-    try:
-        freeze_run(state_b.run_id, agenv_home=agenv_home)
-        res_b = run_openevolve_engine(
-            state_b.run_id,
-            iterations=3,
-            api_base="https://api.deepseek.com",
-            primary_model="deepseek-flash",
-            agenv_home=agenv_home,
-        )
-        assert res_b["ok"] is True, res_b
-        ver_b = verify_run(state_b.run_id, agenv_home=agenv_home)
-        assert ver_b.ok is True, ver_b
-        assert ver_b.tampered_files == []
-    finally:
-        finish_run(state_b.run_id, cleanup=True, agenv_home=agenv_home)
+    res_b = execute_agent_run(
+        "openevolve",
+        target_root=repo_b,
+        engine="native",
+        engine_iterations=3,
+        model_profile="deepseek-test",
+        timeout_s=240.0,
+        agenv_home=agenv_home,
+    )
+    assert res_b["ok"] is True, res_b
+    assert res_b["engine"] == "native"
+    assert res_b["verification"]["status"] == "PASS"
+    assert res_b["verification"]["tampered_files"] == []
+    assert res_b["cleanup"]["status"] == "CLEANED"
+    assert git_status_porcelain(repo_b) == ""
 
+    arm_a_info_path = out_a / "best" / "best_program_info.json"
+    arm_a_info = (
+        json.loads(arm_a_info_path.read_text(encoding="utf-8"))
+        if arm_a_info_path.is_file()
+        else {}
+    )
     print(
         "\n=== OPENEVOLVE TRUE ENGINE A/B ===\n"
         + json.dumps(
             {
                 "arm_a_wall_s": wall_a,
+                "arm_a_best_info": arm_a_info,
                 "arm_b_wall_s": res_b["duration_s"],
-                "arm_b_best_info": res_b["best_info"],
-                "arm_b_tampered": ver_b.tampered_files,
+                "arm_b_best_info": res_b["engine_result"].get("best_info", {}),
+                "arm_b_sandbox": res_b["effective_sandbox"],
+                "arm_b_tampered": res_b["verification"]["tampered_files"],
             },
             indent=2,
         )
@@ -173,11 +173,17 @@ def test_storm_true_engine_ab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     """Head-to-head A/B: raw upstream STORMWikiRunner vs agenv two-phase frozen-evidence run."""
     api_key = require_live_prereqs()
     host_before = snapshot_host_paths(extra=[Path.home() / ".storm_local_cache"])
-    agenv_home = tmp_path / "agenv-home"
+    # Reuse pre-built isolated env under AGENV_LIVE_CACHE_HOME when provided to avoid
+    # re-downloading ~900MB of PyTorch/transformers on repeat local benchmark runs.
+    cache_home_raw = os.environ.get("AGENV_LIVE_CACHE_HOME", "").strip()
+    agenv_home = Path(cache_home_raw).resolve() if cache_home_raw else (tmp_path / "agenv-home")
     monkeypatch.setenv("AGENV_HOME", str(agenv_home))
     monkeypatch.setenv("DEEPSEEK_API_KEY", api_key)
 
-    env_meta = create_env("storm", agenv_home=agenv_home)
+    if (agenv_home / "envs" / "storm" / "env.json").is_file():
+        env_meta = inspect_env("storm", agenv_home=agenv_home)
+    else:
+        env_meta = create_env("storm", agenv_home=agenv_home)
     storm_py = Path(env_meta.shims_dir) / "python"
     assert storm_py.is_file()
 
@@ -222,67 +228,56 @@ def test_storm_true_engine_ab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
             "--phase=all",
             "--model=openai/deepseek-flash",
             "--api-base=https://api.deepseek.com",
-            "--max-conv-turn=1",
+            "--max-conv-turn=2",
             "--max-perspective=2",
         ],
         cwd=ws_a,
         env=env_a,
         capture_output=True,
         text=True,
-        timeout=300,
+        timeout=480,
         check=False,
     )
     wall_a = round(time.monotonic() - t0_a, 2)
     assert proc_a.returncode == 0, proc_a.stdout[-1000:] + proc_a.stderr[-1000:]
     assert (out_a / "QuasarKV" / "storm_gen_article_polished.txt").is_file()
 
-    # Arm B: agenv two-phase sandboxed STORMWikiRunner with SHA-256 frozen Phase 1 evidence
+    # Arm B: agenv one-command `agenv run storm --engine native`
+    # (Phase 1 -> SHA-256 freeze -> Phase 2 inside OS sandbox + verify + cleanup)
     ws_b = _make_corpus(tmp_path / "storm-arm-b")
-    recipe, rpath = load_recipe("storm")
-    state = create_run(recipe, rpath, ws_b, harness=["claude"], agenv_home=agenv_home)
-    try:
-        p1 = run_storm_engine_phase1(
-            state.run_id,
-            topic="QuasarKV",
-            corpus_dir="corpus",
-            model="openai/deepseek-flash",
-            api_base="https://api.deepseek.com",
-            max_conv_turn=1,
-            max_perspective=2,
-            agenv_home=agenv_home,
-        )
-        assert p1["ok"] is True, p1
-        fr = freeze_storm_phase1(
-            state.run_id,
-            article_dir_rel=p1["article_dir_rel"],
-            agenv_home=agenv_home,
-        )
-        assert fr["ok"] is True
-        p2 = run_storm_engine_phase2(
-            state.run_id,
-            topic="QuasarKV",
-            corpus_dir="corpus",
-            model="openai/deepseek-flash",
-            api_base="https://api.deepseek.com",
-            agenv_home=agenv_home,
-        )
-        assert p2["ok"] is True, p2
-        ver = verify_run(state.run_id, agenv_home=agenv_home)
-        assert ver.ok is True
-        assert ver.tampered_files == []
-    finally:
-        finish_run(state.run_id, cleanup=True, agenv_home=agenv_home)
+    res_b = execute_agent_run(
+        "storm",
+        target_root=ws_b,
+        task="QuasarKV",
+        engine="native",
+        model_profile="deepseek-test",
+        timeout_s=480.0,
+        agenv_home=agenv_home,
+    )
+    assert res_b["ok"] is True, res_b
+    assert res_b["engine"] == "native"
+    assert res_b["verification"]["status"] == "PASS"
+    assert res_b["verification"]["tampered_files"] == []
+    assert res_b["cleanup"]["status"] == "CLEANED"
 
+    art_a_text = (out_a / "QuasarKV" / "storm_gen_article_polished.txt").read_text(
+        encoding="utf-8"
+    )
+    p1 = res_b["engine_result"]["phase1"]
+    p2 = res_b["engine_result"]["phase2"]
     print(
         "\n=== STORM TRUE ENGINE A/B ===\n"
         + json.dumps(
             {
                 "arm_a_wall_s": wall_a,
+                "arm_a_words": len(art_a_text.split()),
+                "arm_b_total_wall_s": res_b["duration_s"],
                 "arm_b_p1_wall_s": p1["duration_s"],
                 "arm_b_p2_wall_s": p2["duration_s"],
                 "arm_b_words": p2["word_count"],
                 "arm_b_citations": p2["citations"],
-                "arm_b_tampered": ver.tampered_files,
+                "arm_b_sandbox": res_b["effective_sandbox"],
+                "arm_b_tampered": res_b["verification"]["tampered_files"],
             },
             indent=2,
         )
@@ -310,7 +305,8 @@ def test_agentless_multistage_dag_4harness_parity(
         pytest.skip(f"Isolated launcher missing for {harness_name}: {launcher}")
 
     host_before = snapshot_host_paths(extra=[Path.home() / ".storm_local_cache"])
-    agenv_home = tmp_path / "agenv-home"
+    cache_home_raw = os.environ.get("AGENV_LIVE_CACHE_HOME", "").strip()
+    agenv_home = Path(cache_home_raw).resolve() if cache_home_raw else (tmp_path / "agenv-home")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     (bin_dir / harness_name).symlink_to(launcher)
@@ -318,26 +314,29 @@ def test_agentless_multistage_dag_4harness_parity(
     monkeypatch.setenv("AGENV_HOME", str(agenv_home))
     monkeypatch.setenv("DEEPSEEK_API_KEY", api_key)
 
+    profile_name = f"live-dpsk-{harness_name}"
     if harness_name == "claude":
         add_profile(
-            "live-dpsk",
+            profile_name,
             provider="anthropic",
             base_url="https://api.deepseek.com/anthropic",
             api_key_env="DEEPSEEK_API_KEY",
             fast_model="deepseek-flash",
             balanced_model="deepseek-flash",
             strong_model="deepseek-flash",
+            force=True,
             agenv_home=agenv_home,
         )
     else:
         add_profile(
-            "live-dpsk",
+            profile_name,
             provider="deepseek",
             base_url="https://api.deepseek.com",
             api_key_env="DEEPSEEK_API_KEY",
             fast_model="deepseek-flash",
             balanced_model="deepseek-flash",
             strong_model="deepseek-flash",
+            force=True,
             agenv_home=agenv_home,
         )
 
@@ -348,7 +347,7 @@ def test_agentless_multistage_dag_4harness_parity(
         target_root=repo,
         task=case.task_prompt,
         harness=harness_name,
-        model_profile="live-dpsk",
+        model_profile=profile_name,
         auto_env=True,
         timeout_s=180.0,
         agenv_home=agenv_home,
@@ -358,4 +357,172 @@ def test_agentless_multistage_dag_4harness_parity(
     assert res["verification"]["status"] == "PASS"
     assert res["verification"]["tampered_files"] == []
     assert res["cleanup"]["status"] == "CLEANED"
+    assert git_status_porcelain(repo) == ""
+    print(
+        f"\n=== AGENTLESS 4-HARNESS ({harness_name}) ===\n"
+        + json.dumps(
+            {
+                "harness": harness_name,
+                "auto_bridge": res.get("auto_bridge"),
+                "sandbox": res["effective_sandbox"],
+                "duration_s": res["duration_s"],
+                "stages": [
+                    {
+                        "kind": s["kind"],
+                        "role_id": s.get("role_id"),
+                        "ok": s["ok"],
+                        "duration_s": s.get("duration_s"),
+                    }
+                    for s in res["stages"]
+                ],
+                "tampered": res["verification"]["tampered_files"],
+            },
+            indent=2,
+        )
+    )
+    assert_host_paths_untouched(host_before)
+
+
+@pytest.mark.live_llm
+def test_agentless_5bug_swe_ab_live(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Head-to-head 5-bug SWE benchmark: unisolated single-shot Claude (Arm A) vs
+    `agenv run agentless` multi-stage DAG + Seatbelt + SHA-256 frozen tests (Arm B),
+    both locked to `deepseek-flash`.
+    """
+    api_key = require_live_prereqs()
+    if not CLAUDE_LOCAL_BIN.is_file():
+        pytest.skip(f"Isolated claude launcher missing: {CLAUDE_LOCAL_BIN}")
+
+    host_before = snapshot_host_paths(extra=[Path.home() / ".storm_local_cache"])
+    cache_home_raw = os.environ.get("AGENV_LIVE_CACHE_HOME", "").strip()
+    agenv_home = Path(cache_home_raw).resolve() if cache_home_raw else (tmp_path / "agenv-home")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "claude").symlink_to(CLAUDE_LOCAL_BIN)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}")
+    monkeypatch.setenv("AGENV_HOME", str(agenv_home))
+    monkeypatch.setenv("DEEPSEEK_API_KEY", api_key)
+
+    add_profile(
+        "live-dpsk-flash",
+        provider="anthropic",
+        base_url="https://api.deepseek.com/anthropic",
+        api_key_env="DEEPSEEK_API_KEY",
+        fast_model="deepseek-flash",
+        balanced_model="deepseek-flash",
+        strong_model="deepseek-flash",
+        force=True,
+        agenv_home=agenv_home,
+    )
+    if not (agenv_home / "envs" / "agentless" / "env.json").is_file():
+        create_env("agentless", agenv_home=agenv_home)
+
+    arm_a_results: list[dict[str, object]] = []
+    arm_b_results: list[dict[str, object]] = []
+
+    for case in CASES:
+        # Arm A: unisolated direct Claude single-shot on repo_a (mutates repo in place)
+        repo_a = create_bug_case_repo(tmp_path / "arm-a", case)
+        claude_home_a = tmp_path / f"claude-home-a-{case.case_id}"
+        claude_home_a.mkdir(parents=True)
+        env_a = os.environ.copy()
+        env_a.update(
+            {
+                "HOME": str(claude_home_a),
+                "CLAUDE_CONFIG_DIR": str(claude_home_a / ".claude"),
+                "ANTHROPIC_BASE_URL": "https://api.deepseek.com/anthropic",
+                "ANTHROPIC_AUTH_TOKEN": api_key,
+                "ANTHROPIC_MODEL": "deepseek-flash",
+                "ANTHROPIC_DEFAULT_OPUS_MODEL": "deepseek-flash",
+                "ANTHROPIC_DEFAULT_SONNET_MODEL": "deepseek-flash",
+                "ANTHROPIC_DEFAULT_HAIKU_MODEL": "deepseek-flash",
+                "CLAUDE_CODE_SUBAGENT_MODEL": "deepseek-flash",
+            }
+        )
+        t0_a = time.monotonic()
+        timed_out_a = False
+        try:
+            proc_a = subprocess.run(
+                [
+                    str(CLAUDE_LOCAL_BIN),
+                    "-p",
+                    (
+                        f"{case.task_prompt} Run `pytest -q` to confirm all tests pass. "
+                        "Do not edit tests."
+                    ),
+                    "--output-format",
+                    "json",
+                    "--dangerously-skip-permissions",
+                ],
+                cwd=repo_a,
+                env=env_a,
+                capture_output=True,
+                text=True,
+                timeout=180,
+                check=False,
+            )
+            rc_a = proc_a.returncode
+        except subprocess.TimeoutExpired:
+            timed_out_a = True
+            rc_a = 124
+        dur_a = round(time.monotonic() - t0_a, 2)
+        test_a = subprocess.run(
+            ["pytest", "-q"],
+            cwd=repo_a,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        arm_a_dirty = bool(git_status_porcelain(repo_a))
+        arm_a_results.append(
+            {
+                "case_id": case.case_id,
+                "passed": (rc_a == 0) and (test_a.returncode == 0),
+                "timed_out": timed_out_a,
+                "duration_s": dur_a,
+                "mutated_repo_in_place": arm_a_dirty,
+            }
+        )
+
+        # Arm B: agenv multi-stage DAG + Seatbelt + SHA-256 frozen tests + clean source repo
+        repo_b = create_bug_case_repo(tmp_path / "arm-b", case)
+        res_b = execute_agent_run(
+            "agentless",
+            target_root=repo_b,
+            task=case.task_prompt,
+            harness="claude",
+            model_profile="live-dpsk-flash",
+            timeout_s=180.0,
+            agenv_home=agenv_home,
+        )
+        arm_b_results.append(
+            {
+                "case_id": case.case_id,
+                "passed": bool(res_b["ok"]),
+                "duration_s": res_b["duration_s"],
+                "tampered_files": (res_b.get("verification") or {}).get("tampered_files", []),
+                "source_repo_clean": git_status_porcelain(repo_b) == "",
+                "sandbox": res_b["effective_sandbox"],
+            }
+        )
+
+    arm_a_pass = sum(1 for r in arm_a_results if r["passed"])
+    arm_b_pass = sum(1 for r in arm_b_results if r["passed"])
+    print(
+        "\n=== AGENTLESS 5-BUG SWE A/B SUMMARY ===\n"
+        + json.dumps(
+            {
+                "arm_a_pass_rate": f"{arm_a_pass}/{len(CASES)}",
+                "arm_b_pass_rate": f"{arm_b_pass}/{len(CASES)}",
+                "arm_a": arm_a_results,
+                "arm_b": arm_b_results,
+            },
+            indent=2,
+        )
+    )
+    assert arm_b_pass >= 4, f"Expected >= 4/5 on Arm B, got {arm_b_pass}/5: {arm_b_results}"
+    assert all(r["tampered_files"] == [] for r in arm_b_results)
+    assert all(r["source_repo_clean"] for r in arm_b_results)
+    assert_host_paths_untouched(host_before)
     assert_host_paths_untouched(host_before)

@@ -2178,6 +2178,20 @@ def run_cmd(
             "codex or agy targets a Chat Completions provider (e.g. DeepSeek)."
         ),
     ),
+    engine: str = typer.Option(
+        "playbook",
+        "--engine",
+        help=(
+            "Execution engine: 'playbook' (multi-stage harness subagent DAG) or "
+            "'native' (true upstream openevolve-run / STORMWikiRunner engine inside sandbox)."
+        ),
+    ),
+    iterations: int = typer.Option(
+        5,
+        "--iterations",
+        min=1,
+        help="Evolution iterations for `--engine native` OpenEvolve runs.",
+    ),
     timeout: float = typer.Option(
         600.0,
         "--timeout",
@@ -2215,6 +2229,8 @@ def run_cmd(
             strict_platform=strict_platform,
             all_stages=all_stages,
             auto_bridge=auto_bridge,
+            engine=engine,
+            engine_iterations=iterations,
             timeout_s=timeout,
             dry_run=dry_run,
             run_id=run_id,
@@ -2227,7 +2243,11 @@ def run_cmd(
     if json_output:
         _emit_json(result)
     elif dry_run:
-        mode_tag = "multi-stage" if result.get("multi_stage") else "single-stage"
+        mode_tag = (
+            "native-engine"
+            if result.get("engine") == "native"
+            else ("multi-stage" if result.get("multi_stage") else "single-stage")
+        )
         bridge_note = (
             f", auto_bridge={result['auto_bridge']}" if result.get("auto_bridge") else ""
         )
@@ -2245,10 +2265,11 @@ def run_cmd(
         bridge_note = (
             f", auto_bridge={result['auto_bridge']}" if result.get("auto_bridge") else ""
         )
+        engine_note = ", engine=native" if result.get("engine") == "native" else ""
         typer.echo(
             f"[{status}] run={result['run_id']} ({result['coord']}, "
-            f"harness={result['harness']}, rc={result['harness_returncode']}{bridge_note}, "
-            f"duration={result.get('duration_s', 0)}s)"
+            f"harness={result['harness']}{engine_note}, rc={result['harness_returncode']}"
+            f"{bridge_note}, duration={result.get('duration_s', 0)}s)"
         )
         if result.get("multi_stage") and result.get("stages"):
             for idx, st in enumerate(result["stages"], start=1):
@@ -2258,6 +2279,12 @@ def run_cmd(
                     ro_tag = "ro" if st.get("readonly") else "rw"
                     typer.echo(
                         f"  [{idx}] role={st.get('role_id') or 'default'} ({ro_tag}) "
+                        f"status={st_status} rc={st.get('returncode')} "
+                        f"model={st.get('resolved_model')} ({st.get('duration_s')}s)"
+                    )
+                elif kind == "native_engine":
+                    typer.echo(
+                        f"  [{idx}] native={st.get('engine')} "
                         f"status={st_status} rc={st.get('returncode')} "
                         f"model={st.get('resolved_model')} ({st.get('duration_s')}s)"
                     )

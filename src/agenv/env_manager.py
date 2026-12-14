@@ -184,6 +184,7 @@ def _build_install_env(
     env["AGENV_STORE_DIR"] = str(store_dir) if store_dir is not None else ""
     env["VIRTUAL_ENV"] = str(venv_dir)
     env["UV_CACHE_DIR"] = str(uv_cache_dir)
+    env.setdefault("UV_HTTP_TIMEOUT", "180")
     env["XDG_CACHE_HOME"] = str(cache_dir)
     env["NPM_CONFIG_CACHE"] = str(npm_cache_dir)
     env["PIP_CACHE_DIR"] = str(pip_cache_dir)
