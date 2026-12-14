@@ -199,13 +199,15 @@ def test_dev_ship_loop_flow_parses_and_roundtrips(tmp_path: Path) -> None:
     assert doc.provenance == "flow::local::dev-ship-loop::main"
     assert len(doc.steps) == 5
 
-    # 1. brainstorm -> 2. [gate] freeze(tests/**) -> 3. loop -> 4. verifier -> 5. [gate] verify
+    # 1. brainstorm -> 2. [tool] gate::freeze(tests/**) -> 3. loop -> 4. verifier -> 5. verify
     assert doc.steps[0].kind == "agent"
     assert doc.steps[0].ref.canonical == "[agent] plan::local::brainstorm::main"
     assert doc.steps[0].ref.compact == "[agent] plan::brainstorm"
 
     assert isinstance(doc.steps[1], GateStep)
-    assert doc.steps[1].ref.canonical == "[gate] freeze(tests/**)"
+    assert doc.steps[1].ref.primitive == "tool"
+    assert doc.steps[1].ref.tool_kind == "gate"
+    assert doc.steps[1].ref.canonical == "[tool] gate::freeze(tests/**)"
 
     loop = doc.steps[2]
     assert isinstance(loop, LoopStep)
@@ -220,7 +222,9 @@ def test_dev_ship_loop_flow_parses_and_roundtrips(tmp_path: Path) -> None:
     assert doc.steps[3].kind == "agent"
     assert doc.steps[3].ref.canonical == "[agent] verify::local::verifier::main"
     assert doc.steps[4].kind == "gate"
-    assert doc.steps[4].ref.canonical == "[gate] verify"
+    assert doc.steps[4].ref.primitive == "tool"
+    assert doc.steps[4].ref.tool_kind == "gate"
+    assert doc.steps[4].ref.canonical == "[tool] gate::verify"
 
     # Hybrid deterministic + NL hook running 2nd-level workflows
     assert len(doc.hooks) == 1
@@ -256,7 +260,9 @@ def test_optimize_and_simplify_flow_parses_and_roundtrips(tmp_path: Path) -> Non
     assert len(doc.steps) == 2
 
     assert isinstance(doc.steps[0], GateStep)
-    assert doc.steps[0].ref.canonical == "[gate] freeze(tests/**)"
+    assert doc.steps[0].ref.primitive == "tool"
+    assert doc.steps[0].ref.tool_kind == "gate"
+    assert doc.steps[0].ref.canonical == "[tool] gate::freeze(tests/**)"
 
     loop = doc.steps[1]
     assert isinstance(loop, LoopStep)
@@ -272,7 +278,7 @@ def test_optimize_and_simplify_flow_parses_and_roundtrips(tmp_path: Path) -> Non
         "[workflow] optimize::dagroup-pku::researchboost::main",
         "[workflow] optimize::nvlabs::nanolize::main",
         "[agent] verify::local::verifier::main",
-        "[gate] verify",
+        "[tool] gate::verify",
     ]
 
     assert len(doc.hooks) == 1

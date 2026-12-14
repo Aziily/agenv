@@ -247,21 +247,24 @@ def test_readme_and_quickstart_docs_complete_and_secret_free() -> None:
         # Never embed real or sample sk-* secrets
         assert "sk-" not in text, f"{label} must not contain 'sk-' secret strings"
 
-    # README catalog covers all 14 recipes
+    # README catalog covers all 15 bundled recipes + 2 bundled MCP tools
     for recipe_name in (
+        "brainstorm",
+        "coder",
+        "debugger",
+        "verifier",
         "smoke-refactor",
-        "nanolize",
-        "researchboost",
-        "mini-swe-agent",
-        "openevolve",
-        "trailofbits-skills",
-        "serena",
+        "deep-code-review",
         "agentless",
-        "aider",
-        "pr-agent",
-        "storm",
-        "browser-use",
-        "ai-scientist-v2",
+        "researchboost",
         "researchboost::asm-opt",
+        "nanolize",
+        "openevolve",
+        "pr-agent",
+        "trailofbits-skills",
+        "storm",
+        "ai-scientist-v2",
+        "serena",
+        "browser-use",
     ):
         assert recipe_name in readme_text, f"README.md missing catalog recipe {recipe_name}"

@@ -70,17 +70,21 @@ def _display_ref(ref: FlowRef) -> str:
 
 def _format_ref_invocation(ref: FlowRef, run_flag: str) -> str:
     """Render concise invocation instruction for a single FlowRef."""
-    if ref.primitive == "gate":
-        if ref.gate_op == "freeze":
-            targets = ", ".join(ref.gate_args) if ref.gate_args else "protected globs"
-            return f"`{ref.canonical}` (lock SHA-256 freeze manifest on {targets})"
-        if ref.gate_op == "verify":
-            extra = f" ({', '.join(ref.gate_args)})" if ref.gate_args else ""
-            return f"`{ref.canonical}` (independent verify{extra}; rollback on fail)"
-        if ref.gate_op == "checkpoint":
-            label = f" {ref.gate_args[0]}" if ref.gate_args else ""
-            return f"`{ref.canonical}` (git checkpoint commit{label})"
-        return f"`{ref.canonical}` (rollback to prior checkpoint)"
+    if ref.primitive == "tool":
+        if ref.tool_kind == "gate":
+            if ref.gate_op == "freeze":
+                targets = ", ".join(ref.gate_args) if ref.gate_args else "protected globs"
+                return f"`{ref.canonical}` (lock SHA-256 freeze manifest on {targets})"
+            if ref.gate_op == "verify":
+                extra = f" ({', '.join(ref.gate_args)})" if ref.gate_args else ""
+                return f"`{ref.canonical}` (independent verify{extra}; rollback on fail)"
+            if ref.gate_op == "checkpoint":
+                label = f" {ref.gate_args[0]}" if ref.gate_args else ""
+                return f"`{ref.canonical}` (git checkpoint commit{label})"
+            return f"`{ref.canonical}` (rollback to prior checkpoint)"
+        if ref.tool_kind == "mcp":
+            return f"`{ref.canonical}` (MCP tool `{ref.name}`)"
+        return f"`{ref.canonical}`"
     if ref.is_nested_flow and ref.nested_flow_path is not None:
         return (
             f"`{ref.canonical}` -> `agenv flow run {ref.nested_flow_path} "
@@ -116,7 +120,7 @@ def _render_steps(
         when_note = f" [if {_format_condition_compact(step.when)}]" if step.when else ""
         if isinstance(step, LoopStep):
             lines.append(
-                f"{pad}{marker} **{step.id}** `loop` "
+                f"{pad}{marker} **{step.id}** `[tool] loop` "
                 f"(max={step.max_iters}, until={_format_condition_compact(step.until)})"
                 f"{when_note}:"
             )
@@ -143,8 +147,8 @@ def _render_hooks(hooks: list[HookSpec], *, run_flag: str) -> list[str]:
     for hook in hooks:
         chain_str = " -> ".join(f"`{_display_ref(r)}`" for r in hook.run)
         lines.append(
-            f"- **{hook.id}** on=`{hook.on}` when={_format_condition_compact(hook.when)} "
-            f"=> {chain_str}"
+            f"- **{hook.id}** `[tool] hook` on=`{hook.on}` "
+            f"when={_format_condition_compact(hook.when)} => {chain_str}"
         )
         for ref in hook.run:
             lines.append(f"  - {_format_ref_invocation(ref, run_flag)}")
@@ -185,7 +189,7 @@ def _compile_single_harness(doc: FlowDocument, harness: HarnessName) -> str:
             "`~/.agenv`) or edit the source repo outside the isolated git-worktree.",
             "- Preserve full 4-level provenance coordinates (`kind::source::name::branch[@role]`) "
             "on every invocation; checkpoint after each step and rollback on failed "
-            "`[gate] verify`.",
+            "`[tool] gate::verify`.",
             "",
             "## Steps",
         ]

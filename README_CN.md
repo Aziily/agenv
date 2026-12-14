@@ -1,6 +1,6 @@
 # agenv（中文总览）
 
-**面向主 Agent 的「Conda 级硬隔离环境 + 可组合元语代数（`agent` / `workflow` / `loop` / `hook` / `gate`）+ 双向 `FLOW.md` ↔ 满屏 draw.io 动态画布」框架，原生支持 Claude Code、Antigravity、Codex CLI 与 DeepSeek Harness。**
+**面向主 Agent 的「Conda 级硬隔离环境 + 三大一级同格元语（`[agent]` · `[workflow]` · `[tool]`）+ 双向 `FLOW.md` ↔ 满屏 draw.io 动态画布」框架，原生支持 Claude Code、Antigravity、Codex CLI 与 DeepSeek Harness。**
 
 [English](README.md) | [简体中文](README_CN.md)
 
@@ -24,7 +24,7 @@
 **`agenv` 仅依赖 `pydantic` + `typer`（无常驻守护进程、不造新语言宗教），把三层能力合为一体：**
 1. **Layer 0 — 硬隔离与防篡改内核**：上游仓库锁死 40 位 Git SHA、独立 `.venv` 与 Shims、临时 `git-worktree` 工作区、Linux `bwrap` / macOS 原生 Seatbelt / Docker 失败即关闭沙盒、SHA-256 防篡改 `freeze` / `verify`——**宿主机全局目录（`~/.claude` / `~/.codex` / `~/.dsh` / `~/.gemini` / `~/.agenv`）零污染、主 Agent 上下文零污染**。
 2. **Layer 1 — 5 域标准库 + 主 Agent 自建能力**：内置 **15/15 活体实测通过** 的原子代理与工作流配方，收敛为 5 个正交域（`plan` / `build` / `optimize` / `verify` / `research`）；提供 `agenv recipe new / validate / add / derive`，**让主 Agent 自己就能一键脚手架、自动锁 SHA、校验并安装全新隔离环境**。
-3. **Layer 2 — 可组合元语代数 + 双向 `FLOW.md` ↔ 交互画布**：用极省 Token 的紧凑 Markdown（整条复杂流仅 ~180 tokens）把原子 `[agent]`、可递归嵌套的二级 `[workflow]`（如 `ResearchBoost -> nanolize`）、条件 `loop`、混合指标/自然语言 `hook` 与确定性 `[gate]` 像乐高一样拼装，并支持**字节级无损双向编译**为离线满屏 draw.io 风格画布。
+3. **Layer 2 — 三大同格元语代数 + 双向 `FLOW.md` ↔ 交互画布**：用极省 Token 的紧凑 Markdown（整条复杂流仅 ~180 tokens）把同格的 **`[agent]`**（原子代理）、**`[workflow]`**（可递归嵌套的多阶段/二级工作流，如 `ResearchBoost -> nanolize`）与 **`[tool]`**（统一归并全部控制原语与硬护栏：`[tool] loop`/`while`、`[tool] hook`、`[tool] gate::*`、`[tool] mcp::*`）像乐高一样拼装，并支持**字节级无损双向编译**为离线满屏 draw.io 风格画布。
 
 ---
 
@@ -34,8 +34,8 @@
 flowchart TB
     User["用户 / 主 Agent<br/>(Claude Code · Antigravity · Codex · DSH)"]
 
-    subgraph L2["Layer 2 — 可组合元语层与双向可视化画布"]
-        FlowMD["FLOW.md 极简源文件<br/>([agent] · [workflow] · [gate] · loop · hook)"]
+    subgraph L2["Layer 2 — 三大一级元语层与双向可视化画布"]
+        FlowMD["FLOW.md 极简源文件<br/>([agent] · [workflow] · [tool]: loop / hook / gate / mcp)"]
         Studio["离线满屏 draw.io 画布<br/>(agenv flow render ↔ decompile 字节级往返)"]
         TrackA["轨道 A：4 端主 Agent 协议编译<br/>(agenv flow compile --harness all)"]
         TrackB["轨道 B：确定性编排运行时<br/>(agenv flow run — 共享 Worktree 接力链)"]
@@ -82,25 +82,28 @@ flowchart TB
      - `openevolve`：`openevolve-run` MAP-Elites 演化循环（`evaluator.py` 强制只读冻结）
      - `storm`：`knowledge_storm.STORMWikiRunner` 两阶段闭环（Phase 1 调研 → SHA-256 冻结证据/大纲 → Phase 2 写作，强制隔离 `$HOME/.storm_local_cache`）
 4. **模式四：可组合多工作流运行时（`agenv flow run <file.flow.md>`）**
-   - 在**同一条共享隔离 `git-worktree` 接力链**上执行任意嵌套的 `[agent]`、`[workflow]`（含二级工作流串联与嵌套 `.flow.md`）、`loop`、`hook` 和 `[gate]`：
+   - 在**同一条共享隔离 `git-worktree` 接力链**上执行任意嵌套的 `[agent]`、`[workflow]`（含二级工作流串联与嵌套 `.flow.md`）与 `[tool]`（`loop`、`hook`、`gate::*`）：
      - 每一步/每个子工作流完成后自动打本地 git checkpoint；
-     - 任一步失败或 `[gate] verify` 不通过时自动精确 `rollback` 回退；
-     - `hook` 基于真实 `git diff --numstat`（`diff_lines`、`files_changed`）+ `every_n_iters` + `tests_failed` + 可选只读自然语言裁判触发；
+     - 任一步失败、`[tool] gate::verify` 不通过或显式调用 `[tool] gate::rollback` 时自动精确回滚；
+     - `loop.until` 与 `hook.when` 均基于真实 `git diff --numstat`（`diff_lines`、`files_changed`）+ `every_n_iters` + `tests_failed` + 内置只读 LLM 裁判（`verify::local::verifier::main` 执行 `main_agent:` 自然语言条款）；
      - 结束输出干净的 `diff.patch` 并自动清理工作区，**原仓库零改动**。
 
 ---
 
-## 3. 五大元语与双轴正交语法（元语与 `::` 溯源彻底分离）
+## 3. 三大一级同格元语（`[agent]` · `[workflow]` · `[tool]`）与双轴正交语法
 
-用**方括号前缀 `[...]` 表示元语执行类型**，用**双冒号 `::` 表示 4 级溯源分类坐标（`<域>::<来源>::<名称>::<分支>[@<角色>]`）**，彻底消除冒号混杂：
+用**方括号一级前缀 `[agent]` / `[workflow]` / `[tool]` 表示执行形态**，用**双冒号 `::` 表示 4 级溯源分类坐标（`<域>::<来源>::<名称>::<分支>[@<角色>]`）**，所有控制流原语与硬安检门均统一收口到与 `[agent]`、`[workflow]` 完全同格的 **`[tool]`** 下：
 
-| 元语 | 规范完整语法 | 紧凑写法 | 职责说明 |
+| 一级元语 | 规范完整语法 | 子类 / 紧凑写法 | 职责说明 |
 |---|---|---|---|
-| **`[agent]`（原子代理）** | `[agent] plan::local::brainstorm::main` | `[agent] plan::brainstorm` | 最小隔离执行单元（支持指定多角色中的单个 `@role`，如 `[agent] verify::local::deep-code-review::main@reviewer`）。 |
-| **`[workflow]`（工作流）** | `[workflow] optimize::dagroup-pku::researchboost::main` | `[workflow] optimize::researchboost` | 多阶段工作流配方，或嵌套 `.flow.md`（`[workflow] ./sub.flow.md`），支持二级/多级串联（如 `RBA -> nanolize`）。 |
-| **`loop`（条件循环）** | `` `loop` (max=5, until: `pytest passes`) `` | — | 带上限（`1..50`）的迭代控制流；`until` 支持确定性指标（`pytest passes`、`diff_lines < N`）与自然语言条件（`main_agent: ...`）。 |
-| **`hook`（事件触发器）** | `- **id** (on: `after_loop_iter`, when: `diff_lines >= 120 OR main_agent: ...`): run ...` | — | 在 `after_step` / `after_loop_iter` / `before_promote` / `on_diff_changed` 节点由硬指标或主 Agent 判断自动触发隔离代理/工作流链。 |
-| **`[gate]`（确定性硬安检门）** | `[gate] freeze(tests/**)` / `[gate] verify` / `[gate] checkpoint` / `[gate] rollback` | — | **100% 宿主机确定性代码执行（零 LLM 参与）**：`freeze` 算 SHA-256 + 沙盒只读锁；`verify` 验 1 字节防篡改 + 沙盒跑验收命令；`checkpoint`/`rollback` 管 Worktree 存档与回滚。 |
+| **`[agent]`** | `[agent] plan::local::brainstorm::main` | `[agent] plan::brainstorm` · `@role` | 最小隔离原子执行单元（支持指定多角色中的单个 `@role`，如 `[agent] verify::local::deep-code-review::main@reviewer`）。 |
+| **`[workflow]`** | `[workflow] optimize::dagroup-pku::researchboost::main` | `[workflow] optimize::researchboost` · `[workflow] ./sub.flow.md` | 多阶段工作流配方或递归嵌套 `.flow.md`，支持二级/多级共享工作树串联（如 `sub-repair -> deep-code-review`、`RBA -> nanolize`）。 |
+| **`[tool]`** | `[tool] loop` / `[tool] while` | `` `[tool] loop` (max=5, until: `pytest passes AND main_agent: ...`): `` | 带上限（`1..50`）的控制流循环；`until` 支持确定性指标与内置只读 LLM 自然语言裁判（`main_agent: ...`）。 |
+| | `[tool] hook` | `` - **id** `[tool] hook` (on: `after_loop_iter`, when: `diff_lines >= 120 OR main_agent: ...`): run ... `` | 在 `after_step` / `after_loop_iter` / `before_promote` / `on_diff_changed` 节点由硬指标或自然语言裁判自动触发隔离代理/工作流链。 |
+| | `[tool] gate::<op>` | `[tool] gate::freeze(tests/**)` · `gate::verify` · `gate::checkpoint` · `gate::rollback` | **100% 宿主机确定性代码执行（零 LLM 参与）**：`freeze` 算 SHA-256 + 沙盒只读锁；`verify` 验 1 字节防篡改 + 沙盒跑验收命令；`checkpoint`/`rollback` 管 Worktree 存档与回滚。 |
+| | `[tool] mcp::<name>` | `[tool] mcp::serena` · `[tool] mcp::browser-use` | 挂载自 [`tools/`](tools/README.md) 的可复用 MCP 工具服务。 |
+
+*（解析器 100% 向后兼容旧版 `[gate]`、裸 `loop`/`while` 与旧版 `## Hooks` 写法，执行 `agenv flow format` 自动归一化。）*
 
 ### 示例 `FLOW.md`（[flows/dev-ship-loop.flow.md](flows/dev-ship-loop.flow.md)，主 Agent 仅需 ~180 tokens）
 
@@ -118,15 +121,15 @@ harnesses: [claude, agy, codex, dsh]
 
 ## Flow
 1. `[agent] plan::local::brainstorm::main`
-2. `[gate] freeze(tests/**)`
-3. `loop` (max=5, until: `pytest passes`):
+2. `[tool] gate::freeze(tests/**)`
+3. `[tool] loop` (max=5, until: `pytest passes`):
    - `[agent] build::local::coder::main`
    - `[agent] build::local::debugger::main` (when: `tests_failed`)
 4. `[agent] verify::local::verifier::main`
-5. `[gate] verify`
+5. `[tool] gate::verify`
 
 ## Hooks
-- **polish_large_diff** (on: `after_loop_iter`, when: `diff_lines >= 120 OR main_agent: diff feels complex or shows performance regressions`): run `[workflow] optimize::dagroup-pku::researchboost::main` -> `[workflow] optimize::nvlabs::nanolize::main` -> `[workflow] verify::local::deep-code-review::main`
+- **polish_large_diff** `[tool] hook` (on: `after_loop_iter`, when: `diff_lines >= 120 OR main_agent: diff feels complex or shows performance regressions`): run `[workflow] optimize::dagroup-pku::researchboost::main` -> `[workflow] optimize::nvlabs::nanolize::main` -> `[workflow] verify::local::deep-code-review::main`
 ```
 
 ### 双向无损编译：`FLOW.md` ↔ 满屏 draw.io 风格离线画布
@@ -139,8 +142,8 @@ agenv flow render flows/dev-ship-loop.flow.md -o dev-ship-loop.html
 agenv flow decompile dev-ship-loop.html -o flows/dev-ship-loop.flow.md --canonical
 ```
 
-- **默认 100% 满屏纯看图（`100vw × 100vh`）**：清爽浅色点阵画布（支持暗色一键切换），滚轮光标缩放、拖拽平移、多端窗口自适应居中；卡片左色条区分元语类型，右侧独立彩色域胶囊，零文字截断 `...`。
-- **编辑默认关闭、点击 `Edit` 右侧滑出全选择式抽屉**：内嵌只读目录 `#agenv-flow-catalog`，选元语/选域/选配方/自动联动选 `@role`/选 Gate 冻结预设/选条件预设——**只需改 ID 时才打字，无需手敲 `::`**，内置触发沙盘推演与一键复制/下载 `.flow.md` / `.html`。
+- **默认 100% 满屏纯看图（`100vw × 100vh`）**：清爽浅色点阵画布（支持暗色一键切换），滚轮光标缩放、拖拽平移、多端窗口自适应居中；卡片左色条清晰区分三大元语（`AGENT` / `WORKFLOW` / `TOOL · GATE` / `TOOL · LOOP` / `TOOL · HOOK` / `TOOL · MCP`），右侧独立彩色域胶囊，零文字截断 `...`。
+- **编辑默认关闭、点击 `Edit` 右侧滑出全选择式抽屉**：内嵌只读目录 `#agenv-flow-catalog`，顶部三选一 `Agent | Workflow | Tool`，选域/选配方/自动联动选 `@role`/选 Gate·MCP·Loop·Hook 预设与条件预设——**只需改 ID 时才打字，无需手敲 `::`**，内置触发沙盘推演与一键复制/下载 `.flow.md` / `.html`。
 
 ---
 
@@ -196,7 +199,10 @@ agenv flow decompile dev-ship-loop.html -o flows/dev-ship-loop.flow.md --canonic
 | **STORM 真上游引擎（`--engine native`）** | `PASS`，`224.80s`，`634w` | **`PASS`，`201.14s`，`14 citations`**（Phase 1 证据冻结，0 宿主机缓存） | 证据冻结防编造 + 零 `$HOME` 污染 |
 | **ResearchBoost-Agent（4-Gate A-B-A）** | `PASS`，`38.41x`，`N1`，`$1.11` | `PASS`，`13.63x`，`N1`，**`$0.57`（省 48.7% 成本）**，26 文件冻结 | 同等级 `N1` 验收，费用减半 |
 | **NVlabs/nanolize（Linux `bwrap`）** | `PASS`（`3/3`），`-66.34%` tokens | `PASS`（`3/3`），`-51.67%` tokens，4 角色防火墙，0 原仓库改动 | 4 角色防火墙完整保真 |
-| **可组合 `agenv flow run` 全元语真机实跑** | — | **`PASS`（`72.18s`）**：`brainstorm` → `freeze` → `loop(coder)` → 真实 `git diff` Hook（`verifier`）→ `verify` | 6 个自动 Checkpoint，原仓库 0 改动 |
+| **可组合 `agenv flow run` 全元语真机实跑** | — | **`PASS`（`72.18s`）**：`brainstorm` → `gate::freeze` → `[tool] loop(coder)` → 真实 `git diff` `[tool] hook`（`verifier`）→ `gate::verify` | 6 个自动 Checkpoint，原仓库 0 改动 |
+| **二级 `workflow -> workflow` 共享 Worktree 串联** | — | **`PASS`（`446.03s`, Seatbelt）**：嵌套 `./sub-repair.flow.md` → 内置 4 阶段 `deep-code-review` → `gate::verify`（`7` 个 Checkpoint，改 `1` 文件 `+9/-7`） | 跨工作流接力链 + 冻结校验全通，原仓库 0 改动 |
+| **`[tool] loop` + `when: tests_failed` + 真 `main_agent:` LLM 裁判 + Rollback** | — | **`PASS`（`161.05s` + `17.71s`）**：条件触发 `debugger`、只读 LLM 裁判同时裁定 `until` 与 `[tool] hook`、显式 `gate::rollback` 精确回退至 `diff_lines=0` | 确定性指标 + 真 LLM 裁判 + 自动回滚完整实测通过 |
+| **轨道 A (`flow compile`) + 真外部 GitHub 自建 (`github:hukkin/tomli`)** | — | **`PASS`（`claude` + Seatbelt）**：主 Agent 读编译协议自主执行，并自动 `git ls-remote` 锁 SHA (`43a86ade...`) 脚手架/校验/建 `.venv`/运行 `verify::hukkin::tomli-checker::main` | 主 Agent 全自主编排与自建外部环境实测打通（5 项压力测试总计仅花 `0.84 CNY`） |
 | **主 Agent 自建新 Agent Env 真机实测** | — | **`PASS`（`50s`, 6/6 步）**：读 `SKILL.md` → `recipe new` → 写 prompt → `validate` → `add` → `registry` → Seatbelt 运行 | 精准抓出 2/2 漏洞并自动脱敏，0 改源码 |
 
 ---

@@ -14,12 +14,15 @@ from agenv.schema import NAME_RE, HarnessName
 
 FLOW_SCHEMA_VERSION = 1
 
-PrimitiveKind = Literal["agent", "workflow", "gate"]
+PrimitiveKind = Literal["agent", "workflow", "tool"]
+ToolKind = Literal["gate", "loop", "hook", "mcp"]
 GateOp = Literal["freeze", "verify", "checkpoint", "rollback"]
 HookTrigger = Literal["after_step", "after_loop_iter", "before_promote", "on_diff_changed"]
 ConditionCombinator = Literal["and", "or", "single"]
 
-VALID_PRIMITIVES: frozenset[str] = frozenset({"agent", "workflow", "gate"})
+VALID_PRIMITIVES: frozenset[str] = frozenset({"agent", "workflow", "tool"})
+_LEGACY_PRIMITIVES: frozenset[str] = frozenset({"gate"})
+VALID_TOOL_KINDS: frozenset[str] = frozenset({"gate", "loop", "hook", "mcp"})
 VALID_GATE_OPS: frozenset[str] = frozenset({"freeze", "verify", "checkpoint", "rollback"})
 VALID_HOOK_TRIGGERS: frozenset[str] = frozenset(
     {"after_step", "after_loop_iter", "before_promote", "on_diff_changed"}
@@ -79,14 +82,14 @@ def _validate_name_segment(value: str, label: str) -> str:
 def _validate_gate_arg(arg: str, gate_op: str) -> str:
     cleaned = arg.strip()
     if not cleaned:
-        raise ValueError(f"Empty argument in [gate] {gate_op}(...)")
+        raise ValueError(f"Empty argument in [tool] gate::{gate_op}(...)")
     if "\x00" in cleaned or "\n" in cleaned or "\r" in cleaned:
-        raise ValueError(f"Invalid control character in [gate] {gate_op} arg {arg!r}")
+        raise ValueError(f"Invalid control character in [tool] gate::{gate_op} arg {arg!r}")
     if gate_op == "freeze":
         normalized = cleaned.replace("\\", "/")
         if normalized.startswith("/") or ".." in normalized.split("/"):
             raise ValueError(
-                f"Unsafe path/glob {cleaned!r} in [gate] freeze(...): "
+                f"Unsafe path/glob {cleaned!r} in [tool] gate::freeze(...): "
                 "must be a relative path without '..'"
             )
     return cleaned
@@ -106,8 +109,8 @@ def _validate_nested_flow_path(target: str) -> str:
 
 def _format_gate_canonical(gate_op: str, gate_args: list[str]) -> str:
     if gate_args:
-        return f"[gate] {gate_op}({', '.join(gate_args)})"
-    return f"[gate] {gate_op}"
+        return f"[tool] gate::{gate_op}({', '.join(gate_args)})"
+    return f"[tool] gate::{gate_op}"
 
 
 def _format_coord_canonical(
@@ -142,6 +145,7 @@ class FlowRef(BaseModel):
 
     raw: str
     primitive: PrimitiveKind
+    tool_kind: ToolKind | None = None
     provenance_kind: str | None = None
     source: str | None = None
     name: str | None = None
@@ -151,6 +155,34 @@ class FlowRef(BaseModel):
     gate_args: list[str] = Field(default_factory=list)
     nested_flow_path: str | None = None
     canonical: str
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_legacy_gate_ref(cls, data: Any) -> Any:
+        """Normalize legacy primitive='gate' IR dicts to primitive='tool', tool_kind='gate'."""
+        if not isinstance(data, dict):
+            return data
+        normalized = dict(data)
+        prim = normalized.get("primitive")
+        if prim == "gate":
+            normalized["primitive"] = "tool"
+            if normalized.get("tool_kind") is None and normalized.get("gate_op") is not None:
+                normalized["tool_kind"] = "gate"
+            for field_name in ("raw", "canonical"):
+                val = normalized.get(field_name)
+                if (
+                    isinstance(val, str)
+                    and val.startswith("[gate] ")
+                    and not any(ch in val for ch in ("\x00", "\n", "\r"))
+                ):
+                    normalized[field_name] = f"[tool] gate::{val[len('[gate] ') :]}"
+        elif (
+            prim == "tool"
+            and normalized.get("gate_op") is not None
+            and normalized.get("tool_kind") is None
+        ):
+            normalized["tool_kind"] = "gate"
+        return normalized
 
     @property
     def coord(self) -> str | None:
@@ -183,8 +215,12 @@ class FlowRef(BaseModel):
     @property
     def compact(self) -> str:
         """Human-compact representation keeping domain classification separated from primitive."""
-        if self.primitive == "gate" and self.gate_op is not None:
-            return _format_gate_canonical(self.gate_op, self.gate_args)
+        if self.primitive == "tool":
+            if self.tool_kind == "gate" and self.gate_op is not None:
+                return _format_gate_canonical(self.gate_op, self.gate_args)
+            if self.tool_kind == "mcp" and self.name:
+                return f"[tool] mcp::{self.name}"
+            return self.canonical
         if self.nested_flow_path is not None:
             return f"[workflow] {self.nested_flow_path}"
         if self.name:
@@ -209,31 +245,65 @@ class FlowRef(BaseModel):
         if not self.canonical.startswith(prefix):
             raise ValueError(f"FlowRef.canonical {self.canonical!r} must start with {prefix!r}")
 
-        if self.primitive == "gate":
-            if self.gate_op is None:
-                raise ValueError("Gate FlowRef requires gate_op")
-            if any(
-                val is not None
-                for val in (
-                    self.provenance_kind,
-                    self.source,
-                    self.name,
-                    self.branch,
-                    self.role,
-                    self.nested_flow_path,
-                )
-            ):
-                raise ValueError("Gate FlowRef cannot carry agent/workflow provenance fields")
-            validated_args = [_validate_gate_arg(arg, self.gate_op) for arg in self.gate_args]
-            self.gate_args = validated_args
-            expected_gate_canonical = _format_gate_canonical(self.gate_op, self.gate_args)
-            if self.canonical != expected_gate_canonical:
-                raise ValueError(
-                    f"Gate FlowRef.canonical {self.canonical!r} does not match "
-                    f"{expected_gate_canonical!r}"
-                )
-            return self
+        if self.primitive == "tool":
+            if self.tool_kind == "gate":
+                if self.gate_op is None:
+                    raise ValueError("Gate tool FlowRef requires gate_op")
+                if any(
+                    val is not None
+                    for val in (
+                        self.provenance_kind,
+                        self.source,
+                        self.name,
+                        self.branch,
+                        self.role,
+                        self.nested_flow_path,
+                    )
+                ):
+                    raise ValueError(
+                        "Gate tool FlowRef cannot carry agent/workflow provenance fields"
+                    )
+                validated_args = [_validate_gate_arg(arg, self.gate_op) for arg in self.gate_args]
+                self.gate_args = validated_args
+                expected_gate_canonical = _format_gate_canonical(self.gate_op, self.gate_args)
+                if self.canonical != expected_gate_canonical:
+                    raise ValueError(
+                        f"Gate tool FlowRef.canonical {self.canonical!r} does not match "
+                        f"{expected_gate_canonical!r}"
+                    )
+                return self
+            if self.tool_kind == "mcp":
+                if self.gate_op is not None or self.gate_args:
+                    raise ValueError("MCP tool FlowRef cannot specify gate_op or gate_args")
+                if any(
+                    val is not None
+                    for val in (
+                        self.provenance_kind,
+                        self.source,
+                        self.branch,
+                        self.role,
+                        self.nested_flow_path,
+                    )
+                ):
+                    raise ValueError(
+                        "MCP tool FlowRef cannot carry agent/workflow provenance fields"
+                    )
+                if self.name is None:
+                    raise ValueError("MCP tool FlowRef requires name")
+                _validate_name_segment(self.name, "mcp tool name")
+                expected_mcp_canonical = f"[tool] mcp::{self.name}"
+                if self.canonical != expected_mcp_canonical:
+                    raise ValueError(
+                        f"MCP tool FlowRef.canonical {self.canonical!r} does not match "
+                        f"{expected_mcp_canonical!r}"
+                    )
+                return self
+            raise ValueError(
+                f"Tool FlowRef requires tool_kind='gate' or 'mcp' (got {self.tool_kind!r})"
+            )
 
+        if self.tool_kind is not None:
+            raise ValueError(f"{self.primitive} FlowRef cannot specify tool_kind")
         if self.gate_op is not None or self.gate_args:
             raise ValueError(f"{self.primitive} FlowRef cannot specify gate_op or gate_args")
 
@@ -281,15 +351,54 @@ class FlowRef(BaseModel):
         return self
 
 
-def parse_flow_ref(raw_ref: str) -> FlowRef:
-    """Parse an orthogonal FlowRef string.
+def _parse_gate_call_ref(target: str, raw_ref: str) -> FlowRef:
+    match = _GATE_CALL_RE.match(target)
+    if not match:
+        raise RecipeValidationError(
+            f"Invalid gate syntax {raw_ref!r}: "
+            "expected '[tool] gate::<op>' or '[tool] gate::<op>(args)'"
+        )
+    op_raw, args_raw = match.group(1), match.group(2)
+    if op_raw not in VALID_GATE_OPS:
+        allowed = ", ".join(sorted(VALID_GATE_OPS))
+        raise RecipeValidationError(
+            f"Unknown gate op {op_raw!r} in {raw_ref!r} (allowed: {allowed})"
+        )
+    gate_op: GateOp = op_raw  # type: ignore[assignment]
+    gate_args: list[str] = []
+    if args_raw is not None:
+        if not args_raw.strip():
+            raise RecipeValidationError(
+                f"Empty argument list in {raw_ref!r}: omit '()' or supply arguments"
+            )
+        try:
+            gate_args = [_validate_gate_arg(part, gate_op) for part in args_raw.split(",")]
+        except ValueError as exc:
+            raise RecipeValidationError(str(exc)) from exc
+    canonical = _format_gate_canonical(gate_op, gate_args)
+    return FlowRef(
+        raw=canonical,
+        primitive="tool",
+        tool_kind="gate",
+        gate_op=gate_op,
+        gate_args=gate_args,
+        canonical=canonical,
+    )
 
-    Accepts both canonical bracket notation (`[agent] <ref>`, `[workflow] <ref>`, `[gate] <op>`)
-    and backward-compatible legacy colon notation (`agent:<ref>`, `workflow:<ref>`, `gate:<op>`).
+
+def parse_flow_ref(raw_ref: str) -> FlowRef:
+    """Parse an orthogonal FlowRef string across the 3 peer primitives: [agent], [workflow], [tool].
+
+    Accepts canonical bracket notation (`[agent] <ref>`, `[workflow] <ref>`,
+    `[tool] gate::<op>[(args)]`, `[tool] <op>[(args)]`, `[tool] mcp::<name>`) as well as
+    backward-compatible legacy forms (`[gate] <op>`, `agent:<ref>`, `workflow:<ref>`, `gate:<op>`,
+    `tool:gate::<op>`).
     """
     cleaned = raw_ref.strip()
     if not cleaned:
         raise RecipeValidationError("Empty FlowRef")
+
+    accepted_primitives = VALID_PRIMITIVES | _LEGACY_PRIMITIVES
 
     if cleaned.startswith("["):
         bracket_match = _BRACKET_REF_RE.match(cleaned)
@@ -298,10 +407,10 @@ def parse_flow_ref(raw_ref: str) -> FlowRef:
                 f"Invalid FlowRef {raw_ref!r}: unclosed '[' primitive prefix"
             )
         primitive_clean = bracket_match.group(1).strip()
-        if primitive_clean not in VALID_PRIMITIVES:
+        if primitive_clean not in accepted_primitives:
             raise RecipeValidationError(
                 f"Invalid FlowRef primitive {primitive_clean!r} in {raw_ref!r}: "
-                "expected 'agent', 'workflow', or 'gate'"
+                "expected 'agent', 'workflow', or 'tool' (or legacy 'gate')"
             )
         rest = bracket_match.group(2)
         if not rest or not rest.strip():
@@ -319,14 +428,14 @@ def parse_flow_ref(raw_ref: str) -> FlowRef:
         if ":" not in cleaned:
             raise RecipeValidationError(
                 f"Invalid FlowRef {raw_ref!r}: must start with '[agent] ', '[workflow] ', "
-                "'[gate] ' (or legacy 'agent:', 'workflow:', 'gate:')"
+                "'[tool] ' (or legacy '[gate] ', 'agent:', 'workflow:', 'gate:', 'tool:')"
             )
         primitive_raw, target_raw = cleaned.split(":", 1)
         primitive_clean = primitive_raw.strip()
-        if primitive_clean not in VALID_PRIMITIVES:
+        if primitive_clean not in accepted_primitives:
             raise RecipeValidationError(
                 f"Invalid FlowRef primitive {primitive_clean!r} in {raw_ref!r}: "
-                "expected 'agent', 'workflow', or 'gate'"
+                "expected 'agent', 'workflow', or 'tool' (or legacy 'gate')"
             )
         if not target_raw or target_raw.startswith(":"):
             raise RecipeValidationError(
@@ -337,39 +446,41 @@ def parse_flow_ref(raw_ref: str) -> FlowRef:
         if not target:
             raise RecipeValidationError(f"Empty target in FlowRef {raw_ref!r}")
 
-    primitive: PrimitiveKind = primitive_clean  # type: ignore[assignment]
+    if primitive_clean == "gate":
+        return _parse_gate_call_ref(target, raw_ref)
 
-    if primitive == "gate":
-        match = _GATE_CALL_RE.match(target)
-        if not match:
-            raise RecipeValidationError(
-                f"Invalid gate syntax {raw_ref!r}: expected '[gate] <op>' or '[gate] <op>(args)'"
-            )
-        op_raw, args_raw = match.group(1), match.group(2)
-        if op_raw not in VALID_GATE_OPS:
-            allowed = ", ".join(sorted(VALID_GATE_OPS))
-            raise RecipeValidationError(
-                f"Unknown gate op {op_raw!r} in {raw_ref!r} (allowed: {allowed})"
-            )
-        gate_op: GateOp = op_raw  # type: ignore[assignment]
-        gate_args: list[str] = []
-        if args_raw is not None:
-            if not args_raw.strip():
+    if primitive_clean == "tool":
+        if target.startswith("gate::"):
+            gate_target = target[len("gate::") :].strip()
+            if not gate_target:
+                raise RecipeValidationError(f"Empty gate op in {raw_ref!r}")
+            return _parse_gate_call_ref(gate_target, raw_ref)
+        if target.startswith("mcp::"):
+            mcp_name = target[len("mcp::") :].strip()
+            if not mcp_name or not NAME_RE.match(mcp_name):
                 raise RecipeValidationError(
-                    f"Empty argument list in {raw_ref!r}: omit '()' or supply arguments"
+                    f"Invalid MCP tool name {mcp_name!r} in {raw_ref!r}: "
+                    f"must match {NAME_RE.pattern}"
                 )
-            try:
-                gate_args = [_validate_gate_arg(part, gate_op) for part in args_raw.split(",")]
-            except ValueError as exc:
-                raise RecipeValidationError(str(exc)) from exc
-        canonical = _format_gate_canonical(gate_op, gate_args)
-        return FlowRef(
-            raw=canonical,
-            primitive="gate",
-            gate_op=gate_op,
-            gate_args=gate_args,
-            canonical=canonical,
+            canonical = f"[tool] mcp::{mcp_name}"
+            return FlowRef(
+                raw=canonical,
+                primitive="tool",
+                tool_kind="mcp",
+                name=mcp_name,
+                canonical=canonical,
+            )
+        # Shorthand `[tool] freeze(tests/**)` / `[tool] verify` -> `[tool] gate::<op>`
+        match = _GATE_CALL_RE.match(target)
+        if match and match.group(1) in VALID_GATE_OPS:
+            return _parse_gate_call_ref(target, raw_ref)
+        allowed_gates = ", ".join(sorted(VALID_GATE_OPS))
+        raise RecipeValidationError(
+            f"Invalid [tool] target {target!r} in {raw_ref!r}: expected "
+            f"'gate::<op>' (ops: {allowed_gates}), gate shorthand '<op>', or 'mcp::<name>'"
         )
+
+    primitive: Literal["agent", "workflow"] = primitive_clean  # type: ignore[assignment]
 
     # Check nested workflow file path (e.g. [workflow] ./sub.flow.md or workflow:./sub.flow.md)
     is_path_like = (
@@ -504,7 +615,7 @@ def resolve_flow_ref(
 ) -> FlowRef:
     """Resolve short FlowRef forms against recipes/ to populate 4-level provenance fields."""
     parsed = parse_flow_ref(ref) if isinstance(ref, str) else ref
-    if parsed.primitive == "gate" or parsed.is_nested_flow:
+    if parsed.primitive == "tool" or parsed.is_nested_flow:
         return parsed
 
     entries = (
@@ -770,8 +881,12 @@ class GateStep(BaseModel):
 
     @model_validator(mode="after")
     def _validate_ref_primitive(self) -> GateStep:
-        if self.ref.primitive != "gate":
-            raise ValueError(f"GateStep requires [gate] ref (got {self.ref.raw!r})")
+        if (
+            self.ref.primitive != "tool"
+            or self.ref.tool_kind != "gate"
+            or self.ref.gate_op is None
+        ):
+            raise ValueError(f"GateStep requires [tool] gate:: ref (got {self.ref.raw!r})")
         return self
 
 

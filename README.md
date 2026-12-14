@@ -1,6 +1,6 @@
 # agenv
 
-**Conda-Grade Isolation + Composable Agent Algebra (`agent` / `workflow` / `loop` / `hook` / `gate`) + Bidirectional `FLOW.md` ↔ Interactive HTML Studio — built natively for Main Agents across Claude Code, Codex CLI, DeepSeek Harness, and Antigravity.**
+**Conda-Grade Isolation + Unified 3-Pillar Flow Algebra (`[agent]` · `[workflow]` · `[tool]`) + Bidirectional `FLOW.md` ↔ Interactive HTML Studio — built natively for Main Agents across Claude Code, Codex CLI, DeepSeek Harness, and Antigravity.**
 
 [English](README.md) | [简体中文](README_CN.md)
 
@@ -26,7 +26,7 @@ Today's agent ecosystem forces a false choice across three silos:
 **`agenv` combines all three layers into one lightweight (`pydantic` + `typer`), zero-daemon CLI & Main-Agent plugin:**
 1. **Hard Isolation Kernel (Layer 0)**: Pinned 40-char Git SHAs, isolated venvs under `$AGENV_HOME/envs/`, ephemeral `git-worktree` workspaces, Linux `bwrap` / macOS Seatbelt / Docker fail-closed sandboxes, and SHA-256 tamper-proof `freeze` / `verify` — **zero host dotfile pollution** (`~/.claude`, `~/.codex`, `~/.dsh`, `~/.gemini`, `~/.agenv` untouched) and **zero Main-Agent context pollution**.
 2. **5-Domain Standard Library + Self-Authoring (Layer 1)**: **15/15 `verified_live`** built-in recipes across 5 clean domains (`plan`, `build`, `optimize`, `verify`, `research`), plus **`agenv recipe new` / `validate` / `add` / `derive`** so a Main Agent can scaffold, SHA-pin, validate, and install brand-new custom agents or upstream repos on its own.
-3. **Composable Flow Algebra + Bidirectional `FLOW.md` ↔ HTML Studio (Layer 2)**: Compose atomic `[agent]`s, recursive nested `[workflow]`s (e.g., `ResearchBoost -> nanolize`), bounded `loop`s, hybrid deterministic + natural-language `hook`s, and cryptographic `[gate]`s in ultra-token-cheap Markdown (`FLOW.md`), with **lossless bidirectional compilation** to a full-screen draw.io-style offline interactive HTML canvas.
+3. **Unified 3-Pillar Flow Algebra + Bidirectional `FLOW.md` ↔ HTML Studio (Layer 2)**: Compose peer `[agent]`, recursive nested `[workflow]` (e.g., `ResearchBoost -> nanolize` or `./sub-repair.flow.md`), and unified `[tool]` control/guardrail primitives (`[tool] loop`/`while`, `[tool] hook`, `[tool] gate::freeze|verify|checkpoint|rollback`, `[tool] mcp::<name>`) in ultra-token-cheap Markdown (`FLOW.md`), with **lossless bidirectional compilation** to a full-screen draw.io-style offline interactive HTML canvas.
 
 ---
 
@@ -36,8 +36,8 @@ Today's agent ecosystem forces a false choice across three silos:
 flowchart TB
     User["User / Main Agent<br/>(Claude Code · Antigravity · Codex · DSH)"]
 
-    subgraph L2["Layer 2 — Composable Flow Algebra & Visual Studio"]
-        FlowMD["FLOW.md<br/>([agent] · [workflow] · [gate] · loop · hook)"]
+    subgraph L2["Layer 2 — 3-Pillar Flow Algebra & Visual Studio"]
+        FlowMD["FLOW.md<br/>([agent] · [workflow] · [tool]: loop / hook / gate / mcp)"]
         Studio["Offline Draw.io HTML Canvas<br/>(agenv flow render ↔ decompile)"]
         TrackA["Track A: Main-Agent Compiler<br/>(agenv flow compile --harness all)"]
         TrackB["Track B: Deterministic Runner<br/>(agenv flow run — Shared Worktree Chain)"]
@@ -77,25 +77,28 @@ flowchart TB
    - **Mode 1 — Main-Agent Plug-in Mode (`agenv init` / `quickstart` / `flow compile`)**: Your Main Agent reads a thin skill (`<200` words) and dispatches isolated native subagents (`agenv-runner-ro` for read-only roles, `agenv-runner` for writable roles) via `agenv prepare` → `agenv freeze` → `agenv exec` → `agenv verify` → `agenv finish --cleanup`. Main context stays completely clean.
    - **Mode 2 — One-Command Multi-Stage Playbook DAG (`agenv run <workflow>`)**: Automatically sequences every role in `workflow.recommended_flow` (e.g., `agentless`: `freeze -> localizer(ro) -> repairer(rw) -> validator(ro) -> verify`), passes sanitized `<prior_stage_handoff untrusted_data="true">` summaries between stages, and auto-manages ephemeral loopback protocol bridges (`ResponsesToChatBridge` for `codex`, `GeminiToChatBridge` for `agy`) with real API keys strictly in bridge memory.
    - **Mode 3 — True Upstream Native Engine (`agenv run <workflow> --engine native`)**: Directly drives upstream algorithm engines (`codelion/openevolve` `openevolve-run` MAP-Elites and `stanford-oval/storm` two-phase `STORMWikiRunner`) inside `agenv`'s OS sandbox with mandatory SHA-256 frozen `evaluator.py` / Phase-1 evidence and zero host `$HOME` pollution.
-   - **Mode 4 — Composable Multi-Workflow Flow Runtime (`agenv flow run <file.flow.md>`)**: Executes arbitrary nested combinations of `[agent]`, `[workflow]` (including recursive `.flow.md` files), `loop`, `hook`, and `[gate]` inside a **single shared isolated `git-worktree`** with:
+   - **Mode 4 — Composable Multi-Workflow Flow Runtime (`agenv flow run <file.flow.md>`)**: Executes arbitrary nested combinations of `[agent]`, `[workflow]` (including recursive `.flow.md` files), and `[tool]` (`loop`, `hook`, `gate::*`) inside a **single shared isolated `git-worktree`** with:
      - Automatic local git checkpoints after every successful step/workflow;
-     - Deterministic rollback on failure or failed `[gate] verify`;
-     - Real `git diff --numstat` metric computation (`diff_lines`, `files_changed`) + `every_n_iters` + `tests_failed` + optional read-only judge for `main_agent:` natural-language clauses;
+     - Deterministic rollback on failure, failed `[tool] gate::verify`, or explicit `[tool] gate::rollback`;
+     - Real `git diff --numstat` metric computation (`diff_lines`, `files_changed`) + `every_n_iters` + `tests_failed` + built-in read-only LLM judge (`verify::local::verifier::main`) for `main_agent:` natural-language clauses;
      - Clean `diff.patch` artifact + full worktree teardown (`0` edits to source repo).
 
 ---
 
-## 3. Composable Primitives & Two-Axis Provenance Grammar
+## 3. Unified 3-Pillar Primitives (`[agent]` · `[workflow]` · `[tool]`) & Two-Axis Grammar
 
-`agenv` cleanly separates **HOW a block executes (Primitive Kind, bracket prefix `[...]`)** from **WHERE it comes from & WHAT domain it belongs to (4-level Provenance Coordinate, double colon `::`)** — zero colon-soup ambiguity:
+`agenv` cleanly separates **HOW a block executes (3 top-level peer pillars in `[...]`)** from **WHERE it comes from & WHAT domain it belongs to (4-level Provenance Coordinate with `::`)** — zero colon-soup ambiguity:
 
-| Primitive | Canonical Syntax | Compact Form | Role in Flow |
+| Pillar | Canonical Syntax | Sub-Kinds / Compact Form | Role in Flow |
 |---|---|---|---|
-| **Agent (Atom)** | `[agent] plan::local::brainstorm::main` | `[agent] plan::brainstorm` | Single isolated role/subagent (also supports `@role`, e.g., `[agent] verify::local::deep-code-review::main@reviewer`). |
-| **Workflow** | `[workflow] optimize::dagroup-pku::researchboost::main` | `[workflow] optimize::researchboost` | Composable multi-stage recipe OR nested `.flow.md` (`[workflow] ./sub.flow.md`) — enables 2nd-level composition like `researchboost -> nanolize`. |
-| **Loop** | `` `loop` (max=5, until: `pytest passes`) `` | — | Bounded iteration (`1..50`) with deterministic (`pytest passes`, `diff_lines < N`) and/or natural-language (`main_agent: ...`) exit predicates. |
-| **Hook** | `- **id** (on: `after_loop_iter`, when: `diff_lines >= 120 OR main_agent: ...`): run ...` | — | Event-triggered (`after_step`, `after_loop_iter`, `before_promote`, `on_diff_changed`) isolated agent/workflow chain driven by real git diff metrics & optional Main-Agent judgment. |
-| **Gate** | `[gate] freeze(tests/**)` / `[gate] verify` / `[gate] checkpoint` / `[gate] rollback` | — | **Zero-LLM deterministic host-side guardrails**: SHA-256 file lock, sandboxed tamper + test certification (`FAIL_TAMPERED` on 1-byte mutation), worktree snapshot & rollback. |
+| **`[agent]`** | `[agent] plan::local::brainstorm::main` | `[agent] plan::brainstorm` · `@role` | Single isolated role/subagent (also supports targeting one role in a multi-role recipe, e.g., `[agent] verify::local::deep-code-review::main@reviewer`). |
+| **`[workflow]`** | `[workflow] optimize::dagroup-pku::researchboost::main` | `[workflow] optimize::researchboost` · `[workflow] ./sub.flow.md` | Composable multi-stage recipe OR recursive nested `.flow.md` file — enables 2nd-level shared-worktree chaining like `sub-repair -> deep-code-review` or `researchboost -> nanolize`. |
+| **`[tool]`** | `[tool] loop` / `[tool] while` | `` `[tool] loop` (max=5, until: `pytest passes AND main_agent: ...`): `` | Bounded control-flow iteration (`1..50`) with deterministic + real read-only LLM `main_agent:` exit predicates. |
+| | `[tool] hook` | `` - **id** `[tool] hook` (on: `after_loop_iter`, when: `diff_lines >= 120 OR main_agent: ...`): run ... `` | Event-triggered (`after_step`, `after_loop_iter`, `before_promote`, `on_diff_changed`) isolated chain driven by real git diff metrics & optional Main-Agent judgment. |
+| | `[tool] gate::<op>` | `[tool] gate::freeze(tests/**)` · `gate::verify` · `gate::checkpoint` · `gate::rollback` | **Zero-LLM deterministic host-side guardrails**: SHA-256 file lock, sandboxed tamper + test certification (`FAIL_TAMPERED` on 1-byte mutation), worktree snapshot & rollback. |
+| | `[tool] mcp::<name>` | `[tool] mcp::serena` · `[tool] mcp::browser-use` | Reusable MCP server tools mounted cleanly from [`tools/`](tools/README.md). |
+
+*(Legacy `[gate]`, bare `loop`/`while`, and bare `## Hooks` syntax remain 100% backward compatible in the parser and auto-normalize on `agenv flow format`.)*
 
 ### Example `FLOW.md` (`flows/dev-ship-loop.flow.md` — ~180 Tokens for Main Agents)
 
@@ -113,15 +116,15 @@ harnesses: [claude, agy, codex, dsh]
 
 ## Flow
 1. `[agent] plan::local::brainstorm::main`
-2. `[gate] freeze(tests/**)`
-3. `loop` (max=5, until: `pytest passes`):
+2. `[tool] gate::freeze(tests/**)`
+3. `[tool] loop` (max=5, until: `pytest passes`):
    - `[agent] build::local::coder::main`
    - `[agent] build::local::debugger::main` (when: `tests_failed`)
 4. `[agent] verify::local::verifier::main`
-5. `[gate] verify`
+5. `[tool] gate::verify`
 
 ## Hooks
-- **polish_large_diff** (on: `after_loop_iter`, when: `diff_lines >= 120 OR main_agent: diff feels complex or shows performance regressions`): run `[workflow] optimize::dagroup-pku::researchboost::main` -> `[workflow] optimize::nvlabs::nanolize::main` -> `[workflow] verify::local::deep-code-review::main`
+- **polish_large_diff** `[tool] hook` (on: `after_loop_iter`, when: `diff_lines >= 120 OR main_agent: diff feels complex or shows performance regressions`): run `[workflow] optimize::dagroup-pku::researchboost::main` -> `[workflow] optimize::nvlabs::nanolize::main` -> `[workflow] verify::local::deep-code-review::main`
 ```
 
 ### Bidirectional `FLOW.md` ↔ Full-Screen Draw.io HTML Studio
@@ -134,8 +137,8 @@ agenv flow render flows/dev-ship-loop.flow.md -o dev-ship-loop.html
 agenv flow decompile dev-ship-loop.html -o flows/dev-ship-loop.flow.md --canonical
 ```
 
-- **Pure Full-Screen Viewing by Default (`100vw × 100vh`)**: Clean light-first dot-grid canvas (with Dark mode toggle), cursor-centered zoom, drag pan, multi-viewport auto-fit, unmistakable visual separation between Primitive Kind (`AGENT` / `WORKFLOW` / `GATE` / `LOOP` / `HOOK`) and 5-domain Provenance pills (`plan` / `build` / `optimize` / `verify` / `research`).
-- **On-Demand Select-First `Edit` Drawer (Hidden by Default)**: Click `Edit` in the top-right floating pill to slide open a catalog-driven editor (backed by embedded read-only `#agenv-flow-catalog`) — pick Primitive, Domain, Recipe, `@Role`, Gate presets, Loop stepper, and Condition presets with **almost zero manual typing** (only custom IDs / optional natural-language text). Includes an opt-in Trigger Simulator tab and live `FLOW.md` Copy / Download / Export Updated `.html`.
+- **Pure Full-Screen Viewing by Default (`100vw × 100vh`)**: Clean light-first dot-grid canvas (with Dark mode toggle), cursor-centered zoom, drag pan, multi-viewport auto-fit, unmistakable visual separation between the 3 pillars (`AGENT` / `WORKFLOW` / `TOOL · GATE` / `TOOL · LOOP` / `TOOL · HOOK` / `TOOL · MCP`) and 5-domain Provenance pills (`plan` / `build` / `optimize` / `verify` / `research`).
+- **On-Demand Select-First `Edit` Drawer (Hidden by Default)**: Click `Edit` in the top-right floating pill to slide open a catalog-driven editor (backed by embedded read-only `#agenv-flow-catalog`) — pick `Agent | Workflow | Tool`, Domain, Recipe, `@Role`, Gate/MCP/Loop/Hook presets, and Condition presets with **almost zero manual typing** (only custom IDs / optional natural-language text). Includes an opt-in Trigger Simulator tab and live `FLOW.md` Copy / Download / Export Updated `.html`.
 
 ---
 
@@ -196,7 +199,9 @@ Reusable MCP servers live separately under [`tools/`](tools/README.md) (`tools/s
 
 ---
 
-## 7. Quick Start
+## 7. Quick Start — Start in 1 Prompt
+
+Initialize your repository once (`agenv quickstart`), then paste a single prompt into your Main Agent (`claude`, `agy`, `codex`, or `dsh` — see [QUICKSTART.md](QUICKSTART.md) for tailored 1-prompt templates per harness):
 
 ```bash
 # 1. Install (isolated uv tool or project-local editable venv)
@@ -242,7 +247,10 @@ Full methodology, logs, and exact telemetry live in [docs/benchmarks/MACOS_LIVE_
 | **STORM True Engine** (`STORMWikiRunner`) | `PASS`, `224.80s`, `634w` (unfrozen) | **`PASS`, `201.14s`, `14 citations`** (`--engine native`, frozen Phase 1, `0` `~/.storm_local_cache`) | Grounded citations + zero host pollution |
 | **ResearchBoost-Agent** (CPU MLP, 4-Gate A-B-A) | `PASS`, `38.41x`, `N1`, `$1.11` | `PASS`, `13.63x`, `N1`, **`$0.57` (-48.7% cost)**, 26 frozen files | Equivalent `N1` 4-Gate + half cost |
 | **NVlabs/nanolize** (`capability_project`, Linux `bwrap`) | `PASS` (`3/3`), `-66.34%` tokens | `PASS` (`3/3`), `-51.67%` tokens, 4-role firewall, 0 repo edits | Full 4-role firewall fidelity |
-| **Composable `agenv flow run` Live E2E** (all 5 primitives) | — | **`PASS` (`72.18s`)**: `brainstorm` → `freeze` → `loop(coder)` → real `git diff` hook (`verifier`) → `verify` | 6 checkpoints, 0 tampering, clean source repo |
+| **Composable `agenv flow run` Live E2E** (all 3 pillars) | — | **`PASS` (`72.18s`)**: `brainstorm` → `gate::freeze` → `[tool] loop(coder)` → real `git diff` `[tool] hook` (`verifier`) → `gate::verify` | 6 checkpoints, 0 tampering, clean source repo |
+| **2nd-Level `workflow -> workflow` Chaining** (`./sub-repair.flow.md` → `deep-code-review`) | — | **`PASS` (`446.03s`, Seatbelt)**: shared worktree, `7` checkpoints, `+9/-7` (`1` file), `gate::verify` PASS | Nested `.flow.md` + 4-stage built-in workflow chained cleanly, `0` host repo edits |
+| **`[tool] loop` + `when: tests_failed` + Real `main_agent:` LLM Judge + Rollback** | — | **`PASS` (`161.05s` + `17.71s`)**: conditional `debugger` fired, read-only LLM judge verified both `until` & `[tool] hook`, explicit `gate::rollback` restored `diff_lines=0` | Full deterministic + real LLM judge + rollback loop verified live |
+| **Track A (`agenv flow compile`) + External GitHub Self-Authoring (`github:hukkin/tomli`)** | — | **`PASS` (`claude` + Seatbelt)**: Main Agent ran compiled flow AND scaffolded/SHA-pinned (`43a86ade...`)/validated/installed/ran `verify::hukkin::tomli-checker::main` | End-to-end Main-Agent autonomy, `0` host repo edits (total 5-scenario live cost: `0.84 CNY`) |
 | **Main-Agent Self-Authoring Live E2E** (`claude` + `SKILL.md`) | — | **`PASS` (`50s`, 6/6 steps)**: `recipe new` → prompt → `validate` → `add` → `registry` → Seatbelt `run` | Caught 2/2 vulns in `app.py`, 0 edits |
 
 ---

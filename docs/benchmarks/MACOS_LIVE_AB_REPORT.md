@@ -111,4 +111,19 @@
 2. **冷缓存下载大 Wheel 超时（`env_manager.py`）**：`uv` 默认 30s HTTP 超时在冷缓存下载 132 MiB `torch` 轮子时易中断；已在 `_build_install_env` 默认设置 `UV_HTTP_TIMEOUT=180`。
 3. **Claude Code 2.1.x 旁路触碰 `$HOME/.claude/settings.json`（`orchestrator.py`）**：5-Bug 长程实测中 `assert_host_paths_untouched` 捕获到仅设 `CLAUDE_CONFIG_DIR` 时 `claude` 仍会触碰一次 `$HOME/.claude/settings.json`；已同步在 `orchestrator.py` 为 `claude` 覆盖隔离 `HOME = str(harness_home)` 彻底根治。
 
+---
+
+## 六、三大一级元语（`[agent]` · `[workflow]` · `[tool]`）与 5 项极限压力场景真机实测
+
+在统一 `[tool]`（合并 `loop`/`while`、`hook`、`gate::*`、`mcp::*`）并实现内置只读 LLM `main_agent:` 裁判与共享工作树串联加固后，使用真实 **`deepseek-flash` + macOS 原生 Seatbelt** 完整跑通全部 5 项此前未覆盖的复杂活体场景，**5/5 一次性全部通过**，累计总消耗仅 **`0.84 CNY`**（`290.40 → 289.56 CNY`）：
+
+| 压力场景 | 验证目标 | 真机实测结果（`deepseek-flash` + Seatbelt） | 隔离与回滚核验 |
+| --- | --- | --- | --- |
+| **Scenario 1：二级 `workflow -> workflow` 共享 Worktree 串联** | `[workflow] ./sub-repair.flow.md` → `[workflow] verify::local::deep-code-review::main` → `[tool] gate::verify` | **`PASS`（`446.03s`）**，`7` 个 Checkpoint（`baseline` → `step-1:freeze` → `step-1:coder` → `step-2:checkpoint` → `step-2-1:nested:sub-repair` → `step-2-2:deep-code-review` → `step-3:verify`），精准改动 `1` 文件（`+9/-7`） | `cleaned_up: true`，原仓库 `git status` 空 |
+| **Scenario 2A：`[tool] loop` + `when: tests_failed` + 真 `main_agent:` LLM 裁判** | 条件触发 `debugger` + `loop.until` 与 `[tool] hook` 同时启用真实只读 LLM 裁判（`verify::local::verifier::main`） | **`PASS`（`161.05s`）**：`step-2-2` (`debugger`) 实际触发（`skipped: false`）；`until_eval` 同时判定 `pytest passes=true` 与 `read_only_llm=true`；`nl_quality_hook` 同时判定 `diff_lines=9 >= 1` 与 `read_only_llm=true` 并触发 `verifier` | `6` 个 Checkpoint，`cleaned_up: true`，原仓库零改动 |
+| **Scenario 2B：显式 `[tool] gate::rollback` 回退恢复** | `gate::freeze` → `gate::checkpoint` → `coder` 改代码 → `gate::rollback` → `gate::verify` | **`PASS`（`17.71s`）**：`rollbacks` 记录精确回退至 `554c09de...`，回退后 `diff_lines=0`、`files_changed=0`，`gate::verify` 通过 | `cleaned_up: true`，零残余修改 |
+| **Scenario 3：轨道 A (`agenv flow compile`) 主 Agent 自主编排** | `agenv flow compile --harness claude` 生成主 Agent 协议，真实 Claude 主代理读取并自主跑完隔离 Flow | **`PASS`**：主 Agent 读取编译协议、自主调度 `agenv flow run` 并返回结构化 `ok: true` 结论 | `cleaned_up: true`，原仓库 `src/` 与 `tests/` 零改动 |
+| **Scenario 4：真外部 GitHub 仓库自建（`--from-repo github:hukkin/tomli`）** | 主 Agent 自主执行 `recipe new --from-repo github:hukkin/tomli` → 锁 SHA → `validate` → `add` → `env create` → Seatbelt `run` | **`PASS`**：真实 `git ls-remote` 自动锁死 40 位 SHA `43a86ade8b795c6ef9b4ec53372a607cd1ed426f`，生成 `verify::hukkin::tomli-checker::main`，构建隔离 `.venv` + `python` shim 并在 Seatbelt 下零修改运行通过 | 原仓库零改动，宿主机全局目录零变更 |
+
+
 

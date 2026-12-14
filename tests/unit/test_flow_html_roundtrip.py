@@ -48,7 +48,7 @@ def _sample_dev_ship_flow() -> FlowDocument:
             ),
             GateStep(
                 id="freeze-tests",
-                ref=parse_flow_ref("[gate] freeze(tests/**, pyproject.toml)"),
+                ref=parse_flow_ref("[tool] gate::freeze(tests/**, pyproject.toml)"),
             ),
             LoopStep(
                 id="dev-loop",
@@ -84,7 +84,7 @@ def _sample_dev_ship_flow() -> FlowDocument:
             ),
             GateStep(
                 id="final-gate",
-                ref=parse_flow_ref("[gate] verify"),
+                ref=parse_flow_ref("[tool] gate::verify"),
             ),
         ],
         hooks=[
@@ -104,7 +104,7 @@ def _sample_dev_ship_flow() -> FlowDocument:
                 id="pre-promote-gate",
                 on="before_promote",
                 when=parse_condition("files_changed >= 5 AND not tests_failed"),
-                run=[parse_flow_ref("[gate] checkpoint")],
+                run=[parse_flow_ref("[tool] gate::checkpoint")],
             ),
         ],
     )
@@ -376,9 +376,20 @@ def test_embedded_js_syntax_ref_parser_and_markdown_serializer_parity(tmp_path: 
         "[agent] verify::local::deep-code-review::main@reviewer",
         "[workflow] ./sub-check.flow.md",
         "workflow:./sub-check.flow.md",
+        "[tool] gate::freeze(tests/**, pyproject.toml)",
+        "[tool] gate::verify",
+        "[tool] gate::checkpoint",
+        "[tool] gate::rollback",
+        "[tool] freeze(tests/**, pyproject.toml)",
+        "[tool] verify",
+        "tool:gate::verify",
+        "tool:freeze(tests/**)",
+        "[tool] mcp::github",
+        "tool:mcp::github",
         "[gate] freeze(tests/**, pyproject.toml)",
         "gate:freeze(tests/**, pyproject.toml)",
         "[gate] verify",
+        "gate:verify",
         "[agent] brainstorm",
         "[workflow] optimize::researchboost",
     ]
@@ -394,7 +405,7 @@ def test_embedded_js_syntax_ref_parser_and_markdown_serializer_parity(tmp_path: 
         + json.dumps(ref_samples)
         + ";\nconst parsed = samples.map((s) => {"
         "  const r = parseFlowRefJS(s);"
-        "  return { raw: r.raw, canonical: r.canonical, compact: refCompact(r) };"
+        "  return { raw: r.raw, canonical: r.canonical, compact: refCompact(r), full: r };"
         "});\n"
         "console.log(JSON.stringify({"
         "  raw: formatFlowMd(doc, false, false),"
@@ -417,6 +428,7 @@ def test_embedded_js_syntax_ref_parser_and_markdown_serializer_parity(tmp_path: 
         assert js_ref["raw"] == py_ref.raw
         assert js_ref["canonical"] == py_ref.canonical
         assert js_ref["compact"] == py_ref.compact
+        assert js_ref["full"] == py_ref.model_dump(mode="json")
 
 
 def test_embedded_recipe_catalog_contains_all_builtin_recipes_and_leaves_ir_pure() -> None:
@@ -531,12 +543,25 @@ def test_structured_picker_controls_and_visual_polish_markers() -> None:
     doc = _sample_dev_ship_flow()
     html_out = compile_flow_html(doc)
 
-    # Structured selection pickers present in Studio JS
+    # Structured selection pickers & unified 3-pillar taxonomy present in Studio JS
     for marker in (
         "function createRefPicker(",
         "function createConditionBuilder(",
         "function createStepper(",
         "function createRefListEditor(",
+        '{ id: "agent", label: "Agent" }',
+        '{ id: "workflow", label: "Workflow" }',
+        '{ id: "tool", label: "Tool" }',
+        '"tool-add-group"',
+        '"+ Gate"',
+        '"+ Loop"',
+        '"+ Hook"',
+        '"TOOL \\u00b7 GATE"',
+        '"TOOL \\u00b7 LOOP"',
+        '"TOOL \\u00b7 HOOK"',
+        "`[tool] loop` (",
+        "`[tool] hook` (on: ",
+        'step.kind = isGateRef(parsedRef) ? "gate" : parsedRef.primitive;',
         "Custom / nested .flow.md...",
         "evaluator.py",
         "every_n_iters ==",
@@ -618,3 +643,193 @@ def test_canonical_five_domains_order_and_custom_domain_extensibility(tmp_path: 
         "audit",
         "zeta-ops",
     ]
+
+
+def test_decompile_legacy_gate_primitive_ir_backward_compatible() -> None:
+    """Decompiling HTML with legacy primitive='gate' IR normalizes cleanly to [tool] gate::..."""
+    legacy_ir = {
+        "agenv_flow": 1,
+        "name": "legacy-gate-flow",
+        "description": "Legacy IR with primitive='gate'",
+        "provenance": "flow::local::legacy-gate-flow::main",
+        "harnesses": ["claude", "agy"],
+        "steps": [
+            {
+                "kind": "gate",
+                "id": "step-1",
+                "ref": {
+                    "raw": "[gate] freeze(tests/**, pyproject.toml)",
+                    "primitive": "gate",
+                    "provenance_kind": None,
+                    "source": None,
+                    "name": None,
+                    "branch": None,
+                    "role": None,
+                    "gate_op": "freeze",
+                    "gate_args": ["tests/**", "pyproject.toml"],
+                    "nested_flow_path": None,
+                    "canonical": "[gate] freeze(tests/**, pyproject.toml)",
+                },
+                "when": None,
+            },
+            {
+                "kind": "agent",
+                "id": "step-2",
+                "ref": {
+                    "raw": "[agent] build::local::coder::main",
+                    "primitive": "agent",
+                    "provenance_kind": "build",
+                    "source": "local",
+                    "name": "coder",
+                    "branch": "main",
+                    "role": None,
+                    "gate_op": None,
+                    "gate_args": [],
+                    "nested_flow_path": None,
+                    "canonical": "[agent] build::local::coder::main",
+                },
+                "when": None,
+            },
+            {
+                "kind": "gate",
+                "id": "step-3",
+                "ref": {
+                    "raw": "[gate] verify",
+                    "primitive": "gate",
+                    "provenance_kind": None,
+                    "source": None,
+                    "name": None,
+                    "branch": None,
+                    "role": None,
+                    "gate_op": "verify",
+                    "gate_args": [],
+                    "nested_flow_path": None,
+                    "canonical": "[gate] verify",
+                },
+                "when": None,
+            },
+        ],
+        "hooks": [
+            {
+                "id": "save-ckpt",
+                "on": "before_promote",
+                "when": {
+                    "raw": "files_changed >= 1",
+                    "deterministic_exprs": ["files_changed >= 1"],
+                    "nl_clauses": [],
+                    "combinator": "single",
+                },
+                "run": [
+                    {
+                        "raw": "[gate] checkpoint",
+                        "primitive": "gate",
+                        "provenance_kind": None,
+                        "source": None,
+                        "name": None,
+                        "branch": None,
+                        "role": None,
+                        "gate_op": "checkpoint",
+                        "gate_args": [],
+                        "nested_flow_path": None,
+                        "canonical": "[gate] checkpoint",
+                    }
+                ],
+            }
+        ],
+    }
+    legacy_html = (
+        f'<!DOCTYPE html><html><body><script id="{FLOW_IR_SCRIPT_ID}" type="application/json">'
+        f"{json.dumps(legacy_ir)}</script></body></html>"
+    )
+    doc = decompile_flow_html(legacy_html)
+    assert isinstance(doc.steps[0], GateStep)
+    assert doc.steps[0].ref.primitive == "tool"
+    assert doc.steps[0].ref.tool_kind == "gate"
+    assert doc.steps[0].ref.canonical == "[tool] gate::freeze(tests/**, pyproject.toml)"
+    assert isinstance(doc.steps[2], GateStep)
+    assert doc.steps[2].ref.primitive == "tool"
+    assert doc.steps[2].ref.tool_kind == "gate"
+    assert doc.steps[2].ref.canonical == "[tool] gate::verify"
+    assert doc.hooks[0].run[0].primitive == "tool"
+    assert doc.hooks[0].run[0].tool_kind == "gate"
+    assert doc.hooks[0].run[0].canonical == "[tool] gate::checkpoint"
+
+    # Re-compiling normalized doc emits unified IR and round-trips identically
+    recompiled = compile_flow_html(doc)
+    assert decompile_flow_html(recompiled) == doc
+
+    # Tampered legacy gate IR must still fail closed
+    tampered_ir = json.loads(json.dumps(legacy_ir))
+    tampered_ir["steps"][0]["ref"]["gate_args"] = ["../escape"]
+    tampered_html = (
+        f'<!DOCTYPE html><html><body><script id="{FLOW_IR_SCRIPT_ID}" type="application/json">'
+        f"{json.dumps(tampered_ir)}</script></body></html>"
+    )
+    with pytest.raises((RecipeValidationError, AgenvError)):
+        decompile_flow_html(tampered_html)
+
+
+@pytest.mark.parametrize(
+    "flow_rel",
+    [
+        "flows/dev-ship-loop.flow.md",
+        "flows/optimize-and-simplify.flow.md",
+    ],
+)
+def test_cli_byte_for_byte_roundtrip_builtin_flows(
+    flow_rel: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify byte-for-byte CLI render -> decompile --canonical round-trip and JS parity."""
+    from typer.testing import CliRunner
+
+    from agenv.cli import app
+
+    repo_root = Path(__file__).resolve().parents[2]
+    src_flow = repo_root / flow_rel
+    assert src_flow.is_file()
+    expected_bytes = src_flow.read_bytes()
+
+    monkeypatch.setenv("AGENV_HOME", str(tmp_path / "agenv-home"))
+    runner = CliRunner()
+
+    out_html = tmp_path / f"{src_flow.stem}.html"
+    out_md = tmp_path / f"{src_flow.stem}.roundtrip.flow.md"
+
+    res_render = runner.invoke(app, ["flow", "render", str(src_flow), "-o", str(out_html)])
+    assert res_render.exit_code == 0, res_render.output
+    assert out_html.is_file()
+
+    html_text = out_html.read_text(encoding="utf-8")
+    assert "innerHTML" not in html_text
+    assert not re.search(r"<script[^>]+src\s*=", html_text, re.IGNORECASE)
+
+    res_decompile = runner.invoke(
+        app, ["flow", "decompile", str(out_html), "--canonical", "-o", str(out_md)]
+    )
+    assert res_decompile.exit_code == 0, res_decompile.output
+    assert out_md.read_bytes() == expected_bytes
+
+    # Also verify embedded JS formatFlowMd matches source file byte-for-byte
+    node = shutil.which("node")
+    if not node:
+        return
+    match = re.search(r"</script>\s*<script>\s*(.*?)\s*</script>", html_text, re.DOTALL)
+    assert match is not None
+    js_src = match.group(1)
+    helper_match = re.search(
+        r"(/\* Deterministic Canonical FLOW\.md Serializer.*?)(\n\s*/\* Live Condition Simulator)",
+        js_src,
+        re.DOTALL,
+    )
+    assert helper_match is not None
+    ir_json = _extract_ir_script_payload(html_text)
+    harness = (
+        helper_match.group(1)
+        + "\nconst doc = "
+        + ir_json
+        + ";\nprocess.stdout.write(formatFlowMd(doc, true, false));\n"
+    )
+    harness_file = tmp_path / "flow_parity.js"
+    harness_file.write_text(harness, encoding="utf-8")
+    proc = subprocess.run([node, str(harness_file)], capture_output=True, text=True, check=True)
+    assert proc.stdout.encode("utf-8") == expected_bytes

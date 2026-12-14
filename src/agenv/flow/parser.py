@@ -37,9 +37,23 @@ _FRONTMATTER_ALLOWED_KEYS = frozenset(
 _NUMBERED_ITEM_RE = re.compile(r"^(\d+)\.\s+(.*)$")
 _BULLET_ITEM_RE = re.compile(r"^[-*]\s+(.*)$")
 _EXPLICIT_ID_RE = re.compile(r"^\*\*([a-z0-9][a-z0-9_-]{0,63})\*\*\s*:\s*(.*)$")
-_HOOK_PREFIX_RE = re.compile(r"^\*\*([a-z0-9][a-z0-9_-]{0,63})\*\*\s*\(")
-_LOOP_HEAD_RE = re.compile(r"^(?:`loop`|loop)\s*\(", re.IGNORECASE)
-_LOOP_TUPLE_HEAD_RE = re.compile(r"^\(\s*(?:`loop`|loop)\s*,", re.IGNORECASE)
+_HOOK_PREFIX_RE = re.compile(
+    r"^\*\*([a-z0-9][a-z0-9_-]{0,63})\*\*\s*"
+    r"(?:(?:`(?:\[tool\]\s+|tool:)hook`|(?:\[tool\]\s+|tool:)hook)\s*)?\(",
+    re.IGNORECASE,
+)
+_LOOP_TOKEN_PAT = r"(?:(?:\[tool\]\s+|tool:)?(?:loop|while))"
+_LOOP_HEAD_RE = re.compile(
+    rf"^(?:`{_LOOP_TOKEN_PAT}`|{_LOOP_TOKEN_PAT})\s*\(",
+    re.IGNORECASE,
+)
+_LOOP_TUPLE_HEAD_RE = re.compile(
+    rf"^\(\s*(?:`{_LOOP_TOKEN_PAT}`|{_LOOP_TOKEN_PAT})\s*,",
+    re.IGNORECASE,
+)
+_LOOP_TUPLE_KEYWORDS = frozenset(
+    {"loop", "while", "[tool] loop", "[tool] while", "tool:loop", "tool:while"}
+)
 
 
 def _format_code_span(text: str) -> str:
@@ -364,7 +378,7 @@ def _parse_loop_header(text: str, line_no: int) -> tuple[int, ConditionSpec, Con
 
     for idx, seg in enumerate(segments):
         unwrapped = _unwrap_code_span(seg).lower()
-        if idx == 0 and unwrapped == "loop":
+        if idx == 0 and unwrapped in _LOOP_TUPLE_KEYWORDS:
             continue
         key, val = _extract_kv(seg)
         if key in ("max", "max_iters"):
@@ -502,8 +516,13 @@ def _parse_step_block(
                     steps.append(AgentStep(id=step_id, ref=ref, when=when_cond))
                 elif ref.primitive == "workflow":
                     steps.append(WorkflowStep(id=step_id, ref=ref, when=when_cond))
-                else:
+                elif ref.primitive == "tool" and ref.tool_kind == "gate":
                     steps.append(GateStep(id=step_id, ref=ref, when=when_cond))
+                else:
+                    raise RecipeValidationError(
+                        f"Unsupported tool ref {ref.canonical!r} as standalone step at line "
+                        f"{line_no}"
+                    )
             else:
                 steps.append(ChainStep(id=step_id, refs=refs, when=when_cond))
         except ValidationError as exc:
@@ -769,7 +788,7 @@ def _format_step_lines(
             ]
             if step.when is not None:
                 params.append(f"when: {_format_code_span(step.when.raw)}")
-            out.append(f"{pad}{marker} {id_tag}`loop` ({', '.join(params)}):")
+            out.append(f"{pad}{marker} {id_tag}`[tool] loop` ({', '.join(params)}):")
             out.extend(
                 _format_step_lines(
                     step.steps,
@@ -847,7 +866,7 @@ def format_flow_md(
                 for r in hook.run
             )
             lines.append(
-                f"- **{hook.id}** "
+                f"- **{hook.id}** `[tool] hook` "
                 f"(on: {_format_code_span(hook.on)}, when: {_format_code_span(hook.when.raw)}): "
                 f"run {run_expr}"
             )

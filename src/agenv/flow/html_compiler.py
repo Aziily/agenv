@@ -178,7 +178,11 @@ def _escape_html(text: str) -> str:
 def _render_ssr_ref_badge(ref: FlowRef) -> str:
     """Render an escaped static provenance + ref pill for no-JS SSR fallback."""
     parts: list[str] = []
-    prim_esc = _escape_html(ref.primitive.upper())
+    if ref.primitive == "tool" and ref.tool_kind:
+        prim_label = f"TOOL \u00b7 {ref.tool_kind.upper()}"
+    else:
+        prim_label = ref.primitive.upper()
+    prim_esc = _escape_html(prim_label)
     parts.append(f'<span class="ssr-prim prim-{_escape_html(ref.primitive)}">{prim_esc}</span>')
     if ref.provenance_kind:
         kind_esc = _escape_html(ref.provenance_kind)
@@ -197,7 +201,7 @@ def _render_ssr_steps(steps: list[FlowStep]) -> str:
             nested = _render_ssr_steps(step.steps)
             items.append(
                 f'<li class="ssr-step ssr-loop"><strong>{sid}</strong> '
-                f"<span>loop (max={step.max_iters}, until: {until_esc})</span>"
+                f"<span>[tool] loop (max={step.max_iters}, until: {until_esc})</span>"
                 f"<ul>{nested}</ul></li>"
             )
         elif step.kind == "chain":
@@ -226,7 +230,7 @@ def _render_ssr_summary(doc: FlowDocument) -> str:
             hwhen = _escape_html(hook.when.raw)
             hrun = " &rarr; ".join(_render_ssr_ref_badge(r) for r in hook.run)
             hook_items.append(
-                f"<li><strong>{hid}</strong> (on: {hon}, when: {hwhen}): {hrun}</li>"
+                f"<li><strong>{hid}</strong> [tool] hook (on: {hon}, when: {hwhen}): {hrun}</li>"
             )
         hooks_html = f'<ul class="ssr-hooks">{"".join(hook_items)}</ul>'
     name_esc = _escape_html(doc.name)
@@ -704,7 +708,27 @@ body.drawer-open .pill-actions {
 }
 .seg-btn.active.prim-agent { color: var(--agent); }
 .seg-btn.active.prim-workflow { color: var(--workflow); }
-.seg-btn.active.prim-gate { color: var(--gate-amber); }
+.seg-btn.active.prim-tool { color: var(--gate-amber); }
+
+.tool-add-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 5px 7px;
+  margin-bottom: 12px;
+  border-radius: 9px;
+  background: var(--surface-sub);
+  border: 1px solid var(--border);
+}
+.tool-group-label {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--gate-amber);
+  padding: 0 4px 0 2px;
+}
 
 .chip-row {
   display: flex;
@@ -899,7 +923,7 @@ body.drawer-open .pill-actions {
 }
 .prim-tag.agent { background: var(--agent-soft); color: var(--agent); }
 .prim-tag.workflow { background: var(--workflow-soft); color: var(--workflow); }
-.prim-tag.gate { background: var(--gate-amber-bg); color: var(--gate-amber); }
+.prim-tag.tool { background: var(--gate-amber-bg); color: var(--gate-amber); }
 .ref-chip-name {
   font-size: 12px;
   font-weight: 600;
@@ -1214,6 +1238,28 @@ _JS_TEMPLATE = r"""
     return lines;
   }
 
+  function isGateRef(ref) {
+    return Boolean(ref && (
+      (ref.primitive === "tool" && ref.tool_kind === "gate") ||
+      ref.primitive === "gate"
+    ));
+  }
+
+  function isMcpRef(ref) {
+    return Boolean(ref && ref.primitive === "tool" && ref.tool_kind === "mcp");
+  }
+
+  function isToolRef(ref) {
+    return Boolean(ref && (ref.primitive === "tool" || ref.primitive === "gate"));
+  }
+
+  function refBadgeLabel(ref) {
+    if (isGateRef(ref)) return "TOOL \u00b7 GATE";
+    if (isMcpRef(ref)) return "TOOL \u00b7 MCP";
+    if (ref && ref.primitive === "tool") return "TOOL";
+    return (ref && ref.primitive === "workflow") ? "WORKFLOW" : "AGENT";
+  }
+
   function refTarget(ref) {
     const prefix = "[" + ref.primitive + "] ";
     const canon = ref.canonical || ref.raw || "";
@@ -1221,7 +1267,8 @@ _JS_TEMPLATE = r"""
   }
 
   function refMainLabel(ref) {
-    if (ref.primitive === "gate" && ref.gate_op) return ref.gate_op;
+    if (isGateRef(ref) && ref.gate_op) return ref.gate_op;
+    if (isMcpRef(ref) && ref.name) return ref.name;
     if (ref.nested_flow_path) {
       return ref.name || ref.nested_flow_path.split("/").pop().replace(/\.flow\.md$/, "");
     }
@@ -1229,7 +1276,7 @@ _JS_TEMPLATE = r"""
   }
 
   function refSourceBreadcrumb(ref) {
-    if (ref.primitive === "gate") return "";
+    if (isToolRef(ref)) return "";
     if (ref.nested_flow_path) return ref.nested_flow_path;
     if (ref.source && ref.branch) return ref.source + " \u00b7 " + ref.branch;
     if (ref.source) return ref.source;
@@ -1240,6 +1287,7 @@ _JS_TEMPLATE = r"""
     const cleaned = String(rawInput || "").trim();
     if (!cleaned) throw new Error("FlowRef cannot be empty");
 
+    const acceptedPrimitives = ["agent", "workflow", "tool", "gate"];
     let primitive = "";
     let target = "";
 
@@ -1247,7 +1295,7 @@ _JS_TEMPLATE = r"""
       const bm = BRACKET_REF_RE.exec(cleaned);
       if (!bm) throw new Error("Unclosed '[' primitive prefix");
       primitive = bm[1].trim();
-      if (!["agent", "workflow", "gate"].includes(primitive)) {
+      if (!acceptedPrimitives.includes(primitive)) {
         throw new Error("Invalid primitive '" + primitive + "'");
       }
       const rest = bm[2];
@@ -1263,12 +1311,12 @@ _JS_TEMPLATE = r"""
       const colonIdx = cleaned.indexOf(":");
       if (colonIdx === -1) {
         throw new Error(
-          "FlowRef must start with [agent], [workflow], or [gate] (or legacy colon syntax)"
+          "FlowRef must start with [agent], [workflow], or [tool] (or legacy syntax)"
         );
       }
       primitive = cleaned.slice(0, colonIdx).trim();
       const targetRaw = cleaned.slice(colonIdx + 1);
-      if (!["agent", "workflow", "gate"].includes(primitive)) {
+      if (!acceptedPrimitives.includes(primitive)) {
         throw new Error("Invalid primitive '" + primitive + "'");
       }
       if (!targetRaw || targetRaw.startsWith(":")) {
@@ -1278,8 +1326,8 @@ _JS_TEMPLATE = r"""
       if (!target) throw new Error("Empty target in FlowRef");
     }
 
-    if (primitive === "gate") {
-      const m = /^([a-z0-9_-]+)(?:\((.*)\))?$/.exec(target);
+    function parseGateCall(gateTarget) {
+      const m = /^([a-z0-9_-]+)(?:\((.*)\))?$/.exec(gateTarget);
       if (!m || !GATE_OPS.has(m[1])) {
         throw new Error("Invalid gate op (allowed: freeze, verify, checkpoint, rollback)");
       }
@@ -1290,6 +1338,9 @@ _JS_TEMPLATE = r"""
         gateArgs = m[2].split(",").map(function (a) {
           const c = a.trim();
           if (!c) throw new Error("Empty gate argument");
+          if (/[\x00\n\r]/.test(c)) {
+            throw new Error("Invalid control character in gate argument");
+          }
           if (gateOp === "freeze") {
             const norm = c.replace(/\\/g, "/");
             if (norm.startsWith("/") || norm.split("/").includes("..")) {
@@ -1300,11 +1351,12 @@ _JS_TEMPLATE = r"""
         });
       }
       const canonical = gateArgs.length
-        ? "[gate] " + gateOp + "(" + gateArgs.join(", ") + ")"
-        : "[gate] " + gateOp;
+        ? "[tool] gate::" + gateOp + "(" + gateArgs.join(", ") + ")"
+        : "[tool] gate::" + gateOp;
       return {
         raw: canonical,
-        primitive: "gate",
+        primitive: "tool",
+        tool_kind: "gate",
         provenance_kind: null,
         source: null,
         name: null,
@@ -1315,6 +1367,46 @@ _JS_TEMPLATE = r"""
         nested_flow_path: null,
         canonical: canonical
       };
+    }
+
+    if (primitive === "gate") {
+      return parseGateCall(target);
+    }
+
+    if (primitive === "tool") {
+      if (target.startsWith("gate::")) {
+        const gateTarget = target.slice(6).trim();
+        if (!gateTarget) throw new Error("Empty gate op in [tool] gate::");
+        return parseGateCall(gateTarget);
+      }
+      if (target.startsWith("mcp::")) {
+        const mcpName = target.slice(5).trim();
+        if (!mcpName || !NAME_RE.test(mcpName)) {
+          throw new Error("Invalid MCP tool name '" + mcpName + "'");
+        }
+        const canonical = "[tool] mcp::" + mcpName;
+        return {
+          raw: canonical,
+          primitive: "tool",
+          tool_kind: "mcp",
+          provenance_kind: null,
+          source: null,
+          name: mcpName,
+          branch: null,
+          role: null,
+          gate_op: null,
+          gate_args: [],
+          nested_flow_path: null,
+          canonical: canonical
+        };
+      }
+      const gm = /^([a-z0-9_-]+)(?:\((.*)\))?$/.exec(target);
+      if (gm && GATE_OPS.has(gm[1])) {
+        return parseGateCall(target);
+      }
+      throw new Error(
+        "Invalid [tool] target '" + target + "' (expected gate::<op>, <op>, or mcp::<name>)"
+      );
     }
 
     const isPath = target.endsWith(".flow.md") || target.endsWith(".md") ||
@@ -1335,6 +1427,7 @@ _JS_TEMPLATE = r"""
       return {
         raw: canonical,
         primitive: "workflow",
+        tool_kind: null,
         provenance_kind: null,
         source: null,
         name: NAME_RE.test(baseName) ? baseName : null,
@@ -1396,6 +1489,7 @@ _JS_TEMPLATE = r"""
     return {
       raw: canonical,
       primitive: primitive,
+      tool_kind: null,
       provenance_kind: provKind,
       source: source,
       name: name,
@@ -1478,10 +1572,19 @@ _JS_TEMPLATE = r"""
 
   /* Deterministic Canonical FLOW.md Serializer matching agenv.flow.parser.format_flow_md */
   function refCompact(ref) {
-    if (ref.primitive === "gate" && ref.gate_op) {
+    if (
+      ((ref.primitive === "tool" && ref.tool_kind === "gate") || ref.primitive === "gate") &&
+      ref.gate_op
+    ) {
       return ref.gate_args && ref.gate_args.length
-        ? "[gate] " + ref.gate_op + "(" + ref.gate_args.join(", ") + ")"
-        : "[gate] " + ref.gate_op;
+        ? "[tool] gate::" + ref.gate_op + "(" + ref.gate_args.join(", ") + ")"
+        : "[tool] gate::" + ref.gate_op;
+    }
+    if (ref.primitive === "tool" && ref.tool_kind === "mcp" && ref.name) {
+      return "[tool] mcp::" + ref.name;
+    }
+    if (ref.primitive === "tool") {
+      return ref.canonical || ref.raw;
     }
     if (ref.nested_flow_path) return "[workflow] " + ref.nested_flow_path;
     if (ref.name) {
@@ -1523,7 +1626,7 @@ _JS_TEMPLATE = r"""
           "until: " + formatCodeSpan(step.until.raw)
         ];
         if (step.when) params.push("when: " + formatCodeSpan(step.when.raw));
-        out.push(pad + marker + " " + idTag + "`loop` (" + params.join(", ") + "):");
+        out.push(pad + marker + " " + idTag + "`[tool] loop` (" + params.join(", ") + "):");
         out.push.apply(
           out,
           formatStepLines(step.steps, indent + 3, false, step.id, canonicalRefs, compactRefs)
@@ -1573,7 +1676,7 @@ _JS_TEMPLATE = r"""
           return formatRefMd(r, Boolean(canonicalRefs), Boolean(compactRefs));
         }).join(" -> ");
         lines.push(
-          "- **" + hook.id + "** (on: " + formatCodeSpan(hook.on) +
+          "- **" + hook.id + "** `[tool] hook` (on: " + formatCodeSpan(hook.on) +
           ", when: " + formatCodeSpan(hook.when.raw) + "): run " + runExpr
         );
       });
@@ -1866,16 +1969,18 @@ _JS_TEMPLATE = r"""
 
   function measureGateHeight(step, cardW) {
     const ref = step.ref;
+    const pillW = Math.min(cardW, 408);
     let h = 46;
     if (ref.gate_args && ref.gate_args.length) {
       const argsStr = ref.gate_args.join(", ");
-      const inlineSpace = cardW - 154;
+      const opW = estimateTextWidth(refMainLabel(ref), 14, false);
+      const inlineSpace = pillW - 14 - (130 + opW);
       if (estimateTextWidth(argsStr, 11.5, true) + 18 > inlineSpace) {
-        const lines = wrapTextLines(argsStr, Math.max(20, Math.floor((cardW - 48) / 7)));
+        const lines = wrapTextLines(argsStr, Math.max(20, Math.floor((pillW - 44) / 7)));
         h += 8 + lines.length * 16;
       }
     }
-    if (step.when) h += measureWhenHeight(step.when, cardW) + 4;
+    if (step.when) h += measureWhenHeight(step.when, pillW) + 4;
     return h;
   }
 
@@ -1888,7 +1993,7 @@ _JS_TEMPLATE = r"""
   }
 
   function measureChainRefCardHeight(ref, miniW) {
-    if (ref.primitive === "gate") {
+    if (isGateRef(ref)) {
       if (ref.gate_args && ref.gate_args.length) {
         const lines = wrapTextLines(
           ref.gate_args.join(", "),
@@ -1958,7 +2063,7 @@ _JS_TEMPLATE = r"""
     let h = 58 + whenLines.length * 15 + 12;
     hook.run.forEach(function (ref) {
       const hasBread = state.provMode === "full" && Boolean(refSourceBreadcrumb(ref));
-      if (ref.primitive === "gate" && ref.gate_args && ref.gate_args.length) {
+      if (isGateRef(ref) && ref.gate_args && ref.gate_args.length) {
         const argLines = wrapTextLines(
           ref.gate_args.join(", "),
           Math.max(18, Math.floor((hookW - 48) / 6.8))
@@ -2086,7 +2191,7 @@ _JS_TEMPLATE = r"""
     }
 
     function renderMiniRefCard(parentG, ref, x, y, w, h) {
-      if (ref.primitive === "gate") {
+      if (isGateRef(ref)) {
         const isVerify = ref.gate_op === "verify";
         const gCol = isVerify ? "var(--gate-green)" : "var(--gate-amber)";
         const gBg = isVerify ? "var(--gate-green-bg)" : "var(--gate-amber-bg)";
@@ -2099,7 +2204,7 @@ _JS_TEMPLATE = r"""
         parentG.appendChild(svgEl("text", {
           x: x + 30, y: y + 21, fill: gCol,
           "font-size": "9", "font-weight": "700", "letter-spacing": "0.08em"
-        }, "GATE"));
+        }, "TOOL \u00b7 GATE"));
         parentG.appendChild(svgEl("text", {
           x: x + 12, y: y + 43, fill: "var(--text-strong)",
           "font-size": "13.5", "font-weight": "600"
@@ -2120,7 +2225,8 @@ _JS_TEMPLATE = r"""
       }
 
       const isWf = ref.primitive === "workflow";
-      const accent = isWf ? "var(--workflow)" : "var(--agent)";
+      const isTool = isToolRef(ref);
+      const accent = isTool ? "var(--gate-amber)" : (isWf ? "var(--workflow)" : "var(--agent)");
       if (isWf) {
         parentG.appendChild(svgEl("rect", {
           x: x + 3, y: y + 3, width: w, height: h, rx: 10,
@@ -2137,7 +2243,7 @@ _JS_TEMPLATE = r"""
       parentG.appendChild(svgEl("text", {
         x: x + 12, y: y + 20, fill: accent,
         "font-size": "9", "font-weight": "700", "letter-spacing": "0.08em"
-      }, isWf ? "WORKFLOW" : "AGENT"));
+      }, refBadgeLabel(ref)));
       if (ref.provenance_kind) {
         drawDomainChipSVG(parentG, x + w - 9, y + 7, ref.provenance_kind);
       }
@@ -2196,7 +2302,7 @@ _JS_TEMPLATE = r"""
         const loopFg = state.theme === "dark" ? "#fbbf24" : "#b45309";
         const loopBg = state.theme === "dark"
           ? "rgba(251,191,36,0.16)" : "rgba(245,158,11,0.14)";
-        lx += drawInlinePillSVG(loopG, lx, y + 12, "LOOP", loopFg, loopBg, false) + 6;
+        lx += drawInlinePillSVG(loopG, lx, y + 12, "TOOL \u00b7 LOOP", loopFg, loopBg, false) + 6;
         const iterLabel = state.simActive
           ? ("iter " + Math.min(state.sim.iter, step.max_iters) + "/" + step.max_iters)
           : ("max " + step.max_iters + "\u00d7");
@@ -2387,7 +2493,7 @@ _JS_TEMPLATE = r"""
         const gCol = isVerify ? "var(--gate-green)" : "var(--gate-amber)";
         const gBg = isVerify ? "var(--gate-green-bg)" : "var(--gate-amber-bg)";
         const gBdr = isVerify ? "var(--gate-green-border)" : "var(--gate-amber-border)";
-        const pillW = Math.min(w, 380);
+        const pillW = Math.min(w, 408);
         const px = x + (w - pillW) / 2;
         const rx = h <= 54 ? 23 : 16;
 
@@ -2401,16 +2507,16 @@ _JS_TEMPLATE = r"""
         g.appendChild(svgEl("text", {
           x: px + 38, y: y + 27, fill: gCol,
           "font-size": "9.5", "font-weight": "700", "letter-spacing": "0.08em"
-        }, "GATE"));
+        }, "TOOL \u00b7 GATE"));
         g.appendChild(svgEl("text", {
-          x: px + 76, y: y + 28, fill: "var(--text-strong)",
+          x: px + 118, y: y + 28, fill: "var(--text-strong)",
           "font-size": "14", "font-weight": "600"
         }, refMainLabel(ref)));
 
         if (ref.gate_args && ref.gate_args.length) {
           const argsStr = ref.gate_args.join(", ");
           const opW = estimateTextWidth(refMainLabel(ref), 14, false);
-          const inlineX = px + 88 + opW;
+          const inlineX = px + 130 + opW;
           const inlineAvail = px + pillW - 14 - inlineX;
           if (estimateTextWidth(argsStr, 11.5, true) + 18 <= inlineAvail) {
             drawInlinePillSVG(
@@ -2586,13 +2692,13 @@ _JS_TEMPLATE = r"""
           x: hookX, y: hy + 10, width: 4, height: hh - 20, rx: 2, fill: hAccent
         }));
 
-        // Top row: HOOK + trigger event pill
+        // Top row: TOOL · HOOK + trigger event pill
         hg.appendChild(svgEl("text", {
           x: hookX + 14, y: hy + 22, fill: hAccent,
           "font-size": "9.5", "font-weight": "700", "letter-spacing": "0.08em"
-        }, "HOOK"));
+        }, "TOOL \u00b7 HOOK"));
         drawInlinePillSVG(
-          hg, hookX + 54, hy + 9, hook.on,
+          hg, hookX + 96, hy + 9, hook.on,
           showFired ? hotCol : hookCol,
           showFired ? "rgba(244,63,94,0.12)" : "rgba(16,185,129,0.11)",
           true
@@ -2628,9 +2734,10 @@ _JS_TEMPLATE = r"""
         // Stacked target ref cards inside hook (zero truncation, spelled-out primitive tag)
         let ry = wy + 4;
         hook.run.forEach(function (ref) {
-          const isGate = ref.primitive === "gate";
+          const isGate = isGateRef(ref);
+          const isTool = isToolRef(ref);
           const isWf = ref.primitive === "workflow";
-          const rAccent = isGate
+          const rAccent = isTool
             ? "var(--gate-amber)" : (isWf ? "var(--workflow)" : "var(--agent)");
           const hasBread = state.provMode === "full" && Boolean(refSourceBreadcrumb(ref));
           let rowH = hasBread ? 62 : 46;
@@ -2651,7 +2758,7 @@ _JS_TEMPLATE = r"""
             x: hookX + 14, y: ry + 7, width: 3.5, height: rowH - 14, rx: 1.75, fill: rAccent
           }));
 
-          const tagTxt = isGate ? "GATE" : (isWf ? "WORKFLOW" : "AGENT");
+          const tagTxt = refBadgeLabel(ref);
           hg.appendChild(svgEl("text", {
             x: hookX + 24, y: ry + 18, fill: rAccent,
             "font-size": "9", "font-weight": "700", "letter-spacing": "0.08em"
@@ -2791,6 +2898,15 @@ _JS_TEMPLATE = r"""
     commitAndRender("Added chain " + id);
   }
 
+  function addNewGate(targetList, prefix) {
+    const ids = collectAllStepIds(state.doc.steps, new Set());
+    const id = makeUniqueId(prefix + "-" + (targetList.length + 1), ids);
+    const ref = parseFlowRefJS("[tool] gate::verify");
+    targetList.push({ kind: "gate", id: id, ref: ref, when: null });
+    state.selected = { type: "step", id: id };
+    commitAndRender("Added gate " + id);
+  }
+
   function addNewLoop() {
     const ids = collectAllStepIds(state.doc.steps, new Set());
     const id = makeUniqueId("loop-" + (state.doc.steps.length + 1), ids);
@@ -2825,22 +2941,29 @@ _JS_TEMPLATE = r"""
     const body = document.getElementById("inspector-body");
     clearNode(body);
 
-    const addBar = el("div", { class: "btn-row", style: "margin-top:0;margin-bottom:12px" });
+    const addBar = el("div", { class: "btn-row", style: "margin-top:0;margin-bottom:6px" });
     const addStepBtn = el("button", { class: "btn sm", type: "button" }, "+ Step");
     addStepBtn.addEventListener("click", function () { addNewStep(state.doc.steps, "step"); });
     const addChainBtn = el("button", { class: "btn sm", type: "button" }, "+ Chain");
     addChainBtn.addEventListener("click", function () { addNewChain(state.doc.steps, "chain"); });
-    const addLoopBtn = el("button", { class: "btn sm", type: "button" }, "+ Loop");
-    addLoopBtn.addEventListener("click", function () { addNewLoop(); });
-    const addHookBtn = el("button", { class: "btn sm", type: "button" }, "+ Hook");
-    addHookBtn.addEventListener("click", function () { addNewHook(); });
     const metaBtn = el("button", { class: "btn sm", type: "button" }, "Flow Meta");
     metaBtn.addEventListener("click", function () {
       state.selected = null;
       renderAll();
     });
-    addBar.append(addStepBtn, addChainBtn, addLoopBtn, addHookBtn, metaBtn);
+    addBar.append(addStepBtn, addChainBtn, metaBtn);
     body.appendChild(addBar);
+
+    const toolBar = el("div", { class: "tool-add-group", role: "group", "aria-label": "Tools" });
+    toolBar.appendChild(el("span", { class: "tool-group-label" }, "Tool"));
+    const addGateBtn = el("button", { class: "btn sm", type: "button" }, "+ Gate");
+    addGateBtn.addEventListener("click", function () { addNewGate(state.doc.steps, "gate"); });
+    const addLoopBtn = el("button", { class: "btn sm", type: "button" }, "+ Loop");
+    addLoopBtn.addEventListener("click", function () { addNewLoop(); });
+    const addHookBtn = el("button", { class: "btn sm", type: "button" }, "+ Hook");
+    addHookBtn.addEventListener("click", function () { addNewHook(); });
+    toolBar.append(addGateBtn, addLoopBtn, addHookBtn);
+    body.appendChild(toolBar);
 
     const errBox = el("div", { class: "field-error", style: "display:none" });
     function showErr(msg) {
@@ -2903,7 +3026,7 @@ _JS_TEMPLATE = r"""
   }
 
   function findCatalogEntryForRef(ref) {
-    if (!ref || ref.primitive === "gate" || ref.nested_flow_path) return null;
+    if (!ref || isToolRef(ref) || ref.nested_flow_path) return null;
     if (ref.provenance_kind && ref.source && ref.name && ref.branch) {
       const fullCoord = ref.provenance_kind + "::" + ref.source + "::" +
         ref.name + "::" + ref.branch;
@@ -2966,22 +3089,23 @@ _JS_TEMPLATE = r"""
   function createRefPicker(initialRef) {
     const matched = findCatalogEntryForRef(initialRef);
     const defaultEntry = matched || CATALOG[0] || null;
+    const initIsTool = isToolRef(initialRef);
     const pState = {
-      primitive: initialRef ? initialRef.primitive : (
+      primitive: initialRef ? (initIsTool ? "tool" : initialRef.primitive) : (
         defaultEntry ? defaultEntry.default_primitive : "agent"
       ),
       domainFilter: "all",
-      selectedCoord: initialRef && initialRef.primitive !== "gate"
+      selectedCoord: initialRef && !initIsTool
         ? (matched ? matched.coord : "__custom__")
         : (defaultEntry ? defaultEntry.coord : "__custom__"),
       role: (initialRef && initialRef.role) ? initialRef.role : "",
-      customTarget: (initialRef && initialRef.primitive !== "gate" && !matched)
+      customTarget: (initialRef && !initIsTool && !matched)
         ? refTarget(initialRef)
         : "",
-      gateOp: (initialRef && initialRef.primitive === "gate" && initialRef.gate_op)
+      gateOp: (initialRef && isGateRef(initialRef) && initialRef.gate_op)
         ? initialRef.gate_op
         : "freeze",
-      gateArgs: (initialRef && initialRef.primitive === "gate" && initialRef.gate_args)
+      gateArgs: (initialRef && isGateRef(initialRef) && initialRef.gate_args)
         ? initialRef.gate_args.slice()
         : ["tests/**"]
     };
@@ -2992,16 +3116,16 @@ _JS_TEMPLATE = r"""
     const previewChip = el("div", { class: "ref-preview-chip mono" });
 
     function computeRefString() {
-      if (pState.primitive === "gate") {
+      if (pState.primitive === "tool") {
         if (pState.gateOp === "freeze" && pState.gateArgs.length > 0) {
-          return "[gate] freeze(" + pState.gateArgs.join(", ") + ")";
+          return "[tool] gate::freeze(" + pState.gateArgs.join(", ") + ")";
         }
-        return "[gate] " + pState.gateOp;
+        return "[tool] gate::" + pState.gateOp;
       }
       if (pState.selectedCoord === "__custom__") {
         const raw = String(pState.customTarget || "").trim();
         if (!raw) return "[" + pState.primitive + "] ";
-        if (raw.startsWith("[") || /^(?:agent|workflow|gate):/.test(raw)) return raw;
+        if (raw.startsWith("[") || /^(?:agent|workflow|tool|gate):/.test(raw)) return raw;
         return "[" + pState.primitive + "] " + raw;
       }
       const roleSuffix = pState.role ? ("@" + pState.role) : "";
@@ -3017,7 +3141,7 @@ _JS_TEMPLATE = r"""
       [
         { id: "agent", label: "Agent" },
         { id: "workflow", label: "Workflow" },
-        { id: "gate", label: "Gate" }
+        { id: "tool", label: "Tool" }
       ].forEach(function (item) {
         const isActive = pState.primitive === item.id;
         const btn = el("button", {
@@ -3027,7 +3151,7 @@ _JS_TEMPLATE = r"""
         btn.addEventListener("click", function () {
           if (pState.primitive === item.id) return;
           pState.primitive = item.id;
-          if (item.id !== "gate" && pState.selectedCoord === "__custom__" &&
+          if (item.id !== "tool" && pState.selectedCoord === "__custom__" &&
               !pState.customTarget && CATALOG.length > 0) {
             const preferred = CATALOG.find(function (c) {
               return c.default_primitive === item.id;
@@ -3176,6 +3300,7 @@ _JS_TEMPLATE = r"""
     }
 
     function renderGatePickerBody() {
+      bodyWrap.appendChild(el("div", { class: "picker-sub-label" }, "Gate Operation"));
       const opGroup = el("div", { class: "seg-group", role: "group" });
       GATE_OP_LIST.forEach(function (op) {
         const btn = el("button", {
@@ -3263,7 +3388,7 @@ _JS_TEMPLATE = r"""
 
     function renderRecipePickerBodyWrap() {
       clearNode(bodyWrap);
-      if (pState.primitive === "gate") {
+      if (pState.primitive === "tool") {
         renderGatePickerBody();
       } else {
         renderRecipePickerBody();
@@ -3536,10 +3661,9 @@ _JS_TEMPLATE = r"""
         });
 
         const top = el("div", { class: "ref-chip-top" });
-        const primText = ref.primitive === "workflow"
-          ? "WORKFLOW"
-          : (ref.primitive === "gate" ? "GATE" : "AGENT");
-        top.appendChild(el("span", { class: "prim-tag " + ref.primitive }, primText));
+        const primText = refBadgeLabel(ref);
+        const primClass = isToolRef(ref) ? "tool" : ref.primitive;
+        top.appendChild(el("span", { class: "prim-tag " + primClass }, primText));
         if (ref.provenance_kind) {
           top.appendChild(el("span", { class: "prov-pill" }, ref.provenance_kind));
         }
@@ -3548,7 +3672,7 @@ _JS_TEMPLATE = r"""
         info.appendChild(top);
 
         let subTxt = refSourceBreadcrumb(ref);
-        if (ref.primitive === "gate" && ref.gate_args && ref.gate_args.length) {
+        if (isGateRef(ref) && ref.gate_args && ref.gate_args.length) {
           subTxt = ref.gate_args.join(", ");
         }
         if (subTxt) {
@@ -3739,7 +3863,7 @@ _JS_TEMPLATE = r"""
         } else {
           const parsedRef = refPicker.getParsedRef();
           step.id = newId;
-          step.kind = parsedRef.primitive;
+          step.kind = isGateRef(parsedRef) ? "gate" : parsedRef.primitive;
           step.ref = parsedRef;
           step.when = newWhen;
         }
