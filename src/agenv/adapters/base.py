@@ -628,12 +628,24 @@ def build_system_prompt_body(
 
     if role.skill_sources:
         lines.extend(["", "## Mounted Skill Cards"])
+        max_inline_code_chars = 16_384
         for source in role.skill_sources:
             skill_text = resolve_prompt_source(
                 source,
                 recipe_dir=recipe_dir,
                 store_dir=store_dir,
             ).strip()
+            src_lower = source.lower()
+            is_code_file = src_lower.endswith(
+                (".py", ".js", ".ts", ".c", ".cpp", ".h", ".rs", ".go", ".sh", ".tex")
+            )
+            if is_code_file and len(skill_text) > max_inline_code_chars:
+                excerpt = skill_text[:max_inline_code_chars].rstrip()
+                skill_text = (
+                    f"{excerpt}\n\n"
+                    f"<!-- agenv: truncated large code reference ({len(skill_text)} chars total); "
+                    f"inspect full upstream file in isolated store/env -->"
+                )
             lines.extend(["", f"### Skill ({source})", "", skill_text])
 
     return "\n".join(lines).rstrip() + "\n"

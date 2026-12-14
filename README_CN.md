@@ -54,11 +54,15 @@ agenv run openevolve --engine native --iterations 5 --target . --model-profile l
 agenv run storm --engine native --task "QuasarKV Architecture" --target . --model-profile live-flash
 agenv flow run flows/dev-ship-loop.flow.md --target . --task "完成功能实现并验证"
 
-# 5. 双向编译离线满屏 draw.io 交互画布（字节级无损往返）
+# 5. 预览并安全合入已通过 verify 终检的隔离补丁（可建新分支）
+agenv apply <run_id> --check
+agenv apply <run_id> --branch feat/verified-change
+
+# 6. 双向编译离线满屏 draw.io 交互画布（字节级无损往返）
 agenv flow render flows/dev-ship-loop.flow.md -o dev-ship-loop.html
 agenv flow decompile dev-ship-loop.html -o flows/dev-ship-loop.flow.md --canonical
 
-# 6. 自建或封装外部 GitHub 仓库为新隔离 Agent 环境
+# 7. 自建或封装外部 GitHub 仓库为新隔离 Agent 环境
 agenv recipe new sql-auditor --kind verify --readonly --install --json
 agenv recipe new my-agent --kind optimize --from-repo github:org/repo --install --json
 agenv recipe validate ./recipes/my-agent --json
@@ -127,7 +131,9 @@ flowchart TB
 | **`[tool]`** | `[tool] loop` / `[tool] while` | `` `[tool] loop` (max=5, until: `pytest passes AND main_agent: ...`): `` | 带上限（`1..50`）的控制流循环；`until` 支持确定性指标与内置只读 LLM 自然语言裁判（`main_agent: ...`）。 |
 | | `[tool] hook` | `` - **id** `[tool] hook` (on: `after_loop_iter`, when: `diff_lines >= 120 OR main_agent: ...`): run ... `` | 在 `after_step` / `after_loop_iter` / `before_promote` / `on_diff_changed` 由硬指标或 LLM 裁判自动触发隔离代理/工作流链。 |
 | | `[tool] gate::<op>` | `[tool] gate::freeze(tests/**)` · `gate::verify` · `gate::checkpoint` · `gate::rollback` | **100% 宿主机确定性代码执行（零 LLM 参与）**：`freeze` 算 SHA-256 + 沙盒只读锁；`verify` 验 1 字节防篡改 + 沙盒跑验收命令；`checkpoint`/`rollback` 管 Worktree 存档与回滚。 |
-| | `[tool] mcp::<name>` | `[tool] mcp::serena` · `[tool] mcp::browser-use` | 挂载自 [`tools/`](tools/README.md) 的可复用 MCP 工具服务。 |
+| | `[tool] mcp::<name>` | `[tool] mcp::serena` · `[tool] mcp::browser-use` | 可选的运行级隔离外部 MCP 能力工具（挂载自 [`tools/`](tools/README.md)，见下方说明）。 |
+
+> **纯原生子代理优先（为什么还保留 `[[mcp]]`？）：** `agenv` 自身的控制面、环境管理和子代理编排 **100% 基于各 Harness 原生子代理 + CLI，不需要任何 MCP 即可完整使用**。可选的 `[[mcp]]` 仅用于隔离那些**上游工具本身就是 MCP 服务**的外部能力（如 `nanolize` 内置 51 个代码分析 MCP 工具、`serena` LSP、`browser-use` CDP），在 `claude`/`codex`/`agy`/`dsh` 4 端严格限定在本次 `run_dir`/`harness_home` 内生效，绝不修改宿主机全局配置。
 
 *（解析器 100% 向后兼容旧版 `[gate]`、裸 `loop`/`while` 与旧版 `## Hooks`，执行 `agenv flow format` 自动归一化。）*
 
@@ -201,7 +207,7 @@ harnesses: [claude, agy, codex, dsh]
 | **发现与谱系** | `agenv registry` · `agenv playbook <ref>` · `agenv roles <ref>` · `agenv derive` · `agenv lineage` · `agenv sync-check` · `agenv rebase` | 发现 5 域配方、读取剧本、从上游派生领域分支并检测上游 SHA 漂移。 |
 | **主 Agent 自建** | `agenv recipe new <name> [--from-repo <url>] [--readonly] [--install]` · `agenv recipe validate <dir>` · `agenv recipe add/list/rm` | 自动 `git ls-remote` 锁 40 位 SHA、生成规范 Schema v1.1 + prompt 模板、静检并注册（`recipe rm` 同时支持短名与 4 级坐标）。 |
 | **可组合 Flow** | `agenv flow validate/format/render/decompile/compile/run` | 校验/规范化 `FLOW.md`、双向编译满屏 HTML 画布、编译 4 端主 Agent 编排协议、运行共享 Worktree 接力链。 |
-| **单次与细粒度** | `agenv run <ref> [--engine playbook\|native]` · `agenv prepare` · `agenv freeze` · `agenv exec` · `agenv verify` · `agenv inspect-run` · `agenv finish --cleanup` | 一键跑 Playbook DAG / 真上游引擎，或由主 Agent 细粒度编排每个阶段与沙盒命令。 |
+| **执行与补丁合入** | `agenv run <ref> [--engine playbook\|native]` · `agenv apply <run_id> [--check] [--branch <name>]` · `agenv prepare` · `agenv freeze` · `agenv exec` · `agenv verify` · `agenv inspect-run` · `agenv finish --cleanup` | 一键跑 Playbook DAG / 真上游引擎、仅对通过 `verify PASS` 的运行安全合入补丁（`agenv apply`），或细粒度编排每个沙盒阶段。 |
 
 ---
 

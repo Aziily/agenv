@@ -430,6 +430,9 @@ def render_dsh_runner_overlay_yaml(
     tier: ModelTier = "balanced",
     default_preset: str = "agenv-runner",
     agenv_home: Path | None = None,
+    mcp_servers: dict[str, dict[str, Any]] | None = None,
+    workspace_dir: str | None = None,
+    env_passthrough: list[str] | None = None,
 ) -> str:
     """Render the reusable dsh Cordis runner overlay YAML for the given model profile & preset."""
     provider, model = resolve_dsh_model(tier, model_profile, agenv_home=agenv_home)
@@ -526,6 +529,14 @@ def render_dsh_runner_overlay_yaml(
             },
         },
     ]
+    if mcp_servers:
+        mcp_rows = build_dsh_mcp_plugin_rows(
+            mcp_servers,
+            workspace_dir=workspace_dir,
+            env_passthrough=env_passthrough,
+        )
+        if mcp_rows:
+            patch_items[0]["insert"].extend(mcp_rows)
     return render_cordis_overlay_yaml(
         patch_items,
         header_comment=(

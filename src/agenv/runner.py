@@ -27,6 +27,8 @@ from agenv.fidelity import build_freeze_manifest, run_verify_command, verify_fre
 from agenv.paths import (
     ensure_agenv_layout,
     get_cache_dir,
+    has_symlink_ancestor,
+    is_same_or_parent,
     run_dir_for,
     sanitize_json_value,
     validate_run_id,
@@ -1081,4 +1083,271 @@ def inspect_run(
         "mcp_configs_count": len(state.mcp_configs),
     }
     return sanitize_json_value(summary)
+
+
+def apply_run_patch(
+    run_id: str,
+    *,
+    target: Path | None = None,
+    check: bool = False,
+    branch: str | None = None,
+    force: bool = False,
+    agenv_home: Path | None = None,
+) -> dict[str, Any]:
+    """Safely apply a verified run's or flow run's ``diff.patch`` onto its target git repo.
+
+    Fail-closed guarantees:
+    - Refuses unverified, failed, or tampered (``FAIL_TAMPERED``) runs unconditionally (even
+      with ``force=True``).
+    - Refuses symlinked ``diff.patch`` or patches outside ``$AGENV_HOME/runs/<run_id>/``.
+    - Validates ``git apply --check --binary`` BEFORE creating any branch or mutating files.
+    - Refuses dirty target repositories unless ``check=True`` or ``force=True``.
+    """
+    from agenv.store import isolated_git_env, run_git
+
+    validated_id = validate_run_id(run_id)
+    run_dir = run_dir_for(validated_id, agenv_home).resolve()
+    if not run_dir.is_dir():
+        raise RunStateError(f"Run directory not found for run_id={validated_id!r} ({run_dir})")
+
+    flow_report_path = run_dir / "flow_report.json"
+    state_path = run_dir / "state.json"
+
+    run_kind: Literal["flow", "run"]
+    recorded_target = ""
+    diff_path = run_dir / "diff.patch"
+
+    if flow_report_path.is_file() and not flow_report_path.is_symlink():
+        run_kind = "flow"
+        try:
+            flow_report = json.loads(flow_report_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise RunStateError(f"Failed to read flow report {flow_report_path}: {exc}") from exc
+        if not isinstance(flow_report, dict):
+            raise RunStateError(f"Invalid flow report structure in {flow_report_path}")
+        if not bool(flow_report.get("ok")):
+            halt = flow_report.get("halt_reason") or "flow did not pass verification"
+            raise RunStateError(
+                f"Refusing to apply patch from failed flow run {validated_id!r}: {halt}"
+            )
+        rec_flow_id = str(flow_report.get("flow_run_id") or flow_report.get("run_id") or "").strip()
+        if rec_flow_id and rec_flow_id != validated_id:
+            raise RunStateError(
+                f"Flow report run_id mismatch: expected {validated_id!r}, got {rec_flow_id!r}"
+            )
+        recorded_target = str(flow_report.get("target_root") or "")
+        if isinstance(flow_report.get("diff_path"), str) and flow_report["diff_path"].strip():
+            diff_path = Path(flow_report["diff_path"])
+    elif state_path.is_file() and not state_path.is_symlink():
+        run_kind = "run"
+        state = load_run_state(validated_id, agenv_home=agenv_home)
+        recorded_target = state.target_repo
+        report_path = (
+            Path(state.report_path) if state.report_path else (run_dir / "report.json")
+        )
+        if report_path.is_symlink():
+            raise RunStateError(f"Refusing symlinked verify report: {report_path}")
+        resolved_report = report_path.resolve()
+        if not is_same_or_parent(run_dir, resolved_report):
+            raise RunStateError(
+                f"Refusing verify report outside run directory {run_dir}: {resolved_report}"
+            )
+        if has_symlink_ancestor(run_dir, report_path):
+            raise RunStateError(f"Refusing symlinked verify report: {report_path}")
+        if not resolved_report.is_file():
+            raise RunStateError(
+                f"Run {validated_id!r} has not been verified (missing report.json). "
+                f"Run `agenv verify {validated_id}` first."
+            )
+        try:
+            report_data = json.loads(resolved_report.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise RunStateError(f"Failed to read verify report {resolved_report}: {exc}") from exc
+        if not isinstance(report_data, dict):
+            raise RunStateError(f"Invalid verify report in {report_path}")
+        status = str(report_data.get("status") or "")
+        rec_run_id = str(report_data.get("run_id") or "").strip()
+        if rec_run_id and rec_run_id != validated_id:
+            raise RunStateError(
+                f"Verify report run_id mismatch: expected {validated_id!r}, got {rec_run_id!r}"
+            )
+        if not bool(report_data.get("ok")) or status != "PASS":
+            raise RunStateError(
+                f"Refusing to apply patch from run {validated_id!r} with verify status "
+                f"{status or 'UNKNOWN'!r} (must be PASS)."
+            )
+        if isinstance(report_data.get("diff_path"), str) and report_data["diff_path"].strip():
+            diff_path = Path(report_data["diff_path"])
+    else:
+        raise RunStateError(
+            f"Run {validated_id!r} has neither flow_report.json nor state.json in {run_dir}"
+        )
+
+    if diff_path.is_symlink():
+        raise RunStateError(f"Refusing symlinked diff.patch: {diff_path}")
+    resolved_diff = diff_path.resolve()
+    if not is_same_or_parent(run_dir, resolved_diff):
+        raise RunStateError(
+            f"Refusing diff.patch outside run directory {run_dir}: {resolved_diff}"
+        )
+    if has_symlink_ancestor(run_dir, diff_path):
+        raise RunStateError(f"Refusing symlinked diff.patch: {diff_path}")
+    if not resolved_diff.is_file():
+        raise RunStateError(f"Patch file not found for run {validated_id!r}: {resolved_diff}")
+
+    if target is None and not recorded_target.strip():
+        raise RunStateError(
+            f"Run {validated_id!r} does not record a target repository; pass --target."
+        )
+    target_repo = (
+        target.expanduser().resolve()
+        if target is not None
+        else Path(recorded_target).expanduser().resolve()
+    )
+    if not target_repo.is_dir():
+        raise RunStateError(f"Target repository does not exist: {target_repo}")
+
+    git_env = isolated_git_env(agenv_home)
+    inside = run_git(["rev-parse", "--is-inside-work-tree"], cwd=target_repo, env=git_env)
+    if inside.returncode != 0 or inside.stdout.strip().lower() != "true":
+        raise RunStateError(f"Target path is not a git working tree: {target_repo}")
+
+    patch_bytes = resolved_diff.read_bytes()
+    if not patch_bytes.strip():
+        return sanitize_json_value(
+            {
+                "ok": True,
+                "applied": False,
+                "check_only": check,
+                "empty_diff": True,
+                "run_id": validated_id,
+                "run_kind": run_kind,
+                "target_repo": str(target_repo),
+                "branch": None,
+                "diff_path": str(resolved_diff),
+                "stat": "",
+                "files_changed": [],
+            }
+        )
+
+    branch_clean: str | None = None
+    if branch is not None and branch.strip():
+        branch_clean = branch.strip()
+        if branch_clean.startswith("-") or "\x00" in branch_clean:
+            raise RunStateError(f"Invalid git branch name: {branch!r}")
+        fmt_chk = run_git(
+            ["check-ref-format", "--branch", branch_clean],
+            cwd=target_repo,
+            env=git_env,
+        )
+        if fmt_chk.returncode != 0:
+            raise RunStateError(f"Invalid git branch name: {branch_clean!r}")
+
+    if not check and not force:
+        status_proc = run_git(["status", "--porcelain"], cwd=target_repo, env=git_env)
+        if status_proc.returncode != 0:
+            raise RunStateError(
+                f"Failed to inspect git status in {target_repo}: "
+                f"{redact_secrets((status_proc.stderr or status_proc.stdout).strip())}"
+            )
+        if status_proc.stdout.strip():
+            raise RunStateError(
+                f"Target repository {target_repo} has uncommitted changes; "
+                "commit/stash them first, pass --check to preview, or pass --force."
+            )
+
+    stat_proc = run_git(
+        ["apply", "--stat", "--", str(resolved_diff)],
+        cwd=target_repo,
+        env=git_env,
+    )
+    stat_text = (stat_proc.stdout or "").strip()
+    numstat_proc = run_git(
+        ["apply", "--numstat", "--", str(resolved_diff)],
+        cwd=target_repo,
+        env=git_env,
+    )
+    files_changed: list[str] = []
+    if numstat_proc.returncode == 0:
+        for line in numstat_proc.stdout.splitlines():
+            parts = line.split("\t", 2)
+            if len(parts) == 3 and parts[2].strip():
+                files_changed.append(parts[2].strip())
+
+    chk_proc = run_git(
+        ["apply", "--check", "--binary", "--", str(resolved_diff)],
+        cwd=target_repo,
+        env=git_env,
+    )
+    if chk_proc.returncode != 0:
+        detail = redact_secrets((chk_proc.stderr or chk_proc.stdout).strip())
+        raise RunStateError(
+            f"Patch {resolved_diff.name} does not apply cleanly to {target_repo}: {detail}"
+        )
+
+    if check:
+        return sanitize_json_value(
+            {
+                "ok": True,
+                "applied": False,
+                "check_only": True,
+                "empty_diff": False,
+                "run_id": validated_id,
+                "run_kind": run_kind,
+                "target_repo": str(target_repo),
+                "branch": branch_clean,
+                "diff_path": str(resolved_diff),
+                "stat": stat_text,
+                "files_changed": files_changed,
+            }
+        )
+
+    prev_branch: str | None = None
+    prev_head: str | None = None
+    if branch_clean is not None:
+        cur_br = run_git(["symbolic-ref", "--short", "HEAD"], cwd=target_repo, env=git_env)
+        if cur_br.returncode == 0 and cur_br.stdout.strip():
+            prev_branch = cur_br.stdout.strip()
+        else:
+            cur_head = run_git(["rev-parse", "HEAD"], cwd=target_repo, env=git_env)
+            if cur_head.returncode == 0 and cur_head.stdout.strip():
+                prev_head = cur_head.stdout.strip()
+        br_proc = run_git(["checkout", "-b", branch_clean], cwd=target_repo, env=git_env)
+        if br_proc.returncode != 0:
+            detail = redact_secrets((br_proc.stderr or br_proc.stdout).strip())
+            raise RunStateError(
+                f"Failed to create branch {branch_clean!r} in {target_repo}: {detail}"
+            )
+
+    apply_proc = run_git(
+        ["apply", "--binary", "--", str(resolved_diff)],
+        cwd=target_repo,
+        env=git_env,
+    )
+    if apply_proc.returncode != 0:
+        if branch_clean is not None:
+            if prev_branch:
+                run_git(["checkout", prev_branch], cwd=target_repo, env=git_env)
+            elif prev_head:
+                run_git(["checkout", "--detach", prev_head], cwd=target_repo, env=git_env)
+            run_git(["branch", "-D", branch_clean], cwd=target_repo, env=git_env)
+        detail = redact_secrets((apply_proc.stderr or apply_proc.stdout).strip())
+        raise RunStateError(f"Failed to apply patch to {target_repo}: {detail}")
+
+    return sanitize_json_value(
+        {
+            "ok": True,
+            "applied": True,
+            "check_only": False,
+            "empty_diff": False,
+            "run_id": validated_id,
+            "run_kind": run_kind,
+            "target_repo": str(target_repo),
+            "branch": branch_clean,
+            "diff_path": str(resolved_diff),
+            "stat": stat_text,
+            "files_changed": files_changed,
+        }
+    )
+
 

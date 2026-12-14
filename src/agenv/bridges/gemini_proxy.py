@@ -725,9 +725,18 @@ class _GeminiBridgeHandler(BaseHTTPRequestHandler):
             rendered = format % args if args else format
         except Exception:
             rendered = format
-        logger.debug("gemini_bridge: %s", redact_secrets(rendered))
+        bridge = getattr(self.server, "bridge", None)
+        extras = tuple(
+            s
+            for s in (
+                getattr(bridge, "api_key", None),
+                getattr(bridge, "expected_auth_token", None),
+            )
+            if s
+        )
+        logger.debug("gemini_bridge: %s", redact_secrets(rendered, extra_secrets=extras))
 
-    def _extract_incoming_secrets(self) -> tuple[str, tuple[str, ...]]:
+    def _extract_incoming_secrets(self) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
         bridge = self.server.bridge
         candidates: list[str] = []
 
@@ -751,9 +760,11 @@ class _GeminiBridgeHandler(BaseHTTPRequestHandler):
         incoming_token = candidates[0] if candidates else ""
         effective_api_key = bridge.api_key or incoming_token
         extra_secrets = tuple(
-            dict.fromkeys(s for s in (bridge.api_key, *candidates) if s)
+            dict.fromkeys(
+                s for s in (bridge.api_key, bridge.expected_auth_token, *candidates) if s
+            )
         )
-        return effective_api_key, extra_secrets
+        return effective_api_key, extra_secrets, tuple(candidates)
 
     def _send_json(self, status_code: int, payload: Any) -> None:
         send_json_response(self, status_code, payload)
@@ -788,7 +799,7 @@ class _GeminiBridgeHandler(BaseHTTPRequestHandler):
         }
 
     def do_GET(self) -> None:  # noqa: N802
-        _, extra_secrets = self._extract_incoming_secrets()
+        _, extra_secrets, _ = self._extract_incoming_secrets()
         path = urllib.parse.urlsplit(self.path).path
 
         if path in ("/health", "/v1/health", "/v1beta/health"):
@@ -838,7 +849,15 @@ class _GeminiBridgeHandler(BaseHTTPRequestHandler):
         self._send_error_json(404, f"Not found: {path}", extra_secrets=extra_secrets)
 
     def do_POST(self) -> None:  # noqa: N802
-        effective_api_key, extra_secrets = self._extract_incoming_secrets()
+        effective_api_key, extra_secrets, candidates = self._extract_incoming_secrets()
+        bridge = self.server.bridge
+        if not bridge.verify_client_token(candidates):
+            self._send_error_json(
+                401,
+                "Unauthorized loopback bridge request",
+                extra_secrets=extra_secrets,
+            )
+            return
         endpoint = parse_gemini_endpoint_path(self.path)
         if endpoint is None:
             path = urllib.parse.urlsplit(self.path).path
@@ -849,8 +868,6 @@ class _GeminiBridgeHandler(BaseHTTPRequestHandler):
         is_stream_endpoint = action == "streamGenerateContent"
         accept_hdr = self.headers.get("Accept", "").lower()
         use_sse = want_sse or ("text/event-stream" in accept_hdr)
-
-        bridge = self.server.bridge
         try:
             raw_body = read_http_request_body(
                 self.rfile,
@@ -1183,6 +1200,7 @@ class GeminiToChatBridge(BaseLoopbackBridge):
         timeout_sec: float = 120.0,
         include_stream_usage: bool = True,
         max_request_body_bytes: int | None = None,
+        expected_auth_token: str | None = None,
     ) -> None:
         super().__init__(
             upstream_base_url=upstream_base_url,
@@ -1195,6 +1213,7 @@ class GeminiToChatBridge(BaseLoopbackBridge):
             timeout_sec=timeout_sec,
             include_stream_usage=include_stream_usage,
             max_request_body_bytes=max_request_body_bytes,
+            expected_auth_token=expected_auth_token,
         )
 
     @classmethod

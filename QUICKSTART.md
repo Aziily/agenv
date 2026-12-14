@@ -98,6 +98,10 @@ agenv run openevolve --engine native --iterations 5 --target .
 agenv flow render flows/dev-ship-loop.flow.md -o dev-ship-loop.html
 agenv flow run flows/dev-ship-loop.flow.md --target . --task "Implement and verify change"
 
+# 3b. Preview and land a verified run's patch onto your repo (or a fresh branch)
+agenv apply <run_id> --check
+agenv apply <run_id> --branch feat/verified-change --json
+
 # 4. Scaffold, validate & install a brand-new isolated agent (local or external GitHub repo)
 agenv recipe new sql-auditor --kind verify --readonly --install --json
 agenv recipe new my-upstream --kind optimize --from-repo github:org/repo --install --json

@@ -25,6 +25,7 @@ system_bins = ["git", "uv", "bwrap"]
 install_steps = [
   "uv venv .venv --python 3.11",
   "uv pip install --python .venv/bin/python anthropic openai tiktoken libcst jsonlines datasets",
+  ".venv/bin/python -c \"import os, pathlib, site; pathlib.Path(site.getsitepackages()[0], 'agenv_upstream.pth').write_text(os.environ['AGENV_STORE_DIR'] + '\\n', encoding='utf-8')\"",
 ]
 shims = ["python"]
 env_passthrough = [

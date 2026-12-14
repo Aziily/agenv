@@ -8,15 +8,18 @@ leak-safe ``urllib`` upstream calls, and HTTP server lifecycle management shared
 
 from __future__ import annotations
 
+import hmac
 import http.client
 import json
 import logging
 import socket
 import threading
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from collections import OrderedDict
+from collections.abc import Iterable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Self
 
@@ -87,10 +90,15 @@ def validate_loopback_host(host: str, *, bridge_name: str = "Bridge") -> str:
 
 
 def resolve_chat_completions_url(base_url: str) -> str:
-    """Normalize an OpenAI-compatible base URL into a ``/chat/completions`` URL."""
+    """Normalize an OpenAI-compatible HTTP(S) base URL into a ``/chat/completions`` URL."""
     base = base_url.strip().rstrip("/")
     if not base:
         raise ValueError("upstream_base_url must be non-empty")
+    parsed = urllib.parse.urlsplit(base)
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+        raise ValueError(
+            f"upstream_base_url must use http:// or https:// with a host, got {base_url!r}"
+        )
     if base.endswith("/chat/completions"):
         return base
     return f"{base}/chat/completions"
@@ -374,12 +382,20 @@ class BaseLoopbackBridge:
         timeout_sec: float = 120.0,
         include_stream_usage: bool = True,
         max_request_body_bytes: int | None = None,
+        expected_auth_token: str | None = None,
     ) -> None:
         self.host = validate_loopback_host(host, bridge_name=type(self).__name__)
         self.requested_port = int(port)
         self.upstream_base_url = upstream_base_url.strip().rstrip("/")
         self.upstream_chat_url = resolve_chat_completions_url(upstream_base_url)
         self.api_key = api_key.strip() if isinstance(api_key, str) and api_key.strip() else None
+        if expected_auth_token is not None:
+            cleaned_tok = expected_auth_token.strip()
+            if not cleaned_tok:
+                raise ValueError("expected_auth_token must be non-empty when provided")
+            self.expected_auth_token: str | None = cleaned_tok
+        else:
+            self.expected_auth_token = None
         self.default_model = default_model
         self.model_map = dict(model_map) if model_map else {}
         self.override_model = override_model.strip() if override_model else None
@@ -390,6 +406,15 @@ class BaseLoopbackBridge:
         self._server: LoopbackBridgeHTTPServer | None = None
         self._thread: threading.Thread | None = None
         self._reasoning_cache = ReasoningCache(MAX_REASONING_CACHE_SIZE)
+
+    def verify_client_token(self, candidates: Iterable[str]) -> bool:
+        """Verify incoming loopback client auth token using constant-time comparison."""
+        if self.expected_auth_token is None:
+            return True
+        for cand in candidates:
+            if cand and hmac.compare_digest(cand, self.expected_auth_token):
+                return True
+        return False
 
     @property
     def port(self) -> int:

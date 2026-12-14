@@ -12,13 +12,20 @@ import contextlib
 import ipaddress
 import json
 import os
+import secrets
 import subprocess
 import time
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from agenv.adapters.base import guard_not_home_target, resolve_model
+from agenv._toml import toml_key, toml_value
+from agenv.adapters.base import (
+    atomic_write_private_text,
+    build_mcp_server_entries,
+    guard_not_home_target,
+    resolve_model,
+)
 from agenv.adapters.codex import build_codex_exec_command, render_codex_multi_agent_config
 from agenv.adapters.dsh import build_dsh_headless_command, render_dsh_runner_overlay_yaml
 from agenv.bootloader import render_boot_md
@@ -39,7 +46,6 @@ from agenv.integrations.storm import (
     run_storm_engine_phase2,
 )
 from agenv.paths import (
-    atomic_write_text,
     current_host_platform,
     get_agenv_home,
     get_envs_dir,
@@ -587,6 +593,8 @@ def _build_harness_invocation(
     effective_sandbox: SandboxMode,
     bridge_base_url: str | None = None,
     auto_bridge_kind: str | None = None,
+    bridge_auth_token: str | None = None,
+    mcp_config_path: Path | None = None,
     disallow_shell: bool = False,
 ) -> tuple[list[str], dict[str, str], list[str], dict[str, str]]:
     """Build harness CLI argv, non-secret env overrides, referenced key vars, and key mappings."""
@@ -617,12 +625,16 @@ def _build_harness_invocation(
         elif model_profile == "deepseek-test":
             env_var_refs.append("DEEPSEEK_API_KEY")
         if harness == "agy":
-            env_overrides["GEMINI_API_KEY"] = "agenv-loopback-gemini-dummy-key"
+            env_overrides["GEMINI_API_KEY"] = (
+                bridge_auth_token or "agenv-loopback-gemini-dummy-key"
+            )
             env_overrides["GOOGLE_GEMINI_BASE_URL"] = (
                 bridge_base_url or "http://127.0.0.1:<auto-bridge>"
             )
         elif harness == "codex":
-            env_overrides["AGENV_BRIDGE_TOKEN"] = "agenv-loopback-codex-dummy-key"
+            env_overrides["AGENV_BRIDGE_TOKEN"] = (
+                bridge_auth_token or "agenv-loopback-codex-dummy-key"
+            )
     elif custom is not None:
         key_target_var, url_target_var = _target_auth_and_url_vars(harness, custom)
         if custom.base_url:
@@ -684,6 +696,8 @@ def _build_harness_invocation(
                 "Edit,Write,NotebookEdit,Bash" if disallow_shell else "Edit,Write,NotebookEdit"
             )
             argv.extend(["--disallowedTools", disallowed])
+        if mcp_config_path is not None and mcp_config_path.is_file():
+            argv.extend(["--mcp-config", str(mcp_config_path)])
     elif harness == "codex":
         codex_home = harness_home / ".codex"
         env_overrides["CODEX_HOME"] = str(codex_home)
@@ -1789,8 +1803,10 @@ def execute_agent_run(
         with contextlib.ExitStack() as stack:
             active_bridge: Any = None
             active_bridge_url: str | None = None
+            bridge_auth_token: str | None = None
             if bridge_kind is not None and bridge_upstream_url is not None:
                 bridge_secret = os.environ.get(bridge_key_env or "", "").strip()
+                bridge_auth_token = secrets.token_urlsafe(24)
                 bridge_tier: ModelTier = (
                     first_role_stage["model_tier"]
                     if first_role_stage is not None
@@ -1808,6 +1824,7 @@ def execute_agent_run(
                             api_key=bridge_secret,
                             default_model=bridge_model,
                             override_model=None,
+                            expected_auth_token=bridge_auth_token,
                         )
                     )
                     active_bridge_url = active_bridge.base_url
@@ -1818,9 +1835,48 @@ def execute_agent_run(
                             api_key=bridge_secret,
                             default_model=bridge_model,
                             override_model=bridge_model,
+                            expected_auth_token=bridge_auth_token,
                         )
                     )
                     active_bridge_url = active_bridge.base_url
+
+            # Wire run-scoped [[mcp]] configs strictly inside run_dir / harness_home
+            # (only for upstream recipes that expose external MCP capability servers).
+            run_mcp_config_path: Path | None = None
+            run_mcp_servers: dict[str, dict[str, Any]] = {}
+            codex_mcp_toml_block = ""
+            if run_recipe.mcp:
+                run_mcp_servers = build_mcp_server_entries(
+                    run_recipe,
+                    state,
+                    shims_dir=shims_dir,
+                    store_dir=store_dir,
+                )
+                if run_mcp_servers:
+                    mcp_json_text = (
+                        json.dumps({"mcpServers": run_mcp_servers}, indent=2, ensure_ascii=False)
+                        + "\n"
+                    )
+                    run_mcp_config_path = run_dir / "mcp.json"
+                    atomic_write_private_text(run_mcp_config_path, mcp_json_text)
+                    if selected_harness == "agy":
+                        agy_mcp_path = harness_home / ".gemini" / "antigravity" / "mcp_config.json"
+                        atomic_write_private_text(agy_mcp_path, mcp_json_text)
+                    elif selected_harness == "codex":
+                        toml_lines: list[str] = []
+                        for srv_name, srv_cfg in sorted(run_mcp_servers.items()):
+                            toml_lines.append(f"[mcp_servers.{toml_key(srv_name)}]")
+                            if "command" in srv_cfg:
+                                toml_lines.append(f"command = {toml_value(srv_cfg['command'])}")
+                                toml_lines.append(f"args = {toml_value(srv_cfg.get('args', []))}")
+                            elif "url" in srv_cfg:
+                                toml_lines.append(f"url = {toml_value(srv_cfg['url'])}")
+                            if srv_cfg.get("env"):
+                                toml_lines.append(f"[mcp_servers.{toml_key(srv_name)}.env]")
+                                for ek, ev in sorted(srv_cfg["env"].items()):
+                                    toml_lines.append(f"{toml_key(ek)} = {toml_value(ev)}")
+                            toml_lines.append("")
+                        codex_mcp_toml_block = "\n".join(toml_lines)
 
             trusted_codex_cfg = (
                 render_codex_multi_agent_config(
@@ -1829,6 +1885,10 @@ def execute_agent_run(
                 if selected_harness == "codex"
                 else ""
             )
+            if codex_mcp_toml_block:
+                trusted_codex_cfg = (
+                    f"{trusted_codex_cfg.rstrip()}\n\n{codex_mcp_toml_block}".lstrip()
+                )
 
             prior_handoffs: list[str] = []
             for stage in plan["stages"]:
@@ -1913,20 +1973,23 @@ def execute_agent_run(
                             model=st_model,
                             env_key="AGENV_BRIDGE_TOKEN",
                         )
-                        atomic_write_text(
+                        atomic_write_private_text(
                             codex_cfg_path,
                             bridge_cfg + "\n" + trusted_codex_cfg,
                         )
                     else:
-                        atomic_write_text(codex_cfg_path, trusted_codex_cfg)
+                        atomic_write_private_text(codex_cfg_path, trusted_codex_cfg)
                 elif selected_harness == "dsh":
                     dsh_overlay_yaml = render_dsh_runner_overlay_yaml(
                         model_profile=resolved_profile,
                         tier=st_tier,
                         default_preset="agenv-runner-ro" if st_readonly else "agenv-runner",
                         agenv_home=resolved_home,
+                        mcp_servers=run_mcp_servers or None,
+                        workspace_dir=state.workspace_dir,
+                        env_passthrough=list(run_recipe.runtime.env_passthrough),
                     )
-                    atomic_write_text(run_dir / "dsh-runner.yml", dsh_overlay_yaml)
+                    atomic_write_private_text(run_dir / "dsh-runner.yml", dsh_overlay_yaml)
 
                 handoff_block = "\n\n".join(prior_handoffs[-2:])
                 prompt = _build_orchestrator_prompt(
@@ -1957,6 +2020,8 @@ def execute_agent_run(
                     effective_sandbox=effective_sandbox,
                     bridge_base_url=active_bridge_url,
                     auto_bridge_kind=bridge_kind,
+                    bridge_auth_token=bridge_auth_token,
+                    mcp_config_path=run_mcp_config_path if selected_harness == "claude" else None,
                     disallow_shell=st_disallow_shell,
                 )
                 child_env, extra_secrets = _build_isolated_child_env(
@@ -1967,6 +2032,8 @@ def execute_agent_run(
                     agenv_home=resolved_home,
                     using_auto_bridge=active_bridge_url is not None,
                 )
+                if bridge_auth_token:
+                    extra_secrets = (*extra_secrets, bridge_auth_token)
 
                 t_stage = time.monotonic()
                 try:

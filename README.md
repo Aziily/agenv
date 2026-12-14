@@ -64,11 +64,15 @@ agenv run openevolve --engine native --iterations 5 --target . --model-profile l
 agenv run storm --engine native --task "QuasarKV Architecture" --target . --model-profile live-flash
 agenv flow run flows/dev-ship-loop.flow.md --target . --task "Implement & verify feature"
 
-# 4. Visualize & edit any flow in the offline full-screen HTML Studio (lossless round-trip)
+# 4. Preview & land a verified run's patch onto your repo (or a fresh branch)
+agenv apply <run_id> --check
+agenv apply <run_id> --branch feat/verified-change
+
+# 5. Visualize & edit any flow in the offline full-screen HTML Studio (lossless round-trip)
 agenv flow render flows/dev-ship-loop.flow.md -o dev-ship-loop.html
 agenv flow decompile dev-ship-loop.html -o flows/dev-ship-loop.flow.md --canonical
 
-# 5. Scaffold, validate & install a brand-new isolated agent (local or external GitHub repo)
+# 6. Scaffold, validate & install a brand-new isolated agent (local or external GitHub repo)
 agenv recipe new sql-auditor --kind verify --readonly --install --json
 agenv recipe new my-upstream --kind optimize --from-repo github:org/repo --install --json
 agenv recipe validate ./recipes/my-upstream --json
@@ -137,7 +141,9 @@ flowchart TB
 | **`[tool]`** | `[tool] loop` / `[tool] while` | `` `[tool] loop` (max=5, until: `pytest passes AND main_agent: ...`): `` | Bounded control-flow iteration (`1..50`) with deterministic + read-only LLM `main_agent:` exit predicates. |
 | | `[tool] hook` | `` - **id** `[tool] hook` (on: `after_loop_iter`, when: `diff_lines >= 120 OR main_agent: ...`): run ... `` | Event-triggered (`after_step`, `after_loop_iter`, `before_promote`, `on_diff_changed`) isolated chain driven by real git diff metrics & optional LLM judgment. |
 | | `[tool] gate::<op>` | `[tool] gate::freeze(tests/**)` · `gate::verify` · `gate::checkpoint` · `gate::rollback` | **Zero-LLM deterministic host-side guardrails**: SHA-256 file lock, sandboxed tamper + test verification (`FAIL_TAMPERED` on 1-byte edit), worktree checkpoint & rollback. |
-| | `[tool] mcp::<name>` | `[tool] mcp::serena` · `[tool] mcp::browser-use` | Reusable MCP servers mounted cleanly from [`tools/`](tools/README.md). |
+| | `[tool] mcp::<name>` | `[tool] mcp::serena` · `[tool] mcp::browser-use` | Optional run-scoped external MCP capability servers mounted from [`tools/`](tools/README.md) (see note below). |
+
+> **Native Subagents First (Why `[[mcp]]` Exists):** `agenv`'s own control plane, environment management, and subagent orchestration use **100% native Harness subagents + CLI** — no MCP server is required to run `agenv`. Optional `[[mcp]]` declarations exist solely to isolate external upstream tools whose own runtime interface happens to be MCP (e.g., `nanolize`'s 51-tool code-analysis MCP, `serena` LSP, `browser-use` CDP), scoped strictly to `run_dir` / `harness_home` across all 4 harnesses (`claude`, `codex`, `agy`, `dsh`) without touching global dotfiles.
 
 *(Legacy `[gate]`, bare `loop`/`while`, and bare `## Hooks` remain 100% backward compatible and auto-normalize on `agenv flow format`.)*
 
@@ -220,7 +226,7 @@ Reusable MCP servers live under [`tools/`](tools/README.md):
 | **Discovery & Lineage** | `agenv registry` · `agenv playbook <ref>` · `agenv roles <ref>` · `agenv derive` · `agenv lineage` · `agenv sync-check` · `agenv rebase` | Browse the 5-domain catalog, inspect playbooks, derive & rebase domain variants without duplicating upstream repos. |
 | **Self-Authoring** | `agenv recipe new <name> [--from-repo <url>] [--readonly] [--install]` · `agenv recipe validate <dir>` · `agenv recipe add/list/rm` | Scaffold, auto-SHA-pin, validate, and install new isolated agents (by short name or 4-level coord) directly into the registry & HTML Studio. |
 | **Composable Flows** | `agenv flow validate/format/render/decompile/compile/run` | Validate/format `FLOW.md`, render/decompile the draw.io HTML Studio, compile 4-harness Main-Agent protocols, run shared-worktree flows. |
-| **Execution & Sandbox** | `agenv run <ref> [--engine playbook\|native]` · `agenv prepare` · `agenv freeze` · `agenv exec` · `agenv verify` · `agenv inspect-run` · `agenv finish --cleanup` | One-command DAG/native execution OR fine-grained subagent lifecycle primitives (`prepare -> freeze -> exec -> verify -> finish`). |
+| **Execution & Landing** | `agenv run <ref> [--engine playbook\|native]` · `agenv apply <run_id> [--check] [--branch <name>]` · `agenv prepare` · `agenv freeze` · `agenv exec` · `agenv verify` · `agenv inspect-run` · `agenv finish --cleanup` | One-command DAG/native execution, fail-closed verified patch landing (`agenv apply`), or fine-grained subagent lifecycle primitives (`prepare -> freeze -> exec -> verify -> finish`). |
 
 ---
 

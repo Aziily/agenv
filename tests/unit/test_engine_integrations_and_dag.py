@@ -609,7 +609,10 @@ exit 0
         assert c_obs["openai_key"] == ""
         assert c_obs["safe_extra"] == "yes-allowed"
         assert secret not in c_obs["config_toml"]
-        assert c_obs["bridge_tok"] == "agenv-loopback-codex-dummy-key"
+        assert c_obs["bridge_tok"]
+        assert c_obs["bridge_tok"] != "agenv-loopback-codex-dummy-key"
+        assert c_obs["bridge_tok"] != secret
+        assert c_obs["bridge_tok"] == c_obs_list[0]["bridge_tok"]
         assert "127.0.0.1" in c_obs["no_proxy"]
 
     a_res = execute_agent_run(
@@ -627,7 +630,10 @@ exit 0
     assert len(a_obs_list) == 2
     for a_obs in a_obs_list:
         assert a_obs["gemini_url"].startswith("http://127.0.0.1:")
-        assert a_obs["gemini_key"] == "agenv-loopback-gemini-dummy-key"
+        assert a_obs["gemini_key"]
+        assert a_obs["gemini_key"] != "agenv-loopback-gemini-dummy-key"
+        assert a_obs["gemini_key"] != secret
+        assert a_obs["gemini_key"] == a_obs_list[0]["gemini_key"]
         assert a_obs["remote_key"] == ""
         assert a_obs["safe_extra"] == "yes-allowed"
         assert str(agenv_home.resolve()) in a_obs["home"]

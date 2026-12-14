@@ -110,6 +110,7 @@ install_recipe = _lazy_callable("agenv.recipe_store", "install_recipe")
 list_installed_recipes = _lazy_callable("agenv.recipe_store", "list_installed_recipes")
 remove_installed_recipe = _lazy_callable("agenv.recipe_store", "remove_installed_recipe")
 append_audit_log = _lazy_callable("agenv.runner", "append_audit_log")
+apply_run_patch = _lazy_callable("agenv.runner", "apply_run_patch")
 create_run = _lazy_callable("agenv.runner", "create_run")
 exec_in_run = _lazy_callable("agenv.runner", "exec_in_run")
 finish_run = _lazy_callable("agenv.runner", "finish_run")
@@ -1747,6 +1748,69 @@ def finish_cmd(
         _emit_json({"ok": True, **summary})
     else:
         typer.echo(f"Finished run {validated_id} (status={summary['status']})")
+
+
+@app.command("apply")
+def apply_cmd(
+    run_id: str = typer.Argument(
+        ..., help="Verified run_id or flow_run_id whose diff.patch to apply."
+    ),
+    target: Annotated[
+        Path | None,
+        typer.Option(
+            "--target",
+            help="Optional target git repo override (defaults to run's target).",
+        ),
+    ] = None,
+    check: bool = typer.Option(
+        False,
+        "--check",
+        help="Dry-run only: preview diff stat and verify patch applies cleanly.",
+    ),
+    branch: str | None = typer.Option(
+        None,
+        "--branch",
+        help="Optional new git branch to create before applying the verified patch.",
+    ),
+    force: bool = typer.Option(
+        False,
+        "--force",
+        help="Allow applying onto a dirty working tree (never bypasses verify PASS).",
+    ),
+    json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON output."),
+) -> None:
+    """Apply a verified run's or flow run's diff.patch cleanly onto its target git repository."""
+    try:
+        result = apply_run_patch(
+            run_id,
+            target=target,
+            check=check,
+            branch=branch,
+            force=force,
+        )
+    except AgenvError as exc:
+        _handle_error(exc, json_output=json_output)
+        return
+
+    if json_output:
+        _emit_json(result)
+    else:
+        if result.get("empty_diff"):
+            typer.echo(f"No changes to apply for {result['run_id']} (empty diff.patch).")
+        elif result.get("check_only"):
+            count = len(result["files_changed"])
+            typer.echo(f"Patch check PASS for {result['run_id']} ({count} files):")
+            if result.get("stat"):
+                typer.echo(result["stat"])
+        else:
+            branch_msg = f" on branch {result['branch']!r}" if result.get("branch") else ""
+            count = len(result["files_changed"])
+            typer.echo(
+                f"Applied verified patch from {result['run_id']} to "
+                f"{result['target_repo']}{branch_msg} ({count} files)."
+            )
+            if result.get("stat"):
+                typer.echo(result["stat"])
 
 
 @app.command("wrap")

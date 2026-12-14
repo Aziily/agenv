@@ -654,7 +654,16 @@ class _ResponsesBridgeHandler(BaseHTTPRequestHandler):
             rendered = format % args if args else format
         except Exception:
             rendered = format
-        logger.debug("responses_bridge: %s", redact_secrets(rendered))
+        bridge = getattr(self.server, "bridge", None)
+        extras = tuple(
+            s
+            for s in (
+                getattr(bridge, "api_key", None),
+                getattr(bridge, "expected_auth_token", None),
+            )
+            if s
+        )
+        logger.debug("responses_bridge: %s", redact_secrets(rendered, extra_secrets=extras))
 
     def _send_json(self, status_code: int, payload: dict[str, Any]) -> None:
         send_json_response(self, status_code, payload)
@@ -711,8 +720,18 @@ class _ResponsesBridgeHandler(BaseHTTPRequestHandler):
             if incoming_auth.lower().startswith("bearer ")
             else incoming_auth.strip()
         )
+        extra_secrets = tuple(
+            s for s in (bridge.api_key, bridge.expected_auth_token, incoming_token) if s
+        )
+        if not bridge.verify_client_token((incoming_token,)):
+            self._send_error_json(
+                401,
+                "Unauthorized loopback bridge request",
+                error_type="authentication_error",
+                extra_secrets=extra_secrets,
+            )
+            return
         effective_api_key = bridge.api_key or incoming_token
-        extra_secrets = tuple(s for s in (bridge.api_key, incoming_token) if s)
 
         try:
             raw_body = read_http_request_body(
@@ -1239,6 +1258,7 @@ class ResponsesToChatBridge(BaseLoopbackBridge):
         timeout_sec: float = 120.0,
         include_stream_usage: bool = True,
         max_request_body_bytes: int | None = None,
+        expected_auth_token: str | None = None,
     ) -> None:
         super().__init__(
             upstream_base_url=upstream_base_url,
@@ -1251,6 +1271,7 @@ class ResponsesToChatBridge(BaseLoopbackBridge):
             timeout_sec=timeout_sec,
             include_stream_usage=include_stream_usage,
             max_request_body_bytes=max_request_body_bytes,
+            expected_auth_token=expected_auth_token,
         )
 
 

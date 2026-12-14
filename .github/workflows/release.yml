@@ -59,10 +59,16 @@ jobs:
           import importlib.resources, json, pathlib, sys
           data = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
           assert data["ok"] is True, data
-          assert data["count"] >= 11, data["count"]
+          assert data["count"] >= 15, data["count"]
           assert all("_bundled_recipes" in r["recipe_path"] for r in data["recipes"])
           assert importlib.resources.files("agenv").joinpath("py.typed").is_file()
           ' "${TMP_ROOT}/registry.json"
+
+      - name: Generate SHA256SUMS
+        run: |
+          cd dist
+          sha256sum agenv-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
 
       - name: Upload built distributions
         uses: actions/upload-artifact@v4
