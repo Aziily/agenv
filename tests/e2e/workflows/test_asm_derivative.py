@@ -851,7 +851,7 @@ def asm_opt_env(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     agenv_home = tmp_path_factory.mktemp("asm-opt-agenv-home")
     meta = create_env(DERIVATIVE_COORD, agenv_home=agenv_home)
 
-    assert meta.name == "researchboost"
+    assert meta.name == "researchboost--asm-opt"
     assert meta.upstream_ref == RBA_UPSTREAM_SHA
     assert meta.store_dir is not None
     store_dir = Path(meta.store_dir)
