@@ -1,4 +1,4 @@
-# OpenEvolve Workflow Playbook (`evolve::codelion::openevolve::main`)
+# OpenEvolve Workflow Playbook (`optimize::codelion::openevolve::main`)
 
 AlphaEvolve-style evolutionary program optimization workflow (`codelion/openevolve`) combining MAP-Elites island populations, `EVOLVE-BLOCK` diff mutations, and an independent read-only evaluator audit inside `bwrap`.
 

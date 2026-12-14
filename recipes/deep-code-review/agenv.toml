@@ -9,7 +9,7 @@ upstream_ref = ""
 integration_mode = "multi_phase_subagent"
 
 [lineage]
-kind = "review"
+kind = "verify"
 source = "local"
 branch = "main"
 tier = "verified_live"

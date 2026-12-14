@@ -225,7 +225,7 @@ def test_cli_run_dry_run_json(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     data = json.loads(res.output)
     assert data["ok"] is True
     assert data["dry_run"] is True
-    assert data["coord"] == "review::local::deep-code-review::main"
+    assert data["coord"] == "verify::local::deep-code-review::main"
 
 
 def test_oversized_skill_summary_extraction_and_boot_md(

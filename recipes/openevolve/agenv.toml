@@ -9,7 +9,7 @@ upstream_ref = "a183518d99c37c27024f459e644eafda492645f8"
 integration_mode = "hybrid"
 
 [lineage]
-kind = "evolve"
+kind = "optimize"
 source = "codelion"
 branch = "main"
 tier = "verified_live"

@@ -1,0 +1,54 @@
+schema_version = "1.1"
+
+[agent]
+name = "verifier"
+version = "0.1.0"
+description = "Zero-dependency independent read-only verifier: executes tests, reviews diffs, and validates contracts with zero workspace edits."
+upstream_repo = ""
+upstream_ref = ""
+integration_mode = "native_subagent"
+
+[lineage]
+kind = "verify"
+source = "local"
+branch = "main"
+tier = "verified_live"
+
+[workflow]
+guide = "local://workflow.md"
+recommended_flow = ["verifier", "verify"]
+notes = "Run strictly read-only in a fresh context after edits to independently verify tests, diffs, and contracts before promoting changes."
+
+[runtime]
+python = ">=3.11"
+system_bins = ["git", "bwrap"]
+install_steps = []
+shims = []
+env_passthrough = []
+
+[isolation]
+workspace_mode = "git-worktree"
+sandbox = "bwrap"
+readonly_paths = []
+hidden_paths = []
+gpu_passthrough = false
+
+[fidelity]
+hash_protected_globs = ["tests/**"]
+verify_command = "pytest -q"
+cleanup_command = ""
+preserve_roles = true
+
+[harness]
+capabilities = ["file_read", "shell_exec", "search"]
+isolate_parent_context = true
+model_tier = "strong"
+max_turns = 20
+
+[[roles]]
+id = "verifier"
+phase = 1
+description = "Independent read-only verifier: runs tests, audits git diff and contracts, and reports PASS or actionable FAIL findings with zero edits."
+prompt_source = "local://prompts/verifier.md"
+readonly = true
+allowed_tools = ["file_read", "shell_exec", "search"]

@@ -506,7 +506,7 @@ def test_codex_real_catalog_deep_code_review_with_bwrap_live(tmp_path: Path) -> 
     recipe_path = REPO_ROOT / "recipes" / "deep-code-review" / "agenv.toml"
     recipe, resolved_recipe_path = load_recipe(recipe_path)
     recipe_dir = resolved_recipe_path.parent
-    assert recipe.canonical_coord() == "review::local::deep-code-review::main"
+    assert recipe.canonical_coord() == "verify::local::deep-code-review::main"
 
     run_state = create_run(
         recipe,
@@ -545,7 +545,7 @@ def test_codex_real_catalog_deep_code_review_with_bwrap_live(tmp_path: Path) -> 
 
     prompt = (
         "You are strictly a COORDINATOR agent running the real catalog `deep-code-review` "
-        "workflow (`review::local::deep-code-review::main`) inside an isolated git worktree at "
+        "workflow (`verify::local::deep-code-review::main`) inside an isolated git worktree at "
         f"the current working directory (`run_id={run_id}`).\n"
         "CRITICAL RULES:\n"
         "- Do NOT modify any Python files directly!\n"

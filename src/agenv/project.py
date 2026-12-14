@@ -552,7 +552,7 @@ def init_project_manifest(
     )
     proj_name = (name or resolved_target.name or "agenv-project").strip()
     wf_list = dedupe_preserve_order(
-        workflows if workflows is not None else ["review::local::deep-code-review::main"]
+        workflows if workflows is not None else ["verify::local::deep-code-review::main"]
     )
     tool_list = dedupe_preserve_order(tools or [])
     recipe_sources = dedupe_preserve_order(recipes or [])

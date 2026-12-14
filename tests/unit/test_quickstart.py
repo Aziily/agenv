@@ -105,7 +105,7 @@ def test_run_quickstart_all_four_harnesses_isolated(tmp_path: Path) -> None:
     assert result["selected_harnesses"] == ["claude", "agy", "codex", "dsh"]
     assert result["available_recipes_count"] >= 11
     assert "optimize::local::researchboost::asm-opt" in result["available_recipes"]
-    assert "review::local::deep-code-review::main" in result["available_recipes"]
+    assert "verify::local::deep-code-review::main" in result["available_recipes"]
 
     # Project-local bootloader files (writable + read-only) created strictly inside target
     assert (target / ".claude" / "skills" / "agenv" / "SKILL.md").is_file()

@@ -1,4 +1,4 @@
-# Trail of Bits Security Audit Workflow Playbook (`security::trailofbits::trailofbits-skills::main`)
+# Trail of Bits Security Audit Workflow Playbook (`verify::trailofbits::trailofbits-skills::main`)
 
 A strictly **read-only**, 3-stage Security Audit Workflow built on Trail of Bits' upstream `SKILL.md` methodology cards (`ro-snapshot` + `bwrap`) that separates attack-surface discovery and vulnerability hunting from adversarial false-positive elimination.
 

@@ -9,7 +9,7 @@ upstream_ref = ""
 integration_mode = "native_subagent"
 
 [lineage]
-kind = "smoke"
+kind = "build"
 source = "local"
 branch = "main"
 tier = "verified_live"

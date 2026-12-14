@@ -155,6 +155,13 @@ global pollution.
    - Optional checkpoint between phases: `agenv freeze <run_id> --json`
 4. **Verify & clean up**: `agenv verify <run_id> --json` then
    `agenv finish <run_id> --cleanup --json`.
+
+### Authoring New Agent Envs & Composable Flows
+
+1. `agenv recipe new <name> [--from-repo <repo>] [--install]`
+2. Edit `prompts/*.md` & `install_steps`.
+3. `agenv recipe validate <dir>` -> `agenv recipe add` / `agenv env create`.
+4. `agenv flow render` / `agenv flow run`.
 """
 
 _RUNNER_BODY = """# agenv-runner (Zero-Restart Bootloader Subagent)
