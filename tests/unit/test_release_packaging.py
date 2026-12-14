@@ -287,7 +287,7 @@ version = "0.9.9"
 description = "User override from AGENV_HOME"
 
 [lineage]
-kind = "smoke"
+kind = "build"
 source = "local"
 branch = "main"
 tier = "verified_live"
@@ -298,7 +298,7 @@ tier = "verified_live"
     override_entries = [
         e
         for e in list_registry(agenv_home=agenv_home)
-        if e.coord == "smoke::local::smoke-refactor::main"
+        if e.coord == "build::local::smoke-refactor::main"
     ]
     assert len(override_entries) == 1
     assert override_entries[0].recipe_path == str(override_toml.resolve())
@@ -630,7 +630,7 @@ def test_real_wheel_build_and_isolated_venv_outside_repo(tmp_path: Path) -> None
     )
     derive_data = json.loads(derive_proc.stdout)
     assert derive_data["ok"] is True
-    assert derive_data["coord"] == "smoke::local::smoke-refactor::wheel-smoke"
+    assert derive_data["coord"] == "build::local::smoke-refactor::wheel-smoke"
     derived_toml = Path(derive_data["recipe_path"]).resolve()
     assert derived_toml.is_file()
     assert derived_toml.is_relative_to((isolated_home / "recipes" / "derivatives").resolve())
@@ -649,7 +649,7 @@ def test_real_wheel_build_and_isolated_venv_outside_repo(tmp_path: Path) -> None
     reg_after = json.loads(reg_after_proc.stdout)
     assert reg_after["count"] == reg_data["count"] + 1
     assert any(
-        r["coord"] == "smoke::local::smoke-refactor::wheel-smoke"
+        r["coord"] == "build::local::smoke-refactor::wheel-smoke"
         for r in reg_after["recipes"]
     )
 

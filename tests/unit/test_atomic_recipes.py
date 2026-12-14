@@ -46,8 +46,8 @@ ATOMIC_RECIPES: dict[str, dict[str, object]] = {
         "verify_command": "pytest -q",
     },
     "debugger": {
-        "coord": "debug::local::debugger::main",
-        "kind": "debug",
+        "coord": "build::local::debugger::main",
+        "kind": "build",
         "role": "debugger",
         "readonly": False,
         "readonly_paths": ["tests"],
@@ -213,7 +213,7 @@ def test_dev_ship_loop_flow_parses_and_roundtrips(tmp_path: Path) -> None:
     assert loop.until.deterministic_exprs == ["pytest passes"]
     assert len(loop.steps) == 2
     assert loop.steps[0].ref.canonical == "[agent] build::local::coder::main"
-    assert loop.steps[1].ref.canonical == "[agent] debug::local::debugger::main"
+    assert loop.steps[1].ref.canonical == "[agent] build::local::debugger::main"
     assert loop.steps[1].when is not None
     assert loop.steps[1].when.deterministic_exprs == ["tests_failed"]
 
@@ -232,8 +232,8 @@ def test_dev_ship_loop_flow_parses_and_roundtrips(tmp_path: Path) -> None:
     assert len(hook.when.nl_clauses) == 1
     assert [r.canonical for r in hook.run] == [
         "[workflow] optimize::dagroup-pku::researchboost::main",
-        "[workflow] simplify::nvlabs::nanolize::main",
-        "[workflow] review::local::deep-code-review::main",
+        "[workflow] optimize::nvlabs::nanolize::main",
+        "[workflow] verify::local::deep-code-review::main",
     ]
 
     # Strict Markdown + IR round-trip invariance and cycle check
@@ -270,7 +270,7 @@ def test_optimize_and_simplify_flow_parses_and_roundtrips(tmp_path: Path) -> Non
     assert isinstance(chain, ChainStep)
     assert [r.canonical for r in chain.refs] == [
         "[workflow] optimize::dagroup-pku::researchboost::main",
-        "[workflow] simplify::nvlabs::nanolize::main",
+        "[workflow] optimize::nvlabs::nanolize::main",
         "[agent] verify::local::verifier::main",
         "[gate] verify",
     ]
@@ -279,7 +279,7 @@ def test_optimize_and_simplify_flow_parses_and_roundtrips(tmp_path: Path) -> Non
     assert doc.hooks[0].on == "before_promote"
     assert doc.hooks[0].when.deterministic_exprs == ["files_changed >= 5"]
     assert [r.canonical for r in doc.hooks[0].run] == [
-        "[workflow] review::local::deep-code-review::main"
+        "[workflow] verify::local::deep-code-review::main"
     ]
 
     # Strict Markdown + IR round-trip invariance and cycle check

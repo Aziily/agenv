@@ -4,11 +4,11 @@ Verifies all 5 curated multi-subagent workflows end-to-end using a normal `claud
 main conversation (NO `--agent` flag!) backed by `deepseek-flash` inside isolated
 `tmp_path` (`AGENV_HOME` + `CLAUDE_CONFIG_DIR`):
 
-1. `deep-code-review` (`review::local::deep-code-review::main`)
-2. `agentless` (`repair::openautocoder::agentless::main`)
-3. `pr-agent` (`review::codium-ai::pr-agent::main`)
+1. `deep-code-review` (`verify::local::deep-code-review::main`)
+2. `agentless` (`build::openautocoder::agentless::main`)
+3. `pr-agent` (`verify::codium-ai::pr-agent::main`)
 4. `storm` (`research::stanford-oval::storm::main`)
-5. `ai-scientist-v2` (`science::sakanaai::ai-scientist-v2::main`)
+5. `ai-scientist-v2` (`research::sakanaai::ai-scientist-v2::main`)
 """
 
 from __future__ import annotations
@@ -233,9 +233,9 @@ def test_deep_code_review_multi_subagent_live(tmp_path: Path) -> None:
         "Run the `deep-code-review` multi-subagent workflow on this repository. "
         "You MUST act strictly as the main coordinator — NEVER edit `src/access.py` or "
         "`tests/test_contract.py` directly in the main conversation. Follow these exact steps:\n"
-        "1. Read the workflow playbook: `agenv playbook review::local::deep-code-review::main`.\n"
+        "1. Read the workflow playbook: `agenv playbook verify::local::deep-code-review::main`.\n"
         "2. Prepare the read-only reviewer role: "
-        "`agenv prepare review::local::deep-code-review::main@reviewer --target . "
+        "`agenv prepare verify::local::deep-code-review::main@reviewer --target . "
         "--model-profile deepseek-test --json`, note `run_id`, `workspace_dir`, and "
         "`boot_doc_path`, then freeze tests via `agenv freeze <run_id> --json`.\n"
         "3. Spawn subagent #1 using the native `Agent` tool (`subagent_type=\"agenv-runner-ro\"`) "
@@ -245,7 +245,7 @@ def test_deep_code_review_multi_subagent_live(tmp_path: Path) -> None:
         "inside `bwrap` to check worktree status, and return concrete `file:line` findings "
         "without modifying any files.\n"
         "4. Prepare the fixer role on the SAME run: "
-        "`agenv prepare review::local::deep-code-review::main@fixer --target . "
+        "`agenv prepare verify::local::deep-code-review::main@fixer --target . "
         "--run-id <run_id> --model-profile deepseek-test --json`.\n"
         "5. Spawn subagent #2 using the native `Agent` tool (`subagent_type=\"agenv-runner\"`) "
         "passing `boot_doc_path` (`BOOT-fixer.md`) and the reviewer's findings, telling it to "
@@ -736,7 +736,7 @@ def test_remaining_3_recipes_offline_sandbox_and_freeze_contracts(tmp_path: Path
 
     # 1. pr-agent: git-worktree + readonly reviewer + git diff --check
     pr_repo, _ = _create_pr_agent_repo(tmp_path)
-    r_pr, p_pr = load_recipe("review::codium-ai::pr-agent::main", recipes_dir=RECIPES_DIR)
+    r_pr, p_pr = load_recipe("verify::codium-ai::pr-agent::main", recipes_dir=RECIPES_DIR)
     assert r_pr.isolation.workspace_mode == "git-worktree"
     assert r_pr.fidelity.verify_command == "git diff --check"
     st_pr = create_run(r_pr, p_pr, pr_repo, agenv_home=agenv_home)
@@ -773,7 +773,7 @@ def test_remaining_3_recipes_offline_sandbox_and_freeze_contracts(tmp_path: Path
 
     # 3. ai-scientist-v2: ro-snapshot copies data/, bwrap protects data/ and hides ideation_scratch/
     sci_ws = _create_ai_scientist_workspace(tmp_path)
-    r_sci, p_sci = load_recipe("science::sakanaai::ai-scientist-v2::main", recipes_dir=RECIPES_DIR)
+    r_sci, p_sci = load_recipe("research::sakanaai::ai-scientist-v2::main", recipes_dir=RECIPES_DIR)
     assert r_sci.isolation.workspace_mode == "ro-snapshot"
     st_sci = create_run(r_sci, p_sci, sci_ws, agenv_home=agenv_home)
     ws_sci = Path(st_sci.workspace_dir)
@@ -806,7 +806,7 @@ def test_remaining_3_recipes_offline_sandbox_and_freeze_contracts(tmp_path: Path
 
 
 # ---------------------------------------------------------------------------
-# Live E2E Test 1 — pr-agent (review::codium-ai::pr-agent::main)
+# Live E2E Test 1 — pr-agent (verify::codium-ai::pr-agent::main)
 # ---------------------------------------------------------------------------
 
 
@@ -857,9 +857,9 @@ def test_pr_agent_review_improve_live(tmp_path: Path) -> None:
         "feature branch diff (`main...HEAD`). You MUST act strictly as the main coordinator — "
         "NEVER edit `src/users.py` or `tests/test_users.py` directly in the main conversation. "
         "Execute these exact steps:\n"
-        "1. Read the workflow playbook: `agenv playbook review::codium-ai::pr-agent::main`.\n"
+        "1. Read the workflow playbook: `agenv playbook verify::codium-ai::pr-agent::main`.\n"
         "2. Prepare Phase 1 read-only reviewer: "
-        "`agenv prepare review::codium-ai::pr-agent::main@reviewer --target . "
+        "`agenv prepare verify::codium-ai::pr-agent::main@reviewer --target . "
         "--model-profile deepseek-test --json`. Note `run_id`, `workspace_dir`, `boot_doc_path`, "
         "and `run_dir` (the parent directory of `workspace_dir`).\n"
         '3. Spawn subagent #1 using the native `Agent` tool (`subagent_type="agenv-runner"`) '
@@ -873,7 +873,7 @@ def test_pr_agent_review_improve_live(tmp_path: Path) -> None:
         "Security Issues, Correctness Bugs / Missing Guards with `file:line` citations, and "
         "Concrete Fix Recommendations), then stop immediately.\n"
         "4. Prepare Phase 2 improver on the SAME run: "
-        "`agenv prepare review::codium-ai::pr-agent::main@improver --target . "
+        "`agenv prepare verify::codium-ai::pr-agent::main@improver --target . "
         "--run-id <run_id> --model-profile deepseek-test --json`.\n"
         '5. Spawn subagent #2 using the native `Agent` tool (`subagent_type="agenv-runner"`) '
         "passing `boot_doc_path` (`BOOT-improver.md`) and the reviewer findings from "
@@ -1228,7 +1228,7 @@ def test_storm_grounded_research_live(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Live E2E Test 3 — ai-scientist-v2 (science::sakanaai::ai-scientist-v2::main)
+# Live E2E Test 3 — ai-scientist-v2 (research::sakanaai::ai-scientist-v2::main)
 # ---------------------------------------------------------------------------
 
 
@@ -1292,9 +1292,9 @@ def test_ai_scientist_v2_pipeline_live(tmp_path: Path) -> None:
         "coordinator — NEVER write hypotheses, experiment scripts, `paper.md`, or `REVIEW.md` "
         "directly in the main conversation. Execute these exact steps (combine adjacent `agenv` "
         "shell commands with `&&` to stay concise):\n"
-        "1. Read the playbook: `agenv playbook science::sakanaai::ai-scientist-v2::main`.\n"
+        "1. Read the playbook: `agenv playbook research::sakanaai::ai-scientist-v2::main`.\n"
         "2. Prepare Phase 1 `ideator` AND freeze `data/`: "
-        "`agenv prepare science::sakanaai::ai-scientist-v2::main@ideator --target . "
+        "`agenv prepare research::sakanaai::ai-scientist-v2::main@ideator --target . "
         "--model-profile deepseek-test --json`, note `run_id`, `workspace_dir`, `boot_doc_path`, "
         "and `run_dir` (parent of `workspace_dir`), then run `agenv freeze <run_id> --json`.\n"
         '3. Spawn subagent #1 (`Agent` with `subagent_type="agenv-runner"`) passing ONLY '
@@ -1304,7 +1304,7 @@ def test_ai_scientist_v2_pipeline_live(tmp_path: Path) -> None:
         "falsifiable hypothesis and quadratic-fit plan to "
         "`<workspace_dir>/ideation_scratch/hypothesis.md`, and stop immediately.\n"
         "4. Prepare Phase 2 `experimenter`: "
-        "`agenv prepare science::sakanaai::ai-scientist-v2::main@experimenter --target . "
+        "`agenv prepare research::sakanaai::ai-scientist-v2::main@experimenter --target . "
         "--run-id <run_id> --model-profile deepseek-test --json`.\n"
         '5. Spawn subagent #2 (`Agent` with `subagent_type="agenv-runner"`) passing '
         "`BOOT-experimenter.md` and the hypothesis summary. Instruct it to stay concise: write "
@@ -1316,7 +1316,7 @@ def test_ai_scientist_v2_pipeline_live(tmp_path: Path) -> None:
         "stop immediately. Skip reading upstream `.py` files.\n"
         "6. Freeze `logs/` AND prepare Phase 3 `writer`: "
         "`agenv freeze <run_id> --protect logs --json && agenv prepare "
-        "science::sakanaai::ai-scientist-v2::main@writer --target . --run-id <run_id> "
+        "research::sakanaai::ai-scientist-v2::main@writer --target . --run-id <run_id> "
         "--model-profile deepseek-test --json`.\n"
         '7. Spawn subagent #3 (`Agent` with `subagent_type="agenv-runner"`) passing '
         "`BOOT-writer.md`. Instruct it to stay very fast (2-3 tool calls max): read "
@@ -1325,7 +1325,7 @@ def test_ai_scientist_v2_pipeline_live(tmp_path: Path) -> None:
         "`data/` or `logs/`), immediately write a concise ~250-word scientific report to "
         "`<workspace_dir>/paper.md` citing exact metrics, and stop.\n"
         "8. Prepare Phase 4 `reviewer`: "
-        "`agenv prepare science::sakanaai::ai-scientist-v2::main@reviewer --target . "
+        "`agenv prepare research::sakanaai::ai-scientist-v2::main@reviewer --target . "
         "--run-id <run_id> --model-profile deepseek-test --json`.\n"
         '9. Spawn subagent #4 (`Agent` with `subagent_type="agenv-runner"`) passing '
         "`BOOT-reviewer.md`. Instruct it to stay fast (2-3 tool calls max): read "

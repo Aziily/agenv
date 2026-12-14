@@ -61,7 +61,7 @@ def _sample_dev_ship_flow() -> FlowDocument:
                     ),
                     AgentStep(
                         id="dev-loop-2",
-                        ref=parse_flow_ref("[agent] debug::local::debugger::main"),
+                        ref=parse_flow_ref("[agent] build::local::debugger::main"),
                         when=parse_condition("tests_failed"),
                     ),
                 ],
@@ -70,7 +70,7 @@ def _sample_dev_ship_flow() -> FlowDocument:
                 id="opt-chain",
                 refs=[
                     parse_flow_ref("[workflow] optimize::dagroup-pku::researchboost::main"),
-                    parse_flow_ref("[workflow] simplify::nvlabs::nanolize::main"),
+                    parse_flow_ref("[workflow] optimize::nvlabs::nanolize::main"),
                 ],
             ),
             WorkflowStep(
@@ -96,8 +96,8 @@ def _sample_dev_ship_flow() -> FlowDocument:
                 ),
                 run=[
                     parse_flow_ref("[workflow] optimize::dagroup-pku::researchboost::main"),
-                    parse_flow_ref("[workflow] simplify::nvlabs::nanolize::main"),
-                    parse_flow_ref("[workflow] review::local::deep-code-review::main@reviewer"),
+                    parse_flow_ref("[workflow] optimize::nvlabs::nanolize::main"),
+                    parse_flow_ref("[workflow] verify::local::deep-code-review::main@reviewer"),
                 ],
             ),
             HookSpec(
@@ -161,7 +161,7 @@ def test_xss_and_script_breakout_escaping_roundtrip() -> None:
                 id="xss-hook",
                 on="after_loop_iter",
                 when=parse_condition(hook_when_payload),
-                run=[parse_flow_ref("[workflow] review::local::deep-code-review::main")],
+                run=[parse_flow_ref("[workflow] verify::local::deep-code-review::main")],
             )
         ],
     )
@@ -224,7 +224,7 @@ def test_fullscreen_canvas_minimal_chrome_and_collapsible_edit_drawer() -> None:
     html_out = compile_flow_html(doc)
 
     # Clean provenance domain pills rendered in SSR fallback (no colon-soup)
-    for domain in ("optimize", "simplify", "verify", "plan", "build", "debug", "review"):
+    for domain in ("optimize", "verify", "plan", "build"):
         assert f'prov-{domain}">{domain}</span>' in html_out
 
     # Full-screen canvas & minimal floating controls present
@@ -373,7 +373,7 @@ def test_embedded_js_syntax_ref_parser_and_markdown_serializer_parity(tmp_path: 
         "agent:plan::local::brainstorm::main",
         "[workflow] optimize::dagroup-pku::researchboost::main",
         "workflow:optimize::dagroup-pku::researchboost::main",
-        "[agent] review::local::deep-code-review::main@reviewer",
+        "[agent] verify::local::deep-code-review::main@reviewer",
         "[workflow] ./sub-check.flow.md",
         "workflow:./sub-check.flow.md",
         "[gate] freeze(tests/**, pyproject.toml)",
@@ -459,11 +459,18 @@ def test_embedded_recipe_catalog_contains_all_builtin_recipes_and_leaves_ir_pure
 
     assert by_coord["plan::local::brainstorm::main"]["default_primitive"] == "agent"
     assert by_coord["optimize::dagroup-pku::researchboost::main"]["default_primitive"] == "workflow"
-    assert by_coord["review::local::deep-code-review::main"]["roles"] == [
+    assert by_coord["verify::local::deep-code-review::main"]["roles"] == [
         "triage",
         "reviewer",
         "fixer",
     ]
+    # All 15 built-in recipes belong exclusively to the 5 canonical domains in canonical order
+    canonical_domains = ["plan", "build", "optimize", "verify", "research"]
+    seen_domains: list[str] = []
+    for item in catalog:
+        if item["kind"] not in seen_domains:
+            seen_domains.append(item["kind"])
+    assert seen_domains == canonical_domains
 
     # IR script block stays 100% pure FlowDocument IR and decompile ignores catalog
     ir_obj = json.loads(_extract_ir_script_payload(html_out))
@@ -544,3 +551,70 @@ def test_structured_picker_controls_and_visual_polish_markers() -> None:
     assert 'isWf ? "WORKFLOW" : "AGENT"' in html_out
     assert 'isWf ? "WF" : "AG"' not in html_out
     assert "untilPillW" in html_out
+    assert 'const DOMAIN_ORDER = ["plan", "build", "optimize", "verify", "research"];' in html_out
+
+
+def test_canonical_five_domains_order_and_custom_domain_extensibility(tmp_path: Path) -> None:
+    """Built-in catalog exposes only 5 canonical domains, while custom domains remain supported."""
+    from agenv.schema import LineageSpec
+
+    doc = _sample_dev_ship_flow()
+    html_out = compile_flow_html(doc)
+    catalog = json.loads(_extract_catalog_script_payload(html_out))
+    counts: dict[str, int] = {}
+    for entry in catalog:
+        counts[entry["kind"]] = counts.get(entry["kind"], 0) + 1
+    assert counts == {
+        "plan": 1,
+        "build": 4,
+        "optimize": 4,
+        "verify": 4,
+        "research": 2,
+    }
+
+    # Custom user domains remain valid in LineageSpec & FlowRef
+    custom_lineage = LineageSpec(kind="custom-sec", source="acme", branch="main")
+    assert custom_lineage.kind == "custom-sec"
+    custom_ref = parse_flow_ref("[agent] custom-sec::acme::scanner::main")
+    assert custom_ref.provenance_kind == "custom-sec"
+    assert custom_ref.canonical == "[agent] custom-sec::acme::scanner::main"
+
+    # When Node.js is available, verify getCatalogDomains() appends custom domains after the 5
+    node = shutil.which("node")
+    if not node:
+        return
+    match = re.search(r"</script>\s*<script>\s*(.*?)\s*</script>", html_out, re.DOTALL)
+    assert match is not None
+    js_src = match.group(1)
+    fn_match = re.search(
+        r"(function getCatalogDomains\(\)\s*\{.*?\n  \})",
+        js_src,
+        re.DOTALL,
+    )
+    assert fn_match is not None
+    order_match = re.search(r"(const DOMAIN_ORDER = \[[^\]]+\];)", js_src)
+    assert order_match is not None
+    mixed_catalog = catalog + [
+        {"kind": "zeta-ops", "coord": "zeta-ops::acme::z::main"},
+        {"kind": "audit", "coord": "audit::acme::a::main"},
+    ]
+    harness = (
+        order_match.group(1)
+        + "\nconst CATALOG = "
+        + json.dumps(mixed_catalog)
+        + ";\n"
+        + fn_match.group(1)
+        + "\nconsole.log(JSON.stringify(getCatalogDomains()));\n"
+    )
+    harness_file = tmp_path / "domains.js"
+    harness_file.write_text(harness, encoding="utf-8")
+    proc = subprocess.run([node, str(harness_file)], capture_output=True, text=True, check=True)
+    assert json.loads(proc.stdout) == [
+        "plan",
+        "build",
+        "optimize",
+        "verify",
+        "research",
+        "audit",
+        "zeta-ops",
+    ]

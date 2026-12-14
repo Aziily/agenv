@@ -7,7 +7,7 @@ and proves end-to-end:
   1. Fresh venv wheel installation (`agenv` from `.whl`).
   2. `agenv version`, `agenv doctor --json`, `agenv registry --json` (15/15 `verified_live` from
      bundled wheel recipes: 11 curated workflows + 4 atomic agents), and
-     `agenv playbook review::local::deep-code-review::main --json`.
+     `agenv playbook verify::local::deep-code-review::main --json`.
   3. `agenv quickstart --target /work/demo --harness all --json` generating all 4 harnesses'
      bootloader files (`agenv-runner`, `agenv-runner-ro`, `SKILL.md`, `AGENTS.md`).
   4. Full offline workflow lifecycle (`agenv prepare smoke-refactor` -> `agenv freeze` ->
@@ -98,7 +98,7 @@ DOCTOR_RC=$?
 set -e
 
 REGISTRY_OUT="$(agenv registry --json)"
-PLAYBOOK_OUT="$(agenv playbook review::local::deep-code-review::main --json)"
+PLAYBOOK_OUT="$(agenv playbook verify::local::deep-code-review::main --json)"
 
 # 3. Initialize a fresh uninitialized git repo inside /work/demo (no harness dotfiles)
 mkdir -p /work/demo/app /work/demo/tests
@@ -422,7 +422,7 @@ def test_docker_cleanroom_wheel_install_and_lifecycle(tmp_path: Path) -> None:
     for atomic_coord in (
         "plan::local::brainstorm::main",
         "build::local::coder::main",
-        "debug::local::debugger::main",
+        "build::local::debugger::main",
         "verify::local::verifier::main",
     ):
         assert atomic_coord in coords, f"Missing atomic recipe {atomic_coord} in bundled registry"
@@ -431,10 +431,10 @@ def test_docker_cleanroom_wheel_install_and_lifecycle(tmp_path: Path) -> None:
         f"{[e.get('recipe_path') for e in entries]}"
     )
 
-    # Assert agenv playbook review::local::deep-code-review::main --json
+    # Assert agenv playbook verify::local::deep-code-review::main --json
     playbook = summary["playbook"]
     assert playbook["ok"] is True
-    assert playbook["coord"] == "review::local::deep-code-review::main"
+    assert playbook["coord"] == "verify::local::deep-code-review::main"
     assert [r["id"] for r in playbook["roles"]] == ["triage", "reviewer", "fixer"]
 
     # Assert agenv quickstart --target /work/demo --harness all --json generated all expected files

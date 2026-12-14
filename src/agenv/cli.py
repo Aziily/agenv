@@ -69,6 +69,7 @@ from agenv.project import (
     sync_project,
 )
 from agenv.quickstart import ALL_HARNESSES, detect_installed_harnesses, run_quickstart
+from agenv.recipe_authoring import scaffold_recipe, validate_recipe_dir
 from agenv.recipe_store import (
     install_recipe,
     list_installed_recipes,
@@ -705,8 +706,134 @@ def project_init_cmd(
 
 
 # ---------------------------------------------------------------------------
-# agenv recipe {add, list, rm}
+# agenv recipe {new, validate, add, list, rm}
 # ---------------------------------------------------------------------------
+
+
+@recipe_app.command("new")
+def recipe_new_cmd(
+    name: str = typer.Argument(
+        ...,
+        help="Recipe / agent name (lowercase slug matching ^[a-z0-9][a-z0-9_-]{0,63}$).",
+    ),
+    kind: str = typer.Option(
+        "build",
+        "--kind",
+        help="Lineage kind (canonical: plan, build, optimize, verify, research).",
+    ),
+    source: str | None = typer.Option(
+        None,
+        "--source",
+        help="Lineage source slug (defaults to 'local', or inferred from --from-repo).",
+    ),
+    description: str = typer.Option(
+        "",
+        "--description",
+        help="Human-readable description of the recipe.",
+    ),
+    from_repo: str | None = typer.Option(
+        None,
+        "--from-repo",
+        help="Optional upstream Git repo (github:owner/repo, URL, or local git dir) to SHA-pin.",
+    ),
+    repo_ref: str = typer.Option(
+        "HEAD",
+        "--repo-ref",
+        help="Git ref resolved via git ls-remote when --from-repo is set.",
+    ),
+    readonly: bool = typer.Option(
+        False,
+        "--readonly/--writable",
+        help="Scaffold strictly read-only (--readonly) or writable (--writable) roles.",
+    ),
+    role: Annotated[
+        list[str] | None,
+        typer.Option("--role", help="Role ID(s) to scaffold (repeatable; defaults to [<name>])."),
+    ] = None,
+    verify_command: str = typer.Option(
+        "pytest -q",
+        "--verify-command",
+        help="Deterministic verification command written to [fidelity].verify_command.",
+    ),
+    out: Annotated[
+        Path | None,
+        typer.Option(
+            "--out",
+            help="Output directory for the new recipe (default: ./recipes/<name>).",
+        ),
+    ] = None,
+    install: bool = typer.Option(
+        False,
+        "--install",
+        help="Also install the recipe into $AGENV_HOME/recipes/installed/<name>.",
+    ),
+    force: bool = typer.Option(
+        False,
+        "--force",
+        help="Overwrite an existing agenv.toml (and installed recipe when --install is set).",
+    ),
+    json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON output."),
+) -> None:
+    """Scaffold, validate, and optionally install a new Schema v1.1 agent recipe."""
+    try:
+        result = scaffold_recipe(
+            name,
+            kind=kind,
+            source=source,
+            description=description,
+            from_repo=from_repo,
+            repo_ref=repo_ref,
+            readonly=readonly,
+            roles=list(role) if role else None,
+            verify_command=verify_command,
+            out_dir=out,
+            install=install,
+            force=force,
+        )
+    except AgenvError as exc:
+        _handle_error(exc, json_output=json_output)
+        return
+    if json_output:
+        _emit_json(result)
+    else:
+        typer.echo(
+            f"Scaffolded recipe {result['name']!r} [{result['coord']}] -> {result['recipe_dir']}"
+        )
+        if result["upstream_ref"]:
+            typer.echo(
+                f"  upstream: {result['upstream_repo']} @{result['upstream_ref'][:12]}"
+            )
+        if result["installed"] and result["installed_record"]:
+            typer.echo(f"  installed: {result['installed_record']['recipe_path']}")
+        for warn in result["warnings"]:
+            typer.echo(f"  [WARN] {warn}", err=True)
+
+
+@recipe_app.command("validate")
+def recipe_validate_cmd(
+    path: Annotated[
+        Path,
+        typer.Argument(help="Recipe directory or agenv.toml file to validate."),
+    ],
+    json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON output."),
+) -> None:
+    """Validate an agenv recipe directory and its local asset contracts."""
+    result = validate_recipe_dir(path)
+    if json_output:
+        _emit_json(result)
+    else:
+        if result["ok"]:
+            typer.echo(
+                f"[OK] {result['coord']} ({len(result['roles'])} role(s)) — {result['recipe_path']}"
+            )
+        else:
+            typer.echo(f"[INVALID] {path}", err=True)
+            for err in result["errors"]:
+                typer.echo(f"  [ERROR] {err}", err=True)
+        for warn in result["warnings"]:
+            typer.echo(f"  [WARN] {warn}", err=True)
+    if not result["ok"]:
+        raise typer.Exit(code=1)
 
 
 @recipe_app.command("add")

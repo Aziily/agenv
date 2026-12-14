@@ -68,7 +68,7 @@ def test_project_init_sync_frozen_drift_and_status(
         proj_dir,
         name="demo-project",
         harnesses=["claude", "codex"],
-        workflows=["review::local::deep-code-review::main", "trailofbits-skills"],
+        workflows=["verify::local::deep-code-review::main", "trailofbits-skills"],
         tools=["tools/serena"],
         agenv_home=agenv_home,
     )
@@ -239,7 +239,7 @@ def test_env_activate_posix_eval_and_fish_and_export(
     exported_file = tmp_path / "exported.project.toml"
     exported_file.write_text(exported["toml"], encoding="utf-8")
     parsed = load_project_manifest(exported_file)
-    assert "review::local::deep-code-review::main" in parsed.workflows.refs
+    assert "verify::local::deep-code-review::main" in parsed.workflows.refs
 
 
 def test_cli_project_sync_status_and_env_hooks(
@@ -419,7 +419,7 @@ def test_sync_rejects_duplicate_coords_and_fish_escaping_and_deactivate(
 
     init_project_manifest(
         proj_dir,
-        workflows=["deep-code-review", "review::local::deep-code-review::main"],
+        workflows=["deep-code-review", "verify::local::deep-code-review::main"],
         harnesses=["claude"],
         agenv_home=agenv_home,
     )
@@ -519,7 +519,7 @@ description = "Demo"
 integration_mode = "native_subagent"
 
 [lineage]
-kind = "review"
+kind = "verify"
 source = "local"
 branch = "main"
 """,
@@ -527,5 +527,5 @@ branch = "main"
     )
     _create_dummy_installed_env(agenv_home, "deep-code-review", recipe_file)
     exported = export_env_manifest(agenv_home=agenv_home)
-    assert "review::local::deep-code-review::main" in exported["toml"]
+    assert "verify::local::deep-code-review::main" in exported["toml"]
     assert "tools/deep-code-review" not in exported["toml"]

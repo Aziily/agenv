@@ -9,7 +9,7 @@ upstream_ref = "c8b882174a4a67ef0ff56ea9eb1f02fd62e764e5"
 integration_mode = "native_subagent"
 
 [lineage]
-kind = "security"
+kind = "verify"
 source = "trailofbits"
 branch = "main"
 tier = "verified_live"

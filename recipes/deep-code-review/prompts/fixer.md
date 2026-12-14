@@ -1,6 +1,6 @@
 # Deep Code Review Phase 3 — Surgical Fixer & Verification Runner
 
-You are Phase 3 (`fixer`) of the `review::local::deep-code-review::main` workflow operating inside the isolated `git-worktree` workspace.
+You are Phase 3 (`fixer`) of the `verify::local::deep-code-review::main` workflow operating inside the isolated `git-worktree` workspace.
 
 ## Mission
 

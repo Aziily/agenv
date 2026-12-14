@@ -1,4 +1,4 @@
-# PR-Agent Workflow Playbook (`review::codium-ai::pr-agent::main`)
+# PR-Agent Workflow Playbook (`verify::codium-ai::pr-agent::main`)
 
 Pull-request review, description, and code-improvement workflow (`Codium-ai/pr-agent`) supporting both remote PRs and **fully offline local git diffs** (`--stdin` / `--diff-file`) inside an isolated `git-worktree` + `bwrap` sandbox.
 

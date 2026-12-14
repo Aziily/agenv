@@ -230,7 +230,7 @@ def test_roles_prepare_mount_with_4_level_coord_and_codex_mcp_restore(tmp_path: 
         app,
         [
             "prepare",
-            "smoke::local::smoke-refactor::main@worker",
+            "build::local::smoke-refactor::main@worker",
             "--target",
             str(repo),
             "--json",
@@ -239,7 +239,7 @@ def test_roles_prepare_mount_with_4_level_coord_and_codex_mcp_restore(tmp_path: 
     )
     assert r_prep.exit_code == 0, r_prep.output
     prep = json.loads(r_prep.output)
-    assert prep["coord"] == "smoke::local::smoke-refactor::main"
+    assert prep["coord"] == "build::local::smoke-refactor::main"
     assert prep["role"] == "worker"
     assert prep["agent_names"] == ["agenv-runner"]
 

@@ -12,7 +12,7 @@ harnesses: [claude, agy, codex, dsh]
 ## Flow
 1. `[gate] freeze(tests/**)`
 2. `loop` (max=3, until: `pytest passes AND main_agent: target metric improved and diff is clean`):
-   - `[workflow] optimize::dagroup-pku::researchboost::main` -> `[workflow] simplify::nvlabs::nanolize::main` -> `[agent] verify::local::verifier::main` -> `[gate] verify`
+   - `[workflow] optimize::dagroup-pku::researchboost::main` -> `[workflow] optimize::nvlabs::nanolize::main` -> `[agent] verify::local::verifier::main` -> `[gate] verify`
 
 ## Hooks
-- **deep_review_guard** (on: `before_promote`, when: `files_changed >= 5`): run `[workflow] review::local::deep-code-review::main`
+- **deep_review_guard** (on: `before_promote`, when: `files_changed >= 5`): run `[workflow] verify::local::deep-code-review::main`

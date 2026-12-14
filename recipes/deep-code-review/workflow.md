@@ -1,4 +1,4 @@
-# Deep Code Review Workflow Playbook (`review::local::deep-code-review::main`)
+# Deep Code Review Workflow Playbook (`verify::local::deep-code-review::main`)
 
 A zero-dependency, 3-role multi-pass code review and verified remediation workflow designed for isolated `git-worktree` + `bwrap` execution.
 

@@ -13,6 +13,10 @@ from agenv.flow.schema import FlowDocument, FlowRef, FlowStep, LoopStep
 
 FLOW_IR_SCRIPT_ID = "agenv-flow-ir"
 FLOW_CATALOG_SCRIPT_ID = "agenv-flow-catalog"
+CANONICAL_DOMAIN_ORDER: tuple[str, ...] = ("plan", "build", "optimize", "verify", "research")
+_CANONICAL_DOMAIN_RANK: dict[str, int] = {
+    domain: idx for idx, domain in enumerate(CANONICAL_DOMAIN_ORDER)
+}
 
 
 def _serialize_ir_json_safe(data: Any) -> str:
@@ -60,6 +64,7 @@ def _build_recipe_catalog(recipes_dir: Path | None = None) -> list[dict[str, Any
         )
     catalog.sort(
         key=lambda item: (
+            _CANONICAL_DOMAIN_RANK.get(item["kind"], len(_CANONICAL_DOMAIN_RANK)),
             item["kind"],
             item["name"],
             item["source"],
@@ -707,7 +712,10 @@ body.drawer-open .pill-actions {
   gap: 5px;
 }
 .chip-btn {
-  padding: 3px 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
   border-radius: 999px;
   border: 1px solid var(--border);
   background: var(--surface-sub);
@@ -723,6 +731,34 @@ body.drawer-open .pill-actions {
   background: var(--accent-soft);
   border-color: var(--accent);
   color: var(--accent);
+}
+.chip-btn .chip-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: 0.72;
+  flex-shrink: 0;
+}
+.chip-btn[data-domain="plan"] { --dom-fg: #0284c7; --dom-bg: rgba(2,132,199,0.11); }
+.chip-btn[data-domain="build"] { --dom-fg: #4f46e5; --dom-bg: rgba(79,70,229,0.11); }
+.chip-btn[data-domain="optimize"] { --dom-fg: #d97706; --dom-bg: rgba(217,119,6,0.12); }
+.chip-btn[data-domain="verify"] { --dom-fg: #059669; --dom-bg: rgba(5,150,105,0.11); }
+.chip-btn[data-domain="research"] { --dom-fg: #7c3aed; --dom-bg: rgba(124,58,237,0.11); }
+[data-theme="dark"] .chip-btn[data-domain="plan"] { --dom-fg: #38bdf8; }
+[data-theme="dark"] .chip-btn[data-domain="build"] { --dom-fg: #818cf8; }
+[data-theme="dark"] .chip-btn[data-domain="optimize"] { --dom-fg: #fbbf24; }
+[data-theme="dark"] .chip-btn[data-domain="verify"] { --dom-fg: #34d399; }
+[data-theme="dark"] .chip-btn[data-domain="research"] { --dom-fg: #a78bfa; }
+.chip-btn[data-domain] .chip-dot { background: var(--dom-fg, var(--text-muted)); opacity: 0.9; }
+.chip-btn[data-domain]:hover {
+  border-color: var(--dom-fg, var(--accent));
+  color: var(--text-strong);
+}
+.chip-btn[data-domain].active {
+  background: var(--dom-bg, var(--accent-soft));
+  border-color: var(--dom-fg, var(--accent));
+  color: var(--dom-fg, var(--accent));
 }
 
 .picker-box {
@@ -1059,10 +1095,7 @@ _JS_TEMPLATE = r"""
     rollback: "Reverts workspace changes back to the last verified checkpoint."
   };
   const FREEZE_PRESETS = ["tests/**", "evaluator.py", "bench/**", "corpus/**"];
-  const DOMAIN_ORDER = [
-    "plan", "build", "debug", "verify", "optimize", "simplify",
-    "review", "repair", "security", "evolve", "research", "science"
-  ];
+  const DOMAIN_ORDER = ["plan", "build", "optimize", "verify", "research"];
   const HOOK_TRIGGERS = [
     "after_loop_iter",
     "after_step",
@@ -1093,17 +1126,9 @@ _JS_TEMPLATE = r"""
   const PROV_STYLE = {
     plan:     { fg: "#0284c7", fgDark: "#38bdf8", bg: "rgba(2,132,199,0.10)" },
     build:    { fg: "#4f46e5", fgDark: "#818cf8", bg: "rgba(79,70,229,0.10)" },
-    debug:    { fg: "#ea580c", fgDark: "#fb923c", bg: "rgba(234,88,12,0.10)" },
-    verify:   { fg: "#059669", fgDark: "#34d399", bg: "rgba(5,150,105,0.10)" },
     optimize: { fg: "#d97706", fgDark: "#fbbf24", bg: "rgba(217,119,6,0.11)" },
-    simplify: { fg: "#0891b2", fgDark: "#22d3ee", bg: "rgba(8,145,178,0.10)" },
-    review:   { fg: "#7c3aed", fgDark: "#c084fc", bg: "rgba(124,58,237,0.10)" },
-    repair:   { fg: "#e11d48", fgDark: "#fb7185", bg: "rgba(225,29,72,0.10)" },
-    security: { fg: "#dc2626", fgDark: "#f87171", bg: "rgba(220,38,38,0.10)" },
-    evolve:   { fg: "#db2777", fgDark: "#f472b6", bg: "rgba(219,39,119,0.10)" },
-    research: { fg: "#0d9488", fgDark: "#2dd4bf", bg: "rgba(13,148,136,0.10)" },
-    science:  { fg: "#6d28d9", fgDark: "#a78bfa", bg: "rgba(109,40,217,0.10)" },
-    smoke:    { fg: "#475569", fgDark: "#94a3b8", bg: "rgba(100,116,139,0.11)" },
+    verify:   { fg: "#059669", fgDark: "#34d399", bg: "rgba(5,150,105,0.10)" },
+    research: { fg: "#7c3aed", fgDark: "#a78bfa", bg: "rgba(124,58,237,0.10)" },
     general:  { fg: "#475569", fgDark: "#94a3b8", bg: "rgba(100,116,139,0.11)" },
     flow:     { fg: "#475569", fgDark: "#94a3b8", bg: "rgba(100,116,139,0.11)" }
   };
@@ -2758,7 +2783,7 @@ _JS_TEMPLATE = r"""
       id: id,
       refs: [
         parseFlowRefJS("[workflow] optimize::dagroup-pku::researchboost::main"),
-        parseFlowRefJS("[workflow] simplify::nvlabs::nanolize::main")
+        parseFlowRefJS("[workflow] optimize::nvlabs::nanolize::main")
       ],
       when: null
     });
@@ -2790,7 +2815,7 @@ _JS_TEMPLATE = r"""
       id: id,
       on: "after_loop_iter",
       when: parseConditionJS("diff_lines >= 120"),
-      run: [parseFlowRefJS("[workflow] simplify::nvlabs::nanolize::main")]
+      run: [parseFlowRefJS("[workflow] optimize::nvlabs::nanolize::main")]
     });
     state.selected = { type: "hook", id: id };
     commitAndRender("Added hook " + id);
@@ -3033,8 +3058,13 @@ _JS_TEMPLATE = r"""
         domains.forEach(function (dom) {
           const chip = el("button", {
             type: "button",
+            "data-domain": dom,
             class: "chip-btn" + (pState.domainFilter === dom ? " active" : "")
-          }, dom);
+          });
+          chip.append(
+            el("span", { class: "chip-dot", "aria-hidden": "true" }),
+            document.createTextNode(dom)
+          );
           chip.addEventListener("click", function () {
             pState.domainFilter = dom;
             const filtered = CATALOG.filter(function (c) { return c.kind === dom; });

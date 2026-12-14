@@ -43,26 +43,26 @@ class TestFlowRefParsingAndProvenance:
                 "[workflow] optimize::researchboost",
             ),
             (
-                "[workflow] simplify::nvlabs::nanolize::main",
-                "workflow:simplify::nvlabs::nanolize::main",
+                "[workflow] optimize::nvlabs::nanolize::main",
+                "workflow:optimize::nvlabs::nanolize::main",
                 "workflow",
-                "simplify",
+                "optimize",
                 "nvlabs",
                 "nanolize",
                 "main",
                 None,
-                "[workflow] simplify::nanolize",
+                "[workflow] optimize::nanolize",
             ),
             (
-                "[agent] review::local::deep-code-review::main@reviewer",
-                "agent:review::local::deep-code-review::main@reviewer",
+                "[agent] verify::local::deep-code-review::main@reviewer",
+                "agent:verify::local::deep-code-review::main@reviewer",
                 "agent",
-                "review",
+                "verify",
                 "local",
                 "deep-code-review",
                 "main",
                 "reviewer",
-                "[agent] review::deep-code-review@reviewer",
+                "[agent] verify::deep-code-review@reviewer",
             ),
             (
                 "[agent] verify::local::verifier::main",
@@ -98,15 +98,15 @@ class TestFlowRefParsingAndProvenance:
                 "[agent] build::coder",
             ),
             (
-                "[agent] debug::local::debugger::main",
-                "agent:debug::local::debugger::main",
+                "[agent] build::local::debugger::main",
+                "agent:build::local::debugger::main",
                 "agent",
-                "debug",
+                "build",
                 "local",
                 "debugger",
                 "main",
                 None,
-                "[agent] debug::debugger",
+                "[agent] build::debugger",
             ),
         ],
     )
@@ -263,20 +263,20 @@ class TestFlowRefResolution:
         assert rb_deriv.canonical == "[workflow] optimize::local::researchboost::asm-opt"
 
         nano = resolve_flow_ref("[workflow] nanolize", agenv_home=home)
-        assert nano.provenance_kind == "simplify"
+        assert nano.provenance_kind == "optimize"
         assert nano.source == "nvlabs"
-        assert nano.canonical == "[workflow] simplify::nvlabs::nanolize::main"
-        assert nano.compact == "[workflow] simplify::nanolize"
+        assert nano.canonical == "[workflow] optimize::nvlabs::nanolize::main"
+        assert nano.compact == "[workflow] optimize::nanolize"
 
         dcr = resolve_flow_ref("[agent] deep-code-review@reviewer", agenv_home=home)
         assert dcr == resolve_flow_ref("agent:deep-code-review@reviewer", agenv_home=home)
-        assert dcr.provenance_kind == "review"
+        assert dcr.provenance_kind == "verify"
         assert dcr.source == "local"
         assert dcr.name == "deep-code-review"
         assert dcr.branch == "main"
         assert dcr.role == "reviewer"
-        assert dcr.canonical == "[agent] review::local::deep-code-review::main@reviewer"
-        assert dcr.compact == "[agent] review::deep-code-review@reviewer"
+        assert dcr.canonical == "[agent] verify::local::deep-code-review::main@reviewer"
+        assert dcr.compact == "[agent] verify::deep-code-review@reviewer"
 
     def test_strict_resolution_validates_existence_and_role(self, tmp_path: Path) -> None:
         home = tmp_path / "agenv-home"
@@ -369,14 +369,14 @@ class TestFlowMdParserAndRoundTrip:
         "2. `[gate] freeze(tests/**)`\n"
         "3. `loop` (max=5, until: `pytest passes AND zero critical review findings`):\n"
         "   - `[agent] build::local::coder::main`\n"
-        "   - `[agent] debug::local::debugger::main` (when: `tests_failed`)\n"
+        "   - `[agent] build::local::debugger::main` (when: `tests_failed`)\n"
         "4. `[agent] verify::local::verifier::main` -> `[gate] verify`\n\n"
         "## Hooks\n"
         "- **large-diff-audit** (on: `after_loop_iter`, "
         "when: `diff_lines >= 120 OR main_agent: architecture feels over-engineered or duplicated`"
         "): run `[workflow] optimize::dagroup-pku::researchboost::main` "
-        "-> `[workflow] simplify::nvlabs::nanolize::main` "
-        "-> `[workflow] review::local::deep-code-review::main`\n"
+        "-> `[workflow] optimize::nvlabs::nanolize::main` "
+        "-> `[workflow] verify::local::deep-code-review::main`\n"
     )
 
     LEGACY_SAMPLE_FLOW = (
@@ -393,14 +393,14 @@ class TestFlowMdParserAndRoundTrip:
         "2. `gate:freeze(tests/**)`\n"
         "3. `loop` (max=5, until: `pytest passes AND zero critical review findings`):\n"
         "   - `agent:build::local::coder::main`\n"
-        "   - `agent:debug::local::debugger::main` (when: `tests_failed`)\n"
+        "   - `agent:build::local::debugger::main` (when: `tests_failed`)\n"
         "4. `agent:verify::local::verifier::main` -> `gate:verify`\n\n"
         "## Hooks\n"
         "- **large-diff-audit** (on: `after_loop_iter`, "
         "when: `diff_lines >= 120 OR main_agent: architecture feels over-engineered or duplicated`"
         "): run `workflow:optimize::dagroup-pku::researchboost::main` "
-        "-> `workflow:simplify::nvlabs::nanolize::main` "
-        "-> `workflow:review::local::deep-code-review::main`\n"
+        "-> `workflow:optimize::nvlabs::nanolize::main` "
+        "-> `workflow:verify::local::deep-code-review::main`\n"
     )
 
     def test_parse_full_flow_and_strict_roundtrip(self, tmp_path: Path) -> None:
@@ -446,7 +446,7 @@ class TestFlowMdParserAndRoundTrip:
         assert hook.when.combinator == "or"
         assert hook.when.deterministic_exprs == ["diff_lines >= 120"]
         assert hook.when.nl_clauses == ["architecture feels over-engineered or duplicated"]
-        assert [r.provenance_kind for r in hook.run] == ["optimize", "simplify", "review"]
+        assert [r.provenance_kind for r in hook.run] == ["optimize", "optimize", "verify"]
 
         # Strict Markdown round-trip invariance
         formatted = format_flow_md(doc)
@@ -464,11 +464,11 @@ class TestFlowMdParserAndRoundTrip:
         compact_md = format_flow_md(doc, compact_refs=True)
         assert "`[agent] plan::brainstorm`" in compact_md
         assert "`[agent] build::coder`" in compact_md
-        assert "`[agent] debug::debugger`" in compact_md
+        assert "`[agent] build::debugger`" in compact_md
         assert "`[agent] verify::verifier`" in compact_md
         assert "`[workflow] optimize::researchboost`" in compact_md
-        assert "`[workflow] simplify::nanolize`" in compact_md
-        assert "`[workflow] review::deep-code-review`" in compact_md
+        assert "`[workflow] optimize::nanolize`" in compact_md
+        assert "`[workflow] verify::deep-code-review`" in compact_md
         assert "`[gate] freeze(tests/**)`" in compact_md
         compact_reparsed = parse_flow_md(compact_md, resolve_recipes=True, agenv_home=home)
         assert format_flow_md(compact_reparsed, canonical_refs=True) == self.SAMPLE_FLOW
@@ -511,9 +511,9 @@ class TestFlowMdParserAndRoundTrip:
         assert chain.refs[0].raw == "[workflow] researchboost"
         assert chain.refs[0].canonical == "[workflow] optimize::dagroup-pku::researchboost::main"
         assert chain.refs[0].compact == "[workflow] optimize::researchboost"
-        assert chain.refs[1].canonical == "[workflow] simplify::nvlabs::nanolize::main"
-        assert chain.refs[2].canonical == "[agent] review::local::deep-code-review::main@reviewer"
-        assert chain.refs[2].compact == "[agent] review::deep-code-review@reviewer"
+        assert chain.refs[1].canonical == "[workflow] optimize::nvlabs::nanolize::main"
+        assert chain.refs[2].canonical == "[agent] verify::local::deep-code-review::main@reviewer"
+        assert chain.refs[2].compact == "[agent] verify::deep-code-review@reviewer"
 
         # Default format preserves compact short refs and still round-trips identically
         short_md = format_flow_md(doc, canonical_refs=False)
@@ -523,9 +523,9 @@ class TestFlowMdParserAndRoundTrip:
         # Canonical format expands all short refs to 4-level provenance coordinates
         canon_md = format_flow_md(doc, canonical_refs=True)
         assert "`[workflow] optimize::dagroup-pku::researchboost::main`" in canon_md
-        assert "`[workflow] simplify::nvlabs::nanolize::main`" in canon_md
-        assert "`[agent] review::local::deep-code-review::main@reviewer`" in canon_md
-        assert "`[agent] review::local::deep-code-review::main@triage`" in canon_md
+        assert "`[workflow] optimize::nvlabs::nanolize::main`" in canon_md
+        assert "`[agent] verify::local::deep-code-review::main@reviewer`" in canon_md
+        assert "`[agent] verify::local::deep-code-review::main@triage`" in canon_md
         canon_doc = parse_flow_md(canon_md, resolve_recipes=False)
         assert format_flow_md(canon_doc, canonical_refs=True) == canon_md
 
@@ -553,7 +553,7 @@ class TestFlowMdParserAndRoundTrip:
                             steps=[
                                 AgentStep(
                                     id="outer-loop-2-1",
-                                    ref=parse_flow_ref("[agent] debug::local::debugger::main"),
+                                    ref=parse_flow_ref("[agent] build::local::debugger::main"),
                                     when=parse_condition("tests_failed"),
                                 ),
                             ],

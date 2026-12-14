@@ -78,11 +78,11 @@ def test_compile_flow_for_all_harnesses_preserves_provenance() -> None:
         assert f"harness: `{harness_name}`" in proto
         assert "[agent] plan::local::brainstorm::main" in proto
         assert "[agent] build::local::coder::main" in proto
-        assert "[agent] debug::local::debugger::main" in proto
+        assert "[agent] build::local::debugger::main" in proto
         assert "[agent] verify::local::verifier::main" in proto
         assert "[workflow] optimize::dagroup-pku::researchboost::main" in proto
-        assert "[workflow] simplify::nvlabs::nanolize::main" in proto
-        assert "[workflow] review::local::deep-code-review::main" in proto
+        assert "[workflow] optimize::nvlabs::nanolize::main" in proto
+        assert "[workflow] verify::local::deep-code-review::main" in proto
         assert "[gate] freeze(tests/**)" in proto
         assert "[gate] verify" in proto
         assert "max=5" in proto
@@ -145,7 +145,7 @@ name: short-compose
     assert plan["harness"] == "claude"
     assert "[agent] plan::local::brainstorm::main" in plan["resolved_coords"]
     assert "[workflow] optimize::dagroup-pku::researchboost::main" in plan["resolved_coords"]
-    assert "[workflow] simplify::nvlabs::nanolize::main" in plan["resolved_coords"]
+    assert "[workflow] optimize::nvlabs::nanolize::main" in plan["resolved_coords"]
     assert "[agent] verify::local::verifier::main" in plan["resolved_coords"]
     assert plan["gates"] == ["[gate] freeze(tests/**)", "[gate] verify"]
     # Strictly side-effect-free: AGENV_HOME not created, target_root clean
@@ -174,7 +174,7 @@ def test_workspace_chaining_shared_worktree_and_zero_pollution(tmp_path: Path) -
 
     chain_line = (
         "1. `workflow:optimize::dagroup-pku::researchboost::main` -> "
-        "`workflow:simplify::nvlabs::nanolize::main` -> "
+        "`workflow:optimize::nvlabs::nanolize::main` -> "
         "`agent:verify::local::verifier::main`"
     )
     flow_doc = parse_flow_md(
@@ -218,7 +218,7 @@ def test_workspace_chaining_shared_worktree_and_zero_pollution(tmp_path: Path) -
     assert not seen_workspaces[0].exists()
     assert seen_coords == [
         "optimize::dagroup-pku::researchboost::main",
-        "simplify::nvlabs::nanolize::main",
+        "optimize::nvlabs::nanolize::main",
         "verify::local::verifier::main",
     ]
     # Baseline + 3 step checkpoints + 1 verify checkpoint = 5 checkpoints
@@ -247,7 +247,7 @@ name: fail-rollback
 
 ## Flow
 1. `agent:build::local::coder::main`
-2. `agent:debug::local::debugger::main`
+2. `agent:build::local::debugger::main`
 """
     )
 
@@ -344,7 +344,7 @@ name: explicit-cp
 ## Flow
 1. `agent:build::local::coder::main`
 2. `gate:checkpoint(savepoint)`
-3. `agent:debug::local::debugger::main`
+3. `agent:build::local::debugger::main`
 4. `gate:rollback(savepoint)`
 """
     )
@@ -658,13 +658,13 @@ def test_hook_fires_on_real_git_diff_numstat_threshold(tmp_path: Path) -> None:
     assert judge_invocations == [1]
     assert hook_run_coords == [
         "optimize::dagroup-pku::researchboost::main",
-        "simplify::nvlabs::nanolize::main",
-        "review::local::deep-code-review::main",
+        "optimize::nvlabs::nanolize::main",
+        "verify::local::deep-code-review::main",
     ]
     assert ev["run_refs"] == [
         "[workflow] optimize::dagroup-pku::researchboost::main",
-        "[workflow] simplify::nvlabs::nanolize::main",
-        "[workflow] review::local::deep-code-review::main",
+        "[workflow] optimize::nvlabs::nanolize::main",
+        "[workflow] verify::local::deep-code-review::main",
     ]
 
 
@@ -678,7 +678,7 @@ def test_hook_every_n_iters_and_before_promote_files_changed(tmp_path: Path) -> 
     )
     hook_2 = (
         "- **many_files_guard** (on: `before_promote`, when: `files_changed >= 5`): "
-        "run `workflow:review::local::deep-code-review::main`"
+        "run `workflow:verify::local::deep-code-review::main`"
     )
     flow_doc = parse_flow_md(
         "---\nagenv_flow: 1\nname: multi-hooks\n---\n\n# multi-hooks\n\n"
@@ -787,7 +787,7 @@ def test_cli_flow_validate_success_and_error(
     assert data["provenance"] == "flow::local::dev-ship-loop::main"
     assert "[agent] plan::local::brainstorm::main" in data["resolved_coords"]
     assert "[workflow] optimize::dagroup-pku::researchboost::main" in data["resolved_coords"]
-    assert "[workflow] simplify::nvlabs::nanolize::main" in data["resolved_coords"]
+    assert "[workflow] optimize::nvlabs::nanolize::main" in data["resolved_coords"]
     assert "[agent] verify::local::verifier::main" in data["resolved_coords"]
 
     bad_flow = tmp_path / "bad.flow.md"
@@ -822,7 +822,7 @@ name: short-fmt
     assert res_stdout.exit_code == 0, res_stdout.output
     assert "`[agent] plan::local::brainstorm::main`" in res_stdout.output
     assert "`[workflow] optimize::dagroup-pku::researchboost::main`" in res_stdout.output
-    assert "`[workflow] simplify::nvlabs::nanolize::main`" in res_stdout.output
+    assert "`[workflow] optimize::nvlabs::nanolize::main`" in res_stdout.output
     assert "`[agent] verify::local::verifier::main`" in res_stdout.output
 
     res_inplace = CLI_RUNNER.invoke(app, ["flow", "format", str(src), "--canonical", "--in-place"])
@@ -912,7 +912,7 @@ def test_cli_flow_compile_all_and_single_harness(
     )
     assert single_res.exit_code == 0, single_res.output
     assert "Antigravity (agy)" in single_res.output
-    assert "[workflow] simplify::nvlabs::nanolize::main" in single_res.output
+    assert "[workflow] optimize::nvlabs::nanolize::main" in single_res.output
 
 
 def test_cli_flow_run_dry_run_and_deterministic_gates(

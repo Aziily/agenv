@@ -3,13 +3,13 @@
 Covers reusable MCP tools under `tools/` and curated workflow agents under `recipes/`:
 1. `tools/serena` (`code-nav::oraios::serena::main`) — real `create_env` + live stdio MCP
    JSON-RPC `initialize` & `tools/list` probe with `SERENA_HOME` isolation.
-2. `deep-code-review` (`review::local::deep-code-review::main`) — fast offline contract test
+2. `deep-code-review` (`verify::local::deep-code-review::main`) — fast offline contract test
    verifying 3-phase role topology, playbook resolution, `bwrap` read-only `tests/` enforcement
    on `fixer`, and deterministic `verify_run` + cleanup.
-3. `openevolve` (`evolve::codelion::openevolve::main`) — real `create_env`,
+3. `openevolve` (`optimize::codelion::openevolve::main`) — real `create_env`,
    `openevolve-run --help`, and live DeepSeek optimization E2E on `claude-local` with
    frozen `evaluator.py` under `bwrap`.
-4. `trailofbits-skills` (`security::trailofbits::trailofbits-skills::main@auditor`) —
+4. `trailofbits-skills` (`verify::trailofbits::trailofbits-skills::main@auditor`) —
    real `create_env` (9 upstream SKILL.md cards) + live DeepSeek read-only security audit
    on `dsh-local` (DeepSeek Harness) over a read-only snapshot (`ro-snapshot`).
 
@@ -252,10 +252,10 @@ def test_deep_code_review_workflow_offline_contract(tmp_path: Path) -> None:
     host_before = _snapshot_host_pollution()
 
     playbook = load_workflow_playbook(
-        "review::local::deep-code-review::main",
+        "verify::local::deep-code-review::main",
         recipes_dir=RECIPES_DIR,
     )
-    assert playbook["coord"] == "review::local::deep-code-review::main"
+    assert playbook["coord"] == "verify::local::deep-code-review::main"
     assert playbook["guide_source"] == "local://workflow.md"
     assert "review_triage.json" in playbook["guide_text"]
     assert "review_findings.md" in playbook["guide_text"]
@@ -294,7 +294,7 @@ def test_deep_code_review_workflow_offline_contract(tmp_path: Path) -> None:
 
     agenv_home = tmp_path / "agenv-home"
     recipe, recipe_path = load_recipe(
-        "review::local::deep-code-review::main",
+        "verify::local::deep-code-review::main",
         recipes_dir=RECIPES_DIR,
     )
     run_state = create_run(
@@ -425,7 +425,7 @@ def test_live_trailofbits_skills_security_audit_on_dsh_local(tmp_path: Path) -> 
     store_dir = Path(env_meta.store_dir)
 
     pkg_ref, role_id, _ = parse_agent_coord(
-        "security::trailofbits::trailofbits-skills::main@auditor"
+        "verify::trailofbits::trailofbits-skills::main@auditor"
     )
     assert role_id == "auditor"
     recipe, recipe_path = load_recipe(pkg_ref, recipes_dir=RECIPES_DIR)

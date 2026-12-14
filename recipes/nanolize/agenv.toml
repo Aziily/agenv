@@ -9,7 +9,7 @@ upstream_ref = "7924214e0b423096f5aa33aa61e98450fb0cdc4a"
 integration_mode = "mcp_orchestrated"
 
 [lineage]
-kind = "simplify"
+kind = "optimize"
 source = "nvlabs"
 branch = "main"
 tier = "verified_live"

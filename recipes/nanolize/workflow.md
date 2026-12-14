@@ -1,4 +1,4 @@
-# NVlabs/nanolize Workflow Playbook (`simplify::nvlabs::nanolize::main`)
+# NVlabs/nanolize Workflow Playbook (`optimize::nvlabs::nanolize::main`)
 
 Capability-scoped codebase simplification and rewrite engine preserving upstream's **4-role Author / Test Designer / Controller / Verifier firewall** inside `bwrap` confinement via the scoped `nanolize` MCP server.
 

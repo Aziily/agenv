@@ -9,7 +9,7 @@ upstream_ref = "5ce5888b9f149beaace393957a55ea8ee46c9f71"
 integration_mode = "multi_phase_subagent"
 
 [lineage]
-kind = "repair"
+kind = "build"
 source = "openautocoder"
 branch = "main"
 tier = "verified_live"

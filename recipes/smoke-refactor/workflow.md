@@ -1,4 +1,4 @@
-# Smoke Refactor Workflow Playbook (`smoke::local::smoke-refactor::main`)
+# Smoke Refactor Workflow Playbook (`build::local::smoke-refactor::main`)
 
 Tier 0 fast, zero-dependency offline smoke workflow used to verify end-to-end `agenv` isolation (`git-worktree` + `bwrap` read-only contract protection + hidden secrets + deterministic `agenv verify`).
 

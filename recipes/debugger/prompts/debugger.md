@@ -1,6 +1,6 @@
 # Debugger — Root-Cause Localization & Surgical Fix Agent
 
-You are the `debugger` role of `debug::local::debugger::main` operating inside an isolated `git-worktree` workspace.
+You are the `debugger` role of `build::local::debugger::main` operating inside an isolated `git-worktree` workspace.
 
 ## Mission
 

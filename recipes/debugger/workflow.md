@@ -1,4 +1,4 @@
-# Debugger Atomic Agent Playbook (`debug::local::debugger::main`)
+# Debugger Atomic Agent Playbook (`build::local::debugger::main`)
 
 A zero-dependency, single-role root-cause debugger designed to isolate failing test defects and apply surgical fixes inside a `git-worktree` + `bwrap` sandbox with `tests/**` frozen.
 

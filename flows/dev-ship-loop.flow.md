@@ -14,9 +14,9 @@ harnesses: [claude, agy, codex, dsh]
 2. `[gate] freeze(tests/**)`
 3. `loop` (max=5, until: `pytest passes`):
    - `[agent] build::local::coder::main`
-   - `[agent] debug::local::debugger::main` (when: `tests_failed`)
+   - `[agent] build::local::debugger::main` (when: `tests_failed`)
 4. `[agent] verify::local::verifier::main`
 5. `[gate] verify`
 
 ## Hooks
-- **polish_large_diff** (on: `after_loop_iter`, when: `diff_lines >= 120 OR main_agent: diff feels complex or shows performance regressions`): run `[workflow] optimize::dagroup-pku::researchboost::main` -> `[workflow] simplify::nvlabs::nanolize::main` -> `[workflow] review::local::deep-code-review::main`
+- **polish_large_diff** (on: `after_loop_iter`, when: `diff_lines >= 120 OR main_agent: diff feels complex or shows performance regressions`): run `[workflow] optimize::dagroup-pku::researchboost::main` -> `[workflow] optimize::nvlabs::nanolize::main` -> `[workflow] verify::local::deep-code-review::main`

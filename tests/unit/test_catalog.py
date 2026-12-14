@@ -31,9 +31,9 @@ RESEARCH_CACHE_DIR = Path("/tmp/agenv-research/agents10")
 
 WORKFLOW_CATALOG_SPECS: dict[str, dict[str, object]] = {
     "smoke-refactor": {
-        "coord": "smoke::local::smoke-refactor::main",
+        "coord": "build::local::smoke-refactor::main",
         "path": RECIPES_DIR / "smoke-refactor" / "agenv.toml",
-        "kind": "smoke",
+        "kind": "build",
         "source": "local",
         "branch": "main",
         "mode": "native_subagent",
@@ -42,9 +42,9 @@ WORKFLOW_CATALOG_SPECS: dict[str, dict[str, object]] = {
         "phases": {1},
     },
     "nanolize": {
-        "coord": "simplify::nvlabs::nanolize::main",
+        "coord": "optimize::nvlabs::nanolize::main",
         "path": RECIPES_DIR / "nanolize" / "agenv.toml",
-        "kind": "simplify",
+        "kind": "optimize",
         "source": "nvlabs",
         "branch": "main",
         "mode": "mcp_orchestrated",
@@ -76,9 +76,9 @@ WORKFLOW_CATALOG_SPECS: dict[str, dict[str, object]] = {
         "phases": {1, 2},
     },
     "openevolve": {
-        "coord": "evolve::codelion::openevolve::main",
+        "coord": "optimize::codelion::openevolve::main",
         "path": RECIPES_DIR / "openevolve" / "agenv.toml",
-        "kind": "evolve",
+        "kind": "optimize",
         "source": "codelion",
         "branch": "main",
         "mode": "hybrid",
@@ -87,9 +87,9 @@ WORKFLOW_CATALOG_SPECS: dict[str, dict[str, object]] = {
         "phases": {1, 2},
     },
     "agentless": {
-        "coord": "repair::openautocoder::agentless::main",
+        "coord": "build::openautocoder::agentless::main",
         "path": RECIPES_DIR / "agentless" / "agenv.toml",
-        "kind": "repair",
+        "kind": "build",
         "source": "openautocoder",
         "branch": "main",
         "mode": "multi_phase_subagent",
@@ -98,9 +98,9 @@ WORKFLOW_CATALOG_SPECS: dict[str, dict[str, object]] = {
         "phases": {1, 2, 3},
     },
     "deep-code-review": {
-        "coord": "review::local::deep-code-review::main",
+        "coord": "verify::local::deep-code-review::main",
         "path": RECIPES_DIR / "deep-code-review" / "agenv.toml",
-        "kind": "review",
+        "kind": "verify",
         "source": "local",
         "branch": "main",
         "mode": "multi_phase_subagent",
@@ -109,9 +109,9 @@ WORKFLOW_CATALOG_SPECS: dict[str, dict[str, object]] = {
         "phases": {1, 2, 3},
     },
     "trailofbits-skills": {
-        "coord": "security::trailofbits::trailofbits-skills::main",
+        "coord": "verify::trailofbits::trailofbits-skills::main",
         "path": RECIPES_DIR / "trailofbits-skills" / "agenv.toml",
-        "kind": "security",
+        "kind": "verify",
         "source": "trailofbits",
         "branch": "main",
         "mode": "native_subagent",
@@ -131,9 +131,9 @@ WORKFLOW_CATALOG_SPECS: dict[str, dict[str, object]] = {
         "phases": {1, 2},
     },
     "ai-scientist-v2": {
-        "coord": "science::sakanaai::ai-scientist-v2::main",
+        "coord": "research::sakanaai::ai-scientist-v2::main",
         "path": RECIPES_DIR / "ai-scientist-v2" / "agenv.toml",
-        "kind": "science",
+        "kind": "research",
         "source": "sakanaai",
         "branch": "main",
         "mode": "multi_phase_subagent",
@@ -142,9 +142,9 @@ WORKFLOW_CATALOG_SPECS: dict[str, dict[str, object]] = {
         "phases": {1, 2, 3, 4},
     },
     "pr-agent": {
-        "coord": "review::codium-ai::pr-agent::main",
+        "coord": "verify::codium-ai::pr-agent::main",
         "path": RECIPES_DIR / "pr-agent" / "agenv.toml",
-        "kind": "review",
+        "kind": "verify",
         "source": "codium-ai",
         "branch": "main",
         "mode": "hybrid",
@@ -184,7 +184,7 @@ EXPECTED_ALL_11_WORKFLOW_COORDS: set[str] = {
 EXPECTED_ATOMIC_AGENT_COORDS: set[str] = {
     "plan::local::brainstorm::main",
     "build::local::coder::main",
-    "debug::local::debugger::main",
+    "build::local::debugger::main",
     "verify::local::verifier::main",
 }
 
@@ -469,7 +469,7 @@ def test_workflow_catalog_local_and_upstream_prompt_sources_exist(slug: str) -> 
 
 def test_workflow_and_mcp_tool_specific_fidelity_and_isolation_guards() -> None:
     # Workflows
-    r_dcr, p_dcr = load_recipe("review::local::deep-code-review::main", recipes_dir=RECIPES_DIR)
+    r_dcr, p_dcr = load_recipe("verify::local::deep-code-review::main", recipes_dir=RECIPES_DIR)
     assert r_dcr.agent.integration_mode == "multi_phase_subagent"
     assert r_dcr.lineage.tier == "verified_live"
     assert r_dcr.runtime.install_steps == []

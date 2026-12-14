@@ -1,4 +1,4 @@
-# AI-Scientist-v2 Workflow Playbook (`science::sakanaai::ai-scientist-v2::main`)
+# AI-Scientist-v2 Workflow Playbook (`research::sakanaai::ai-scientist-v2::main`)
 
 End-to-end automated scientific discovery pipeline (`SakanaAI/AI-Scientist-v2`) built on **Progressive Agentic Tree Search (BFTS)** with strict anti-fabrication firewalls between **Ideation**, **Experimentation**, **Manuscript Writing**, and **Independent Blind Peer Review**.
 

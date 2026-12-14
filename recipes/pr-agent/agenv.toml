@@ -9,7 +9,7 @@ upstream_ref = "c5af43a14fc9830574e37edce3b7a85a31d68555"
 integration_mode = "hybrid"
 
 [lineage]
-kind = "review"
+kind = "verify"
 source = "codium-ai"
 branch = "main"
 tier = "verified_live"

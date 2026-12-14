@@ -9,7 +9,7 @@ upstream_ref = "e248f3b4cc49bf583d675087da232282754b1bdc"
 integration_mode = "multi_phase_subagent"
 
 [lineage]
-kind = "science"
+kind = "research"
 source = "sakanaai"
 branch = "main"
 tier = "verified_live"

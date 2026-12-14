@@ -432,7 +432,7 @@ def test_main_conversation_nanolize_upstream_example_and_ab(tmp_path: Path) -> N
 
     Arm A: Raw upstream nanolize unattended CLI run (no main-agent loop).
     Arm B: NORMAL main conversation (NO `--agent` flag!) initialized ONLY with
-           `agenv init --bootloader`, reading `agenv playbook simplify::nvlabs::nanolize::main`,
+           `agenv init --bootloader`, reading `agenv playbook optimize::nvlabs::nanolize::main`,
            dispatching `nanolize::discover` and `nanolize::run` as two separate
            `agenv-runner` subagents, then running `agenv verify` and `agenv finish --cleanup`.
     """
@@ -711,11 +711,11 @@ def test_main_conversation_nanolize_upstream_example_and_ab(tmp_path: Path) -> N
 
     main_prompt_b = (
         "Simplify this repository (`capability_project`) using `agenv`'s playbook-driven "
-        "multi-subagent workflow (`simplify::nvlabs::nanolize::main`).\n\n"
+        "multi-subagent workflow (`optimize::nvlabs::nanolize::main`).\n\n"
         "You MUST act strictly as the main coordinator and MUST NOT edit repository code yourself. "
         "Execute these exact steps in order:\n"
-        "1. Read the playbook: `agenv playbook simplify::nvlabs::nanolize::main`.\n"
-        "2. Run `agenv prepare simplify::nvlabs::nanolize::main@discover --target . "
+        "1. Read the playbook: `agenv playbook optimize::nvlabs::nanolize::main`.\n"
+        "2. Run `agenv prepare optimize::nvlabs::nanolize::main@discover --target . "
         "--model-profile deepseek-test --json` and capture `run_id` and `boot_doc_path` "
         "(`BOOT-discover.md`).\n"
         "3. Dispatch subagent #1 using the native `Agent` tool (`subagent_type=\"agenv-runner\"`) "
@@ -723,7 +723,7 @@ def test_main_conversation_nanolize_upstream_example_and_ab(tmp_path: Path) -> N
         "receipt JSON (remind it to invoke `<nanolize_bin>` directly in Bash with exported "
         "`XDG_CACHE_HOME`/`CODEX_HOME`, NEVER via `agenv exec`).\n"
         "4. Prepare Stage 02-05 on the SAME run: "
-        "`agenv prepare simplify::nvlabs::nanolize::main@run --target . "
+        "`agenv prepare optimize::nvlabs::nanolize::main@run --target . "
         "--run-id <run_id> --model-profile deepseek-test --json` and capture `BOOT-run.md`.\n"
         "5. Dispatch subagent #2 using the native `Agent` tool (`subagent_type=\"agenv-runner\"`) "
         "passing `BOOT-run.md` so it invokes `<nanolize_bin>` directly in Bash (NEVER via "
@@ -1075,12 +1075,12 @@ def test_agentless_ab_direct_vs_3stage_parity(tmp_path: Path) -> None:
 
     prompt_b = (
         "Repair the failing tests in `tests/test_invoice.py` using `agenv`'s `agentless` "
-        "3-stage workflow (`repair::openautocoder::agentless::main`). You MUST act strictly as "
+        "3-stage workflow (`build::openautocoder::agentless::main`). You MUST act strictly as "
         "the main coordinator — NEVER edit `src/` or `tests/` directly in the main conversation.\n"
         "Execute these exact steps in order:\n"
-        "1. Read the playbook: `agenv playbook repair::openautocoder::agentless::main`.\n"
+        "1. Read the playbook: `agenv playbook build::openautocoder::agentless::main`.\n"
         "2. Prepare the read-only localizer role: "
-        "`agenv prepare repair::openautocoder::agentless::main@localizer --target . "
+        "`agenv prepare build::openautocoder::agentless::main@localizer --target . "
         "--model-profile deepseek-test --json`, capture `run_id`, `workspace_dir`, and "
         "`boot_doc_path` (`BOOT-localizer.md`), then freeze tests via "
         "`agenv freeze <run_id> --json`.\n"
@@ -1090,7 +1090,7 @@ def test_agentless_ab_direct_vs_3stage_parity(tmp_path: Path) -> None:
         "inside `workspace_dir` (do not spend turns reading large upstream `.py` skill files) and "
         "return exact files, functions, line ranges, and root causes.\n"
         "4. Prepare the repairer role on the SAME run: "
-        "`agenv prepare repair::openautocoder::agentless::main@repairer --target . "
+        "`agenv prepare build::openautocoder::agentless::main@repairer --target . "
         "--run-id <run_id> --model-profile deepseek-test --json`.\n"
         "5. Dispatch subagent #2 using the native `Agent` tool (`subagent_type=\"agenv-runner\"`) "
         "passing `boot_doc_path` (`BOOT-repairer.md`) and the localization handoff, instructing it "
