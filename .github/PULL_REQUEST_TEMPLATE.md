@@ -2,26 +2,37 @@
 
 <!-- Concise summary of what this PR changes and why. Link related issues (e.g. Closes #123). -->
 
-## Type of Change
+## Contribution Track (Match PR Title Prefix)
 
-- [ ] Bug fix
-- [ ] New feature / enhancement
-- [ ] Workflow recipe or derivative recipe
-- [ ] Harness adapter or sandbox improvement
-- [ ] Documentation / governance / CI
+Use Conventional Commits for PR titles: `fix(<scope>): ...`, `feat(<scope>): ...`, `export(<agent>): ...`, `docs(<scope>): ...`, `refactor(<scope>): ...`, `chore(<scope>): ...`.
 
-## Verification
+- [ ] `fix:` Bug fix (regression test added)
+- [ ] `feat:` New feature, CLI capability, Flow primitive, or Harness adapter enhancement
+- [ ] `export:` Onboard a new upstream agent (`recipes/<name>/`) or env tool pack (`tools/<name>/`)
+- [ ] `docs:` Documentation, benchmarks, or interactive site update
+- [ ] `refactor:` / `chore:` Internal cleanup, packaging, or CI maintenance
 
-<!-- Paste exact commands run and summarize results (never paste secrets or API keys). -->
+## Verification Commands & Results
+
+<!-- Paste exact commands run and summarize outcomes. NEVER paste API keys, tokens, or private host paths. -->
 
 - `uv run ruff check .`
-- `uv run pytest -m "not live_llm and not docker_cleanroom" -q`
+- `uv run pytest tests/unit tests/integration -q`
+- *(If `export:` PR)* `uv run agenv recipe validate recipes/<name> --json` & `uv run agenv sync-check --strict`
 
-## Checklist
+## Required Gate Checklist
 
 - [ ] `uv run ruff check .` passes with zero errors
-- [ ] `uv run pytest -m "not live_llm and not docker_cleanroom" -q` passes 100%
-- [ ] Zero secrets, API keys, bearer tokens, or `.env.local` values in code, tests, logs, or docs
-- [ ] Zero host dotfile pollution (no writes to `~/.claude`, `~/.gemini`, `~/.codex`, `~/.dsh`, or `~/.config`; tests isolate `AGENV_HOME` under `tmp_path`)
-- [ ] No machine-specific absolute home paths introduced in code, scripts, rules, or docs
-- [ ] If adding or updating a recipe: remote `upstream_ref` pins a 40-char commit SHA, `workflow.md` is updated, upstream sandbox/judge invariants are preserved, and `agenv sync-check --strict` passes
+- [ ] `uv run pytest tests/unit tests/integration -q` passes 100%
+- [ ] **Zero secret leaks**: no API keys, bearer tokens, `.env.local` values, or unredacted transcripts in code, tests, logs, or docs
+- [ ] **Zero host dotfile pollution**: no writes to `~/.claude`, `~/.gemini`, `~/.codex`, `~/.dsh`, or `~/.config`; tests isolate `AGENV_HOME` under `tmp_path`
+- [ ] **Portable paths**: no machine-specific absolute home paths in code, scripts, rules, or docs
+
+## Additional Gate for `export:` (New Agent / Tool Pack) PRs
+
+- [ ] Standardized layout: `agenv.toml`, `upstream.lock`, `install.sh`, `workflow.md`, `prompts/`
+- [ ] Remote `[agent].upstream_ref` pins an exact **40-character commit SHA** (no mutable branch/tag)
+- [ ] Purely declarative — **no per-repo Python glue** added to `src/agenv/integrations/`
+- [ ] Every role declares explicit `readonly`, `allowed_tools`, and reasonable `max_turns` budgets
+- [ ] Upstream sandbox, role firewall, and Frozen Judge invariants are preserved (with honest `lineage.tier`: `experimental` / `install_tested` / `verified_live`)
+- [ ] Updated catalog tests / `agenv sync-check --strict` pass cleanly

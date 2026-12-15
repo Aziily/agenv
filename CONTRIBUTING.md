@@ -1,8 +1,21 @@
 # Contributing to `agenv`
 
-Thank you for your interest in contributing to `agenv`! We welcome bug reports, workflow recipes, derivative recipes, harness adapters, sandbox improvements, and documentation updates.
+Thank you for your interest in contributing to `agenv`! Please read our [Code of Conduct](CODE_OF_CONDUCT.md) and [Security Policy](SECURITY.md) before opening an issue or pull request.
 
-Please read our [Code of Conduct](CODE_OF_CONDUCT.md) and [Security Policy](SECURITY.md) before opening an issue or pull request.
+---
+
+## 0. Contribution Tracks & Commit Conventions (`bug` · `fix` · `feat` · `export`)
+
+All issues and pull requests follow four explicit tracks so reviews stay fast and predictable:
+
+| Track | Issue Template | PR / Commit Prefix | Required Gate |
+|---|---|---|---|
+| **Bug Report (`bug`)** | [Bug Report](.github/ISSUE_TEMPLATE/bug_report.yml) | — | Redacted `agenv doctor --json`, OS/Harness info, minimal repro steps, zero secrets. |
+| **Bug Fix (`fix`)** | Link to `[Bug]` issue | `fix(<scope>): ...` | Regression unit/integration test reproducing the bug + `ruff` + offline pytest green. |
+| **Feature (`feat`)** | [Feature Request](.github/ISSUE_TEMPLATE/feature_request.yml) | `feat(<scope>): ...` | Preserves zero host dotfile pollution & native subagent-first design + unit tests + docs update. |
+| **Agent Export (`export`)** | [Agent Export](.github/ISSUE_TEMPLATE/agent_export.yml) | `export(<agent>): ...` | Declarative-only package (`agenv.toml`, `upstream.lock`, `install.sh`, `workflow.md`, `prompts/`), 40-char SHA pin, per-role `max_turns`, `agenv recipe validate`, and honest `tier`. |
+
+Other housekeeping PRs use `docs(<scope>): ...`, `refactor(<scope>): ...`, or `chore(<scope>): ...`.
 
 ---
 
@@ -55,7 +68,8 @@ Before submitting a recipe PR, verify every item below:
 - **40-character commit SHA pinning**: Any recipe with a remote `[agent].upstream_repo` (`https://`, `ssh://`, `git@`, `git://`) **must** pin an exact 40-hex-character commit SHA in `[agent].upstream_ref` (never a mutable branch like `main` or a tag).
 - **4-level `[lineage]` coordinate**: Set `kind`, `source`, `branch = "main"`, and an honest `tier` (`"experimental"`, `"install_tested"`, or `"verified_live"`).
 - **Workflow playbook (`workflow.md`)**: Include `recipes/<name>/workflow.md` referenced by `[workflow].guide = "local://workflow.md"`, plus `recommended_flow` and concise orchestration notes explaining stages, handoff artifacts, and checkpoints.
-- **Role prompts & read-only separation**: Define `[[roles]]` with clear `id`, `phase`, `prompt_source` (`local://...` or `upstream://...`), and `allowed_tools`. Mark read-only roles (e.g., `reviewer`, `triage`, `localizer`, `auditor`, `verify`) with `readonly = true` so the coordinator dispatches `agenv-runner-ro`.
+- **Role prompts, `max_turns` & read-only separation**: Define `[[roles]]` with clear `id`, `phase`, `prompt_source` (`local://...` or `upstream://...`), `allowed_tools`, and explicit per-role `max_turns` budgets (e.g., `16–20` for read-only roles, `25–40` for writable/iterative roles; falls back to `[harness].max_turns`). Mark read-only roles (e.g., `reviewer`, `triage`, `localizer`, `auditor`, `verify`) with `readonly = true` so the coordinator dispatches `agenv-runner-ro`.
+- **Standardized package layout (`recipes/<name>/` or `tools/<name>/`)**: Include `agenv.toml`, `upstream.lock` (matching the pinned 40-char SHA), `install.sh` (zero-pollution 1-command installer), `workflow.md`, and `prompts/`.
 - **Sandbox & Frozen Judge protection**:
   - Set `[isolation]` (`workspace_mode`, `sandbox`, `readonly_paths`, `hidden_paths`).
   - Set `[fidelity]` (`hash_protected_globs` for immutable tests/evaluators/judges, `verify_command`, and `cleanup_command` if the workflow spawns background processes).
@@ -135,3 +149,20 @@ Before marking a PR ready for review, verify:
 4. **Zero host dotfile pollution**: Code and tests must never write to `~/.claude`, `~/.gemini`, `~/.codex`, `~/.dsh`, or `~/.config`. Always isolate `AGENV_HOME` and harness config directories under `tmp_path` in tests.
 5. **Reproducible recipes**: Remote upstream recipes pin 40-char commit SHAs, preserve upstream security/fidelity invariants, and pass `agenv sync-check --strict` if derivatives exist.
 6. **Portable documentation**: Never commit machine-specific absolute home paths in docs, rules, tests, or scripts.
+
+---
+
+## 6. Maintainer PyPI Release Process (OIDC Trusted Publishing)
+
+Releases are published automatically via [`.github/workflows/release.yml`](.github/workflows/release.yml) using PyPI Trusted Publishing (OIDC — no long-lived PyPI API tokens):
+
+1. Configure PyPI Trusted Publisher once on PyPI for project `agenv`:
+   - **Owner**: `Aziily`, **Repository**: `agenv`, **Workflow**: `release.yml`, **Environment**: `pypi`.
+2. Bump `version` consistently in both `pyproject.toml` and `src/agenv/__init__.py`, and move items in `CHANGELOG.md` under the new version heading.
+3. Verify locally:
+   ```bash
+   uv run ruff check .
+   uv run pytest tests/unit tests/integration -q
+   uv build --out-dir /tmp/agenv-release-check && rm -rf /tmp/agenv-release-check
+   ```
+4. Tag and push `vX.Y.Z` (`git tag -a vX.Y.Z -m "Release vX.Y.Z" && git push origin vX.Y.Z`). The workflow validates tag == `pyproject.toml` == `agenv.__version__`, runs lint + offline tests, builds sdist & wheel, smoke-tests the wheel in an isolated venv outside the repo, publishes to PyPI via OIDC, and creates the GitHub Release with `SHA256SUMS.txt`.

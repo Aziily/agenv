@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security Vulnerability (Private Advisory)
+    url: https://github.com/Aziily/agenv/security/advisories/new
+    about: Report sandbox escapes, credential leaks, or verification bypasses privately — never open a public issue.
+  - name: Interactive Docs & Architecture Observatory
+    url: https://aziily.github.io/agenv/
+    about: Browse animated architecture diagrams, curated workflows, and 113-run benchmark results.

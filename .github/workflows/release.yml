@@ -33,10 +33,17 @@ jobs:
         run: |
           TAG_VERSION="${GITHUB_REF_NAME#v}"
           PKG_VERSION="$(uv run python -c 'import tomllib, pathlib; print(tomllib.loads(pathlib.Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["version"])')"
-          if [[ "${TAG_VERSION}" != "${PKG_VERSION}" ]]; then
-            echo "Error: Git tag '${GITHUB_REF_NAME}' (${TAG_VERSION}) does not match pyproject.toml version (${PKG_VERSION})" >&2
+          INIT_VERSION="$(uv run python -c 'import agenv; print(agenv.__version__)')"
+          if [[ "${TAG_VERSION}" != "${PKG_VERSION}" || "${PKG_VERSION}" != "${INIT_VERSION}" ]]; then
+            echo "Error: Version mismatch tag=${TAG_VERSION} pyproject=${PKG_VERSION} __init__=${INIT_VERSION}" >&2
             exit 1
           fi
+
+      - name: Lint and run offline test gate
+        run: |
+          uv sync --dev
+          uv run ruff check .
+          uv run pytest tests/unit tests/integration -q
 
       - name: Build sdist and wheel
         run: uv build
@@ -59,22 +66,28 @@ jobs:
           import importlib.resources, json, pathlib, sys
           data = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
           assert data["ok"] is True, data
-          assert data["count"] >= 15, data["count"]
+          assert data["count"] == 11, data["count"]
           assert all("_bundled_recipes" in r["recipe_path"] for r in data["recipes"])
           assert importlib.resources.files("agenv").joinpath("py.typed").is_file()
           ' "${TMP_ROOT}/registry.json"
 
-      - name: Generate SHA256SUMS
+      - name: Generate SHA256SUMS (outside dist/ so PyPI publish only sees whl/tar.gz)
         run: |
-          cd dist
-          sha256sum agenv-* > SHA256SUMS.txt
-          cat SHA256SUMS.txt
+          mkdir -p checksums
+          (cd dist && sha256sum agenv-*) > checksums/SHA256SUMS.txt
+          cat checksums/SHA256SUMS.txt
 
       - name: Upload built distributions
         uses: actions/upload-artifact@v4
         with:
           name: release-dists
           path: dist/
+
+      - name: Upload release checksums
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-checksums
+          path: checksums/SHA256SUMS.txt
 
   publish-pypi:
     name: Publish to PyPI (OIDC Trusted Publishing)
@@ -114,6 +127,12 @@ jobs:
           name: release-dists
           path: dist/
 
+      - name: Download release checksums
+        uses: actions/download-artifact@v4
+        with:
+          name: release-checksums
+          path: checksums/
+
       - name: Create GitHub Release with dist artifacts
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -123,7 +142,7 @@ jobs:
           if [[ "${GITHUB_REF_NAME}" == *-* ]]; then
             PRERELEASE_ARGS=(--prerelease)
           fi
-          gh release create "${GITHUB_REF_NAME}" dist/* \
+          gh release create "${GITHUB_REF_NAME}" dist/* checksums/SHA256SUMS.txt \
             --repo "${GITHUB_REPOSITORY}" \
             --title "${GITHUB_REF_NAME}" \
             --generate-notes \

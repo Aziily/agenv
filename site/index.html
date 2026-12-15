@@ -60,9 +60,10 @@
       </div>
 
       <div class="nav-group">
-        <div class="nav-group-title">Verification &amp; Lineage</div>
+        <div class="nav-group-title">Verification &amp; Community</div>
         <a class="nav-item" href="#benchmarks">A/B Parity &amp; Acceptance</a>
         <a class="nav-item" href="#cli-reference">4-Level Coordinates</a>
+        <a class="nav-item" href="#contributing">Contributing &amp; PyPI</a>
       </div>
     </aside>
 
@@ -473,6 +474,41 @@ agenv lineage --json &amp;&amp; agenv sync-check --strict --json
 agenv doctor --json</pre>
         </div>
       </section>
+
+      <!-- 8. Open-Source Governance & PyPI Distribution -->
+      <section class="doc-section" id="contributing">
+        <h2>Open-Source Governance (<code>bug</code> · <code>fix</code> · <code>feat</code> · <code>export</code>) &amp; PyPI</h2>
+        <p class="lead">
+          所有 Issue 与 PR 按 4 条清晰轨道准入，确保生态持续轻量、可复现、零宿主机污染；通过 GitHub Actions OIDC Trusted Publishing 自动发布 PyPI <code>sdist</code> / <code>wheel</code>。
+        </p>
+
+        <div class="verb-grid">
+          <div class="verb-card">
+            <div class="verb-name mono">bug / fix</div>
+            <div class="verb-desc">提交脱敏 <code>agenv doctor --json</code> 与最小复现；<code>fix(&lt;scope&gt;):</code> PR 必须附带回归测试并通过 <code>ruff</code> + 离线 <code>pytest</code>。</div>
+          </div>
+          <div class="verb-card">
+            <div class="verb-name mono">feat</div>
+            <div class="verb-desc">新 CLI、Flow 原语或 Harness 适配器（<code>feat(&lt;scope&gt;):</code>），必须坚守零全局 dotfile 污染与原生子代理优先原则。</div>
+          </div>
+          <div class="verb-card">
+            <div class="verb-name mono">export（接入新 Agent）</div>
+            <div class="verb-desc">纯声明式包（<code>agenv.toml</code> + <code>upstream.lock</code> + <code>install.sh</code> + <code>workflow.md</code> + <code>prompts/</code>），锁死 40 位 SHA 与分角色 <code>max_turns</code>，禁止向 <code>integrations/</code> 塞单仓胶水代码。</div>
+          </div>
+          <div class="verb-card">
+            <div class="verb-name mono">PyPI OIDC Release</div>
+            <div class="verb-desc">推送 <code>vX.Y.Z</code> Tag 后自动校验版本号一致、执行全量回归与隔离 wheel 冒烟测试，并免长效密钥发布至 PyPI 与 GitHub Releases。</div>
+          </div>
+        </div>
+
+        <p style="margin-top:14px;">
+          快速入口：
+          <a href="https://github.com/Aziily/agenv/issues/new/choose" target="_blank" rel="noopener">Issue 模板（Bug / Feat / Agent Export）↗</a> ·
+          <a href="https://github.com/Aziily/agenv/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener">CONTRIBUTING.md ↗</a> ·
+          <a href="https://github.com/Aziily/agenv/blob/main/docs/benchmarks/BENCHMARKS.md#05--alignment-against-official-upstream-published-results" target="_blank" rel="noopener">官方论文结果对齐明细 ↗</a> ·
+          <a href="https://github.com/Aziily/agenv/blob/main/SECURITY.md" target="_blank" rel="noopener">SECURITY.md ↗</a>
+        </p>
+      </section>
     </main>
 
     <!-- Right On-This-Page Sticky ToC -->
@@ -488,6 +524,7 @@ agenv doctor --json</pre>
       <a href="#harnesses">4 Harnesses</a>
       <a href="#quickstart">Core CLI Verbs</a>
       <a href="#cli-reference">4-Level Coordinates</a>
+      <a href="#contributing">Contributing &amp; PyPI</a>
     </aside>
   </div>
 

@@ -1,0 +1,60 @@
+name: Feature Request (feat)
+description: Propose a new capability, CLI command, Flow primitive, or Harness adapter enhancement
+title: "[Feat]: "
+labels: ["feat"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Propose a new capability for `agenv`. Keep proposals aligned with our core principles:
+        **zero global dotfile pollution**, **native Harness subagent first**, and **deterministic host verification**.
+        Looking to onboard a new upstream open-source agent instead? Use the **Agent Export (`export`)** template.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Target Area
+      description: Which part of agenv does this feature touch?
+      options:
+        - CLI / Orchestrator (`agenv prepare`, `run`, `apply`, `install`)
+        - Flow Algebra & Visual Studio (`FLOW.md`, `loop`, `hook`, `gate`, HTML canvas)
+        - Harness Adapter (`claude`, `agy`, `codex`, `dsh`, or new harness)
+        - Isolation & Verification (`git-worktree`, `hidden_paths`, SHA-256 `freeze`/`verify`, scoped MCP)
+        - Recipe Schema & Lineage (`agenv.toml`, `derive`, `rebase`, `agenv.project.toml`)
+        - Docs / Interactive Site (`site/`, `README`)
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement
+      description: What real workflow friction or gap does this solve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Design / CLI UX
+      description: Describe the proposed CLI flags, schema fields, or behavior (include a minimal example if possible).
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives & Non-Invasive Trade-offs
+      description: Could this be done with an existing recipe or `FLOW.md` composition? Does it add any new runtime dependency?
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: invariants
+    attributes:
+      label: Architectural Alignment
+      options:
+        - label: This feature preserves zero host dotfile pollution (`~/.claude`, `~/.codex`, `~/.dsh`, `~/.gemini`, `~/.config` untouched).
+          required: true
+        - label: This feature does not require replacing native Harness subagent loops with a heavyweight daemon.
+          required: true

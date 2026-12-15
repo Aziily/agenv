@@ -322,8 +322,10 @@ def test_release_metadata_ci_and_moved_benchmark_reports() -> None:
         "SECURITY.md",
         "CODE_OF_CONDUCT.md",
         ".github/workflows/release.yml",
+        ".github/ISSUE_TEMPLATE/config.yml",
         ".github/ISSUE_TEMPLATE/bug_report.yml",
-        ".github/ISSUE_TEMPLATE/recipe_request.yml",
+        ".github/ISSUE_TEMPLATE/feature_request.yml",
+        ".github/ISSUE_TEMPLATE/agent_export.yml",
         ".github/PULL_REQUEST_TEMPLATE.md",
         "docs/ADAPTER_GUIDE.md",
         "docs/DEVELOPMENT.md",
@@ -333,6 +335,11 @@ def test_release_metadata_ci_and_moved_benchmark_reports() -> None:
 
     pyproject_text = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert "Operating System :: MacOS" in pyproject_text
+    assert 'Documentation = "https://aziily.github.io/agenv/"' in pyproject_text
+
+    release_text = (REPO_ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    assert 'data["count"] == 11' in release_text
+    assert "pypa/gh-action-pypi-publish" in release_text
 
     ci_yml = REPO_ROOT / ".github" / "workflows" / "ci.yml"
     assert ci_yml.is_file()

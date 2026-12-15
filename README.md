@@ -45,8 +45,8 @@ Some well-engineered projects (like `NVlabs/nanolize`) already ship clean single
 ## 2. Quick Start — Start in 1 Prompt
 
 ```bash
-# 1. Install agenv & verify prerequisites (uv, git, python3, detected harnesses — zero global dotfile edits)
-uv tool install /path/to/agenv
+# 1. Install agenv (PyPI once published, or directly from Git / local clone — zero global dotfile edits)
+uv tool install agenv                       # or: uv tool install git+https://github.com/Aziily/agenv.git
 bash scripts/install.sh --check && agenv doctor --json
 
 # 2. Install any isolated agent or env-scoped tool pack (Conda-style)
@@ -162,10 +162,10 @@ Every package below was chosen for real engineering leverage — zero low-value 
 | **`plan`** | 1 | `plan::local::brainstorm::main` | Local atomic `[agent]` (`brainstorm`, ro) | Read-only architectural planning in isolated worktree across all 4 harnesses. |
 | **`build`** | 2 | `build::local::coder::main` | Local atomic `[agent]` (`coder`, rw) | Minimal verified implementation with `tests/**` SHA-256 frozen & verified. |
 | | 3 | `build::local::debugger::main` | Local atomic `[agent]` (`debugger`, rw) | Root-cause surgical bug repair with frozen tests & deterministic verify. |
-| | 4 | `build::openautocoder::agentless::main` | `OpenAutoCoder/Agentless` (`5ce5888b...`, 4 upstream modules) | Splits into 3-phase firewall (`localizer[ro] -> repairer[rw] -> validator[ro]`) + 4 harnesses (5/5 SWE parity, 0 source-repo edits). |
-| **`optimize`** | 5 | `optimize::dagroup-pku::researchboost::main` | `DAGroup-PKU/ResearchBoost-Agent` (`f55512ba...`, 6 upstream `SKILL.md` cards + `numerics/` + 4-Gate judge) | Physical `formulation/`/`prep/` stripping, host-only `task/final-evaluation` marker, dual SHA-256 judge lock, 4-harness subagents (`13.6x–38.4x`, `N1`). |
+| | 4 | `build::openautocoder::agentless::main` | `OpenAutoCoder/Agentless` (`5ce5888b...`, 4 upstream modules) | Splits into 3-phase firewall (`localizer[ro] -> repairer[rw] -> validator[ro]`, recipe `max_turns` 16/25/16) + 4 harnesses (**10/10** real OSS bugs, `0` source-repo edits). |
+| **`optimize`** | 5 | `optimize::dagroup-pku::researchboost::main` | `DAGroup-PKU/ResearchBoost-Agent` (`f55512ba...`, 6 upstream `SKILL.md` cards + `numerics/` + 4-Gate judge) | Physical `formulation/`/`prep/` stripping, host-only `task/final-evaluation` marker, dual SHA-256 judge lock, 4-harness subagents (**9/9** repeats, `313.0×` median CPU speedup). |
 | | 6 | `optimize::local::researchboost::asm-opt` | Derived branch (`lineage.parent = researchboost`, isolated `envs/researchboost--asm-opt`) | Swaps PyTorch/GPU optimization for x86-64 AVX2+FMA (`34.9x`) & Apple Silicon NEON `fmla` (`12.6x`) while inheriting Frozen Judge & lineage drift tracking. |
-| | 7 | `optimize::nvlabs::nanolize::main` | `NVlabs/nanolize` (`7924214e...`, pip CLI + `nanolize` shim + 51-tool MCP + 0600 credential shim) | Zero-global `XDG_CACHE_HOME`/`CODEX_HOME`, 0600 secret isolation, 4-harness compilation, deterministic verify (`-50.4%` to `-58.6%` tokens, `3/3` checks). |
+| | 7 | `optimize::nvlabs::nanolize::main` | `NVlabs/nanolize` (`7924214e...`, pip CLI + `nanolize` shim + 51-tool MCP + 0600 credential shim) | Zero-global `XDG_CACHE_HOME`/`CODEX_HOME`, 0600 secret isolation, 4-harness compilation, deterministic verify (**6/6** real OSS repos `-52.7%` median tokens + Linux `bwrap` 51-tool MCP, `0` dirty). |
 | | 8 | `optimize::codelion::openevolve::main` | `codelion/openevolve` (`a183518d...`, `openevolve-run` shim + native engine driver + 3 upstream prompts) | Fail-closed SHA-256 lock on `evaluator.py`/`bench/**`, isolated worktree around `--engine native` MAP-Elites, independent RO `evaluator_auditor` (`20.8s`, score `23,598.82`). |
 | **`verify`** | 9 | `verify::local::verifier::main` | Local atomic `[agent]` (`verifier`, ro) | Independent read-only diff/test certification & built-in Flow NL judge. |
 | | 10 | `verify::local::deep-code-review::main` | Local 3-role `[workflow]` (`triage`, `reviewer`, `fixer`) | `triage(ro) -> reviewer(ro) -> fixer -> reviewer(ro)` with frozen tests (4/4 harnesses live verified). |
@@ -220,17 +220,28 @@ Reusable env-scoped capability server under [`tools/`](tools/README.md):
 
 ![04 Cross-Harness Unlock and Overhead Optimization](docs/benchmarks/figures/04_cross_harness_and_overhead.svg)
 
+> **Official Upstream Alignment & Scope Notes:** `agenv` verifies **zero-side-effect parity** (not a new leaderboard SOTA). On `NVlabs/nanolize`, our `tomli` (`-41.8%`) and `click` (`-52.4%`) reductions closely match the paper (`-46.7%` / `-39.1%`), while `packaging` (`-77.7%`) and `requests` (`-90.6%`) are more aggressive because acceptance uses each repo's offline `pytest` suite rather than Nanolize's extra behavioral firewall. On `Agentless` (10 real historical commits vs 300-issue SWE-bench Lite) and `ResearchBoost` (CPU NumPy kernels vs H200/910C GPU training), we verify workflow & Frozen Judge parity. Full upstream comparison table and bundled-optimization scope notes live in [docs/benchmarks/BENCHMARKS.md](docs/benchmarks/BENCHMARKS.md#05--alignment-against-official-upstream-published-results).
+
 ---
 
-## 8. Security Model, Docs & Development
+## 8. Open-Source Governance, Security & Contributing
 
-- **Threat model & honest boundaries**: [SECURITY.md](SECURITY.md)
+We organize all community issues and PRs into four strict tracks (see [CONTRIBUTING.md](CONTRIBUTING.md) and `.github/PULL_REQUEST_TEMPLATE.md`):
+
+| Track | Issue Form | PR / Commit Prefix | Mandatory Gate |
+|---|---|---|---|
+| **Bug Report (`bug`)** | [Bug Report](.github/ISSUE_TEMPLATE/bug_report.yml) | — | Redacted `agenv doctor --json`, OS/Harness info, repro steps, zero secrets. |
+| **Bug Fix (`fix`)** | Link `[Bug]` issue | `fix(<scope>): ...` | Regression test + `ruff check .` + offline `pytest` 100% green. |
+| **Feature (`feat`)** | [Feature Request](.github/ISSUE_TEMPLATE/feature_request.yml) | `feat(<scope>): ...` | Zero global dotfile pollution, native subagent-first, unit tests + docs. |
+| **Agent Export (`export`)** | [Agent Export](.github/ISSUE_TEMPLATE/agent_export.yml) | `export(<agent>): ...` | Declarative-only package (`agenv.toml`, `upstream.lock`, `install.sh`, `workflow.md`, `prompts/`), exact 40-char SHA pin, per-role `max_turns`, `agenv recipe validate` + `agenv sync-check --strict`. |
+
+- **Security model & honest boundaries**: [SECURITY.md](SECURITY.md)
 - **Quickstart & per-harness 1-prompt onboarding**: [QUICKSTART.md](QUICKSTART.md)
 - **Add a new Harness Adapter (Cursor / Windsurf / OpenCode / Gemini CLI)**: [docs/ADAPTER_GUIDE.md](docs/ADAPTER_GUIDE.md)
-- **Contributing & Development**: [CONTRIBUTING.md](CONTRIBUTING.md) · [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) · [CHANGELOG.md](CHANGELOG.md)
+- **PyPI Releases & Development**: [CONTRIBUTING.md](CONTRIBUTING.md) · [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) · [CHANGELOG.md](CHANGELOG.md)
 
 ```bash
-# Offline developer verification (0 LLM API cost — ruff clean + full offline suite)
+# Offline developer verification (0 LLM API cost — ruff clean + 561 offline tests)
 uv sync --dev
 uv run ruff check .
 uv run pytest tests/unit tests/integration -q

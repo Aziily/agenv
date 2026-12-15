@@ -35,8 +35,8 @@
 ## 2. 快速上手（30 秒跑通）
 
 ```bash
-# 1. 安装 agenv 与体检（仅需 uv / git / python3，零全局 dotfile 写入）
-uv tool install /path/to/agenv
+# 1. 安装 agenv 与体检（PyPI 发布后可直接 uv tool install agenv，或从 Git/源码安装，零全局 dotfile 写入）
+uv tool install agenv                       # 或: uv tool install git+https://github.com/Aziily/agenv.git
 bash scripts/install.sh --check && agenv doctor --json
 
 # 2. 像 conda install 一样安装任意隔离 Agent 或 Env 工具包
@@ -118,10 +118,10 @@ flowchart TB
 | **`plan`** | 1 | `plan::local::brainstorm::main` | 本地原子 `[agent]`（`brainstorm`，只读） | 4 端只读架构规划子代理，零代码改动。 |
 | **`build`** | 2 | `build::local::coder::main` | 本地原子 `[agent]`（`coder`，可写） | 极简实现变更，`tests/**` SHA-256 锁定验签。 |
 | | 3 | `build::local::debugger::main` | 本地原子 `[agent]`（`debugger`，可写） | 根因定位与精准修 Bug，锁定测试防作弊。 |
-| | 4 | `build::openautocoder::agentless::main` | `OpenAutoCoder/Agentless`（`5ce5888b...`，4 份上游模块） | 拆分为 3 阶段防火墙（`localizer[只读] -> repairer -> validator[只读]`）+ 4 端适配（5/5 SWE 全通，原仓库 0 改动）。 |
-| **`optimize`** | 5 | `optimize::dagroup-pku::researchboost::main` | `DAGroup-PKU/ResearchBoost-Agent`（`f55512ba...`，6 张上游 `SKILL.md` 卡 + `numerics/` + 4-Gate 裁判） | 物理剥离 `formulation/`/`prep/`、宿主机独占 `task/final-evaluation` 标记、双 SHA-256 锁定、4 端原生子代理（`13.6x–38.4x`，`N1`）。 |
+| | 4 | `build::openautocoder::agentless::main` | `OpenAutoCoder/Agentless`（`5ce5888b...`，4 份上游模块） | 拆分为 3 阶段防火墙（`localizer[只读] -> repairer -> validator[只读]`，recipe `max_turns` 16/25/16）+ 4 端适配（**10/10** 真实 OSS Bug，原仓库 0 改动）。 |
+| **`optimize`** | 5 | `optimize::dagroup-pku::researchboost::main` | `DAGroup-PKU/ResearchBoost-Agent`（`f55512ba...`，6 张上游 `SKILL.md` 卡 + `numerics/` + 4-Gate 裁判） | 物理剥离 `formulation/`/`prep/`、宿主机独占 `task/final-evaluation` 标记、双 SHA-256 锁定、4 端原生子代理（**9/9** 重复验证，CPU 中位 `313.0×`）。 |
 | | 6 | `optimize::local::researchboost::asm-opt` | 派生分支（独立环境 `envs/researchboost--asm-opt`） | 将 PyTorch 优化特化为 x86-64 AVX2+FMA（`34.9x`）与 Apple Silicon NEON `fmla`（`12.6x`），完整继承冻结裁判与谱系漂移检测。 |
-| | 7 | `optimize::nvlabs::nanolize::main` | `NVlabs/nanolize`（`7924214e...`，pip CLI + `nanolize` shim + 51 工具 MCP + 0600 密钥垫片） | 零全局 `XDG_CACHE_HOME`/`CODEX_HOME` 污染、0600 凭证隔离、4 端编译与确定性验收（`-50.4%` ~ `-58.6%` tokens，`3/3` checks）。 |
+| | 7 | `optimize::nvlabs::nanolize::main` | `NVlabs/nanolize`（`7924214e...`，pip CLI + `nanolize` shim + 51 工具 MCP + 0600 密钥垫片） | 零全局 `XDG_CACHE_HOME`/`CODEX_HOME` 污染、0600 凭证隔离、4 端编译与确定性验收（**6/6** 真实 OSS 仓中位 `-52.7%` tokens + Linux `bwrap` 51-Tool MCP，`0` 脏文件）。 |
 | | 8 | `optimize::codelion::openevolve::main` | `codelion/openevolve`（`a183518d...`，`openevolve-run` shim + 真上游引擎驱动 + 3 份上游提示词） | 强锁 `evaluator.py`/`bench/**`，临时 Worktree 内直驱 `--engine native` MAP-Elites，配独立只读 `evaluator_auditor`（`20.79s`, `score=23,598.82`）。 |
 | **`verify`** | 9 | `verify::local::verifier::main` | 本地原子 `[agent]`（`verifier`，只读） | 独立只读 Diff/测试认证，同时承担 Flow 内置只读 LLM 裁判。 |
 | | 10 | `verify::local::deep-code-review::main` | 本地 3 角色 `[workflow]`（`triage`, `reviewer`, `fixer`） | `triage(只读) -> reviewer(只读) -> fixer -> reviewer(只读)`，4/4 Harness 真机全通。 |
@@ -155,12 +155,23 @@ flowchart TB
 
 ![04 跨端技能解锁与开销优化对比](docs/benchmarks/figures/04_cross_harness_and_overhead.svg)
 
+> **与官方论文/仓库结果对齐说明：** `agenv` 验证的是隔离封装后的**零副作用保真（Parity）**而非刷榜。`NVlabs/nanolize` 上 `tomli`（`-41.8%`）与 `click`（`-52.4%`）与官方论文（`-46.7%` / `-39.1%`）高度同量级，`packaging`（`-77.7%`）与 `requests`（`-90.6%`）因用各仓离线 `pytest` 验收而非官方强化行为防火墙故删减更激进；`Agentless`（10 个真实历史提交，非 SWE-bench 300 题）与 `ResearchBoost`（CPU NumPy 内核，非 H200/910C GPU 训练）均验证流程与防作弊协议对齐。完整逐项对照见 [docs/benchmarks/BENCHMARKS.md](docs/benchmarks/BENCHMARKS.md#05--alignment-against-official-upstream-published-results)。
+
 ---
 
-## 6. 安全边界与更多文档
+## 6. 开源贡献规范（`bug` · `fix` · `feat` · `export`）、安全边界与文档
+
+所有社区 Issue 与 PR 按以下 4 条规范轨道管理（详见 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [PR 模板](.github/PULL_REQUEST_TEMPLATE.md)）：
+
+| 轨道 | Issue 模板 | PR / Commit 前缀 | 强制准入门禁 |
+|---|---|---|---|
+| **缺陷报告 (`bug`)** | [Bug Report](.github/ISSUE_TEMPLATE/bug_report.yml) | — | 脱敏 `agenv doctor --json`、OS/Harness 信息、最小复现步骤、零密钥泄露。 |
+| **缺陷修复 (`fix`)** | 关联 `[Bug]` Issue | `fix(<scope>): ...` | 补充回归测试 + `ruff check .` + 离线 `pytest` 全通过。 |
+| **新特性 (`feat`)** | [Feature Request](.github/ISSUE_TEMPLATE/feature_request.yml) | `feat(<scope>): ...` | 坚守零全局 dotfile 污染与原生子代理优先原则 + 单测与文档同步。 |
+| **接入新 Agent (`export`)** | [Agent Export](.github/ISSUE_TEMPLATE/agent_export.yml) | `export(<agent>): ...` | 纯声明式包（`agenv.toml`、`upstream.lock`、`install.sh`、`workflow.md`、`prompts/`）、锁死 40 位 SHA、分角色 `max_turns`、`agenv recipe validate` 与 `sync-check --strict` 全过（禁止向 `src/agenv/integrations/` 塞单仓胶水代码）。 |
 
 - **安全模型与诚实边界**：[SECURITY.md](SECURITY.md)（原生 Harness 沙盒 + 临时 Worktree + `hidden_paths` 物理剥离 + SHA-256 兜底）
 - **交互式架构文档站**：[https://aziily.github.io/agenv/](https://aziily.github.io/agenv/)（本地预览：`python3 -m http.server 8000 --directory site`）
 - **快速上手与 4 端一句话提示词**：[QUICKSTART.md](QUICKSTART.md)
 - **扩展新 Harness 适配器**：[docs/ADAPTER_GUIDE.md](docs/ADAPTER_GUIDE.md)
-- **贡献与本地开发**：[CONTRIBUTING.md](CONTRIBUTING.md) · [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)
+- **PyPI 发布流程与本地开发**：[CONTRIBUTING.md](CONTRIBUTING.md) · [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) · [CHANGELOG.md](CHANGELOG.md)

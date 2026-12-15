@@ -8,7 +8,7 @@ body:
       value: |
         Thanks for reporting a bug! Please include redacted diagnostics and exact reproduction steps.
         **Never paste API keys, tokens, or unredacted `.env.local` contents.**
-        For security vulnerabilities, use a [private Security Advisory](https://github.com/agenv-dev/agenv/security/advisories/new) instead.
+        For security vulnerabilities, use a [private Security Advisory](https://github.com/Aziily/agenv/security/advisories/new) instead.
 
   - type: dropdown
     id: os
@@ -63,8 +63,8 @@ body:
       label: Steps to Reproduce
       description: Exact commands, recipe coordinate/name, and minimal repository setup needed to trigger the bug.
       placeholder: |
-        1. Run `agenv prepare smoke-refactor --target ./demo --json`
-        2. Run `agenv exec <run_id> -- ...`
+        1. Run `agenv prepare agentless::localizer --target ./demo --freeze --json`
+        2. Run `agenv verify <run_id> --json`
         3. Observe error: ...
     validations:
       required: true

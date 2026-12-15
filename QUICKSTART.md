@@ -172,10 +172,10 @@ agenv inspect-run <run_id> --json
 
 | Harness | ID | Status & Native Multi-Subagent Proof |
 |---|---|---|
-| **Claude Code** | `claude` (`2.1.337`) | **Verified Live (Native Multi-Subagent + `bwrap` / Seatbelt)** — all 15 curated recipes including `deep-code-review`, `agentless` (5/5 SWE parity), `pr-agent`, `storm` (`--engine native`), `ai-scientist-v2`, `nanolize`, `researchboost`, `researchboost::asm-opt`, `openevolve` (`--engine native`), `brainstorm`/`coder`/`debugger`/`verifier`, `smoke-refactor`, plus `agenv flow run` & `recipe new` |
-| **DeepSeek Harness** | `dsh` (`0.2.2-rc.5`) | **Verified Live (Native Multi-Subagent + `bwrap`)** — real-catalog `deep-code-review` (`101.80s`, `2` catalog presets, `2` child `session.v4.jsonl.zstd` sessions, `0` coordinator edits, child `bwrap` `pytest -q` `rc=0`, `verify: PASS`), `trailofbits-skills` (`3/3` vulns, `41.01s`), `smoke-refactor` (`15.01s`) |
-| **OpenAI Codex CLI** | `codex` (`0.175.0`) | **Verified Live (Native Multi-Subagent + `bwrap`)** — via `agenv bridge responses` -> DeepSeek: real-catalog `deep-code-review` (`71.06s`, `6` `collab_tool_call` events, `2` child threads, child `bwrap` `pytest -q` `rc=0`, `verify: PASS`), `smoke-refactor` (`11.24s`) |
-| **Google Antigravity CLI** | `agy` (`1.5.29`) | **Verified Live (Native Multi-Subagent + `bwrap`, zero Google OAuth)** — via `agenv bridge gemini` -> DeepSeek: real-catalog `deep-code-review` (`116.68s`, `subagent_done=2`, `2` distinct child conversations, `coordinator_agenv_exec=0`, `fixer_bwrap_ok=2`, `verify: PASS`), `smoke-refactor` (`12.57s`) |
+| **Claude Code** | `claude` (`2.1.337`) | **Verified Live (Native Multi-Subagent + Worktree + SHA-256 Gate)** — all 11 curated recipes (`deep-code-review`, `agentless` 10/10 real OSS bugs, `nanolize` 6/6 real OSS repos, `researchboost` 9/9 repeats, `researchboost::asm-opt`, `openevolve` `--engine native`, `trailofbits-skills` `F1=1.00`, `brainstorm`/`coder`/`debugger`/`verifier`), `tools/serena`, plus `agenv flow run` & `recipe new` |
+| **DeepSeek Harness** | `dsh` (`0.2.3-alpha.4`) | **Verified Live (Native Multi-Subagent + Native Permission Modes)** — `deep-code-review`, `agentless`, and `trailofbits-skills` (`F1 = 1.00`, 8 multi-file CWE modules, `0` host `~/.dsh` writes) |
+| **OpenAI Codex CLI** | `codex` (`0.177.4`) | **Verified Live (Native Multi-Subagent + Native `--sandbox`)** — via `agenv bridge responses`: `deep-code-review`, `agentless`, and `trailofbits-skills` (`F1 = 1.00`, 8 multi-file CWE modules, `0` host `~/.codex` writes) |
+| **Google Antigravity CLI** | `agy` (`1.5.29`) | **Verified Live (Native Multi-Subagent + `--mode plan`, zero Google OAuth)** — via `agenv bridge gemini`: `deep-code-review` & `agentless` (`83.90s`, `verify: PASS`, `0` host `~/.gemini` writes) |
 
 ### Claude Code (`claude`)
 ```text

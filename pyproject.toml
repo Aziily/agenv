@@ -1,19 +1,26 @@
 [project]
 name = "agenv"
 version = "0.1.0"
-description = "Declarative agent environment manager and isolated native subagent runtime for Claude Code (claude), Antigravity (agy), OpenAI Codex CLI (codex), and DeepSeek Harness (dsh)"
-readme = "README.md"
+description = "Conda-style isolated agent environment manager and native 4-harness subagent runtime for Claude Code (claude), Antigravity (agy), OpenAI Codex CLI (codex), and DeepSeek Harness (dsh)"
+readme = { file = "README.md", content-type = "text/markdown" }
 license = { file = "LICENSE" }
+authors = [
+    { name = "Aziily" },
+]
+maintainers = [
+    { name = "Aziily" },
+]
 requires-python = ">=3.11"
 keywords = [
     "agents",
     "ai-agents",
+    "subagents",
+    "workflow",
     "claude-code",
     "antigravity",
     "codex",
     "deepseek",
-    "sandbox",
-    "bubblewrap",
+    "git-worktree",
     "mcp",
 ]
 classifiers = [
@@ -26,8 +33,11 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Topic :: Software Development :: Build Tools",
+    "Topic :: Software Development :: Quality Assurance",
     "Topic :: System :: Systems Administration",
+    "Typing :: Typed",
 ]
 dependencies = [
     "pydantic>=2.10,<3.0",
@@ -36,6 +46,7 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://github.com/Aziily/agenv"
+Documentation = "https://aziily.github.io/agenv/"
 Repository = "https://github.com/Aziily/agenv"
 Issues = "https://github.com/Aziily/agenv/issues"
 Changelog = "https://github.com/Aziily/agenv/blob/main/CHANGELOG.md"
@@ -52,6 +63,23 @@ dev = [
 [build-system]
 requires = ["hatchling>=1.26"]
 build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "/src",
+    "/recipes",
+    "/tools",
+    "/flows",
+    "/tests",
+    "/scripts",
+    "/LICENSE",
+    "/README.md",
+    "/README_CN.md",
+    "/CHANGELOG.md",
+    "/CONTRIBUTING.md",
+    "/SECURITY.md",
+    "/pyproject.toml",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/agenv"]
