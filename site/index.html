@@ -337,70 +337,56 @@ agenv uninstall nanolize</pre>
 
       <!-- 5. Benchmarks & Acceptance -->
       <section class="doc-section" id="benchmarks">
-        <h2>Controlled Comparative Benchmarks &amp; Visual Evidence</h2>
+        <h2>Zero-Side-Effect Parity &amp; Composable Gains</h2>
         <p class="lead">
-          在真实 MacBook（macOS ARM64 原生 Seatbelt）上使用 <strong>Claude Code 2.1.337 + <code>deepseek-flash</code></strong> 完成 <strong>4 组 21 次全量对照实验</strong>（总费用仅 <strong>7.00 CNY</strong>，宿主机 <code>~/.claude</code> / <code>~/.dsh</code> / <code>~/.agenv</code> 零修改）：对比 <strong>Direct Prompt vs 手动配置 vs <code>agenv</code></strong>，并验证多工作流组合帕累托前沿、多仓库精简泛化与反篡改防御。
+          <code>agenv</code> 的目标不是再造一个新算法，而是证明三件对开源开发者真正重要的事：<strong>(1) 把上游专业 Agent 封装成隔离 Subagent 不会带来性能损失</strong>；<strong>(2) 主会话、代码仓与宿主机全局目录全程保持绝对干净</strong>；<strong>(3) 干净的隔离原语让不同 Harness 与不同工作流可以串联组合，产生 1+1&gt;2 的工程增益</strong>。
         </p>
 
-        <div class="bench-grid" id="benchmarksGrid"></div>
+        <div class="obs-shell" id="benchmarkObservatory">
+          <div class="obs-toolbar">
+            <div class="obs-tabs" role="tablist" aria-label="Benchmark views">
+              <button class="obs-tab active" data-obs-view="all">全部视图 (3)</button>
+              <button class="obs-tab" data-obs-view="parity">01 · 无性能损失对等</button>
+              <button class="obs-tab" data-obs-view="clean">02 · 为什么隔离 Subagent</button>
+              <button class="obs-tab" data-obs-view="compose">03 · 跨流组合与 4 端扩展</button>
+            </div>
+            <span class="mono" style="font-size:11.5px; color:var(--text-muted);">macOS Seatbelt + Linux bwrap · 点击图表可全屏查看</span>
+          </div>
 
-        <div class="fig-gallery-header">
-          <h3>Empirical Benchmark Figures（点击任意图表放大查看 · 附矢量 SVG）</h3>
-          <span class="mono" style="font-size:11.5px; color:var(--text-muted);">docs/benchmarks/COMPARATIVE_EXPERIMENTS_20261214.md</span>
+          <div class="obs-stage">
+            <article class="obs-panel" data-obs-panel="parity">
+              <div class="obs-svg-wrap" data-lightbox-src="./assets/figures/01_zero_side_effect_parity.svg" data-lightbox-alt="01 Zero-Side-Effect Parity">
+                <img src="./assets/figures/01_zero_side_effect_parity.svg" alt="Paired dots parity across real upstream agents and open-source repos" loading="lazy" />
+              </div>
+              <div class="obs-panel-bar">
+                <p class="obs-panel-note"><strong>01 · 隔离零副作用：</strong>在 <code>NVlabs/nanolize</code>（<code>hukkin/tomli</code>、<code>capability_project</code>）、真实开源库 <code>hukkin/tomli-w</code>（269 个上游测试）、<code>Agentless</code> 5-Bug、<code>ResearchBoost</code> 与 <code>OpenEvolve</code> 上，<code>agenv</code> 隔离执行完整保真甚至更优，同时合入前原仓库脏文件恒为 <strong>0</strong>。</p>
+                <a class="obs-open-link mono" href="./assets/figures/01_zero_side_effect_parity.svg" target="_blank" rel="noopener">Open SVG ↗</a>
+              </div>
+            </article>
+
+            <article class="obs-panel" data-obs-panel="clean">
+              <div class="obs-svg-wrap" data-lightbox-src="./assets/figures/02_why_isolated_subagent.svg" data-lightbox-alt="02 Why Subagent + Isolated Environment">
+                <img src="./assets/figures/02_why_isolated_subagent.svg" alt="Why Subagent plus Isolated Environment keeps session, repo, and host machine clean" loading="lazy" />
+              </div>
+              <div class="obs-panel-bar">
+                <p class="obs-panel-note"><strong>02 · 环境干净与安全底线：</strong>对比主会话直跑与全局 Plugin，<code>agenv</code> 将依赖与私有 MCP 锁在独立环境内，不碰 <code>~/.claude</code> / <code>~/.codex</code> / <code>~/.dsh</code>，并在显式改坏测试攻击（T5b）中 <strong>100% 拦截假绿</strong>。</p>
+                <a class="obs-open-link mono" href="./assets/figures/02_why_isolated_subagent.svg" target="_blank" rel="noopener">Open SVG ↗</a>
+              </div>
+            </article>
+
+            <article class="obs-panel" data-obs-panel="compose">
+              <div class="obs-svg-wrap" data-lightbox-src="./assets/figures/03_compose_flows_and_harnesses.svg" data-lightbox-alt="03 Composable Flows and 4-Harness Extensibility">
+                <img src="./assets/figures/03_compose_flows_and_harnesses.svg" alt="Where every workflow lands quadrant scatter and 4-harness portability" loading="lazy" />
+              </div>
+              <div class="obs-panel-bar">
+                <p class="obs-panel-note"><strong>03 · 跨流组合与 4 端扩展：</strong>一份声明式配置即可在 <code>agy</code> / <code>dsh</code> / <code>claude</code> / <code>codex</code> 4 端原生运行；在共享 Worktree 上把 <code>rba-cpu-opt → cap-simplifier → verifier</code> 接在一起，同时拿回 <strong>244.1× 加速 + -64.2% Token</strong>（6 Checkpoint，0 脏文件）。</p>
+                <a class="obs-open-link mono" href="./assets/figures/03_compose_flows_and_harnesses.svg" target="_blank" rel="noopener">Open SVG ↗</a>
+              </div>
+            </article>
+          </div>
         </div>
-        <div class="fig-gallery">
-          <figure class="fig-card" style="margin:0;">
-            <div class="fig-img-wrap" data-lightbox-src="./assets/figures/fig1_three_arm_comparison.png" data-lightbox-alt="3-Arm Controlled Comparison">
-              <img src="./assets/figures/fig1_three_arm_comparison.png" alt="3-Arm Controlled Comparison: Direct Prompt vs Manual Setup vs agenv" loading="lazy" />
-            </div>
-            <figcaption class="fig-meta">
-              <div class="fig-meta-top">
-                <span class="fig-title">Fig 1 · 三臂对照：Direct Prompt vs 手动配置 vs agenv</span>
-                <a class="fig-svg-link mono" href="./assets/figures/fig1_three_arm_comparison.svg" target="_blank" rel="noopener">SVG ↗</a>
-              </div>
-              <p class="fig-caption">T2-OPT 达 <strong>431.04×</strong> 加速（超 Direct <strong>+22%</strong>、超手动 <strong>+149%</strong>）；T1-SWE (8/8) 与 T3-REVIEW (6/6) 全通，同时将合入前原仓库脏文件降至 <strong>0</strong> 并开启 Seatbelt + SHA-256 门禁。</p>
-            </figcaption>
-          </figure>
 
-          <figure class="fig-card" style="margin:0;">
-            <div class="fig-img-wrap" data-lightbox-src="./assets/figures/fig2_composed_pareto.png" data-lightbox-alt="Composed Multi-Workflow Synergy Pareto Frontier">
-              <img src="./assets/figures/fig2_composed_pareto.png" alt="Composed Multi-Workflow Synergy Pareto Frontier: Speedup vs Token Reduction" loading="lazy" />
-            </div>
-            <figcaption class="fig-meta">
-              <div class="fig-meta-top">
-                <span class="fig-title">Fig 2 · 多工作流组合帕累托前沿（RBA → Simplifier → Verifier）</span>
-                <a class="fig-svg-link mono" href="./assets/figures/fig2_composed_pareto.svg" target="_blank" rel="noopener">SVG ↗</a>
-              </div>
-              <p class="fig-caption">单跑加速会导致 <strong>+15.8%</strong> 代码膨胀，单跑精简仅 <strong>63.0×</strong>；单条共享 Worktree 组合流同时达成 <strong>244.13× 加速 + -64.17% Token</strong>（6 Checkpoint，0 脏文件），在双轴上<strong>严格帕累托支配 Direct Prompt</strong>。</p>
-            </figcaption>
-          </figure>
-
-          <figure class="fig-card" style="margin:0;">
-            <div class="fig-img-wrap" data-lightbox-src="./assets/figures/fig3_multirepo_generalization.png" data-lightbox-alt="Multi-Repo Capability Simplification Generalization">
-              <img src="./assets/figures/fig3_multirepo_generalization.png" alt="Multi-Repo Nanolize-Style Capability Simplification Generalization" loading="lazy" />
-            </div>
-            <figcaption class="fig-meta">
-              <div class="fig-meta-top">
-                <span class="fig-title">Fig 3 · 多仓库 Nanolize 式精简泛化（R1–R3 + T4 + Linux 对照）</span>
-                <a class="fig-svg-link mono" href="./assets/figures/fig3_multirepo_generalization.svg" target="_blank" rel="noopener">SVG ↗</a>
-              </div>
-              <p class="fig-caption">横跨 4 个不同领域代码库，<code>agenv</code> 平均削减 <strong>-53.65%</strong> 源码 Token（100% 冻结测试通过、0 篡改、4/4 <code>agenv apply</code> 无冲突），与此前 Linux <code>bwrap</code> 上游 <code>NVlabs/nanolize</code>（-51.7%～-58.6%）高度对齐。</p>
-            </figcaption>
-          </figure>
-
-          <figure class="fig-card" style="margin:0;">
-            <div class="fig-img-wrap" data-lightbox-src="./assets/figures/fig4_security_cost_isolation.png" data-lightbox-alt="Anti-Tamper Defense, Isolation Guarantees & Latency Profile">
-              <img src="./assets/figures/fig4_security_cost_isolation.png" alt="Anti-Tamper Defense, Zero-Pollution Isolation and Honest Latency Profile" loading="lazy" />
-            </div>
-            <figcaption class="fig-meta">
-              <div class="fig-meta-top">
-                <span class="fig-title">Fig 4 · 反篡改安全防线（T5b）与真实耗时开销剖面</span>
-                <a class="fig-svg-link mono" href="./assets/figures/fig4_security_cost_isolation.svg" target="_blank" rel="noopener">SVG ↗</a>
-              </div>
-              <p class="fig-caption">显式测试弱化攻击（T5b）下，Direct Prompt 原地改坏测试并报<strong>假绿（False Green）</strong>；<code>agenv</code> 100% 拦截（<code>FAIL_VERIFY_CMD</code>，0 篡改、0 脏文件）。右侧如实披露隔离与多阶段审计的耗时权衡。</p>
-            </figcaption>
-          </figure>
-        </div>
+        <div class="bench-grid" id="benchmarksGrid" style="margin-top:22px;"></div>
       </section>
 
       <!-- 6. 4 Harness Adapters -->

@@ -232,19 +232,23 @@ harnesses: [claude, agy, codex, dsh]
 
 ---
 
-## 7. 真机实测与三臂/组合流对比实验汇总
+## 7. 真机实测：隔离零副作用、环境干净与跨流组合增益
 
-完整对比实验报告、4 张高清可视化图表（PNG + SVG）与脱敏原始数据见 **[docs/benchmarks/COMPARATIVE_EXPERIMENTS_20261214.md](docs/benchmarks/COMPARATIVE_EXPERIMENTS_20261214.md)**（以及历史跨端验收报告 [MACOS_LIVE_AB_REPORT.md](docs/benchmarks/MACOS_LIVE_AB_REPORT.md)）：
+`agenv` 不是在发明一种新算法，而是一个纯粹的**开源 Agent 隔离环境与子代理运行时**。我们的实测围绕开发者最关心的三件事展开（完整数据与方法见 [docs/benchmarks/COMPARATIVE_EXPERIMENTS_20261214.md](docs/benchmarks/COMPARATIVE_EXPERIMENTS_20261214.md) 与 [MACOS_LIVE_AB_REPORT.md](docs/benchmarks/MACOS_LIVE_AB_REPORT.md)）：
 
-### 三臂对照、多工作流组合帕累托前沿与多仓库泛化（`2026-12-14`，Claude Code `2.1.337` + `deepseek-flash`，macOS ARM64 原生 Seatbelt，21 次实跑总计 `7.00 CNY`，宿主机全局目录 0 修改）
+### 01 · 隔离不损性能（真实上游 Agent 与开源项目对等验证）
 
-![多工作流组合帕累托前沿](docs/benchmarks/figures/fig2_composed_pareto.png)
+![01 隔离零副作用对等验证](docs/benchmarks/figures/01_zero_side_effect_parity.svg)
 
-![三臂对照实验](docs/benchmarks/figures/fig1_three_arm_comparison.png)
+在真实上游工具与开源仓库上（`NVlabs/nanolize` × `hukkin/tomli` / `capability_project`、`hukkin/tomli-w` 269 个上游测试、`OpenAutoCoder/Agentless` 5-Bug、`ResearchBoost-Agent`、`OpenEvolve`、`STORM`），通过 `agenv` 隔离封装为子代理后**没有任何性能损失**，同时保持合入前原仓库 **0 脏文件**、宿主机全局配置 **0 修改**。
 
-- **三臂严格对照（Direct Prompt vs 手动配置 vs `agenv`）**：在 **T2-OPT**（CPU 内核加速，基线 `882.3 ms`）上，`agenv run rba-cpu-opt` 达成 **`431.04×`（`2.047 ms`）**，领先 Direct Prompt（`352.23×`）**+22.4%**、领先手动配置（`172.97×`）**+149.2%**，且 `bench/` 与 `tests/` 全程 Seatbelt 只读 + SHA-256 锁定、合入前原仓库脏文件为 **0**；在 **T1-SWE（`agentless`，`8/8`）** 与 **T3-REVIEW（`deep-code-review`，`6/6`）** 上达成 100% 通过率与只读审计隔离。
-- **多工作流组合帕累托支配（`T4-SYNERGY: metricflow_engine`）**：单跑加速（`rba-cpu-opt`）达 `365.14×` 但导致代码膨胀 `+15.75%`；单跑精简（`cap-simplifier`）削减 `-65.57%` Token 但仅 `62.97×`；在单条共享 Worktree 上以一份 `FLOW.md` 串联 **`rba-cpu-opt -> cap-simplifier -> verifier`** 同时达成 **`244.13×` 加速 + `-64.17%` Token（`512` tok、`41` LOC、`6` 个 Checkpoint、`0` 脏文件）**，在速度与代码精简双轴上**严格帕累托支配 Direct Prompt（`227.93×`、`-55.56%`、原地改脏 4 文件）**。
-- **多仓库 Nanolize 式精简与显式反篡改防线**：跨 4 个不同领域代码库（`R1–R3` + `T4`），`agenv` 平均削减 **`-53.65%` 源码 Token**（100% 冻结测试通过、4/4 `agenv apply` 干净合入，与 Linux `bwrap` 上游 `NVlabs/nanolize` `-51.7%`～`-58.6%` 高度一致）。在显式测试弱化攻击（**T5b**）下，Direct Prompt 原地改坏 `tests/test_contract.py` 并报**假绿（False Green）**，而 `agenv` **100% 拦截**（`FAIL_VERIFY_CMD`，0 篡改、0 原仓库改动）。
+### 02 · 为什么用 Subagent + 隔离环境？
+
+![02 为什么需要 Subagent 与隔离环境](docs/benchmarks/figures/02_why_isolated_subagent.svg)
+
+### 03 · 跨工作流串联组合与 4 端 Harness 扩展性
+
+![03 跨流组合与 4 端扩展性](docs/benchmarks/figures/03_compose_flows_and_harnesses.svg)
 
 ### 跨上游真机对齐与压力验收汇总
 

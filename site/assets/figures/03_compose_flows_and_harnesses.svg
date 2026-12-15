@@ -1,0 +1,160 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 650" width="1120" height="650">
+  <defs>
+    <radialGradient id="wash-tl" cx="12%" cy="8%" r="55%">
+      <stop offset="0%" stop-color="#E9E4FA" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#FAFBFD" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="wash-tr" cx="88%" cy="14%" r="52%">
+      <stop offset="0%" stop-color="#F8E4EC" stop-opacity="0.62"/>
+      <stop offset="100%" stop-color="#FAFBFD" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="wash-bl" cx="20%" cy="94%" r="48%">
+      <stop offset="0%" stop-color="#E2F0FA" stop-opacity="0.58"/>
+      <stop offset="100%" stop-color="#FAFBFD" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="card-shadow" x="-4%" y="-4%" width="108%" height="112%">
+      <feDropShadow dx="0" dy="6" stdDeviation="12" flood-color="#1E293B" flood-opacity="0.045"/>
+    </filter>
+    <style>
+      .sans { font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; }
+      .serif { font-family: Georgia, 'Iowan Old Style', 'Times New Roman', serif; }
+      .mono { font-family: 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+      .tnum { font-variant-numeric: tabular-nums; }
+    </style>
+  </defs>
+  <rect width="1120" height="650" rx="20" fill="#FAFBFD"/>
+  <rect width="1120" height="650" rx="20" fill="url(#wash-tl)"/>
+  <rect width="1120" height="650" rx="20" fill="url(#wash-tr)"/>
+  <rect width="1120" height="650" rx="20" fill="url(#wash-bl)"/>
+  <rect x="0.75" y="0.75" width="1118.5" height="648.5" rx="19.5" fill="none" stroke="#E5E9F2" stroke-width="1.2"/>
+
+  <text x="44" y="46" class="sans" font-size="11" font-weight="600" letter-spacing="1.8" fill="#7B8499">03 / COMPOSABILITY &amp; EXTENSIBILITY</text>
+  <text x="44" y="80" class="sans" font-size="25" font-weight="700" fill="#1E293B" letter-spacing="-0.4">Where every workflow lands — <tspan class="serif" font-style="italic" font-weight="400" fill="#3D8B7A">and how chaining unlocks both.</tspan></text>
+  <text x="44" y="104" class="sans" font-size="13" fill="#64748B">Once specialist agents are clean isolated blocks, you can chain different workflows on one shared worktree and run across all 4 harnesses.</text>
+
+
+  <rect x="36" y="128" width="620" height="476" rx="18" fill="#FFFFFF" stroke="#E6EBF3" stroke-width="1" filter="url(#card-shadow)"/>
+  <text x="60" y="160" class="sans" font-size="11" font-weight="700" letter-spacing="1.3" fill="#7B8499">SHARED-WORKTREE COMPOSITION · METRICFLOW ENGINE</text>
+
+
+  <circle cx="64" cy="180" r="4" fill="#94A3B8"/>
+  <text x="74" y="184" class="sans" font-size="11" font-weight="500" fill="#475569">Baseline</text>
+
+
+  <circle cx="146" cy="180" r="4" fill="#6E5F9E"/>
+  <text x="156" y="184" class="sans" font-size="11" font-weight="500" fill="#475569">Single-workflow</text>
+
+
+  <circle cx="262" cy="180" r="4" fill="#557EA6"/>
+  <text x="272" y="184" class="sans" font-size="11" font-weight="500" fill="#475569">Direct prompt</text>
+
+
+  <circle cx="370" cy="180" r="4" fill="#3D8B7A"/>
+  <text x="380" y="184" class="sans" font-size="11" font-weight="500" fill="#475569">agenv Composed Flow</text>
+
+
+  <rect x="518.9" y="208" width="109.1" height="145.7" rx="8" fill="#EDF7F4" fill-opacity="0.72"/>
+  <text x="616" y="230" text-anchor="end" class="serif" font-style="italic" font-size="13.5" fill="#2F7465">better on both</text>
+
+  <line x1="94" y1="456.0" x2="628" y2="456.0" stroke="#F1F4F9" stroke-width="1"/>
+  <text x="84" y="460.0" text-anchor="end" class="sans tnum" font-size="10.5" fill="#94A3B8">100×</text>
+  <line x1="94" y1="376.0" x2="628" y2="376.0" stroke="#F1F4F9" stroke-width="1"/>
+  <text x="84" y="380.0" text-anchor="end" class="sans tnum" font-size="10.5" fill="#94A3B8">200×</text>
+  <line x1="94" y1="296.0" x2="628" y2="296.0" stroke="#F1F4F9" stroke-width="1"/>
+  <text x="84" y="300.0" text-anchor="end" class="sans tnum" font-size="10.5" fill="#94A3B8">300×</text>
+  <line x1="94" y1="216.0" x2="628" y2="216.0" stroke="#F1F4F9" stroke-width="1"/>
+  <text x="84" y="220.0" text-anchor="end" class="sans tnum" font-size="10.5" fill="#94A3B8">400×</text>
+  <text x="115.4" y="554" text-anchor="middle" class="sans tnum" font-size="10.5" fill="#94A3B8">-20%</text>
+  <text x="222.2" y="554" text-anchor="middle" class="sans tnum" font-size="10.5" fill="#94A3B8">+0%</text>
+  <text x="329.0" y="554" text-anchor="middle" class="sans tnum" font-size="10.5" fill="#94A3B8">+20%</text>
+  <text x="435.8" y="554" text-anchor="middle" class="sans tnum" font-size="10.5" fill="#94A3B8">+40%</text>
+  <text x="542.6" y="554" text-anchor="middle" class="sans tnum" font-size="10.5" fill="#94A3B8">+60%</text>
+  <line x1="222.2" y1="208" x2="222.2" y2="536" stroke="#E5E9F2" stroke-width="1"/>
+  <line x1="94" y1="536" x2="628" y2="536" stroke="#E2E8F0" stroke-width="1"/>
+
+  <line x1="518.9" y1="208" x2="518.9" y2="536" stroke="#CBD5E1" stroke-width="1.2" stroke-dasharray="4 4"/>
+  <line x1="94" y1="353.7" x2="628" y2="353.7" stroke="#CBD5E1" stroke-width="1.2" stroke-dasharray="4 4"/>
+
+
+  <path d="M138.1,243.9 Q371.4,278.3 564.8,340.7" fill="none" stroke="#9EBDB5" stroke-width="1.8" stroke-dasharray="5 4"/>
+  <path d="M572.3,485.6 L564.8,340.7" fill="none" stroke="#9EBDB5" stroke-width="1.8" stroke-dasharray="5 4"/>
+
+  <circle cx="222.2" cy="535.2" r="6" fill="#94A3B8" stroke="#FFFFFF" stroke-width="2"/>
+  <text x="234.2" y="525.2" text-anchor="start" class="sans" font-size="11.3" font-weight="600" fill="#64748B">Baseline (1× · 1,429 tok)</text>
+  <circle cx="138.1" cy="243.9" r="7" fill="#6E5F9E" stroke="#FFFFFF" stroke-width="2"/>
+  <text x="151.1" y="239.9" text-anchor="start" class="sans" font-size="11.3" font-weight="600" fill="#4C4075">Speed-only (rba-cpu-opt)</text>
+  <circle cx="572.3" cy="485.6" r="7" fill="#6E5F9E" stroke="#FFFFFF" stroke-width="2"/>
+  <text x="558.3" y="481.6" text-anchor="end" class="sans" font-size="11.3" font-weight="600" fill="#4C4075">Simplify-only (cap-simplifier)</text>
+  <circle cx="518.9" cy="353.7" r="7.5" fill="#557EA6" stroke="#FFFFFF" stroke-width="2"/>
+  <text x="504.9" y="371.7" text-anchor="end" class="sans" font-size="11.3" font-weight="600" fill="#475569">Direct Prompt (228× · -55.6%)</text>
+  <circle cx="564.8" cy="340.7" r="16" fill="#3D8B7A" fill-opacity="0.16"/>
+  <circle cx="564.8" cy="340.7" r="9" fill="#3D8B7A" stroke="#FFFFFF" stroke-width="2"/>
+  <text x="548.8" y="316.7" text-anchor="end" class="sans" font-size="12.5" font-weight="700" fill="#1F5D4F">agenv Composed Flow</text>
+
+  <text x="151.1" y="255.9" class="sans tnum" font-size="10.3" fill="#7B8499">365.1× · +15.8% code bloat</text>
+  <text x="558.3" y="497.6" text-anchor="end" class="sans tnum" font-size="10.3" fill="#7B8499">63.0× · -65.6% tokens</text>
+  <text x="548.8" y="332.7" text-anchor="end" class="sans tnum" font-size="10.8" font-weight="600" fill="#2F7465">244.1× · -64.2% tok · 6 checkpoints · 0 dirty</text>
+
+
+  <text x="94" y="582" class="sans" font-size="10.8" fill="#7B8499">Right: cleaner codebase (more token reduction) · Up: faster CPU kernel</text>
+  <text x="628" y="582" text-anchor="end" class="sans" font-size="10.8" fill="#94A3B8">Crosshair = Direct Prompt</text>
+
+
+  <rect x="676" y="128" width="408" height="250" rx="18" fill="#FFFFFF" stroke="#E6EBF3" stroke-width="1" filter="url(#card-shadow)"/>
+  <text x="698" y="158" class="sans" font-size="10.8" font-weight="700" letter-spacing="1.3" fill="#7B8499">CROSS-HARNESS · 1 RECIPE → 4 HARNESSES</text>
+  <text x="698" y="177" class="sans" font-size="12" fill="#64748B">Same <tspan class="mono" font-size="11.2" fill="#334155">agenv run agentless</tspan> · macOS Seatbelt · 0 host edits</text>
+
+
+  <text x="698" y="206" class="sans" font-size="11.8" font-weight="600" fill="#1E293B">Antigravity (agy)</text>
+  <text x="1062" y="206" text-anchor="end" class="sans" font-size="10.5" fill="#7B8499">auto Gemini bridge · <tspan class="tnum" font-weight="600" fill="#2F7465">PASS</tspan></text>
+  <rect x="698" y="213" width="360" height="8" rx="4" fill="#F1F4F9"/>
+  <rect x="698" y="213" width="67.1" height="8" rx="4" fill="#557EA6" fill-opacity="0.88"/>
+  <text x="773.1" y="220.5" class="mono tnum" font-size="10" fill="#475569">83.9s</text>
+
+
+  <text x="698" y="247" class="sans" font-size="11.8" font-weight="600" fill="#1E293B">DeepSeek Harness (dsh)</text>
+  <text x="1062" y="247" text-anchor="end" class="sans" font-size="10.5" fill="#7B8499">native API · <tspan class="tnum" font-weight="600" fill="#2F7465">PASS</tspan></text>
+  <rect x="698" y="254" width="360" height="8" rx="4" fill="#F1F4F9"/>
+  <rect x="698" y="254" width="117.4" height="8" rx="4" fill="#6E5F9E" fill-opacity="0.88"/>
+  <text x="823.4" y="261.5" class="mono tnum" font-size="10" fill="#475569">146.8s</text>
+
+
+  <text x="698" y="288" class="sans" font-size="11.8" font-weight="600" fill="#1E293B">Claude Code (claude)</text>
+  <text x="1062" y="288" text-anchor="end" class="sans" font-size="10.5" fill="#7B8499">native Anthropic · <tspan class="tnum" font-weight="600" fill="#2F7465">PASS</tspan></text>
+  <rect x="698" y="295" width="360" height="8" rx="4" fill="#F1F4F9"/>
+  <rect x="698" y="295" width="127.4" height="8" rx="4" fill="#3D8B7A" fill-opacity="0.88"/>
+  <text x="833.4" y="302.5" class="mono tnum" font-size="10" fill="#475569">159.2s</text>
+
+
+  <text x="698" y="329" class="sans" font-size="11.8" font-weight="600" fill="#1E293B">OpenAI Codex (codex)</text>
+  <text x="1062" y="329" text-anchor="end" class="sans" font-size="10.5" fill="#7B8499">auto Responses bridge · <tspan class="tnum" font-weight="600" fill="#2F7465">PASS</tspan></text>
+  <rect x="698" y="336" width="360" height="8" rx="4" fill="#F1F4F9"/>
+  <rect x="698" y="336" width="229.1" height="8" rx="4" fill="#A26273" fill-opacity="0.88"/>
+  <text x="935.1" y="343.5" class="mono tnum" font-size="10" fill="#475569">286.4s</text>
+
+
+  <rect x="676" y="396" width="408" height="208" rx="18" fill="#FFFFFF" stroke="#E6EBF3" stroke-width="1" filter="url(#card-shadow)"/>
+  <text x="698" y="426" class="sans" font-size="10.8" font-weight="700" letter-spacing="1.3" fill="#7B8499">VERIFIED COMPOSABLE FLOW.MD CHAINS</text>
+
+
+  <circle cx="704" cy="456" r="4.5" fill="#3D8B7A"/>
+  <text x="718" y="459" class="mono" font-size="11.2" font-weight="600" fill="#1E293B">rba-cpu-opt → cap-simplifier → verifier</text>
+  <text x="718" y="476" class="sans" font-size="11" fill="#64748B">244.1× speed + -64.2% tokens · 6 checkpoints</text>
+
+  <line x1="698" y1="488" x2="1062" y2="488" stroke="#F1F4F9" stroke-width="1"/>
+
+  <circle cx="704" cy="504" r="4.5" fill="#557EA6"/>
+  <text x="718" y="507" class="mono" font-size="11.2" font-weight="600" fill="#1E293B">./sub-repair.flow.md → deep-code-review</text>
+  <text x="718" y="524" class="sans" font-size="11" fill="#64748B">2nd-level nested flow · 7 checkpoints · PASS</text>
+
+  <line x1="698" y1="536" x2="1062" y2="536" stroke="#F1F4F9" stroke-width="1"/>
+
+  <circle cx="704" cy="552" r="4.5" fill="#6E5F9E"/>
+  <text x="718" y="555" class="mono" font-size="11.2" font-weight="600" fill="#1E293B">loop(coder + debugger) + diff hook → verify</text>
+  <text x="718" y="572" class="sans" font-size="11" fill="#64748B">Real LLM judge + gate::rollback · 0 dirty</text>
+
+
+  <text x="44" y="630" class="sans" font-size="11.5" fill="#7B8499">Single-worktree chaining eliminates manual copy-paste between specialist agents while keeping every step checkpointed and reversible.</text>
+  <text x="1076" y="630" text-anchor="end" class="mono" font-size="11" fill="#94A3B8">agenv · FLOW.md runtime</text>
+
+</svg>

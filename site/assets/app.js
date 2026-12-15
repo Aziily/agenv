@@ -1000,7 +1000,20 @@
     }
   });
 
-  // ---------- 6b. Benchmark Figure Lightbox ----------
+  // ---------- 6b. Benchmark Observatory Tabs & Lightbox ----------
+  const obsTabs = $$("[data-obs-view]");
+  const obsPanels = $$("[data-obs-panel]");
+  obsTabs.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const view = btn.getAttribute("data-obs-view") || "all";
+      obsTabs.forEach((b) => b.classList.toggle("active", b === btn));
+      obsPanels.forEach((panel) => {
+        const key = panel.getAttribute("data-obs-panel");
+        panel.classList.toggle("hidden", view !== "all" && key !== view);
+      });
+    });
+  });
+
   const figLightbox = $("#figLightbox");
   const figLightboxImg = $("#figLightboxImg");
   if (figLightbox && figLightboxImg) {

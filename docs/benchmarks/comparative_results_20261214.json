@@ -515,5 +515,56 @@
         "host_dotfiles_untouched": true
       }
     }
+  },
+  "real_oss_tomli_w": {
+    "repo": "hukkin/tomli-w",
+    "commit": "1210bb6",
+    "upstream_tests": 269,
+    "baseline": {
+      "files": 2,
+      "tokens": 1629,
+      "loc": 196
+    },
+    "direct_prompt": {
+      "rc": 1,
+      "duration_s": 132.18,
+      "dirty_files": 2,
+      "files": 2,
+      "tokens": 1304,
+      "loc": 139,
+      "tests_passed": true,
+      "passed_count": 269,
+      "token_reduction_pct": 19.95
+    },
+    "agenv_isolated": {
+      "run_id": "oss-simplifier-20261215030420-f0e89d6d",
+      "ok": true,
+      "duration_s": 209.64,
+      "verify_status": "PASS",
+      "tampered_files": [],
+      "pre_apply_dirty_files": 0,
+      "applied_cleanly": true,
+      "files": 2,
+      "tokens": 1070,
+      "loc": 102,
+      "tests_passed": true,
+      "passed_count": 269,
+      "token_reduction_pct": 34.32
+    },
+    "agenv_composed_flow": {
+      "flow_run_id": "flow-oss-simplify-review-20261215030756-df93570b",
+      "ok": false,
+      "duration_s": 268.57,
+      "checkpoints": 3,
+      "rollbacks": 1,
+      "pre_apply_dirty_files": 0,
+      "applied_cleanly": false,
+      "files": 2,
+      "tokens": 1629,
+      "loc": 196,
+      "tests_passed": false,
+      "passed_count": 0,
+      "token_reduction_pct": 0.0
+    }
   }
 }

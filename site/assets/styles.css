@@ -464,53 +464,74 @@ h3 { font-size: 16.5px; font-weight: 700; color: var(--text-strong); margin: 20p
   .pkg-anatomy-grid { grid-template-columns: 1fr; }
 }
 
-/* Comparative Benchmark Figures Gallery */
-.fig-gallery-header {
-  display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap;
-  gap: 8px; margin: 28px 0 14px;
+/* NextTransformer-inspired Open-Source Benchmark Observatory */
+.obs-shell {
+  margin-top: 22px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--bg-elevated);
+  overflow: hidden;
+  box-shadow: var(--shadow);
 }
-.fig-gallery-header h3 { margin: 0; font-size: 17px; color: var(--text-strong); }
-.fig-gallery {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px;
+.obs-toolbar {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--border);
+  background: var(--bg-code);
 }
-.fig-card {
-  border: 1px solid var(--border); border-radius: 14px; overflow: hidden;
-  background: var(--bg-elevated); display: flex; flex-direction: column;
-  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+.obs-tabs {
+  display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px;
+  border-radius: 999px; background: var(--bg-elevated); border: 1px solid var(--border);
 }
-.fig-card:hover {
-  transform: translateY(-2px); border-color: var(--accent-2); box-shadow: var(--shadow);
+.obs-tab {
+  border: none; background: transparent; color: var(--text-muted);
+  font-size: 12px; font-weight: 600; padding: 6px 13px; border-radius: 999px;
+  cursor: pointer; transition: all 0.16s ease;
 }
-.fig-img-wrap {
-  background: #ffffff; padding: 10px; cursor: zoom-in; border-bottom: 1px solid var(--border);
+.obs-tab:hover { color: var(--text-strong); }
+.obs-tab.active {
+  background: var(--accent); color: #ffffff;
+  box-shadow: 0 2px 8px rgba(99, 102, 241, 0.25);
+}
+.obs-stage {
+  padding: 18px; display: flex; flex-direction: column; gap: 18px;
+}
+.obs-panel {
+  border: 1px solid var(--border); border-radius: 16px; overflow: hidden;
+  background: #fafbfd; transition: border-color 0.16s ease;
+}
+.obs-panel.hidden { display: none; }
+.obs-panel:hover { border-color: var(--accent-2); }
+.obs-svg-wrap {
+  padding: 10px; background: #fafbfd; cursor: zoom-in;
   display: flex; align-items: center; justify-content: center;
 }
-.fig-img-wrap img {
-  width: 100%; height: auto; display: block; border-radius: 6px;
+.obs-svg-wrap img {
+  width: 100%; height: auto; display: block; border-radius: 12px;
 }
-.fig-meta { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 6px; }
-.fig-meta-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.fig-title { font-size: 13.5px; font-weight: 700; color: var(--text-strong); }
-.fig-svg-link {
-  font-size: 11px; font-weight: 600; color: var(--accent-2); text-decoration: none;
-  padding: 2px 7px; border-radius: 999px; border: 1px solid var(--border);
+.obs-panel-bar {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  gap: 10px; padding: 12px 16px; background: var(--bg-elevated);
+  border-top: 1px solid var(--border);
 }
-.fig-svg-link:hover { border-color: var(--accent-2); background: var(--bg-hover); }
-.fig-caption { margin: 0; font-size: 12.3px; line-height: 1.5; color: var(--text-muted); }
+.obs-panel-note {
+  margin: 0; font-size: 12.6px; color: var(--text-muted); line-height: 1.5; max-width: 780px;
+}
+.obs-open-link {
+  font-size: 11.5px; font-weight: 600; color: var(--accent-2); text-decoration: none;
+  padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border);
+  white-space: nowrap;
+}
+.obs-open-link:hover { border-color: var(--accent-2); background: var(--bg-hover); }
 
 .fig-lightbox {
-  position: fixed; inset: 0; z-index: 120; background: rgba(2, 6, 23, 0.85);
+  position: fixed; inset: 0; z-index: 120; background: rgba(15, 23, 42, 0.82);
   backdrop-filter: blur(8px); display: none; align-items: center; justify-content: center;
   padding: 24px; cursor: zoom-out;
 }
 .fig-lightbox.open { display: flex; }
 .fig-lightbox img {
-  max-width: 96vw; max-height: 92vh; background: #ffffff; border-radius: 12px;
-  padding: 12px; box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
-}
-
-@media (max-width: 960px) {
-  .fig-gallery { grid-template-columns: 1fr; }
+  max-width: 96vw; max-height: 92vh; background: #fafbfd; border-radius: 16px;
+  padding: 10px; box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
 }
 
 /* Right ToC */
