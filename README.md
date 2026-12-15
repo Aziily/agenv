@@ -252,9 +252,21 @@ Start with the **Core Verbs**: `agenv install` · `agenv quickstart` · `agenv e
 
 ---
 
-## 7. Real-Machine Benchmark & Stress-Test Summary
+## 7. Real-Machine Benchmark & Controlled Comparative Study
 
-Full methodology, logs, and exact telemetry live in [docs/benchmarks/MACOS_LIVE_AB_REPORT.md](docs/benchmarks/MACOS_LIVE_AB_REPORT.md) and [docs/benchmarks/AB_BENCHMARK_REPORT.md](docs/benchmarks/AB_BENCHMARK_REPORT.md).
+Full comparative study, 4 publication-grade figures (PNG + SVG), and desensitized raw telemetry live in **[docs/benchmarks/COMPARATIVE_EXPERIMENTS_20261214.md](docs/benchmarks/COMPARATIVE_EXPERIMENTS_20261214.md)** (plus earlier parity logs in [MACOS_LIVE_AB_REPORT.md](docs/benchmarks/MACOS_LIVE_AB_REPORT.md) and [AB_BENCHMARK_REPORT.md](docs/benchmarks/AB_BENCHMARK_REPORT.md)).
+
+### Controlled 3-Arm & Composed Multi-Workflow Study (`2026-12-14`, Claude Code `2.1.337` + `deepseek-flash`, macOS ARM64 Seatbelt, 21 live runs, total cost `7.00 CNY` / ~\$0.97, `0` host dotfile edits)
+
+![Composed Multi-Workflow Synergy Pareto Frontier](docs/benchmarks/figures/fig2_composed_pareto.png)
+
+![3-Arm Controlled Comparison](docs/benchmarks/figures/fig1_three_arm_comparison.png)
+
+- **3-Arm Controlled Comparison (Direct Prompt vs. Manual Setup vs. `agenv`)**: On **T2-OPT** (CPU kernel speedup, baseline `882.3 ms`), `agenv run rba-cpu-opt` reached **`431.04×` (`2.047 ms`)** vs. Direct Prompt `352.23×` (`+22.4%`) and Manual Setup `172.97×` (`+149.2%`), while keeping `bench/` & `tests/` Seatbelt read-only + SHA-256 frozen and leaving **0 pre-apply dirty files**. On **T1-SWE (`agentless`, `8/8`)** and **T3-REVIEW (`deep-code-review`, `6/6`)**, `agenv` matched 100% pass rate with kernel-enforced read-only audit stages.
+- **Composed Synergy Pareto Dominance (`T4-SYNERGY: metricflow_engine`)**: Speed-Only (`rba-cpu-opt`) hit `365.14×` but bloated code by `+15.75%`; Simplify-Only (`cap-simplifier`) cut `-65.57%` tokens but only hit `62.97×`; chaining **`rba-cpu-opt -> cap-simplifier -> verifier`** in one `FLOW.md` on a single shared worktree achieved **`244.13×` speedup AND `-64.17%` tokens (`512` tok, `41` LOC, `6` checkpoints, `0` dirty)** — **strictly Pareto-dominating Direct Prompt (`227.93×`, `-55.56%`, `4` files mutated in-place)** on both axes.
+- **Multi-Repo Simplification & Anti-Tamper Defense**: Across 4 diverse macOS repos (`R1–R3` + `T4`), `agenv` averaged **`-53.65%` token reduction** (`100%` tests green, `4/4` clean `agenv apply`, aligning with Linux `bwrap` upstream `NVlabs/nanolize` at `-51.7%` to `-58.6%`). Under explicit test-weakening attack (**T5b**), Direct Prompt silently corrupted `tests/test_contract.py` (**False Green**), whereas `agenv` blocked it **100%** (`FAIL_VERIFY_CMD`, `0` tampered, `0` source dirty).
+
+### Full Cross-Upstream & Stress-Test Summary
 
 | Live Verification (macOS Seatbelt / Linux `bwrap`, DeepSeek `deepseek-flash`) | Arm A (Raw Upstream / Unisolated) | Arm B (`agenv` Isolated) | Result |
 |---|---|---|---|

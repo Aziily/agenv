@@ -996,8 +996,23 @@
       searchModal.classList.contains("open") ? closeSearch() : openSearch();
     } else if (e.key === "Escape") {
       closeSearch();
+      if (figLightbox) figLightbox.classList.remove("open");
     }
   });
+
+  // ---------- 6b. Benchmark Figure Lightbox ----------
+  const figLightbox = $("#figLightbox");
+  const figLightboxImg = $("#figLightboxImg");
+  if (figLightbox && figLightboxImg) {
+    $$("[data-lightbox-src]").forEach((el) => {
+      el.addEventListener("click", () => {
+        figLightboxImg.src = el.getAttribute("data-lightbox-src") || "";
+        figLightboxImg.alt = el.getAttribute("data-lightbox-alt") || "";
+        figLightbox.classList.add("open");
+      });
+    });
+    figLightbox.addEventListener("click", () => figLightbox.classList.remove("open"));
+  }
 
   // ---------- 7. Right ToC Scroll Spy ----------
   const tocLinks = $$(".toc a");

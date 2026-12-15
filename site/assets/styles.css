@@ -464,6 +464,55 @@ h3 { font-size: 16.5px; font-weight: 700; color: var(--text-strong); margin: 20p
   .pkg-anatomy-grid { grid-template-columns: 1fr; }
 }
 
+/* Comparative Benchmark Figures Gallery */
+.fig-gallery-header {
+  display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap;
+  gap: 8px; margin: 28px 0 14px;
+}
+.fig-gallery-header h3 { margin: 0; font-size: 17px; color: var(--text-strong); }
+.fig-gallery {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px;
+}
+.fig-card {
+  border: 1px solid var(--border); border-radius: 14px; overflow: hidden;
+  background: var(--bg-elevated); display: flex; flex-direction: column;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.fig-card:hover {
+  transform: translateY(-2px); border-color: var(--accent-2); box-shadow: var(--shadow);
+}
+.fig-img-wrap {
+  background: #ffffff; padding: 10px; cursor: zoom-in; border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: center;
+}
+.fig-img-wrap img {
+  width: 100%; height: auto; display: block; border-radius: 6px;
+}
+.fig-meta { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 6px; }
+.fig-meta-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.fig-title { font-size: 13.5px; font-weight: 700; color: var(--text-strong); }
+.fig-svg-link {
+  font-size: 11px; font-weight: 600; color: var(--accent-2); text-decoration: none;
+  padding: 2px 7px; border-radius: 999px; border: 1px solid var(--border);
+}
+.fig-svg-link:hover { border-color: var(--accent-2); background: var(--bg-hover); }
+.fig-caption { margin: 0; font-size: 12.3px; line-height: 1.5; color: var(--text-muted); }
+
+.fig-lightbox {
+  position: fixed; inset: 0; z-index: 120; background: rgba(2, 6, 23, 0.85);
+  backdrop-filter: blur(8px); display: none; align-items: center; justify-content: center;
+  padding: 24px; cursor: zoom-out;
+}
+.fig-lightbox.open { display: flex; }
+.fig-lightbox img {
+  max-width: 96vw; max-height: 92vh; background: #ffffff; border-radius: 12px;
+  padding: 12px; box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+}
+
+@media (max-width: 960px) {
+  .fig-gallery { grid-template-columns: 1fr; }
+}
+
 /* Right ToC */
 .toc {
   position: sticky;
