@@ -554,24 +554,21 @@ def _claude_needs_auth_token(harness: HarnessName, custom: ModelProfileSpec) -> 
     )
 
 
+_HARNESS_AUTH_URL_VARS: dict[HarnessName, tuple[str, str]] = {
+    "claude": ("ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"),
+    "codex": ("OPENAI_API_KEY", "OPENAI_BASE_URL"),
+    "dsh": ("DEEPSEEK_API_KEY", "DEEPSEEK_BASE_URL"),
+    "agy": ("GEMINI_API_KEY", "GOOGLE_GEMINI_BASE_URL"),
+}
+
+
 def _target_auth_and_url_vars(
     harness: HarnessName,
     custom: ModelProfileSpec,
 ) -> tuple[str, str]:
     """Choose the harness-appropriate `(api_key_target_var, base_url_target_var)` pair."""
-    if harness == "claude":
-        return "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"
-    if harness == "codex":
-        return "OPENAI_API_KEY", "OPENAI_BASE_URL"
-    if harness == "dsh":
-        return "DEEPSEEK_API_KEY", "DEEPSEEK_BASE_URL"
-    if harness == "agy":
-        return "GEMINI_API_KEY", "GOOGLE_GEMINI_BASE_URL"
-    if custom.provider == "anthropic":
-        return "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"
-    if custom.provider == "deepseek":
-        return "DEEPSEEK_API_KEY", "DEEPSEEK_BASE_URL"
-    return "OPENAI_API_KEY", "OPENAI_BASE_URL"
+    _ = custom
+    return _HARNESS_AUTH_URL_VARS[harness]
 
 
 def _build_harness_invocation(
@@ -586,7 +583,7 @@ def _build_harness_invocation(
     agenv_home: Path,
     model_profile: str,
     requested_sandbox: SandboxMode,
-    effective_sandbox: SandboxMode,
+    max_turns: int | None = None,
     bridge_base_url: str | None = None,
     auto_bridge_kind: str | None = None,
     bridge_auth_token: str | None = None,
@@ -664,11 +661,19 @@ def _build_harness_invocation(
                 runtime_key_mappings["ANTHROPIC_AUTH_TOKEN"] = f"${custom.api_key_env}"
             else:
                 runtime_key_mappings[key_target_var] = f"${custom.api_key_env}"
+    elif model_profile == "deepseek-test":
+        env_var_refs.append("DEEPSEEK_API_KEY")
+        if harness == "claude":
+            env_overrides["ANTHROPIC_BASE_URL"] = "https://api.deepseek.com/anthropic"
+            env_overrides["ANTHROPIC_MODEL"] = model
+            env_overrides["ANTHROPIC_DEFAULT_OPUS_MODEL"] = model
+            env_overrides["ANTHROPIC_DEFAULT_SONNET_MODEL"] = model
+            env_overrides["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = model
+            env_overrides["CLAUDE_CODE_SUBAGENT_MODEL"] = model
+            runtime_key_mappings["ANTHROPIC_AUTH_TOKEN"] = "$DEEPSEEK_API_KEY"
 
     # Rely directly on each Harness's native workspace sandbox (`read-only` / `workspace-write`)
     # inside agenv's ephemeral git-worktree + host-side SHA-256 freeze/verify gate.
-    outer_writable_mode = "workspace-write"
-
     if harness == "claude":
         env_overrides["HOME"] = str(harness_home)
         env_overrides["CLAUDE_CONFIG_DIR"] = str(harness_home / ".claude")
@@ -682,6 +687,8 @@ def _build_harness_invocation(
             "--output-format",
             "json",
         ]
+        if max_turns is not None and max_turns > 0:
+            argv.extend(["--max-turns", str(max_turns)])
         if is_readonly:
             disallowed = (
                 "Edit,Write,NotebookEdit,Bash" if disallow_shell else "Edit,Write,NotebookEdit"
@@ -695,7 +702,7 @@ def _build_harness_invocation(
         argv = build_codex_exec_command(
             prompt=prompt,
             codex_bin=binary,
-            sandbox_mode="read-only" if is_readonly else outer_writable_mode,
+            sandbox_mode="read-only" if is_readonly else "workspace-write",
             approval_policy="never",
             ephemeral=True,
             json_output=True,
@@ -709,7 +716,7 @@ def _build_harness_invocation(
             overlay_path=overlay_path,
             prompt=prompt,
             dsh_bin=binary,
-            permission_mode="read-only" if is_readonly else outer_writable_mode,
+            permission_mode="read-only" if is_readonly else "workspace-write",
             approval_policy="never",
             json_output=True,
         )
@@ -804,6 +811,8 @@ def _build_isolated_child_env(
         ds_val = os.environ.get("DEEPSEEK_API_KEY", "").strip()
         if ds_val:
             child_env["DEEPSEEK_API_KEY"] = ds_val
+            if harness == "claude":
+                child_env["ANTHROPIC_AUTH_TOKEN"] = ds_val
             extra_secrets.append(ds_val)
     else:
         for auth_key in _BUILTIN_HARNESS_AUTH_VARS.get(harness, ()):
@@ -1145,6 +1154,17 @@ def plan_agent_run(
             workspace_dir=preview_ws,
             task=task,
         )
+        st_role_obj = recipe.get_role(st_role_id) if st_role_id else None
+        st_max_turns = (
+            st_role_obj.max_turns
+            if (st_role_obj is not None and st_role_obj.max_turns is not None)
+            else recipe.harness.max_turns
+        )
+        st_disallow_shell = disallow_shell or (
+            st_ro
+            and st_role_obj is not None
+            and "shell_exec" not in st_role_obj.allowed_tools
+        )
         st_argv, st_env, st_refs, st_maps = _build_harness_invocation(
             harness=selected_harness,
             binary=harness_bin,
@@ -1156,8 +1176,9 @@ def plan_agent_run(
             agenv_home=resolved_home,
             model_profile=resolved_profile,
             requested_sandbox=requested_sandbox,
-            effective_sandbox=effective_sandbox,
+            max_turns=st_max_turns,
             auto_bridge_kind=bridge_kind,
+            disallow_shell=st_disallow_shell,
         )
         if not first_argv:
             first_argv = st_argv
@@ -1170,6 +1191,7 @@ def plan_agent_run(
                 "role_id": st_role_id,
                 "phase": stage["phase"],
                 "readonly": st_ro,
+                "max_turns": st_max_turns,
                 "model_tier": st_tier,
                 "resolved_model": st_model,
                 "command": st_argv,
@@ -1573,6 +1595,7 @@ def execute_agent_run(
         run_id=run_id,
         agenv_home=agenv_home,
         recipes_dir=recipes_dir,
+        disallow_shell=disallow_shell,
     )
     if dry_run:
         return plan
@@ -1621,7 +1644,11 @@ def execute_agent_run(
     required_key_env = (
         bridge_key_env
         if bridge_kind is not None
-        else (custom.api_key_env if (custom is not None and custom.api_key_env) else None)
+        else (
+            custom.api_key_env
+            if (custom is not None and custom.api_key_env)
+            else ("DEEPSEEK_API_KEY" if resolved_profile == "deepseek-test" else None)
+        )
     )
     if required_key_env and not os.environ.get(required_key_env, "").strip():
         raise AgenvError(
@@ -1907,6 +1934,11 @@ def execute_agent_run(
                     handoff=handoff_block,
                 )
                 st_role_obj = run_recipe.get_role(st_role_id) if st_role_id else None
+                st_max_turns = (
+                    st_role_obj.max_turns
+                    if (st_role_obj is not None and st_role_obj.max_turns is not None)
+                    else run_recipe.harness.max_turns
+                )
                 st_disallow_shell = disallow_shell or (
                     st_readonly
                     and st_role_obj is not None
@@ -1923,7 +1955,7 @@ def execute_agent_run(
                     agenv_home=resolved_home,
                     model_profile=resolved_profile,
                     requested_sandbox=requested_sandbox,
-                    effective_sandbox=effective_sandbox,
+                    max_turns=st_max_turns,
                     bridge_base_url=active_bridge_url,
                     auto_bridge_kind=bridge_kind,
                     bridge_auth_token=bridge_auth_token,

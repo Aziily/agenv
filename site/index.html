@@ -101,9 +101,27 @@
             <div class="stat-label">Host Dotfile Edits</div>
           </div>
           <div class="stat-card">
-            <div class="stat-num" data-count="560">560+</div>
+            <div class="stat-num" data-count="568">568</div>
             <div class="stat-label">Offline Verification Tests</div>
           </div>
+        </div>
+
+        <div style="display:flex; flex-wrap:wrap; gap:10px; margin-top:20px;">
+          <a class="ctrl-btn primary" href="#launch-demo" style="text-decoration:none;">▶ 54s Launch Demo</a>
+          <a class="ctrl-btn" href="#quickstart" style="text-decoration:none;">⚡ Quickstart</a>
+          <a class="ctrl-btn" href="#workflow-studio" style="text-decoration:none;">🧩 12 Packages</a>
+          <a class="ctrl-btn" href="#benchmarks" style="text-decoration:none;">📊 113-Run Benchmarks</a>
+        </div>
+
+        <!-- Animated Product Walkthrough Video & Live Vector Hero -->
+        <div id="launch-demo" style="margin-top:26px; border-radius:16px; border:1px solid var(--border); background:var(--panel); overflow:hidden; box-shadow:0 18px 46px rgba(0,0,0,0.32);">
+          <div style="display:flex; justify-content:space-between; align-items:center; padding:12px 18px; border-bottom:1px solid var(--border); background:rgba(15,23,42,0.55);">
+            <span class="mono" style="font-size:12.5px; font-weight:700; color:var(--accent-2);">▶ AGENV LAUNCH WALKTHROUGH (1080P · 54S · WHY → ISOLATION → PARETO)</span>
+            <a class="obs-open-link mono" href="./assets/agenv-launch-demo.mp4" target="_blank" rel="noopener">Download MP4 ↗</a>
+          </div>
+          <video controls playsinline preload="metadata" poster="./assets/agenv-launch-poster.png" style="display:block; width:100%; height:auto; background:#070B14;">
+            <source src="./assets/agenv-launch-demo.mp4" type="video/mp4" />
+          </video>
         </div>
 
         <div class="mission-grid">
@@ -174,7 +192,7 @@ agenv uninstall nanolize</pre>
       <section class="doc-section" id="architecture">
         <h2>Core Architecture · 动态控制平面与闭环生命周期</h2>
         <p class="lead">
-          点击 <strong>Play Animation</strong> 或任意节点，观察从 <code>agenv install</code> 隔离建环境、原生子代理分派、OS 内核路径防火墙、SHA-256 冻结终检到 <code>agenv apply</code> 安全合入补丁的完整闭环。
+          点击 <strong>Play Animation</strong> 或任意节点，观察从 <code>agenv install</code> 隔离建环境、原生子代理分派、临时 Worktree 与 <code>hidden_paths</code> 物理隔离、宿主机 SHA-256 冻结终检到 <code>agenv apply</code> 安全合入补丁的完整闭环。
         </p>
 
         <div class="canvas-panel">

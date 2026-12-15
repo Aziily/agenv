@@ -72,8 +72,8 @@
       wireIdx: 2,
     },
     {
-      title: "Step 5 — Sandboxed Deterministic Verify (Anti-Tamper Gate)",
-      desc: "agenv verify 先校验全部冻结文件 SHA-256（1 字节篡改即 FAIL_TAMPERED），再以零 LLM API Key 白名单环境在沙箱内独立运行 verify_command / 4-Gate A-B-A。",
+      title: "Step 5 — Host-Side Deterministic Verify (Anti-Tamper Gate)",
+      desc: "agenv verify 先校验全部冻结文件 SHA-256（1 字节篡改即 FAIL_TAMPERED），再以零 LLM API Key 最小白名单环境独立运行 verify_command / 4-Gate A-B-A。",
       activeNode: 4,
       wireIdx: 3,
     },
@@ -249,7 +249,7 @@
         { id: "ckpt-1 (freeze)", state: "active" },
       ],
       title: "2. [tool] gate::freeze(tests/**) — 宿主机确定性锁定",
-      desc: "零 LLM 参与：宿主机计算 tests/** 全部文件的 SHA-256 指纹并在 OS 沙盒内设为只读，杜绝后续改测试作弊。",
+      desc: "零 LLM 参与：宿主机计算 tests/** 全部文件的 SHA-256 指纹并在只读/校验边界中锁定，杜绝后续改测试作弊。",
     },
     {
       activeId: "loop",
@@ -263,7 +263,7 @@
         { id: "ckpt-2 (coder)", state: "active" },
       ],
       title: "3. [tool] loop (max=5, until: pytest passes) — coder + 条件 debugger",
-      desc: "coder 在沙盒内写入实现（+142 行），若测试失败自动触发 when: tests_failed 分支拉起 debugger 精准修复，并自动打 git checkpoint。",
+      desc: "coder 在隔离 Worktree 内写入实现（+142 行），若测试失败自动触发 when: tests_failed 分支拉起 debugger 精准修复，并自动打 git checkpoint。",
     },
     {
       activeId: "hook_rba",
@@ -311,7 +311,7 @@
         { id: "ckpt-5 (verified)", state: "active" },
       ],
       title: "5. [agent] verifier → [tool] gate::verify — 双重认证 PASS",
-      desc: "只读 verifier 独立复核 diff，宿主机 gate::verify 校验全部冻结测试 0 字节篡改并在无密钥沙盒跑通 pytest。",
+      desc: "只读 verifier 独立复核 diff，宿主机 gate::verify 校验全部冻结测试 0 字节篡改并在零 API Key 白名单环境跑通 pytest。",
     },
     {
       activeId: "apply",
@@ -472,7 +472,7 @@
     renderFlowSim();
   }
 
-  // ---------- 2. Why OS Sandbox Comparison Table ----------
+  // ---------- 2. Native Isolation Comparison Table ----------
   const sbBody = $("#sandboxCompareTable tbody");
   sbBody.innerHTML = DATA.sandboxComparison
     .map(
@@ -484,14 +484,14 @@
           <div style="font-size:12.5px; color:var(--text-muted); margin-top:6px;">${row.harnessNote}</div>
         </td>
         <td>
-          <span class="pill-yes">内核级强制保障</span>
+          <span class="pill-yes">确定性宿主机保障</span>
           <div style="font-size:12.5px; color:var(--text); margin-top:6px;">${row.agenvNote}</div>
         </td>
       </tr>`
     )
     .join("");
 
-  // ---------- 3. Dual-Layer Workflow Studio for ALL 17 Packages (15 Recipes + 2 Env Tools) ----------
+  // ---------- 3. Dual-Layer Workflow Studio for ALL 12 Packages (11 Recipes + 1 Env Tool) ----------
   let selectedAgentId = DATA.agents[0].id;
   let activeCategory = "ALL";
   let wfMode = "dual";
@@ -927,7 +927,7 @@
           <span class="nav-badge live mono">${h.cli}</span>
         </div>
         <div style="font-size:12.5px; color:var(--accent-2); margin-bottom:6px;" class="mono">${h.subagentMechanism}</div>
-        <p style="font-size:12.5px; color:var(--text-muted); margin:0 0 8px;"><strong>默认沙盒局限：</strong>${h.nativeSandbox}</p>
+        <p style="font-size:12.5px; color:var(--text-muted); margin:0 0 8px;"><strong>原生沙盒与权限：</strong>${h.nativeSandbox}</p>
         <p style="font-size:12.5px; color:var(--text); margin:0 0 8px;"><strong>agenv 增强：</strong>${h.agenvEnhancement}</p>
         <div style="font-size:12px; color:var(--emerald);">✓ ${h.liveProof}</div>
       </div>`

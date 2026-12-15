@@ -1,0 +1,191 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 460" width="1120" height="460" role="img" aria-label="agenv animated architecture: isolated agent environments, native subagents, ephemeral worktree, SHA-256 gate, and fail-closed apply">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B1120"/>
+      <stop offset="55%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#111C35"/>
+    </linearGradient>
+    <linearGradient id="indigoGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#6366F1"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+    <linearGradient id="emeraldGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#10B981"/>
+      <stop offset="100%" stop-color="#34D399"/>
+    </linearGradient>
+    <linearGradient id="amberGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#FB923C"/>
+    </linearGradient>
+    <filter id="glowCyan" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="3.5" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <filter id="glowGreen" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="3.5" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <pattern id="dotGrid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#1E293B" opacity="0.85"/>
+    </pattern>
+    <style>
+      .f-sans { font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+      .f-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+      .dash-flow { stroke-dasharray: 8 6; animation: dashMove 1.4s linear infinite; }
+      .dash-flow-slow { stroke-dasharray: 7 7; animation: dashMove 2.1s linear infinite; }
+      .pulse-ring { animation: ringPulse 2.4s ease-in-out infinite; transform-origin: center; }
+      .badge-glow { animation: softGlow 3s ease-in-out infinite; }
+      @keyframes dashMove {
+        from { stroke-dashoffset: 28; }
+        to { stroke-dashoffset: 0; }
+      }
+      @keyframes ringPulse {
+        0%, 100% { opacity: 0.45; }
+        50% { opacity: 1; }
+      }
+      @keyframes softGlow {
+        0%, 100% { opacity: 0.85; }
+        50% { opacity: 1; }
+      }
+    </style>
+  </defs>
+
+  <!-- Canvas Backdrop -->
+  <rect width="1120" height="460" rx="18" fill="url(#bgGrad)"/>
+  <rect width="1120" height="460" rx="18" fill="url(#dotGrid)"/>
+  <rect x="1" y="1" width="1118" height="458" rx="17" fill="none" stroke="#1E293B" stroke-width="1.5"/>
+
+  <!-- Header Strip -->
+  <text x="32" y="40" class="f-sans" font-size="18" font-weight="700" fill="#F8FAFC">agenv — Isolated Subagent Runtime &amp; Conda-Style Agent Environments</text>
+  <text x="32" y="61" class="f-sans" font-size="12" fill="#94A3B8">Native subagents + ephemeral git-worktree + physical hidden_paths sealing + host SHA-256 verification</text>
+
+  <!-- Live Status Pill -->
+  <rect x="852" y="23" width="236" height="30" rx="15" fill="#0F2922" stroke="#10B981" stroke-width="1"/>
+  <circle cx="870" cy="38" r="4.5" fill="#10B981" class="pulse-ring" filter="url(#glowGreen)"/>
+  <text x="884" y="42" class="f-mono" font-size="11" font-weight="600" fill="#6EE7B7">ZERO POLLUTION · O(1) CONTEXT</text>
+
+  <!-- ==================== TOP LANE: HOST & MAIN AGENT ==================== -->
+  <rect x="28" y="80" width="1064" height="114" rx="14" fill="#0F172A" fill-opacity="0.88" stroke="#334155" stroke-width="1.2"/>
+  <rect x="42" y="92" width="194" height="22" rx="6" fill="#1E293B"/>
+  <text x="52" y="107" class="f-mono" font-size="10.5" font-weight="700" fill="#93C5FD">HOST MACHINE · CLEAN LANE</text>
+  <text x="252" y="107" class="f-sans" font-size="11.5" fill="#94A3B8">~/.claude · ~/.codex · ~/.dsh · ~/.gemini untouched · 0 dirty files before agenv apply</text>
+
+  <!-- Node 1: Main Agent -->
+  <rect x="44" y="124" width="276" height="56" rx="10" fill="#162038" stroke="#6366F1" stroke-width="1.5"/>
+  <text x="60" y="146" class="f-sans" font-size="13.5" font-weight="700" fill="#F8FAFC">Main Coding Agent</text>
+  <text x="60" y="166" class="f-mono" font-size="10.5" fill="#A5B4FC">Claude · Codex · DSH · Antigravity</text>
+  <rect x="252" y="132" width="56" height="20" rx="10" fill="#1E1B4B" stroke="#818CF8" stroke-width="1"/>
+  <text x="280" y="146" text-anchor="middle" class="f-mono" font-size="10" font-weight="700" fill="#C7D2FE">13.9k</text>
+
+  <!-- Node 2: Host Repo -->
+  <rect x="412" y="124" width="270" height="56" rx="10" fill="#132232" stroke="#38BDF8" stroke-width="1.2"/>
+  <text x="428" y="146" class="f-sans" font-size="13.5" font-weight="700" fill="#F8FAFC">Your Target Git Repo</text>
+  <text x="428" y="166" class="f-mono" font-size="10.5" fill="#7DD3FC">git status: clean (0 dirty files)</text>
+
+  <!-- Node 3: Verified Apply Landing -->
+  <rect x="780" y="124" width="294" height="56" rx="10" fill="#0D2621" stroke="#10B981" stroke-width="1.5" class="badge-glow"/>
+  <text x="796" y="146" class="f-sans" font-size="13.5" font-weight="700" fill="#ECFDF5">agenv apply --branch</text>
+  <text x="796" y="166" class="f-mono" font-size="10.5" fill="#6EE7B7">PASS-only diff.patch + clean finish</text>
+
+  <!-- Subtle top link Main Agent -> Target Repo (read-only awareness) -->
+  <path d="M 320 152 L 406 152" fill="none" stroke="#475569" stroke-width="1.5" stroke-dasharray="4 4"/>
+  <polygon points="404,148 412,152 404,156" fill="#64748B"/>
+  <text x="364" y="144" text-anchor="middle" class="f-mono" font-size="9.5" fill="#94A3B8">thin skill</text>
+
+  <!-- Target Repo <- Verified Apply arrow -->
+  <path d="M 780 152 L 690 152" fill="none" stroke="#34D399" stroke-width="2.2" class="dash-flow"/>
+  <polygon points="692,147 682,152 692,157" fill="#34D399"/>
+  <text x="732" y="143" text-anchor="middle" class="f-mono" font-size="9.5" font-weight="600" fill="#6EE7B7">verified patch</text>
+
+  <!-- ==================== ISOLATION BOUNDARY DIVIDER ==================== -->
+  <line x1="28" y1="215" x2="1092" y2="215" stroke="#334155" stroke-width="1" stroke-dasharray="6 6"/>
+  <rect x="404" y="203" width="312" height="24" rx="12" fill="#0B1120" stroke="#475569" stroke-width="1"/>
+  <text x="560" y="219" text-anchor="middle" class="f-mono" font-size="10" font-weight="700" fill="#CBD5E1">ISOLATION BOUNDARY ($AGENV_HOME)</text>
+
+  <!-- ==================== BOTTOM LANE: ISOLATED EXECUTION ==================== -->
+  <rect x="28" y="242" width="1064" height="190" rx="14" fill="#0E1729" fill-opacity="0.92" stroke="#334155" stroke-width="1.2"/>
+  <rect x="206" y="253" width="236" height="22" rx="6" fill="#1E293B"/>
+  <text x="216" y="268" class="f-mono" font-size="10.5" font-weight="700" fill="#FDE68A">EPHEMERAL WORKTREE · ISOLATED LANE</text>
+  <text x="456" y="268" class="f-sans" font-size="11.5" fill="#94A3B8">Per-run .venv, shims, private [[mcp]], recipe max_turns &amp; hidden_paths sealing</text>
+
+  <!-- Downward Dispatch Pipe (drawn on top of lane backdrop, connecting Main Agent -> Step 01) -->
+  <path id="dispatchPipe" d="M 155 180 L 155 280" fill="none" stroke="#38BDF8" stroke-width="2.4" class="dash-flow"/>
+  <polygon points="150,277 155,286 160,277" fill="#38BDF8"/>
+  <rect x="38" y="216" width="110" height="20" rx="5" fill="#1E1B4B" stroke="#4F46E5" stroke-width="0.8"/>
+  <text x="93" y="230" text-anchor="middle" class="f-mono" font-size="9.5" font-weight="600" fill="#C7D2FE">prepare --freeze</text>
+  <circle r="4" fill="#38BDF8" filter="url(#glowCyan)">
+    <animateMotion dur="1.8s" repeatCount="indefinite" path="M 155 180 L 155 280"/>
+  </circle>
+
+  <!-- Upward Verified Pipe (drawn on top of lane backdrop, connecting Step 04 -> agenv apply) -->
+  <path id="applyPipe" d="M 963 286 L 963 186" fill="none" stroke="#34D399" stroke-width="2.6" class="dash-flow"/>
+  <polygon points="958,189 963,180 968,189" fill="#34D399"/>
+  <rect x="974" y="216" width="112" height="20" rx="5" fill="#064E3B" stroke="#10B981" stroke-width="0.8"/>
+  <text x="1030" y="230" text-anchor="middle" class="f-mono" font-size="9.5" font-weight="700" fill="#6EE7B7">SHA-256 PASS ✓</text>
+  <circle r="4" fill="#34D399" filter="url(#glowGreen)">
+    <animateMotion dur="1.9s" repeatCount="indefinite" path="M 963 286 L 963 186"/>
+  </circle>
+
+  <!-- Step A: Isolated Env + Worktree -->
+  <rect x="44" y="286" width="222" height="126" rx="11" fill="#151F36" stroke="#6366F1" stroke-width="1.3"/>
+  <text x="60" y="310" class="f-mono" font-size="10.5" font-weight="700" fill="#818CF8">01 · ISOLATED ENV</text>
+  <text x="60" y="331" class="f-sans" font-size="13.5" font-weight="700" fill="#F8FAFC">Worktree + BOOT.md</text>
+  <text x="60" y="352" class="f-mono" font-size="10" fill="#CBD5E1">• 40-char SHA pinned store</text>
+  <text x="60" y="369" class="f-mono" font-size="10" fill="#CBD5E1">• Isolated .venv + shims</text>
+  <text x="60" y="386" class="f-mono" font-size="10" fill="#CBD5E1">• Scoped [[mcp]] (0 global)</text>
+  <text x="60" y="403" class="f-mono" font-size="10" fill="#FBBF24">• hidden_paths stripped</text>
+
+  <!-- Pipe A -> B -->
+  <path d="M 266 349 L 310 349" fill="none" stroke="#38BDF8" stroke-width="2.2" class="dash-flow"/>
+  <polygon points="307,344 316,349 307,354" fill="#38BDF8"/>
+  <circle r="3.5" fill="#38BDF8" filter="url(#glowCyan)">
+    <animateMotion dur="1.4s" repeatCount="indefinite" path="M 266 349 L 312 349"/>
+  </circle>
+
+  <!-- Step B: Phase 1 RO Subagent -->
+  <rect x="316" y="286" width="218" height="126" rx="11" fill="#132237" stroke="#38BDF8" stroke-width="1.3"/>
+  <text x="332" y="310" class="f-mono" font-size="10.5" font-weight="700" fill="#38BDF8">02 · READ-ONLY SUBAGENT</text>
+  <text x="332" y="331" class="f-sans" font-size="13.5" font-weight="700" fill="#F8FAFC">agenv-runner-ro</text>
+  <text x="332" y="352" class="f-mono" font-size="10" fill="#CBD5E1">• localizer / auditor / triage</text>
+  <text x="332" y="369" class="f-mono" font-size="10" fill="#CBD5E1">• Fresh stack-frame context</text>
+  <text x="332" y="386" class="f-mono" font-size="10" fill="#CBD5E1">• Recipe max_turns budget</text>
+  <text x="332" y="403" class="f-mono" font-size="10" fill="#7DD3FC">• &lt;150w file:line handoff</text>
+
+  <!-- Pipe B -> C -->
+  <path d="M 534 349 L 578 349" fill="none" stroke="#F59E0B" stroke-width="2.2" class="dash-flow"/>
+  <polygon points="575,344 584,349 575,354" fill="#F59E0B"/>
+  <circle r="3.5" fill="#FBBF24">
+    <animateMotion dur="1.4s" repeatCount="indefinite" begin="0.35s" path="M 534 349 L 580 349"/>
+  </circle>
+
+  <!-- Step C: Phase 2 RW Subagent / FLOW.md Chain -->
+  <rect x="584" y="286" width="222" height="126" rx="11" fill="#1D1B34" stroke="#A78BFA" stroke-width="1.3"/>
+  <text x="600" y="310" class="f-mono" font-size="10.5" font-weight="700" fill="#C4B5FD">03 · WRITABLE / FLOW CHAIN</text>
+  <text x="600" y="331" class="f-sans" font-size="13.5" font-weight="700" fill="#F8FAFC">agenv-runner / FLOW.md</text>
+  <text x="600" y="352" class="f-mono" font-size="10" fill="#CBD5E1">• Native harness sandbox</text>
+  <text x="600" y="369" class="f-mono" font-size="10" fill="#CBD5E1">• Chain RBA → Nanolize</text>
+  <text x="600" y="386" class="f-mono" font-size="10" fill="#CBD5E1">• [tool] loop / hook / gate</text>
+  <text x="600" y="403" class="f-mono" font-size="10" fill="#C4B5FD">• Auto checkpoint &amp; rollback</text>
+
+  <!-- Pipe C -> D -->
+  <path d="M 806 349 L 846 349" fill="none" stroke="#34D399" stroke-width="2.2" class="dash-flow"/>
+  <polygon points="843,344 852,349 843,354" fill="#34D399"/>
+  <circle r="3.5" fill="#34D399" filter="url(#glowGreen)">
+    <animateMotion dur="1.4s" repeatCount="indefinite" begin="0.7s" path="M 806 349 L 848 349"/>
+  </circle>
+
+  <!-- Step D: Host SHA-256 Gate -->
+  <rect x="852" y="286" width="222" height="126" rx="11" fill="#0C241E" stroke="#10B981" stroke-width="1.5"/>
+  <text x="868" y="310" class="f-mono" font-size="10.5" font-weight="700" fill="#34D399">04 · HOST SHA-256 GATE</text>
+  <text x="868" y="331" class="f-sans" font-size="13.5" font-weight="700" fill="#ECFDF5">agenv verify</text>
+  <text x="868" y="352" class="f-mono" font-size="10" fill="#D1FAE5">• 1-byte tamper detection</text>
+  <text x="868" y="369" class="f-mono" font-size="10" fill="#D1FAE5">• Isolated PYTHONPYCACHE</text>
+  <text x="868" y="386" class="f-mono" font-size="10" fill="#D1FAE5">• Zero-API-key verify env</text>
+  <text x="868" y="403" class="f-mono" font-size="10" fill="#6EE7B7">• 5/5 adversarial blocked</text>
+</svg>

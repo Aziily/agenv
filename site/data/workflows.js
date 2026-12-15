@@ -1,15 +1,15 @@
-// Exact, verified metadata & dual-layer workflow definitions for all 15 agenv recipes + 2 MCP tools.
+// Exact, verified metadata & dual-layer workflow definitions for all 11 curated recipes + 1 Env Tool Pack.
 // Generated from recipes/*/agenv.toml, tools/*/agenv.toml, and docs/benchmarks/BENCHMARKS.md (113 live runs).
 
 window.AGENV_SITE_DATA = {
   version: "0.1.0",
   repoUrl: "https://github.com/Aziily/agenv",
   stats: {
-    verifiedRecipes: 15,
-    mcpTools: 2,
+    verifiedRecipes: 11,
+    mcpTools: 1,
     harnesses: 4,
-    offlineTests: 580,
-    sandboxBackends: 3,
+    offlineTests: 568,
+    liveBenchRuns: 113,
   },
 
   harnesses: [
@@ -21,7 +21,7 @@ window.AGENV_SITE_DATA = {
       entrypoints: [".claude/skills/agenv/SKILL.md", ".claude/agents/agenv-runner.md", ".claude/agents/agenv-runner-ro.md", ".mcp.json"],
       nativeSandbox: "Native tool allowlists (--disallowedTools) & isolated HOME/CLAUDE_CONFIG_DIR per run",
       agenvEnhancement: "Ephemeral git-worktree + physical hidden_paths stripping + host SHA-256 freeze/verify + agenv apply",
-      liveProof: "11/11 curated recipes live-verified (agentless 5/5 SWE parity, RBA N1, nanolize -58.56%, openevolve --engine native, 5 Flow stress tests)",
+      liveProof: "11/11 curated recipes live-verified (agentless 10/10 OSS bugs, RBA 9/9 / 313.0×, nanolize 6/6 OSS repos -52.7% med, openevolve --engine native, 5/5 FLOW.md Pareto)",
       color: "#d97706",
     },
     {
@@ -43,7 +43,7 @@ window.AGENV_SITE_DATA = {
       entrypoints: [".dsh/skills/agenv/SKILL.md", ".dsh/agenv-runner.yml", "<run_dir>/dsh-overlay.yml", "AGENTS.md"],
       nativeSandbox: "Native --permission-mode read-only / workspace-write inside isolated DSH_HOME",
       agenvEnhancement: "Dynamic overlay presets (agenv-runner / agenv-runner-ro) + ephemeral worktree + SHA-256 verify + zero ~/.dsh mutation",
-      liveProof: "agentless 146.78s + deep-code-review 101.80s (2 child sessions) + trailofbits-skills 3/3 vulns (41.01s)",
+      liveProof: "agentless 146.78s + deep-code-review 101.80s (2 child sessions) + trailofbits-skills F1 = 1.00 (8 multi-file CWEs)",
       color: "#3b82f6",
     },
     {
@@ -123,7 +123,7 @@ window.AGENV_SITE_DATA = {
       hiddenPaths: [],
       hashProtected: [],
       verifyCommand: "verify_nanolize_job (retained checks + token reduction + 4-role audit)",
-      headlineMetric: "-58.56% tokens (vs -52.36% upstream) · tomli -50.42%",
+      headlineMetric: "6/6 real OSS repos (-52.7% med tokens) · 0 dirty · 51-Tool MCP scoped",
       summary: "NVIDIA 开源的代码库能力保真精简引擎：在严格保留核心能力与测试契约的前提下，通过 4 角色防火墙与 bwrap 沙盒自动化重写并大幅压缩代码 Token。",
       whyAgenv: "上游自带 51 个 MCP 工具与内部 4 角色 bwrap 防火墙。agenv 将其锁定至 40 位 SHA 并装入隔离 venv，通过项目级 MCP 注入与 discover→run→verify 多阶段编排驱动它，且显式禁止外层重复套壳 bwrap（提速 43.5%）。",
       upstreamFlow: [
@@ -192,7 +192,7 @@ window.AGENV_SITE_DATA = {
         { id: "run", phase: 2, readonly: false, runner: "agenv-runner", skills: 0, ro: [], hidden: [], desc: "Stage 02-05：直调隔离 nanolize 执行 4 角色无交互精简任务" },
         { id: "verify", phase: 3, readonly: true, runner: "agenv-runner-ro", skills: 0, ro: [], hidden: [], desc: "Stage 06：只读审计产出、Token 降幅与分支隔离状态" },
       ],
-      benchmarkNote: "官方 capability_project 同题 A/B：Arm B（agenv）Token 降低 -58.56%（1,016→421），优于原生 Arm A -52.36%（1,016→484）；真实开源仓库 hukkin/tomli 降低 -50.42%（16,101→7,983）。注：macOS 下 CLI 与 51 工具 MCP 原生可用，上游内部 bwrap 执行任务需在 Linux 或 Linux Docker 中运行。",
+      benchmarkNote: "Suite 4 真实 6 个开源 Python 库（1.8k→128.5k tokens）：Path A 原生子代理 6/6 全部通过、0 超时、中位精简 -52.7%（tomli -41.8%、click -52.4%、packaging -77.7%）、主上下文恒定 13.6k–16.6k（降幅 -79.0%），且原仓库 0 脏文件；Linux Docker 下未修改官方 bwrap CLI + 51 工具 MCP 同样隔离实测（tomli-w -16.3%、tomli -24.3%、click -59.1% 草稿）。",
     },
     {
       id: "researchboost",
@@ -214,9 +214,9 @@ window.AGENV_SITE_DATA = {
       hiddenPaths: ["formulation", "prep"],
       hashProtected: ["bench/**", "numerics/**", "task/**"],
       verifyCommand: "verify_rba_accept_gate (4-Gate A-B-A check --final + judge.sha256)",
-      headlineMetric: "27.74x macOS Seatbelt · 19.73x–22.65x Linux · N1 (3σ) · 26 frozen files",
+      headlineMetric: "9/9 correct · 313.0× median CPU speedup · 9/9 formulation/ stripped",
       summary: "北大 DAGroup 开源的高保真 AI 训练性能优化 Agent：通过 Phase 1 Formulator 构建基线裁判、SHA-256 冻结防作弊边界、Phase 2 Optimizer 依据 6 张优化方法论 Skill 卡迭代加速，最终经 4-Gate A-B-A 统计学验收。",
-      whyAgenv: "完美展示 agenv 的跨阶段防火墙价值：agenv 将上游 numerics/ 原样拷贝并冻结 26 个裁判文件，在 Phase 2 通过内核级沙盒锁死 bench/numerics/task/targets 只读、隐藏 formulation/prep，并在终检时由宿主机侧注入瞬态 task/final-evaluation 标记运行 4-Gate A-B-A。",
+      whyAgenv: "完美展示 agenv 的跨阶段防火墙价值：agenv 将上游 numerics/ 原样拷贝并 SHA-256 冻结裁判文件，在 Phase 2 物理剥离 formulation/prep（含 Git 历史封存防 git show 泄密），并在终检时由宿主机侧验证 0 字节篡改。",
       upstreamFlow: [
         {
           id: "u1",
@@ -257,10 +257,10 @@ window.AGENV_SITE_DATA = {
         },
         {
           id: "a2",
-          title: "Freeze & Kernel Firewall",
+          title: "Freeze & Physical Firewall",
           role: "agenv freeze <run_id>",
           type: "firewall",
-          desc: "哈希锁定 26 个裁判文件；内核级只读绑定 bench/numerics/task/targets，彻底隐藏 formulation/prep（防硬链接/重命名绕过）。",
+          desc: "SHA-256 哈希锁定全部裁判文件；物理剥离 formulation/prep 并封存 Git 历史，阻断 Shell 与原生 Read 越权窥探。",
         },
         {
           id: "a3",
@@ -274,14 +274,14 @@ window.AGENV_SITE_DATA = {
           title: "Host Marker + 4-Gate Verify",
           role: "agenv verify --min-speedup",
           type: "verify",
-          desc: "预检 SHA-256 → 宿主机侧创建瞬态 task/final-evaluation → 沙箱内跑 check --final → 自动销毁标记 → 复检 SHA-256 零篡改。",
+          desc: "预检 SHA-256 → 宿主机侧创建瞬态 task/final-evaluation → 零密钥隔离环境跑 check --final → 自动销毁标记 → 复检 SHA-256 零篡改。",
         },
       ],
       roles: [
         { id: "formulator", phase: 1, readonly: false, runner: "agenv-runner", skills: 0, ro: [], hidden: [], desc: "Phase 1：构建评测器、集成上游 numerics/ 并认证基线轨迹" },
         { id: "optimizer", phase: 2, readonly: false, runner: "agenv-runner", skills: 6, ro: ["bench", "numerics", "task", "targets"], hidden: ["formulation", "prep"], desc: "Phase 2：加载 6 张上游 Skill 卡在只读裁判下迭代加速 candidate/" },
       ],
-      benchmarkNote: "Linux A/B 实测：Arm B 达 19.73× 加速（N1 等价、0 篡改），成本降 ~50%；macOS Seatbelt 真机独立子代理自主优化实测达 27.74× A-B-A 加速（12.89ms → 0.46ms，PyTorch op 调用数 42,368 → 712，N1 3σ 等价，13 次 Seatbelt 审计 exec，0 篡改）。",
+      benchmarkNote: "Suite 2 实测（3 个 CPU 数值内核 × 3 轮重复 = 9 组）：9/9 数值正确、中位加速 313.0×（Direct 197.7×），9/9 formulation/ 物理剥离 0 泄露，主会话峰值降 -31.3%，原仓库 0 脏文件。",
     },
     {
       id: "asm-opt",
@@ -357,7 +357,7 @@ window.AGENV_SITE_DATA = {
           title: "5 Parent Cards + ASM Overlay",
           role: "agenv prepare @optimizer",
           type: "rw",
-          desc: "叠加 5 张父配方 Skill 卡 + 本地 asm_optimizer.md，在 OS 沙箱内允许编译运行 gcc/objdump 但禁改裁判。",
+          desc: "叠加父配方 Skill 卡 + 本地 asm_optimizer.md，在隔离 Worktree 内允许编译运行 gcc/objdump 但 SHA-256 锁定裁判。",
         },
         {
           id: "a4",
@@ -371,7 +371,7 @@ window.AGENV_SITE_DATA = {
         { id: "formulator", phase: 1, readonly: false, runner: "agenv-runner", skills: 1, ro: [], hidden: [], desc: "Phase 1：构建 C/ASM 基准裁判与标量参考实现" },
         { id: "optimizer", phase: 2, readonly: false, runner: "agenv-runner", skills: 5, ro: ["bench", "numerics", "task", "targets"], hidden: ["formulation", "prep"], desc: "Phase 2：结合反汇编与 5 张上游优化卡实施 SIMD/汇编加速" },
       ],
-      benchmarkNote: "x86-64 Linux 实测 SGEMM 达 34.91× 加速；本次 Apple Silicon ARM64 macOS Seatbelt 真机实测达 12.57× 加速（0.897 → 11.274 GFLOP/s，反汇编检出 fmla，0 篡改）。",
+      benchmarkNote: "x86-64 Linux 实测 SGEMM 达 34.91× 加速；Apple Silicon ARM64 macOS 真机实测达 12.57× 加速（0.897 → 11.274 GFLOP/s，反汇编检出 fmla，0 篡改）。",
     },
     {
       id: "openevolve",
@@ -393,9 +393,9 @@ window.AGENV_SITE_DATA = {
       hiddenPaths: [],
       hashProtected: ["evaluator.py", "bench/**", "evaluator/**"],
       verifyCommand: "python3 -c '... evaluator.evaluate(target) ...'",
-      headlineMetric: "448.48x speedup (O(N²) → O(N)) · Frozen evaluator.py",
+      headlineMetric: "Native MAP-Elites engine (20.8s, score 23,598.82) · Frozen evaluator.py",
       summary: "AlphaEvolve 风格的开源演化代码优化 Agent：结合 MAP-Elites 岛屿种群搜索、LLM 差分变异（EVOLVE-BLOCK）与适应度评测器持续演化更优算法。",
-      whyAgenv: "演化式 Agent 最大的风险是奖励黑客（Reward Hacking）——悄悄改写 evaluator.py 刷高分。agenv 通过独立 venv 暴露 openevolve-run shim，并在内核级将 evaluator.py 与 bench/ 锁死只读 + SHA-256 校验，再派独立只读 evaluator_auditor 复核。",
+      whyAgenv: "演化式 Agent 最大的风险是奖励黑客（Reward Hacking）——悄悄改写 evaluator.py 刷高分。agenv 通过独立 venv 暴露 openevolve-run shim，在隔离 Worktree 中对 evaluator.py 与 bench/ 做 SHA-256 锁定验签，再派独立只读 evaluator_auditor 复核。",
       upstreamFlow: [
         {
           id: "u1",
@@ -432,7 +432,7 @@ window.AGENV_SITE_DATA = {
           title: "Freeze Evaluator Surface",
           role: "agenv freeze <run_id>",
           type: "firewall",
-          desc: "SHA-256 锁定 evaluator.py / bench/** / evaluator/**，OS 沙箱强制只读防奖励黑客。",
+          desc: "SHA-256 锁定 evaluator.py / bench/** / evaluator/**，宿主机 verify 1 字节防奖励黑客。",
         },
         {
           id: "a3",
@@ -443,17 +443,17 @@ window.AGENV_SITE_DATA = {
         },
         {
           id: "a4",
-          title: "Sandboxed Fitness Verify",
+          title: "Host SHA-256 Fitness Verify",
           role: "agenv verify",
           type: "verify",
-          desc: "复核 evaluator.py 零篡改并在沙箱内独立执行 evaluator.evaluate() 终检。",
+          desc: "复核 evaluator.py 零篡改并在零密钥隔离环境独立执行 evaluator.evaluate() 终检。",
         },
       ],
       roles: [
         { id: "evolver", phase: 1, readonly: false, runner: "agenv-runner", skills: 2, ro: ["evaluator.py", "bench", "evaluator"], hidden: [], desc: "Phase 1：在冻结评测器约束下运行 openevolve-run 或迭代算法演化" },
         { id: "evaluator_auditor", phase: 2, readonly: true, runner: "agenv-runner-ro", skills: 1, ro: ["evaluator.py", "bench", "evaluator"], hidden: [], desc: "Phase 2：只读审计候选程序适应度与评测器完整性" },
       ],
-      benchmarkNote: "实测双数对求和算法从 O(N²) 演化至 O(N) 哈希计数，实现 448.48× 加速，evaluator.py 内核只读 + SHA-256 0 篡改。",
+      benchmarkNote: "原生 MAP-Elites 引擎实测（20.8s，score 23,598.82），evaluator.py 受 SHA-256 锁定且 0 篡改。",
     },
     {
       id: "agentless",
@@ -462,7 +462,7 @@ window.AGENV_SITE_DATA = {
       category: "build",
       kindGroup: "recipe",
       tier: "verified_live",
-      packaging: "3-Stage Methodology + 5/5 SWE Parity",
+      packaging: "3-Stage Methodology · 10/10 Real OSS Bugs",
       coord: "build::openautocoder::agentless::main",
       upstreamRepo: "https://github.com/OpenAutoCoder/Agentless",
       upstreamRef: "5ce5888b9f149beaace393957a55ea8ee46c9f71",
@@ -521,22 +521,22 @@ window.AGENV_SITE_DATA = {
           title: "Phase 2: @repairer (RW)",
           role: "agenv-runner (tests/ RO)",
           type: "rw",
-          desc: "可写子代理在 OS 沙箱内修复 src/，任何改写 tests/ 的企图被内核直接拒绝。",
+          desc: "可写子代理在隔离 Worktree 内定点修复 src/，tests/ 受 SHA-256 冻结与只读权限保护。",
         },
         {
           id: "a4",
           title: "Phase 3: @validator + Verify",
           role: "agenv-runner-ro + agenv verify",
           type: "verify",
-          desc: "只读 validator 审查补丁最小性（src/ 只读），最终由沙箱内 agenv verify 跑 pytest -q 并清理 worktree。",
+          desc: "只读 validator 审查补丁最小性（src/ 只读），最终由宿主机 agenv verify 跑 pytest -q 并清理 worktree。",
         },
       ],
       roles: [
         { id: "localizer", phase: 1, readonly: true, runner: "agenv-runner-ro", skills: 1, ro: [], hidden: [], desc: "Phase 1：只读层次化缺陷定位" },
-        { id: "repairer", phase: 2, readonly: false, runner: "agenv-runner", skills: 1, ro: ["tests"], hidden: [], desc: "Phase 2：最小化补丁修复（tests/ 内核只读）" },
-        { id: "validator", phase: 3, readonly: true, runner: "agenv-runner-ro", skills: 2, ro: ["src"], hidden: [], desc: "Phase 3：只读复现与回归验收（src/ 内核只读）" },
+        { id: "repairer", phase: 2, readonly: false, runner: "agenv-runner", skills: 1, ro: ["tests"], hidden: [], desc: "Phase 2：最小化补丁修复（tests/ SHA-256 锁定）" },
+        { id: "validator", phase: 3, readonly: true, runner: "agenv-runner-ro", skills: 2, ro: ["src"], hidden: [], desc: "Phase 3：只读复现与回归验收（src/ 只读保护）" },
       ],
-      benchmarkNote: "order_ledger 多文件计费缺陷基准（5/5 SWE 三阶段真机均 100% PASS，tests/ 0 篡改、原仓库 0 改动）。",
+      benchmarkNote: "Suite 1 实测（10 个真实 OSS 历史 Bug 提交：click / packaging / jinja / requests / tomli / tomli-w）：10/10 全部通过、中位耗时 87.0s（优化前 156.2s，降 -44.3%）、主峰值降 -44.9%，tests/ 0 篡改、原仓库 0 改动。",
     },
     {
       id: "trailofbits-skills",
@@ -558,7 +558,7 @@ window.AGENV_SITE_DATA = {
       hiddenPaths: [],
       hashProtected: [],
       verifyCommand: "Zero target mutation guarantee",
-      headlineMetric: "9/9 upstream SKILL.md cards · 3/3 vulns (0 FP) · 0 repo edits",
+      headlineMetric: "9/9 upstream SKILL.md cards · F1 = 1.00 across 3 harnesses · 0 repo edits",
       summary: "顶级安全审计机构 Trail of Bits 开源的专业安全审计方法论套件：覆盖入口点测绘、审计上下文构建、锐利边缘（Sharp Edges）挖掘、差异审查、变体分析与误报核验（fp-check）。",
       whyAgenv: "零外部依赖（install_steps = []），直接从 pinned 上游仓库原样物化 9 张专业 SKILL.md 卡（Phase 1 Auditor 6 张 + Phase 2 Triage 3 张），全程运行在不可变 ro-snapshot 与只读 agenv-runner-ro 中，确保审计绝不改动业务代码。",
       upstreamFlow: [
@@ -575,7 +575,7 @@ window.AGENV_SITE_DATA = {
         { id: "auditor", phase: 1, readonly: true, runner: "agenv-runner-ro", skills: 6, ro: [], hidden: [], desc: "Phase 1：6 张上游安全卡驱动的只读深度审计" },
         { id: "triage", phase: 2, readonly: true, runner: "agenv-runner-ro", skills: 3, ro: [], hidden: [], desc: "Phase 2：3 张上游核验卡驱动的独立去误报裁决" },
       ],
-      benchmarkNote: "DSH 实测与本次 macOS Seatbelt 双阶段实测均稳定检出 3/3 漏洞（SQLi CWE-89、命令注入 CWE-78、无盐 MD5 CWE-916），0 误报，原仓库 0 改动。",
+      benchmarkNote: "Suite 3 实测（8 个多文件 CWE 靶场：6 漏洞 + 2 安全对照组）：Claude Code / Codex CLI / DeepSeek Harness 三端完整双阶段 auditor → triage 全达 F1 = 1.00（Direct 0.92），0 全局插件污染、原仓库 0 改动。",
     },
     {
       id: "deep-code-review",
@@ -598,7 +598,7 @@ window.AGENV_SITE_DATA = {
       hashProtected: ["tests/**"],
       verifyCommand: "pytest -q",
       headlineMetric: "4/4 Harnesses Live Verified (Claude / Codex / DSH / Antigravity)",
-      summary: "agenv 内置零依赖三阶段代码评审与修复黄金基线工作流：Triage（风险分诊）→ Reviewer（去偏见深度审计）→ Fixer（在 tests/ 只读沙箱下外科手术式修复）→ Verify。",
+      summary: "agenv 内置零依赖三阶段代码评审与修复黄金基线工作流：Triage（风险分诊）→ Reviewer（去偏见深度审计）→ Fixer（在 tests/ SHA-256 冻结保护下外科手术式修复）→ Verify。",
       whyAgenv: "作为 4/4 宿主 Harness 的标准跨端验收基线，展示如何仅靠 1 份声明式 agenv.toml 与 3 份 prompt 就实现跨 Claude / Codex / DSH / Antigravity 的原生多子代理协作与防篡改验证。",
       upstreamFlow: [
         { id: "u1", title: "Phase 1: Diff Triage", role: "triage (readonly)", type: "ro", desc: "梳理变更范围、风险热点与受影响契约，输出 review_triage.json。" },
@@ -608,13 +608,13 @@ window.AGENV_SITE_DATA = {
       agenvFlow: [
         { id: "a1", title: "Worktree + Freeze tests/**", role: "agenv prepare + freeze", type: "firewall", desc: "建立隔离 git-worktree 并 SHA-256 锁定 tests/**。" },
         { id: "a2", title: "RO Subagents (triage/reviewer)", role: "agenv-runner-ro", type: "ro", desc: "以只读子代理完成分诊与深度评审。" },
-        { id: "a3", title: "RW Subagent (fixer)", role: "agenv-runner (tests/ RO)", type: "rw", desc: "在 OS 沙箱内锁死 tests/ 只读，允许修复源码并执行 pytest。" },
-        { id: "a4", title: "Verify & Cleanup", role: "agenv verify + finish", type: "verify", desc: "沙箱内独立验收 pytest -q，确认 0 篡改后回收工作区。" },
+        { id: "a3", title: "RW Subagent (fixer)", role: "agenv-runner (tests/ frozen)", type: "rw", desc: "在隔离 Worktree 内修复源码并执行 pytest，tests/ 受 SHA-256 锁定防篡改。" },
+        { id: "a4", title: "Verify & Cleanup", role: "agenv verify + finish", type: "verify", desc: "宿主机独立验收 pytest -q，确认 0 篡改后回收工作区。" },
       ],
       roles: [
         { id: "triage", phase: 1, readonly: true, runner: "agenv-runner-ro", skills: 0, ro: [], hidden: [], desc: "Phase 1：只读变更分诊与风险热点映射" },
         { id: "reviewer", phase: 2, readonly: true, runner: "agenv-runner-ro", skills: 0, ro: [], hidden: [], desc: "Phase 2：全新上下文只读深度代码审查" },
-        { id: "fixer", phase: 3, readonly: false, runner: "agenv-runner", skills: 0, ro: ["tests"], hidden: [], desc: "Phase 3：最小修复（tests/ 内核只读保护）" },
+        { id: "fixer", phase: 3, readonly: false, runner: "agenv-runner", skills: 0, ro: ["tests"], hidden: [], desc: "Phase 3：最小修复（tests/ SHA-256 冻结保护）" },
       ],
       benchmarkNote: "4/4 Harness 全量真机跑通：Claude 74.17s、Codex 71.06s、DSH 101.80s、Antigravity 116.68s。",
     },
@@ -676,13 +676,13 @@ window.AGENV_SITE_DATA = {
       verifyCommand: "pytest -q",
       headlineMetric: "Surgical Implementation · tests/** SHA-256 Locked",
       summary: "极简实现原子代理：在冻结测试集保护下完成最小变更，自动通过 pytest -q 验收并生成 Checkpoint。",
-      whyAgenv: "可在 [tool] loop 中与 debugger、verifier 自由组合，每轮修改受 Seatbelt/bwrap 保护，失败自动回滚。",
+      whyAgenv: "可在 [tool] loop 中与 debugger、verifier 自由组合，每轮修改在隔离 Worktree 受 SHA-256 保护，失败自动回滚。",
       upstreamFlow: [
         { id: "u1", title: "Read Plan & Spec", role: "coder (RW)", type: "init", desc: "阅读前置计划与任务说明，定位最小修改范围。" },
         { id: "u2", title: "Implement & Test", role: "coder (RW)", type: "rw", desc: "修改业务代码并运行 pytest 核对功能。" },
       ],
       agenvFlow: [
-        { id: "a1", title: "Freeze tests/**", role: "[tool] gate::freeze", type: "firewall", desc: "锁定 tests/** SHA-256 哈希并在沙盒中设为只读。" },
+        { id: "a1", title: "Freeze tests/**", role: "[tool] gate::freeze", type: "firewall", desc: "宿主机锁定 tests/** SHA-256 哈希，杜绝改测试作弊。" },
         { id: "a2", title: "Checkpoint & Verify", role: "agenv flow run", type: "verify", desc: "完成后自动提交 worktree checkpoint 并做防篡改终检。" },
       ],
       roles: [
@@ -719,7 +719,7 @@ window.AGENV_SITE_DATA = {
       ],
       agenvFlow: [
         { id: "a1", title: "Conditional Trigger", role: "when: tests_failed", type: "firewall", desc: "在 [tool] loop 内仅于测试失败时触发，测试全绿自动跳过。" },
-        { id: "a2", title: "Sandboxed Verify", role: "[tool] gate::verify", type: "verify", desc: "沙盒验证测试通过且 tests/** 0 篡改。" },
+        { id: "a2", title: "Host SHA-256 Verify", role: "[tool] gate::verify", type: "verify", desc: "宿主机独立验证测试通过且 tests/** 0 篡改。" },
       ],
       roles: [
         { id: "debugger", phase: 1, readonly: false, runner: "agenv-runner", skills: 0, ro: ["tests"], hidden: [], desc: "根因诊断与最小缺陷修复" },

@@ -88,13 +88,17 @@ def prepare_workspace(
         raise AgenvError(f"Workspace directory already exists: {workspace_dir}")
 
     if mode == "git-worktree":
-        if not _is_git_repo(resolved_target):
-            raise AgenvError(
-                f"Target path is not a git repository (required for git-worktree): "
-                f"{resolved_target}"
-            )
-        head_check = _run_git(resolved_target, ["rev-parse", "--verify", "HEAD"], check=False)
-        if head_check.returncode != 0:
+        check = _run_git(
+            resolved_target,
+            ["rev-parse", "--is-inside-work-tree", "--verify", "HEAD"],
+            check=False,
+        )
+        if check.returncode != 0:
+            if not _is_git_repo(resolved_target):
+                raise AgenvError(
+                    f"Target path is not a git repository (required for git-worktree): "
+                    f"{resolved_target}"
+                )
             raise AgenvError(
                 f"Target git repository has no HEAD commit (cannot create worktree): "
                 f"{resolved_target}"
@@ -177,17 +181,11 @@ def cleanup_workspace(
                 )
                 current_branch = current_branch_proc.stdout.strip()
                 if current_branch != worktree_branch:
-                    branch_exists = _run_git(
+                    _run_git(
                         resolved_target,
-                        ["show-ref", "--verify", "--quiet", f"refs/heads/{worktree_branch}"],
+                        ["branch", "-D", worktree_branch],
                         check=False,
                     )
-                    if branch_exists.returncode == 0:
-                        _run_git(
-                            resolved_target,
-                            ["branch", "-D", worktree_branch],
-                            check=False,
-                        )
         return
 
     if mode in ("ro-snapshot", "dedicated-dir"):
@@ -277,44 +275,106 @@ def seal_workspace_for_hidden_paths(
     if not was_worktree_pointer and not stripped:
         return stripped, False
 
-    if was_worktree_pointer:
-        git_entry.unlink()
-        if target_repo is not None:
-            resolved_target = target_repo.expanduser().resolve()
-            if _is_git_repo(resolved_target):
-                _run_git(resolved_target, ["worktree", "prune"], check=False)
-                if worktree_branch:
-                    cur = _run_git(
-                        resolved_target,
-                        ["rev-parse", "--abbrev-ref", "HEAD"],
-                        check=False,
-                    ).stdout.strip()
-                    if cur != worktree_branch:
-                        _run_git(
-                            resolved_target,
-                            ["branch", "-D", worktree_branch],
-                            check=False,
-                        )
-    elif has_git_dir:
-        _rmtree_force(git_entry)
+    # Preserve any in-progress Phase-1 edits (tracked diffs + untracked files) as unstaged
+    # working-tree changes on top of the new isolated baseline rather than baking them into HEAD.
+    excludes = [p.strip().strip("/") for p in hidden_paths if p and p.strip().strip("/")]
+    diff_args = ["diff", "--binary", "HEAD"]
+    if excludes:
+        diff_args.extend(["--", "."])
+        diff_args.extend(f":(exclude){ex}" for ex in excludes)
+    pre_seal_patch = _run_git(resolved_ws, diff_args, check=False).stdout
+    pre_seal_untracked = [
+        ln
+        for ln in _run_git(
+            resolved_ws,
+            ["ls-files", "-z", "--others", "--exclude-standard"],
+            check=False,
+        ).stdout.split("\0")
+        if ln
+        and not any(ln == ex or ln.startswith(ex + "/") for ex in excludes)
+    ]
 
-    _run_git(resolved_ws, ["init", "-q", "-b", "agenv-isolated"])
-    _run_git(resolved_ws, ["config", "user.name", "agenv"])
-    _run_git(resolved_ws, ["config", "user.email", "agenv@local"])
-    _run_git(resolved_ws, ["add", "-A"])
-    _run_git(
-        resolved_ws,
-        [
-            "-c",
-            "commit.gpgsign=false",
-            "commit",
-            "-q",
-            "--no-verify",
-            "--allow-empty",
-            "-m",
-            "agenv isolated baseline",
-        ],
-    )
+    staged_backup_dir: Path | None = None
+    saved_untracked: list[tuple[str, Path]] = []
+    if pre_seal_patch or pre_seal_untracked:
+        import tempfile
+
+        staged_backup_dir = Path(tempfile.mkdtemp(prefix="agenv-seal-stash-"))
+        try:
+            for idx, rel in enumerate(pre_seal_untracked):
+                src = resolved_ws / rel
+                if not src.exists() and not src.is_symlink():
+                    continue
+                dst = staged_backup_dir / f"u{idx}"
+                shutil.move(str(src), str(dst))
+                saved_untracked.append((rel, dst))
+            if pre_seal_patch:
+                # Reset BOTH index and working tree to HEAD so staged edits/additions/deletions
+                # are not baked into the new isolated baseline commit.
+                _run_git(resolved_ws, ["reset", "--hard", "-q", "HEAD"], check=True)
+                # Re-strip hidden_paths in case reset restored a tracked hidden path.
+                strip_hidden_paths(resolved_ws, hidden_paths)
+        except Exception:
+            for rel, dst in saved_untracked:
+                orig = resolved_ws / rel
+                orig.parent.mkdir(parents=True, exist_ok=True)
+                if dst.exists() or dst.is_symlink():
+                    shutil.move(str(dst), str(orig))
+            _rmtree_force(staged_backup_dir)
+            raise
+
+    try:
+        if was_worktree_pointer:
+            git_entry.unlink()
+            if target_repo is not None:
+                resolved_target = target_repo.expanduser().resolve()
+                if _is_git_repo(resolved_target):
+                    _run_git(resolved_target, ["worktree", "prune"], check=False)
+                    if worktree_branch:
+                        cur = _run_git(
+                            resolved_target,
+                            ["rev-parse", "--abbrev-ref", "HEAD"],
+                            check=False,
+                        ).stdout.strip()
+                        if cur != worktree_branch:
+                            _run_git(
+                                resolved_target,
+                                ["branch", "-D", worktree_branch],
+                                check=False,
+                            )
+        elif has_git_dir:
+            _rmtree_force(git_entry)
+
+        _run_git(resolved_ws, ["init", "-q", "-b", "agenv-isolated"])
+        _run_git(resolved_ws, ["config", "user.name", "agenv"])
+        _run_git(resolved_ws, ["config", "user.email", "agenv@local"])
+        _run_git(resolved_ws, ["add", "-A"])
+        _run_git(
+            resolved_ws,
+            [
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-q",
+                "--no-verify",
+                "--allow-empty",
+                "-m",
+                "agenv isolated baseline",
+            ],
+        )
+
+        if pre_seal_patch and staged_backup_dir is not None:
+            patch_tmp = staged_backup_dir / "pre_seal.patch"
+            patch_tmp.write_text(pre_seal_patch, encoding="utf-8")
+            _run_git(resolved_ws, ["apply", "--binary", str(patch_tmp)], check=True)
+        for rel, dst in saved_untracked:
+            orig = resolved_ws / rel
+            orig.parent.mkdir(parents=True, exist_ok=True)
+            if dst.exists() or dst.is_symlink():
+                shutil.move(str(dst), str(orig))
+    finally:
+        if staged_backup_dir is not None and staged_backup_dir.exists():
+            _rmtree_force(staged_backup_dir)
     return stripped, True
 
 
@@ -324,12 +384,12 @@ def capture_git_diff(
     *,
     exclude_paths: Sequence[str] = (),
 ) -> Path | None:
-    """Capture redacted git diff HEAD plus untracked file summary to diff_path."""
+    """Capture redacted git diff HEAD plus unified diffs for new untracked files to diff_path."""
     resolved_ws = workspace_dir.expanduser().resolve()
     if not _is_git_repo(resolved_ws):
         return None
 
-    diff_args = ["diff", "HEAD"]
+    diff_args = ["diff", "--binary", "HEAD"]
     excludes = [p.strip().strip("/") for p in exclude_paths if p and p.strip().strip("/")]
     if excludes:
         diff_args.append("--")
@@ -339,26 +399,35 @@ def capture_git_diff(
     diff_proc = _run_git(resolved_ws, diff_args, check=False)
     untracked_proc = _run_git(
         resolved_ws,
-        ["ls-files", "--others", "--exclude-standard"],
+        ["ls-files", "-z", "--others", "--exclude-standard"],
         check=False,
     )
 
     parts: list[str] = []
     if diff_proc.stdout:
-        parts.append(diff_proc.stdout.rstrip("\n"))
+        parts.append(diff_proc.stdout)
 
-    untracked_lines = [line for line in untracked_proc.stdout.splitlines() if line.strip()]
+    untracked_lines = [line for line in untracked_proc.stdout.split("\0") if line]
     if excludes:
         untracked_lines = [
             ln
             for ln in untracked_lines
             if not any(ln == ex or ln.startswith(ex + "/") for ex in excludes)
         ]
-    if untracked_lines:
-        summary = "\n".join(f"#   {line}" for line in untracked_lines)
-        parts.append(f"# Untracked files:\n{summary}")
+    for rel in untracked_lines:
+        candidate = resolved_ws / rel
+        if candidate.is_symlink() or not candidate.is_file():
+            continue
+        new_proc = _run_git(
+            resolved_ws,
+            ["diff", "--no-index", "--binary", "--", "/dev/null", rel],
+            check=False,
+        )
+        if new_proc.stdout:
+            parts.append(new_proc.stdout)
 
-    content = ("\n\n".join(parts) + "\n") if parts else ""
+    # Preserve each chunk's trailing blank lines verbatim (GIT binary patches require them).
+    content = "".join(p if p.endswith("\n") else p + "\n" for p in parts) if parts else ""
     resolved_diff = diff_path.expanduser().resolve()
     write_redacted_text(resolved_diff, content)
     return resolved_diff

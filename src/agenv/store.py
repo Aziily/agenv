@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import uuid
+from functools import lru_cache
 from pathlib import Path
 
 from agenv.errors import AgenvError, MissingDependencyError, RecipeValidationError
@@ -56,13 +57,18 @@ def isolated_git_env(agenv_home: Path | None = None) -> dict[str, str]:
     return env
 
 
+@lru_cache(maxsize=8)
+def _resolve_git_bin(path_env: str) -> str | None:
+    return shutil.which("git", path=path_env or None)
+
+
 def run_git(
     args: list[str],
     *,
     cwd: Path | None = None,
     env: dict[str, str],
 ) -> subprocess.CompletedProcess[str]:
-    git_bin = shutil.which("git")
+    git_bin = _resolve_git_bin(env.get("PATH", os.environ.get("PATH", "")))
     if not git_bin:
         raise MissingDependencyError("Missing required system binary: git")
     return subprocess.run(

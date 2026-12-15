@@ -19,8 +19,8 @@ import json
 import math
 import os
 import shutil
+import subprocess
 import sys
-import tempfile
 import time
 import uuid
 from collections.abc import Mapping, Sequence
@@ -30,9 +30,8 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from agenv.adapters.base import dedupe_preserve_order as _dedup_preserve
 from agenv.errors import AgenvError, RunStateError, SandboxError
-from agenv.exec_env import run_isolated_command
+from agenv.exec_env import resolve_effective_sandbox, run_isolated_command
 from agenv.fidelity import compute_sha256, verify_freeze_manifest
 from agenv.paths import (
     has_symlink_ancestor,
@@ -60,19 +59,6 @@ RBA_FINAL_MARKER_REL = "task/final-evaluation"
 CLAWO_SERVE_TTL_MINUTES = "100000"
 
 _VALID_CLAWO_ENGINES: frozenset[str] = frozenset({"claude", "agy", "codex"})
-_TMP_ROOTS: tuple[Path, ...] = tuple(
-    dict.fromkeys(
-        [
-            Path("/tmp"),
-            Path("/private/tmp"),
-            Path(tempfile.gettempdir()).expanduser().resolve(),
-        ]
-    )
-)
-
-
-def _is_under_temp_root(cand: Path) -> bool:
-    return any(is_same_or_parent(root, cand) and cand != root for root in _TMP_ROOTS)
 
 
 def _find_protected_symlinks(
@@ -381,53 +367,6 @@ def _resolve_rba_python(
     return Path(sys.executable)
 
 
-def _collect_safe_expose_paths(
-    *,
-    ws: Path,
-    env_dir: Path,
-    python_bin: Path,
-    hidden_paths: Sequence[str],
-    existing_expose: Sequence[str],
-) -> list[str]:
-    """Collect extra ro-bind paths under /tmp needed by venv/python without exposing ws/hidden."""
-    resolved_hidden: list[Path] = []
-    for raw_hp in hidden_paths:
-        if not str(raw_hp).strip():
-            continue
-        hp = Path(raw_hp).expanduser()
-        combined = hp if hp.is_absolute() else ws / hp
-        resolved_hidden.append(Path(os.path.normpath(str(combined))))
-
-    candidates: list[Path] = []
-    if env_dir.is_dir():
-        candidates.append(env_dir.resolve())
-
-    for py_path in (python_bin, python_bin.resolve()):
-        parent = py_path.parent
-        venv_root = parent.parent
-        if parent.name == "bin" and (venv_root / "pyvenv.cfg").is_file():
-            candidates.append(venv_root)
-        candidates.append(parent)
-
-    result = list(existing_expose)
-    for cand in candidates:
-        if not cand.exists():
-            continue
-        # Paths outside system temp roots are already visible via `--ro-bind / /` in bwrap.
-        if not _is_under_temp_root(cand):
-            continue
-        # Never ro-bind ws or any ancestor of ws (that would overwrite ws as read-only).
-        if is_same_or_parent(cand, ws) or is_same_or_parent(ws, cand):
-            continue
-        if any(is_same_or_parent(cand, hp) for hp in resolved_hidden):
-            continue
-        cand_str = str(cand)
-        if cand_str not in result:
-            result.append(cand_str)
-
-    return _dedup_preserve(result)
-
-
 def _build_rba_gate_env(
     state: RunState,
     agenv_home: Path | None,
@@ -435,10 +374,16 @@ def _build_rba_gate_env(
 ) -> dict[str, str]:
     # Use minimal allowlisted baseline env (no ambient host secrets or LLM API keys)
     # when executing bench.py over untrusted candidate code.
-    env, _ = _build_exec_env(state, agenv_home, env_passthrough=())
+    env = _build_exec_env(state, agenv_home, env_passthrough=(), isolate_caches=True)
     env["AGENV_RUN_ID"] = state.run_id
     env["AGENV_WORKSPACE"] = str(ws)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
+    # Isolate __pycache__ lookup so forged .pyc files cannot bypass SHA-256 frozen bench/.
+    rba_pycache = run_dir_for(state.run_id, agenv_home) / ".rba_verify_pycache"
+    if rba_pycache.exists():
+        shutil.rmtree(rba_pycache, ignore_errors=True)
+    rba_pycache.mkdir(parents=True, exist_ok=True)
+    env["PYTHONPYCACHEPREFIX"] = str(rba_pycache)
 
     existing_pypath = env.get("PYTHONPATH", "").strip()
     env["PYTHONPATH"] = f"{ws}{os.pathsep}{existing_pypath}" if existing_pypath else str(ws)
@@ -566,7 +511,10 @@ def verify_rba_accept_gate(
     if state.status == RunStatus.CLEANED:
         raise RunStateError(f"Cannot verify cleaned run {validated_id!r}")
 
-    recipe, _ = load_recipe(state.recipe_path)
+    if sandbox_override is not None:
+        resolve_effective_sandbox(sandbox_override.strip())
+
+    load_recipe(state.recipe_path)
     state.status = RunStatus.VERIFYING
     save_run_state(state, agenv_home=agenv_home)
 
@@ -581,7 +529,7 @@ def verify_rba_accept_gate(
         verdict.setdefault("missing_files", [])
         verdict.setdefault("unexpected_files", [])
         verdict.setdefault("min_speedup", min_speedup)
-        diff_path = capture_git_diff(ws, run_dir / "diff.patch")
+        diff_path = capture_git_diff(ws, run_dir / "diff.patch", exclude_paths=state.hidden_paths)
         verdict["diff_path"] = str(diff_path) if diff_path else None
         write_redacted_json(report_path, verdict)
 
@@ -796,7 +744,7 @@ def verify_rba_accept_gate(
                 and not any(marker_path.parent.iterdir())
             ):
                 marker_path.parent.rmdir()
-    except SandboxError as exc:
+    except (subprocess.TimeoutExpired, OSError, SandboxError) as exc:
         return _fail(
             "FAIL_ERROR",
             "sandbox_exec",

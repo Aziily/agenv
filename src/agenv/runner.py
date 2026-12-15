@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import shutil
 import signal
 import subprocess
 import time
@@ -28,7 +29,7 @@ from agenv.exec_env import (
     resolve_effective_sandbox,
     run_isolated_command,
 )
-from agenv.fidelity import build_freeze_manifest, run_verify_command, verify_freeze_manifest
+from agenv.fidelity import build_freeze_manifest, verify_freeze_manifest
 from agenv.paths import (
     ensure_agenv_layout,
     get_cache_dir,
@@ -236,7 +237,7 @@ def _build_exec_env(
     *,
     env_passthrough: Sequence[str] = (),
     isolate_caches: bool = False,
-) -> tuple[dict[str, str], Path | None]:
+) -> dict[str, str]:
     """Build a minimal allowlisted subprocess environment enforcing runtime.env_passthrough."""
     allowed_passthrough = {key.strip() for key in env_passthrough if key and key.strip()}
     env: dict[str, str] = {}
@@ -267,19 +268,16 @@ def _build_exec_env(
 
     env_dir = resolve_env_dir_for_run_state(state, agenv_home)
     shims_dir = env_dir / "shims"
-    exposed_env_dir: Path | None = None
-    if env_dir.is_dir():
-        exposed_env_dir = env_dir.resolve()
-        if shims_dir.is_dir():
-            current_path = env.get("PATH", "")
-            env["PATH"] = (
-                f"{shims_dir}{os.pathsep}{current_path}" if current_path else str(shims_dir)
-            )
+    if env_dir.is_dir() and shims_dir.is_dir():
+        current_path = env.get("PATH", "")
+        env["PATH"] = (
+            f"{shims_dir}{os.pathsep}{current_path}" if current_path else str(shims_dir)
+        )
 
     if extra_env:
         env.update(extra_env)
 
-    return env, exposed_env_dir
+    return env
 
 
 def resolve_allowed_git_root(target_repo: Path | str) -> Path | None:
@@ -400,22 +398,12 @@ def exec_in_run(
 
     recipe, _ = load_recipe(state.recipe_path)
 
-    readonly_paths = list(state.readonly_paths)
-    hidden_paths = list(state.hidden_paths)
-    runner_env_file = run_dir_for(validated_id, agenv_home) / "runner-env.json"
-    if runner_env_file.exists() or runner_env_file.is_symlink():
-        hidden_paths = _dedup_preserve([*hidden_paths, str(runner_env_file)])
-
     if role_id is not None:
         role = next((r for r in recipe.roles if r.id == role_id), None)
         if role is None:
             raise RunStateError(
                 f"Role {role_id!r} not found in recipe {state.agent_name!r}"
             )
-        readonly_paths = _dedup_preserve([*readonly_paths, *role.readonly_paths])
-        hidden_paths = _dedup_preserve([*hidden_paths, *role.hidden_paths])
-        if role.readonly:
-            readonly_paths = _dedup_preserve([".", *readonly_paths])
 
     if sandbox_override is not None:
         requested_sandbox = sandbox_override.strip()
@@ -423,17 +411,18 @@ def exec_in_run(
         env_sandbox = os.environ.get("AGENV_SANDBOX", "").strip()
         requested_sandbox = env_sandbox if env_sandbox in VALID_SANDBOX_MODES else state.sandbox
 
-    effective_sandbox, sandbox_note = resolve_effective_sandbox(requested_sandbox)
+    effective_sandbox, _ = resolve_effective_sandbox(requested_sandbox)
 
     if state.status == RunStatus.PREPARED:
         state.status = RunStatus.RUNNING
         save_run_state(state, agenv_home=agenv_home)
 
-    env, _ = _build_exec_env(
+    env = _build_exec_env(
         state,
         agenv_home,
         extra_env=extra_env,
         env_passthrough=recipe.runtime.env_passthrough,
+        isolate_caches=True,
     )
 
     started = time.monotonic()
@@ -462,8 +451,6 @@ def exec_in_run(
     }
     if requested_sandbox != effective_sandbox or requested_sandbox != state.sandbox:
         result["sandbox_requested"] = requested_sandbox
-    if sandbox_note is not None:
-        result["sandbox_note"] = sandbox_note
     append_audit_log(state, {"event": "exec", **result})
     return result
 
@@ -638,14 +625,22 @@ def verify_run(
         requested_verify_sandbox = (
             env_sandbox if env_sandbox in VALID_SANDBOX_MODES else state.sandbox
         )
+    resolve_effective_sandbox(requested_verify_sandbox)
 
     verify_cmd = recipe.fidelity.verify_command.strip()
-    verify_env, _ = _build_exec_env(
+    verify_env = _build_exec_env(
         state,
         agenv_home,
         env_passthrough=(),
+        isolate_caches=True,
     )
-    verify_env.setdefault("PYTHONDONTWRITEBYTECODE", "1")
+    # Redirect __pycache__ lookups to an empty run-local dir so forged .pyc files
+    # inside protected directories can never bypass SHA-256 verification.
+    verify_pycache = run_dir / ".verify_pycache"
+    if verify_pycache.exists():
+        shutil.rmtree(verify_pycache, ignore_errors=True)
+    verify_pycache.mkdir(parents=True, exist_ok=True)
+    verify_env["PYTHONPYCACHEPREFIX"] = str(verify_pycache)
 
     verify_returncode: int | None = 0
     verify_stdout = ""
@@ -656,14 +651,12 @@ def verify_run(
 
     if verify_cmd:
         try:
-            if requested_verify_sandbox == "none":
-                proc = run_verify_command(verify_cmd, workspace_dir, env=verify_env)
-            else:
-                proc = run_isolated_command(
-                    ["/bin/sh", "-c", verify_cmd],
-                    workspace_dir=workspace_dir,
-                    env=verify_env,
-                )
+            proc = run_isolated_command(
+                ["/bin/sh", "-c", verify_cmd],
+                workspace_dir=workspace_dir,
+                env=verify_env,
+                timeout_s=180.0,
+            )
             verify_returncode = proc.returncode
             verify_stdout = redact_secrets(proc.stdout)
             verify_stderr = redact_secrets(proc.stderr)
@@ -864,7 +857,7 @@ def finish_run(
 
     cleanup_command_rc: int | None = None
     if recipe is not None and recipe.fidelity.cleanup_command.strip():
-        cleanup_env, _ = _build_exec_env(
+        cleanup_env = _build_exec_env(
             state,
             agenv_home,
             env_passthrough=recipe.runtime.env_passthrough,

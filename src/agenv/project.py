@@ -53,7 +53,6 @@ from agenv.schema import (
 
 DEFAULT_MANIFEST_FILENAME = "agenv.project.toml"
 DEFAULT_LOCK_FILENAME = "agenv.lock.json"
-_SLUG_RE_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789._-")
 
 
 class ProjectMeta(BaseModel):

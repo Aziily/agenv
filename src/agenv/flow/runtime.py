@@ -41,7 +41,7 @@ from agenv.exec_env import (
     resolve_effective_sandbox,
     run_isolated_command,
 )
-from agenv.fidelity import build_freeze_manifest, run_verify_command, verify_freeze_manifest
+from agenv.fidelity import build_freeze_manifest, verify_freeze_manifest
 from agenv.flow.parser import detect_flow_cycles, load_flow_md
 from agenv.flow.schema import (
     AgentStep,
@@ -787,6 +787,11 @@ def _run_flow_check_command(
 ) -> subprocess.CompletedProcess[str]:
     """Run a check or gate::verify command inside the flow's isolated workspace."""
     env = _safe_check_env()
+    flow_pycache = state.run_dir / ".verify_pycache"
+    if flow_pycache.exists():
+        shutil.rmtree(flow_pycache, ignore_errors=True)
+    flow_pycache.mkdir(parents=True, exist_ok=True)
+    env["PYTHONPYCACHEPREFIX"] = str(flow_pycache)
     return run_isolated_command(
         command,
         workspace_dir=state.workspace_dir,
@@ -1347,8 +1352,38 @@ def _sync_child_workspace_into_shared(
     git_bin = shutil.which("git") or "git"
 
     # Reject staged symlinks (git mode 120000) that are absolute or resolve outside child_workspace.
+    # If the child workspace was sealed via hidden_paths (detached single-commit repo),
+    # shared_head does not exist in child_workspace; fall back to its isolated root commit.
+    base_rev = shared_head
+    has_shared = subprocess.run(
+        [
+            git_bin,
+            "-C",
+            str(child_workspace),
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            f"{shared_head}^{{commit}}",
+        ],
+        env=isolated_git_env(),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if has_shared.returncode != 0:
+        root_proc = subprocess.run(
+            [git_bin, "-C", str(child_workspace), "rev-list", "--max-parents=0", "HEAD"],
+            env=isolated_git_env(),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        root_sha = (root_proc.stdout or "").strip().splitlines()
+        if root_sha:
+            base_rev = root_sha[0].strip()
+
     raw_tree = subprocess.run(
-        [git_bin, "-C", str(child_workspace), "diff", "--cached", "--raw", "-z", shared_head],
+        [git_bin, "-C", str(child_workspace), "diff", "--cached", "--raw", "-z", base_rev],
         env=isolated_git_env(),
         capture_output=True,
         text=False,
@@ -1403,7 +1438,7 @@ def _sync_child_workspace_into_shared(
                     )
 
     patch_proc = subprocess.run(
-        [git_bin, "-C", str(child_workspace), "diff", "--binary", "--cached", shared_head],
+        [git_bin, "-C", str(child_workspace), "diff", "--binary", "--cached", base_rev],
         env=isolated_git_env(),
         capture_output=True,
         text=False,
@@ -1413,7 +1448,7 @@ def _sync_child_workspace_into_shared(
         raw_err = (patch_proc.stderr or patch_proc.stdout or b"").decode("utf-8", errors="replace")
         detail = redact_secrets(raw_err.strip())
         raise AgenvError(
-            f"Failed to compute child workspace diff against {shared_head}: {detail}"
+            f"Failed to compute child workspace diff against {base_rev}: {detail}"
         )
     if not patch_proc.stdout:
         return
@@ -1626,19 +1661,11 @@ def _execute_gate(
         if verify_ok and ref.gate_args:
             for cmd in ref.gate_args:
                 try:
-                    if state.effective_sandbox == "none":
-                        proc = run_verify_command(
-                            cmd,
-                            state.workspace_dir,
-                            env=_safe_check_env(),
-                            timeout_s=min(state.timeout_s, 180.0),
-                        )
-                    else:
-                        proc = _run_flow_check_command(
-                            ["/bin/sh", "-c", cmd],
-                            state,
-                            timeout_s=min(state.timeout_s, 180.0),
-                        )
+                    proc = _run_flow_check_command(
+                        ["/bin/sh", "-c", cmd],
+                        state,
+                        timeout_s=min(state.timeout_s, 180.0),
+                    )
                 except (subprocess.TimeoutExpired, OSError, SandboxError) as exc:
                     cmd_outputs.append(
                         {

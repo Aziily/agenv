@@ -30,6 +30,9 @@ _SECRET_ENV_SUFFIXES: tuple[str, ...] = (
     "_ACCESS_TOKEN",
     "_SECRET_KEY",
     "_PRIVATE_KEY",
+    "_TOKEN",
+    "_SECRET",
+    "_PASSWORD",
 )
 
 _KEY_PATTERNS: tuple[re.Pattern[str], ...] = (
@@ -168,6 +171,13 @@ class SecretRedactingFilter(logging.Filter):
                 record.args = tuple(self._redact_arg(a) for a in record.args)
             else:
                 record.args = self._redact_arg(record.args)
+        if (
+            isinstance(record.exc_info, tuple)
+            and len(record.exc_info) == 3
+            and record.exc_info[0] is not None
+            and record.exc_text is None
+        ):
+            record.exc_text = logging.Formatter().formatException(record.exc_info)
         if isinstance(record.exc_text, str):
             record.exc_text = redact_secrets(record.exc_text)
         return True

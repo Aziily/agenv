@@ -1,6 +1,6 @@
 # agenv
 
-**Conda-style isolated agent environments, 4-harness native subagent building, ephemeral `git-worktree` + SHA-256 verification, and composable `FLOW.md` pipelines — so your coding agent can run specialist agents cleanly without polluting your session, your repository, or your machine.**
+**Conda for AI coding agents — run specialist agents in isolated environments & ephemeral worktrees across Claude Code, Codex CLI, Antigravity, and DeepSeek Harness without bloating your context, dirtying your repo, or touching your global dotfiles.**
 
 [English](README.md) | [简体中文](README_CN.md)
 
@@ -9,74 +9,80 @@
 [![Platforms: Linux | macOS](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS-brightgreen.svg)](SECURITY.md)
 [![Interactive Docs](https://img.shields.io/badge/docs-Interactive%20Site-6366f1.svg)](https://aziily.github.io/agenv/)
 
-> **Interactive Docs:** Explore animated architecture diagrams and all 11 curated recipes + `serena` Env Tool Pack at **[https://aziily.github.io/agenv/](https://aziily.github.io/agenv/)** (or locally via `python3 -m http.server 8000 --directory site`).
+<p align="center">
+  <img src="docs/assets/agenv-hero-flow.svg" alt="agenv animated architecture: isolated agent environments, native subagents, ephemeral worktree, host SHA-256 gate, and fail-closed apply" width="100%" />
+</p>
+
+> **Interactive Docs & 54s Launch Demo:** Explore the video walkthrough, animated lifecycle simulator, and all 11 curated recipes + `serena` Env Tool Pack at **[https://aziily.github.io/agenv/](https://aziily.github.io/agenv/)** (or locally via `python3 -m http.server 8000 --directory site`).
 
 ---
 
-## 1. What Is `agenv` and What Does It Do?
+## 1. Why `agenv`?
 
-`agenv` is a lightweight (`pydantic` + `typer`, zero daemon, zero custom agent loop) **environment manager and composable subagent runtime for AI coding agents** — think **`conda` + ephemeral worktree isolation + composable multi-agent workflows** built directly on top of your Main Agent's **native subagent and sandbox runtime** (**Claude Code**, **Antigravity**, **Codex CLI**, and **DeepSeek Harness**).
+When you ask a main coding agent to run complex open-source workflows (`NVlabs/nanolize`, `OpenAutoCoder/Agentless`, `ResearchBoost-Agent`, `OpenEvolve`, `Trail of Bits skills`) directly inside your working repo, three things break fast:
 
-### What You Can Do With It
-1. **Turn high-value open-source specialist agents into isolated, cross-harness subagents**
-   - Top open-source workflows (`ResearchBoost-Agent`, `NVlabs/nanolize`, `OpenAutoCoder/Agentless`, `OpenEvolve`, `Trail of Bits skills`, `oraios/serena`) were built as standalone scripts or single-harness plugins — none ship with unified 4-harness subagent compilation, ephemeral worktrees, role-split read-only/writable firewalls, or project-reproducible environment lockfiles.
-   - `agenv` pins each upstream repo to an exact 40-char Git SHA, installs its `.venv`, shims, and private `[[mcp]]` tools strictly into `$AGENV_HOME/envs/`, and compiles it into native subagents for **all 4 harnesses (`claude`, `agy`, `codex`, `dsh`)** with zero Main-Agent context bloat.
-2. **Isolate workspaces, hide sensitive context, and verify every patch deterministically**
-   - Every run executes inside an ephemeral `git-worktree` or `ro-snapshot` using **each Harness's own native sandbox & permission controls** (`codex --sandbox workspace-write|read-only`, `dsh --permission-mode`, `claude` tool allowlists, `agy --mode plan`) — no brittle custom OS sandbox wrapper fighting the harness.
-   - `hidden_paths` (such as Phase-1 `formulation/` / `prep/` notes) are **physically stripped** from the ephemeral worktree (untouched in your source repo), and host-side **SHA-256 `agenv freeze` / `agenv verify`** detects any 1-byte tamper of frozen tests or evaluators (`FAIL_TAMPERED`).
-   - Your source repo stays 100% clean until you explicitly accept a verified patch via `agenv apply`, and your host global dotfiles (`~/.claude`, `~/.codex`, `~/.dsh`, `~/.gemini`) are never modified.
-3. **Compose agents, workflows, and control tools like Lego (`[agent]` · `[workflow]` · `[tool]`)**
-   - Each `[agent]` owns its isolated `env` (`.venv`, shims, and any private `[[mcp]]` servers). Chain `[agent]`, multi-stage or nested `.flow.md` pipelines (`[workflow]`, e.g., `ResearchBoost -> nanolize -> deep-code-review`), and Flow control/guardrail primitives (`[tool] loop`, `[tool] hook`, `[tool] gate::freeze|verify|checkpoint|rollback`) on a single shared isolated worktree.
-   - Compile any `FLOW.md` bidirectionally into a **zero-CDN, full-screen draw.io-style interactive HTML canvas** — view full-screen by default, click `Edit` for select-first visual editing, and decompile back to byte-for-byte canonical Markdown.
-4. **Let your Main Agent scaffold & install new isolated agents on its own**
-   - Run `agenv recipe new <name> --from-repo github:owner/repo --install` to auto-pin the upstream 40-char SHA via `git ls-remote`, validate Schema v1.1 + assets, and immediately expose the new agent in your registry and visual Studio.
+1. **Your main context explodes**: Reading full repositories and test loops in one window balloons main-session context linearly (`121.9k` tokens on `pypa/packaging`) until the agent loses track and breaks tests.
+2. **Your repo and global dotfiles get polluted**: Failed experiments mutate dozens of files in-place (`61` dirty files across 6 OSS repos), while global plugins permanently inject `50+` MCP tool schemas into `~/.claude` or `~/.codex`.
+3. **Great open-source agents stay trapped in silos**: Most ship as standalone scripts or single-harness plugins with no cross-harness support, no deterministic test protection, and no way to chain multiple specialists together.
 
-### When to Use `agenv` (vs Single-Tool Official Plugins)
+### What `agenv` Builds
 
-Some well-engineered projects (like `NVlabs/nanolize`) already ship clean single-tool plugins for Claude Code or Codex. If you only want to run that one tool on its native OS/harness, its official plugin works great on its own. `agenv` solves the four structural gaps single-tool global plugins don't cover:
+`agenv` is a lightweight (`pydantic` + `typer`, zero daemon, zero custom agent loop) **environment manager and native subagent runtime** built directly on top of your coding agent's **own native subagents and sandbox**:
 
-- **Zero global & context bloat**: Global plugins permanently modify `~/.claude` / `~/.codex` and inject dozens of tool schemas into every conversation. `agenv` keeps one `<200`-word project-local entrypoint and scopes each agent's `.venv`, shims, and private `[[mcp]]` tools strictly per run.
-- **Non-pluginized & single-harness upstream repos**: Research and SWE workflows (`ResearchBoost-Agent`, `Agentless`, `OpenEvolve`, internal team agents) ship with no plugin and no cross-harness support — or lock you into one harness (`trailofbits/skills`). One declarative `agenv.toml` compiles them for **all 4 harnesses** with worktree isolation + SHA-256 verification.
-- **Cross-workflow composition**: Official plugins are isolated silos. `agenv` chains heterogeneous agents and workflows (`coder` → `debugger` → `ResearchBoost` → `nanolize` → `deep-code-review` → `gate::verify` → `agenv apply`) on **one shared isolated worktree**.
-- **Team-reproducible agent environments**: `agenv.project.toml` + `agenv.lock.json` lock exact 40-char SHAs, prompts, and envs per repository — like `conda` / `uv.lock` for AI coding agents.
+- **Conda-style isolated agent environments**: Pins every upstream repo to an exact 40-char Git SHA and installs its `.venv`, shims, and private `[[mcp]]` servers strictly into `$AGENV_HOME/envs/` — zero writes to `~/.claude`, `~/.codex`, `~/.dsh`, or `~/.gemini`.
+- **Native subagent dispatch across 4 harnesses (`claude`, `agy`, `codex`, `dsh`)**: Compiles one declarative `agenv.toml` (with per-role `readonly` permissions and recipe-declared `max_turns`) into reusable native subagents (`agenv-runner-ro` / `agenv-runner`), keeping your main session flat at **O(1) (`13.6k–16.6k` tokens)**.
+- **Ephemeral worktree + physical `hidden_paths` + host SHA-256 gate**: Runs every task in an ephemeral `git-worktree` or `ro-snapshot`, physically strips & git-history-seals `hidden_paths`, detects any 1-byte tamper of frozen tests/evaluators (`FAIL_TAMPERED`), and only lands verified patches when you explicitly run `agenv apply`.
+- **Composable 3-pillar workflows (`FLOW.md` ↔ Offline Draw.io Studio)**: Chain `[agent]`, `[workflow]` (e.g. `ResearchBoost → nanolize → deep-code-review`), and `[tool]` (`loop`, `hook`, `gate::freeze|verify|checkpoint|rollback`) on one shared isolated worktree, with lossless round-trip compilation to a full-screen offline HTML canvas.
+
+> **Relation to official single-tool plugins:** Official plugins (like `NVlabs/nanolize`'s Claude/Codex plugin) work great when you only want one tool on its native harness. `agenv` complements them when you want zero-dotfile isolation, cross-harness portability, deterministic SHA-256 verification, team lockfiles (`agenv.project.toml` + `agenv.lock.json`), or chained multi-agent workflows.
 
 ---
 
-## 2. Quick Start — Start in 1 Prompt
+## 2. Quick Start — Start in 1 Prompt (or 3 CLI Steps)
 
 ```bash
-# 1. Install agenv (PyPI once published, or directly from Git / local clone — zero global dotfile edits)
-uv tool install agenv                       # or: uv tool install git+https://github.com/Aziily/agenv.git
-bash scripts/install.sh --check && agenv doctor --json
+# 1. Install agenv & verify host readiness (zero global dotfile edits)
+uv tool install agenv                         # or: uv tool install git+https://github.com/Aziily/agenv.git
+agenv doctor --json
 
-# 2. Install any isolated agent or env-scoped tool pack (Conda-style)
-agenv install nanolize --dry-run            # or: bash recipes/nanolize/install.sh
-agenv install serena --dry-run              # resolves recipes/ and tools/ automatically
+# 2. Initialize project-local bootloaders & run an isolated multi-stage workflow
 agenv quickstart --target . --harness claude,agy,codex,dsh --json
+agenv run deep-code-review --target . --task "Audit auth module"
 
-# 3. Configure a non-secret model routing profile (stores env var NAME only, never raw keys)
+# 3. Preview & land the verified patch cleanly onto your repo (or a fresh branch)
+agenv apply <run_id> --check
+agenv apply <run_id> --branch feat/verified-change
+```
+
+**Or just paste 1 prompt into Claude Code, Codex, Antigravity, or DeepSeek Harness:**
+```text
+Initialize agenv locally without editing ~/.claude, ~/.codex, ~/.dsh, or ~/.gemini: run `agenv quickstart --target . --harness auto --json`, inspect `agenv playbook agentless`, prepare `agentless::localizer` with `agenv prepare agentless::localizer --target . --freeze --json`, dispatch isolated `agenv-runner-ro` -> `agenv-runner`, then run `agenv verify <run_id> --json` and `agenv finish <run_id> --cleanup --json`.
+```
+
+<details>
+<summary>More workflows: Conda-style installs, profiles, composable <code>FLOW.md</code>, HTML Studio &amp; scaffolding new agents</summary>
+
+```bash
+# Conda-style isolated package installs (recipes/ and tools/ resolved automatically)
+agenv install nanolize --dry-run
+agenv install serena --dry-run
+
+# Configure a non-secret model routing profile (stores env var NAME only, never raw keys)
 agenv profile add live-flash --provider openai-compatible \
   --base-url https://api.deepseek.com --api-key-env DEEPSEEK_API_KEY \
   --fast deepseek-flash --balanced deepseek-flash --strong deepseek-flash
 agenv profile use live-flash
 
-# 4. Run a multi-stage workflow DAG, a true upstream engine, OR a composable FLOW.md
-agenv run deep-code-review --target . --task "Audit auth module"
+# Run native upstream engine or a composable FLOW.md (from a cloned repo or your own .flow.md)
 agenv run openevolve --engine native --iterations 5 --target . --model-profile live-flash
+agenv flow render flows/dev-ship-loop.flow.md -o dev-ship-loop.html
 agenv flow run flows/dev-ship-loop.flow.md --target . --task "Implement & verify feature"
 
-# 5. Preview & land a verified run's patch onto your repo (or a fresh branch)
-agenv apply <run_id> --check
-agenv apply <run_id> --branch feat/verified-change
-
-# 6. Visualize & edit any flow in the offline full-screen HTML Studio (lossless round-trip)
-agenv flow render flows/dev-ship-loop.flow.md -o dev-ship-loop.html
-agenv flow decompile dev-ship-loop.html -o flows/dev-ship-loop.flow.md --canonical
-
-# 7. Scaffold, validate & install a brand-new isolated agent (local or external GitHub repo)
-agenv recipe new sql-auditor --kind verify --readonly --install --json
+# Scaffold, SHA-pin & install a brand-new isolated agent
 agenv recipe new my-upstream --kind optimize --from-repo github:org/repo --install --json
 ```
+
+</details>
 
 ---
 
@@ -241,7 +247,7 @@ We organize all community issues and PRs into four strict tracks (see [CONTRIBUT
 - **PyPI Releases & Development**: [CONTRIBUTING.md](CONTRIBUTING.md) · [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) · [CHANGELOG.md](CHANGELOG.md)
 
 ```bash
-# Offline developer verification (0 LLM API cost — ruff clean + 561 offline tests)
+# Offline developer verification (0 LLM API cost — ruff clean + 568 offline tests)
 uv sync --dev
 uv run ruff check .
 uv run pytest tests/unit tests/integration -q

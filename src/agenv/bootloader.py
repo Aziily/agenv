@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-import ast
 import json
 from pathlib import Path
 from typing import Any
 
-from agenv.adapters.agy import LEGAL_AGY_MODELS, LEGAL_AGY_TOOLS
 from agenv.adapters.base import (
     build_mcp_server_entries,
     dedupe_preserve_order,
@@ -19,11 +17,9 @@ from agenv.adapters.base import (
     resolve_run_dir,
     skill_slug,
 )
-from agenv.adapters.codex import render_codex_bootloader_files
-from agenv.adapters.dsh import render_dsh_bootloader_files
-from agenv.errors import RecipeValidationError, SandboxError
-from agenv.exec_env import resolve_effective_sandbox
-from agenv.paths import write_redacted_text
+from agenv.errors import RecipeValidationError
+from agenv.paths import atomic_write_text, write_redacted_text
+from agenv.redaction import redact_secrets
 from agenv.schema import HarnessName, Recipe, RoleSpec, RunState
 
 _SKILL_INLINE_LIMIT = 1500
@@ -58,13 +54,15 @@ def _extract_oversized_skill_summary(
     *,
     max_chars: int = _SKILL_SUMMARY_LIMIT,
 ) -> str:
-    """Distill oversized (>4KB) upstream skill files into a compact, actionable BOOT summary.
+    """Distill oversized (>_SKILL_INLINE_LIMIT) upstream skill files into a compact BOOT summary.
 
     Supports Python modules (AST module docstring + top-level classes/functions), Markdown
     headings + opening lines, and TOML section headers; falls back to clean head excerpt.
     """
     lower_src = skill_src.lower()
     if lower_src.endswith(".py"):
+        import ast
+
         try:
             tree = ast.parse(skill_text)
         except (SyntaxError, ValueError, RecursionError):
@@ -219,54 +217,70 @@ such as `reviewer`, `triage`, `localizer`, and `auditor`).
 """
 
 
-def _render_claude_runner(model_profile: str, *, agenv_home: Path | None = None) -> str:
+def _render_claude_runner(
+    model_profile: str, *, agenv_home: Path | None = None, readonly: bool = False
+) -> str:
     model = resolve_model("balanced", "claude", model_profile, agenv_home=agenv_home)
+    if readonly:
+        name = "agenv-runner-ro"
+        desc = (
+            "Reusable read-only agenv bootloader subagent for readonly: true roles "
+            "(reviewer, triage, localizer, auditor); reads BOOT*.md without file write tools."
+        )
+        tools = "Read, Glob, Grep, Bash"
+        max_turns = _BOOTLOADER_RO_MAX_TURNS_CEILING
+        body = _RUNNER_RO_BODY
+    else:
+        name = "agenv-runner"
+        desc = (
+            "Reusable agenv bootloader subagent that reads a run-scoped BOOT*.md "
+            "and executes strictly inside its isolated workspace and <pkg>::<role> contract."
+        )
+        tools = "Read, Edit, Write, Glob, Grep, Bash"
+        max_turns = _BOOTLOADER_RW_MAX_TURNS_CEILING
+        body = _RUNNER_BODY
     frontmatter = render_yaml_frontmatter(
         {
-            "name": "agenv-runner",
-            "description": (
-                "Reusable agenv bootloader subagent that reads a run-scoped BOOT*.md "
-                "and executes strictly inside its isolated workspace and <pkg>::<role> contract."
-            ),
-            "tools": "Read, Edit, Write, Glob, Grep, Bash",
+            "name": name,
+            "description": desc,
+            "tools": tools,
             "model": model,
-            "maxTurns": _BOOTLOADER_RW_MAX_TURNS_CEILING,
+            "maxTurns": max_turns,
         }
     )
-    return f"{frontmatter}\n\n{_RUNNER_BODY}"
+    return f"{frontmatter}\n\n{body}"
 
 
-def _render_claude_runner_ro(model_profile: str, *, agenv_home: Path | None = None) -> str:
-    model = resolve_model("balanced", "claude", model_profile, agenv_home=agenv_home)
-    frontmatter = render_yaml_frontmatter(
-        {
-            "name": "agenv-runner-ro",
-            "description": (
-                "Reusable read-only agenv bootloader subagent for readonly: true roles "
-                "(reviewer, triage, localizer, auditor); reads BOOT*.md without file write tools."
-            ),
-            "tools": "Read, Glob, Grep, Bash",
-            "model": model,
-            "maxTurns": _BOOTLOADER_RO_MAX_TURNS_CEILING,
-        }
-    )
-    return f"{frontmatter}\n\n{_RUNNER_RO_BODY}"
+def _render_agy_runner(
+    model_profile: str, *, agenv_home: Path | None = None, readonly: bool = False
+) -> str:
+    from agenv.adapters.agy import LEGAL_AGY_MODELS, LEGAL_AGY_TOOLS
 
-
-def _render_agy_runner(model_profile: str, *, agenv_home: Path | None = None) -> str:
     model = resolve_model("balanced", "agy", model_profile, agenv_home=agenv_home)
     if model not in LEGAL_AGY_MODELS:
         raise RecipeValidationError(f"Illegal Antigravity model: {model!r}")
-    tools = ["read_file", "edit_file", "write_file", "run_command", "send_message"]
+    if readonly:
+        name = "agenv-runner-ro"
+        desc = (
+            "Reusable read-only agenv bootloader subagent for readonly: true roles "
+            "(reviewer, triage, localizer, auditor); reads BOOT*.md without file write tools."
+        )
+        tools = ["read_file", "run_command", "send_message"]
+        body = _RUNNER_RO_BODY
+    else:
+        name = "agenv-runner"
+        desc = (
+            "Reusable agenv bootloader subagent that reads a run-scoped BOOT*.md "
+            "and executes strictly inside its isolated workspace and <pkg>::<role> contract."
+        )
+        tools = ["read_file", "edit_file", "write_file", "run_command", "send_message"]
+        body = _RUNNER_BODY
     if any(tool not in LEGAL_AGY_TOOLS for tool in tools):  # pragma: no cover - invariant
         raise RecipeValidationError(f"Illegal Antigravity tools: {tools!r}")
     frontmatter = render_yaml_frontmatter(
         {
-            "name": "agenv-runner",
-            "description": (
-                "Reusable agenv bootloader subagent that reads a run-scoped BOOT*.md "
-                "and executes strictly inside its isolated workspace and <pkg>::<role> contract."
-            ),
+            "name": name,
+            "description": desc,
             "tools": tools,
             "subagent": True,
             "mainAgent": False,
@@ -275,32 +289,7 @@ def _render_agy_runner(model_profile: str, *, agenv_home: Path | None = None) ->
             "skills": [],
         }
     )
-    return f"{frontmatter}\n\n{_RUNNER_BODY}"
-
-
-def _render_agy_runner_ro(model_profile: str, *, agenv_home: Path | None = None) -> str:
-    model = resolve_model("balanced", "agy", model_profile, agenv_home=agenv_home)
-    if model not in LEGAL_AGY_MODELS:
-        raise RecipeValidationError(f"Illegal Antigravity model: {model!r}")
-    tools = ["read_file", "run_command", "send_message"]
-    if any(tool not in LEGAL_AGY_TOOLS for tool in tools):  # pragma: no cover - invariant
-        raise RecipeValidationError(f"Illegal Antigravity tools: {tools!r}")
-    frontmatter = render_yaml_frontmatter(
-        {
-            "name": "agenv-runner-ro",
-            "description": (
-                "Reusable read-only agenv bootloader subagent for readonly: true roles "
-                "(reviewer, triage, localizer, auditor); reads BOOT*.md without file write tools."
-            ),
-            "tools": tools,
-            "subagent": True,
-            "mainAgent": False,
-            "model": model,
-            "commandExecutionPolicy": "sandbox",
-            "skills": [],
-        }
-    )
-    return f"{frontmatter}\n\n{_RUNNER_RO_BODY}"
+    return f"{frontmatter}\n\n{body}"
 
 
 def init_harness(
@@ -340,7 +329,7 @@ def init_harness(
                 runner_ro_path = root / ".claude" / "agents" / "agenv-runner-ro.md"
                 write_redacted_text(
                     runner_ro_path,
-                    _render_claude_runner_ro(model_profile, agenv_home=agenv_home),
+                    _render_claude_runner(model_profile, agenv_home=agenv_home, readonly=True),
                 )
                 harness_files.append(runner_ro_path)
         elif harness == "agy":
@@ -359,10 +348,12 @@ def init_harness(
                 runner_ro_path = root / ".agents" / "agents" / "agenv-runner-ro" / "agent.md"
                 write_redacted_text(
                     runner_ro_path,
-                    _render_agy_runner_ro(model_profile, agenv_home=agenv_home),
+                    _render_agy_runner(model_profile, agenv_home=agenv_home, readonly=True),
                 )
                 harness_files.append(runner_ro_path)
         elif harness == "codex":
+            from agenv.adapters.codex import render_codex_bootloader_files
+
             harness_files = render_codex_bootloader_files(
                 root,
                 model_profile=model_profile,
@@ -370,6 +361,8 @@ def init_harness(
                 agenv_home=agenv_home,
             )
         else:
+            from agenv.adapters.dsh import render_dsh_bootloader_files
+
             harness_files = render_dsh_bootloader_files(
                 root,
                 model_profile=model_profile,
@@ -462,15 +455,7 @@ def render_boot_md(
         default=recipe.harness.max_turns,
     )
 
-    try:
-        effective_sb, _ = resolve_effective_sandbox(run_state.sandbox)
-        sandbox_display = (
-            f"{effective_sb} (mapped from {run_state.sandbox})"
-            if effective_sb != run_state.sandbox
-            else effective_sb
-        )
-    except SandboxError:
-        sandbox_display = run_state.sandbox
+    sandbox_display = run_state.sandbox
 
     lines: list[str] = [
         f"# agenv BOOT Contract — `{role_label}` (`{run_state.run_id}`)",
@@ -688,7 +673,8 @@ def render_boot_md(
     )
 
     content = "\n".join(lines)
-    write_redacted_text(boot_path, content)
+    redacted = redact_secrets(content)
+    atomic_write_text(boot_path, redacted)
     if boot_path != run_dir / "BOOT.md":
-        write_redacted_text(run_dir / "BOOT.md", content)
+        atomic_write_text(run_dir / "BOOT.md", redacted)
     return boot_path

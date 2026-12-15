@@ -12,8 +12,6 @@ from agenv.errors import RecipeValidationError, TamperDetectedError
 from agenv.paths import has_symlink_ancestor
 from agenv.schema import FreezeManifest
 
-_HASH_CHUNK_SIZE = 65536
-
 
 def compute_sha256(path: Path) -> str:
     """Compute the lowercase SHA-256 hex digest of a regular file (never following symlinks)."""
@@ -39,12 +37,15 @@ def _add_path_entries(
     target: Path,
     files_out: dict[str, Path],
     symlinks_out: set[str],
+    visited_dirs: set[Path] | None = None,
 ) -> None:
     norm = Path(os.path.normpath(str(target)))
     is_workspace_root = norm == workspace_dir
     if not is_workspace_root:
         rel = _lexical_rel_posix(workspace_dir, target)
         if rel is None:
+            return
+        if rel in files_out or rel in symlinks_out:
             return
 
         if target.is_symlink() or has_symlink_ancestor(workspace_dir, workspace_dir / rel):
@@ -60,6 +61,10 @@ def _add_path_entries(
         return
 
     if norm.is_dir():
+        if visited_dirs is not None:
+            if norm in visited_dirs:
+                return
+            visited_dirs.add(norm)
         for root, dirs, filenames in os.walk(norm, topdown=True, followlinks=False):
             root_path = Path(root)
             kept_dirs: list[str] = []
@@ -71,9 +76,13 @@ def _add_path_entries(
                     d_rel = _lexical_rel_posix(workspace_dir, d_path)
                     if d_rel is not None:
                         symlinks_out.add(d_rel)
-                elif d_name == "__pycache__":
+                elif d_name == "__pycache__" or (
+                    visited_dirs is not None and d_path in visited_dirs
+                ):
                     continue
                 else:
+                    if visited_dirs is not None:
+                        visited_dirs.add(d_path)
                     kept_dirs.append(d_name)
             dirs[:] = kept_dirs
 
@@ -82,7 +91,7 @@ def _add_path_entries(
                     continue
                 child = root_path / f_name
                 c_rel = _lexical_rel_posix(workspace_dir, child)
-                if c_rel is None:
+                if c_rel is None or c_rel in files_out or c_rel in symlinks_out:
                     continue
                 if child.is_symlink():
                     symlinks_out.add(c_rel)
@@ -100,6 +109,7 @@ def _collect_protected_entries(
     ws = workspace_dir.expanduser().resolve()
     collected_files: dict[str, Path] = {}
     collected_symlinks: set[str] = set()
+    visited_dirs: set[Path] = set()
 
     for raw_glob in globs:
         pattern = raw_glob.strip()
@@ -112,25 +122,36 @@ def _collect_protected_entries(
             raise RecipeValidationError(
                 f"Protected glob must be workspace-relative without '..': {raw_glob!r}"
             )
+        # Fast-path simple `<prefix>/**` recursive directory globs to avoid O(depth * N) walks.
+        if pattern.endswith("/**"):
+            prefix = pattern[:-3].rstrip("/")
+            if prefix and not any(ch in prefix for ch in "*?["):
+                direct_prefix = ws / prefix
+                if direct_prefix.is_symlink() or direct_prefix.is_dir():
+                    _add_path_entries(
+                        ws, direct_prefix, collected_files, collected_symlinks, visited_dirs
+                    )
+                continue
         trimmed = pattern.rstrip("/")
         direct = ws / trimmed
-        if direct.is_symlink():
-            _add_path_entries(ws, direct, collected_files, collected_symlinks)
-            continue
-        if direct.is_dir():
-            _add_path_entries(ws, direct, collected_files, collected_symlinks)
+        if direct.is_symlink() or direct.is_dir():
+            _add_path_entries(ws, direct, collected_files, collected_symlinks, visited_dirs)
             continue
         for match in sorted(ws.glob(pattern)):
-            _add_path_entries(ws, match, collected_files, collected_symlinks)
+            _add_path_entries(ws, match, collected_files, collected_symlinks, visited_dirs)
 
     for raw_dir in protected_dirs:
         cleaned = raw_dir.strip()
         if not cleaned:
             continue
         candidate = Path(cleaned)
-        target = candidate if candidate.is_absolute() else ws / cleaned.rstrip("/")
+        if candidate.is_absolute() or ".." in candidate.parts:
+            raise RecipeValidationError(
+                f"Protected directory must be workspace-relative without '..': {raw_dir!r}"
+            )
+        target = ws / cleaned.rstrip("/")
         if target.exists() or target.is_symlink():
-            _add_path_entries(ws, target, collected_files, collected_symlinks)
+            _add_path_entries(ws, target, collected_files, collected_symlinks, visited_dirs)
 
     return dict(sorted(collected_files.items())), collected_symlinks
 
@@ -231,17 +252,20 @@ def verify_freeze_manifest(
         except OSError:
             tampered_files.append(rel_path)
 
+    unexpected_set: set[str] = set()
     for rel_path in sorted(current_files):
         if rel_path not in manifest.files and rel_path not in manifest.symlinks:
             unexpected_files.append(rel_path)
+            unexpected_set.add(rel_path)
 
     for rel_path in sorted(current_symlinks):
         if (
             rel_path not in manifest.files
             and rel_path not in manifest.symlinks
-            and rel_path not in unexpected_files
+            and rel_path not in unexpected_set
         ):
             unexpected_files.append(rel_path)
+            unexpected_set.add(rel_path)
 
     unexpected_files.sort()
     ok = not (tampered_files or missing_files or unexpected_files)

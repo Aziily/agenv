@@ -1,6 +1,6 @@
 # agenv Quickstart — Start in 1 Prompt / 一句话快速上手
 
-> **Zero Global Pollution Guarantee:** `agenv` never edits `~/.claude`, `~/.gemini`, `~/.codex`, `~/.dsh`, or `~/.bashrc`. Core dependencies stay minimal (`pydantic` + `typer` only), every environment lives under `$AGENV_HOME`, and every workflow runs inside an isolated git worktree / snapshot + fail-closed `bwrap` (Linux), `seatbelt` (macOS), or `docker` (cross-platform) sandbox.
+> **Zero Global Pollution Guarantee:** `agenv` never edits `~/.claude`, `~/.gemini`, `~/.codex`, `~/.dsh`, or `~/.bashrc`. Core dependencies stay minimal (`pydantic` + `typer` only), every environment lives under `$AGENV_HOME`, and every workflow runs inside an ephemeral `git-worktree` / `ro-snapshot` using your Harness's native subagent & sandbox runtime plus host-side SHA-256 `freeze` / `verify`.
 > **Interactive Docs:** [https://aziily.github.io/agenv/](https://aziily.github.io/agenv/) (or `python3 -m http.server 8000 --directory site`).
 
 ---
@@ -26,49 +26,31 @@ Configure and run an `agenv` workflow in this project (strictly project-local, z
 
 ## Install on Linux & macOS (`uv tool install` or `scripts/install.sh`)
 
-`agenv` wheels bundle all 15 curated recipes (across 5 domains: `plan`, `build`, `optimize`, `verify`, `research`, including `workflow.md` playbooks and local role prompts) plus 2 MCP tools (`serena`, `browser-use`) inside `agenv/_bundled_recipes` and `agenv/_bundled_tools`, so standalone installs work from any directory outside a source checkout.
+`agenv` wheels bundle all **11 curated recipes** (across 4 domains: `plan`, `build`, `optimize`, `verify`, including `workflow.md` playbooks, per-role `max_turns`, and local role prompts) plus the **`serena` Env Tool Pack** (`tools/serena`) inside `agenv/_bundled_recipes` and `agenv/_bundled_tools`, so standalone installs work from any directory outside a source checkout.
 
-### Linux Prerequisites & Install
+### Linux & macOS Prerequisites & Install
+
+No external OS sandbox wrapper (`bubblewrap` / custom kernel sandbox) is required — `agenv` delegates process sandboxing directly to each Harness's native sandbox (`codex --sandbox`, `dsh --permission-mode`, `claude` tool allowlists, `agy --mode plan`) and layers ephemeral `git-worktree` isolation + physical `hidden_paths` stripping + host-side SHA-256 verification on top. *(Only the optional unmodified `NVlabs/nanolize` 4-role CLI runner requires Linux `bubblewrap` internally.)*
 
 ```bash
-# Install bubblewrap (Linux native sandbox) if not already installed
-sudo apt-get install -y bubblewrap    # Debian/Ubuntu
-# (or: sudo dnf install bubblewrap / sudo pacman -S bubblewrap)
+# 1. Install uv if needed (https://docs.astral.sh/uv/)
+#    macOS: brew install uv  |  Linux: curl -LsSf https://astral.sh/uv/install.sh | sh
 
-# Install agenv globally as an isolated uv tool (works from any directory)
-uv tool install /path/to/agenv
+# 2. Install agenv as an isolated uv tool (works from any directory)
+uv tool install agenv                         # once published on PyPI
+# or from Git / local clone:
+uv tool install git+https://github.com/Aziily/agenv.git
 
-# Or use the zero-pollution local checkout script
-bash scripts/install.sh --check
-bash scripts/install.sh --editable /path/to/agenv --init-target /path/to/your-repo --harness auto
-
-# Confirm Linux bwrap + optional Docker sandbox readiness
+# 3. Verify prerequisites (git, uv, python3, detected harnesses — zero global dotfile edits)
 agenv doctor --json
 ```
 
-### macOS (`darwin`) Prerequisites & Install
-
-macOS includes Apple Seatbelt (`/usr/bin/sandbox-exec`) out of the box — **no Linux `bubblewrap` is needed**. Linux recipes declaring `sandbox = "bwrap"` or `sandbox = "auto"` automatically map to macOS `seatbelt` (or `docker` if Docker Desktop / Colima / OrbStack is running).
+If working from a local git clone, you can also preview or run the zero-pollution checkout script:
 
 ```bash
-# Install uv if needed (https://docs.astral.sh/uv/)
-brew install uv
-
-# Install agenv as an isolated uv tool
-uv tool install /path/to/agenv
-
-# Or verify prerequisites (checks /usr/bin/sandbox-exec Seatbelt + Docker) & install via script
 bash scripts/install.sh --check
-bash scripts/install.sh --editable /path/to/agenv --init-target /path/to/your-repo --harness auto
-
-# Confirm macOS Seatbelt kernel probe (`seatbelt_sandbox.ok: true`) / Docker readiness
-agenv doctor --json
-```
-
-Preview any install script action without touching disk or network using `--dry-run`:
-
-```bash
 bash scripts/install.sh --dry-run --init-target /path/to/your-repo --harness auto
+bash scripts/install.sh --editable /path/to/agenv --init-target /path/to/your-repo --harness auto
 ```
 
 ---
@@ -136,23 +118,20 @@ agenv recipe list --json
 agenv recipe rm my-flow --json
 ```
 
-### 2. Override Sandbox Backend Per Exec or Verify (`--sandbox`)
+### 2. One-Shot Prepare + Freeze & Audited Execution (`--freeze`, `--sandbox`)
 
-Override a recipe's default sandbox backend on any `agenv exec` or `agenv verify` call (or globally via `export AGENV_SANDBOX=docker`):
+Prepare an isolated worktree, SHA-256 freeze protected paths, and physically strip hidden paths in **1 single CLI call** (valid `--sandbox` values are `native` and `none`):
 
 ```bash
-# Auto-select the best host sandbox (Linux: bwrap -> docker; macOS: seatbelt -> docker)
-agenv exec <run_id> --role fixer --sandbox auto -- pytest -q
+# One-shot prepare + freeze + hidden_paths sealing (surfaces recipe max_turns in JSON & BOOT*.md)
+agenv prepare agentless::localizer --target . --freeze --protect tests --json
 
-# Explicitly force macOS Seatbelt, Linux bwrap, or cross-platform Docker
-agenv exec <run_id> --role fixer --sandbox seatbelt -- pytest -q
-agenv exec <run_id> --role fixer --sandbox docker -- pytest -q
+# Run an audited command inside the isolated worktree with recipe shims on PATH
+agenv exec <run_id> --role repairer --sandbox native -- pytest -q
 
-# Explicit container-outer override when verifying inside a non-privileged Docker cleanroom
-agenv verify <run_id> --sandbox none --json
+# Host-side deterministic SHA-256 tamper & test verification
+agenv verify <run_id> --json
 ```
-
-> **Fail-closed guarantee:** Requesting `bwrap`, `seatbelt`, `docker`, or `auto` raises `SandboxError` if no compatible backend is available — `agenv` never silently degrades to `none`.
 
 ### 3. Inspect Run State, Audit Logs & Verdict (`agenv inspect-run`)
 
@@ -252,6 +231,6 @@ agenv prepare optimize::local::researchboost::asm-opt@optimizer --target /path/t
 
 ## Honest Boundaries & API Key Hygiene
 
-- **Sandbox boundary:** `agenv exec` wraps shell commands in `bwrap`, macOS `seatbelt`, or `docker`, and `agenv verify` deterministically catches protected-file tampering via SHA-256 (`FAIL_TAMPERED`). A harness's own built-in file-read tools run in the harness process unless the harness itself is launched inside a sandbox. See [SECURITY.md](SECURITY.md) for the full threat model.
+- **Isolation & verification boundary:** `agenv` delegates process sandboxing to each Harness's native sandbox (`codex --sandbox`, `dsh --permission-mode`, `claude` tool allowlists, `agy --mode plan`), enforces physical `git-worktree` / `hidden_paths` stripping (including git-history sealing), and deterministically catches any 1-byte protected-file tampering via host-side SHA-256 `agenv verify` (`FAIL_TAMPERED`). See [SECURITY.md](SECURITY.md) for the full threat model.
 - **API keys:** Provide credentials via environment variables (`DEEPSEEK_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`) or an untracked `.env.local`. Never commit secrets into recipes or prompts; `agenv` forwards only `[runtime].env_passthrough` variables and automatically redacts credentials across logs, diffs, and persisted state.
 - **Further reading:** [CONTRIBUTING.md](CONTRIBUTING.md), [docs/ADAPTER_GUIDE.md](docs/ADAPTER_GUIDE.md), [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), [docs/benchmarks/BENCHMARKS.md](docs/benchmarks/BENCHMARKS.md).

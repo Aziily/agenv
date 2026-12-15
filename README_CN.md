@@ -1,6 +1,6 @@
 # agenv（中文总览）
 
-**面向 AI 编程主 Agent 的「类 Conda 隔离环境管理器 + 4 端原生子代理构建器 + 临时 Worktree / SHA-256 防篡改终检 + 可组合 `FLOW.md` 工作流引擎」——充分利用各 Harness 原生子代理与原生沙盒，让你的主 Agent 以零上下文污染、零仓库改脏、零宿主机污染的方式调用与编排专业 Agent。**
+**面向 AI 编程 Agent 的 Conda 式隔离环境与原生子代理运行时——让 Claude Code、Codex CLI、Antigravity、DeepSeek Harness 在独立 Worktree 与隔离环境中运行并自由组合专业开源 Agent，零上下文爆炸、零原仓库改脏、零宿主机配置污染。**
 
 [English](README.md) | [简体中文](README_CN.md)
 
@@ -9,60 +9,78 @@
 [![Platforms: Linux | macOS](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS-brightgreen.svg)](SECURITY.md)
 [![Interactive Docs](https://img.shields.io/badge/docs-Interactive%20Site-6366f1.svg)](https://aziily.github.io/agenv/)
 
-> **交互式架构文档站：** [https://aziily.github.io/agenv/](https://aziily.github.io/agenv/)（本地预览：`python3 -m http.server 8000 --directory site`）。
+<p align="center">
+  <img src="docs/assets/agenv-hero-flow.svg" alt="agenv 动态架构图：隔离环境、原生子代理、临时 Worktree、宿主机 SHA-256 门禁与安全合入" width="100%" />
+</p>
+
+> **交互式文档站与 54 秒演示视频：** [https://aziily.github.io/agenv/](https://aziily.github.io/agenv/)（本地预览：`python3 -m http.server 8000 --directory site`）。
 
 ---
 
-## 1. `agenv` 是什么？用来做什么？为什么轻量化？
+## 1. 为什么要做 `agenv`？我们做了什么？
 
-`agenv` 是一个极轻量（仅依赖 `pydantic` + `typer`，零常驻守护进程、不自造 Agent Loop、不重复造 OS 内核沙盒）的 **AI Agent 隔离环境管理与子代理编排框架**——可以理解为 **面向 AI Agent 的 `conda` + 隔离 Worktree + 可组合工作流运行时**，直接插拔到你日常使用的主 Agent（**Claude Code**、**Antigravity**、**Codex CLI**、**DeepSeek Harness**）中。
+当你直接让主编程 Agent 在原仓库里跑专业开源 Agent（如 `NVlabs/nanolize`、`OpenAutoCoder/Agentless`、`ResearchBoost-Agent`、`OpenEvolve`、`Trail of Bits skills`）时，通常会立刻遇到 3 个工程痛点：
 
-### 核心能力与实用场景
-1. **把高价值开源专业 Agent 独立封装为 4 端原生子代理**
-   - 精选社区真正有工程杠杆的项目（`ResearchBoost-Agent`、`NVlabs/nanolize`、`OpenAutoCoder/Agentless`、`OpenEvolve`、`Trail of Bits skills`、`oraios/serena`），每个上游仓库精确锁定 40 位 Git SHA，把 `.venv`、CLI shims 和私有 `[[mcp]]` 服务装进独立 `$AGENV_HOME/envs/`，一次性编译为 **Claude Code / Antigravity / Codex / DeepSeek Harness** 4 端原生子代理。
-2. **轻量化但坚固的隔离路径：原生 Harness 沙盒 + 临时 Worktree + 物理隐藏 + 宿主机 SHA-256 终检**
-   - 直接复用各 Harness 自身成熟的原生沙盒与权限模式（`codex --sandbox workspace-write|read-only`、`dsh --permission-mode`、`claude` 工具白名单、`agy --mode plan`），不再叠加沉重且容易冲突的自定义内核沙盒层。
-   - 每次运行切出独立 `git-worktree` / `ro-snapshot`；`hidden_paths`（如 Phase-1 的 `formulation/`、`prep/`）在临时 Worktree 中**物理剥离**（原仓库完好无损且不进入 `diff.patch`），同时阻断 Shell 与原生 Read 工具偷看。
-   - 宿主机确定性 **SHA-256 `freeze` / `verify`** 校验任何 1 字节测试/裁判篡改（立报 `FAIL_TAMPERED`），只有验收通过的补丁才允许经 `agenv apply` 合入原仓库；宿主机 `~/.claude` / `~/.codex` / `~/.dsh` / `~/.gemini` 全程零写入。
-3. **三大同格元语（`[agent]` · `[workflow]` · `[tool]`）自由组合长程工作流**
-   - 用极省 Token 的 `FLOW.md`（复杂流程仅 ~180 tokens）把原子代理（`[agent]`）、可递归嵌套的多阶段工作流（`[workflow]`，如 `ResearchBoost -> nanolize -> deep-code-review`）以及流程控制与确定性门禁（`[tool] loop`/`while`、`[tool] hook`、`[tool] gate::freeze|verify|checkpoint|rollback`）串联在同一条共享隔离 Worktree 上。
-   - 支持**字节级无损双向编译**为离线满屏 draw.io 风格 HTML 画布：默认 100% 满屏纯看图，点右上角 `Edit` 展开全选择式编辑抽屉，改完一键导出或反向还原为规范 `FLOW.md`。
-4. **让主 Agent 自己就能脚手架、锁 SHA、校验并安装新 Agent 环境**
-   - 一条 `agenv recipe new <name> --from-repo github:owner/repo --install` 即可自动 `git ls-remote` 锁 40 位 SHA、生成规范 Schema v1.1 + prompt 模板并注册进全局目录与可视化画布。
+1. **主会话上下文雪崩**：全仓源码与几十轮测试日志堆进同一个主窗口，上下文随仓库规模线性膨胀（`pypa/packaging` 上飙至 `121.9k` tokens），模型失焦甚至改崩测试。
+2. **原仓库与全局环境被污染**：试错过程原地改脏几十个文件（6 仓实测改脏 `61` 文件）；全局插件永久改写 `~/.claude` / `~/.codex`，把 `51` 个 MCP 工具塞进后续每一次对话。
+3. **优秀开源 Agent 彼此割裂**：大多是独立脚本或单端插件，缺少跨 4 端原生子代理编译、宿主机防篡改验签以及多 Agent 流水线组合能力。
+
+### 我们的设计（极轻核心，零守护进程，仅依赖 `pydantic` + `typer`）
+
+- **类 Conda 隔离环境分发**：每个上游仓库锁死 40 位 Git SHA，把 `.venv`、CLI shims 和私有 `[[mcp]]` 装进 `$AGENV_HOME/envs/`，宿主机 `~/.claude` / `~/.codex` / `~/.dsh` / `~/.gemini` 全程零写入。
+- **充分利用 4 端原生子代理与原生沙盒**：一份声明式 `agenv.toml`（含角色只读边界与 recipe 级 `max_turns` 预算）同时编译给 **Claude Code / Antigravity / Codex CLI / DeepSeek Harness**，主会话峰值稳守 **O(1)（`13.6k–16.6k`）**。
+- **临时 Worktree + 物理隐藏 + 宿主机 SHA-256 硬门禁**：每次任务跑在独立 `git-worktree` / `ro-snapshot`，物理剥离并封存 `hidden_paths`（阻断 `git show` 泄密），`agenv verify` 检测任何 1 字节测试/裁判篡改与 `.pyc` 投毒，只有 `PASS` 补丁才能经 `agenv apply` 合入。
+- **3 元语 `FLOW.md` 自由组合（双向离线 Draw.io 画布）**：用 `[agent]`、`[workflow]` 与 `[tool]`（`loop`、`hook`、`gate::freeze|verify|checkpoint|rollback`）在一条共享 Worktree 上串联异构工作流，并支持字节级无损双向编译为离线满屏 HTML 画布。
+
+> **与官方单工具插件的关系：** 如果你只需在单一 Harness 上跑某一个工具（如 `NVlabs/nanolize` 官方插件），官方插件本身就很好用；当你需要**零全局污染、跨 4 端复用、宿主机 SHA-256 防篡改、团队环境锁文件（`agenv.project.toml` + `agenv.lock.json`）或多 Agent 组合编排**时，`agenv` 正好补齐这层隔离与分发底座。
 
 ---
 
-## 2. 快速上手（30 秒跑通）
+## 2. 快速上手（3 步跑通，或直接贴 1 句话）
 
 ```bash
-# 1. 安装 agenv 与体检（PyPI 发布后可直接 uv tool install agenv，或从 Git/源码安装，零全局 dotfile 写入）
-uv tool install agenv                       # 或: uv tool install git+https://github.com/Aziily/agenv.git
-bash scripts/install.sh --check && agenv doctor --json
+# 1. 安装 agenv 与体检（零全局 dotfile 写入）
+uv tool install agenv                         # 或: uv tool install git+https://github.com/Aziily/agenv.git
+agenv doctor --json
 
-# 2. 像 conda install 一样安装任意隔离 Agent 或 Env 工具包
-agenv install nanolize --dry-run            # 或直接执行: bash recipes/nanolize/install.sh
-agenv install serena --dry-run              # 自动识别 recipes/ 与 tools/ 目录下的包
+# 2. 初始化项目级 4 端 Bootloader 并运行多阶段隔离工作流
 agenv quickstart --target . --harness claude,agy,codex,dsh --json
+agenv run deep-code-review --target . --task "审计鉴权模块"
 
-# 3. 配置安全模型路由（只存环境变量名，拒绝明文 Key 落盘）
+# 3. 预览并安全合入已通过 SHA-256 终检的补丁（可建新分支）
+agenv apply <run_id> --check
+agenv apply <run_id> --branch feat/verified-change
+```
+
+**或者直接把这一句贴给 Claude Code / Codex / Antigravity / DeepSeek Harness：**
+```text
+请在当前项目以零全局污染方式配置并运行 agenv（不要修改 ~/.claude、~/.codex、~/.dsh、~/.gemini）：先执行 `agenv quickstart --target . --harness auto --json`，查看 `agenv playbook agentless`，用 `agenv prepare agentless::localizer --target . --freeze --json` 一步准备并冻结测试，按剧本派发隔离的 `agenv-runner-ro` -> `agenv-runner`，最后执行 `agenv verify <run_id> --json` 与 `agenv finish <run_id> --cleanup --json`。
+```
+
+<details>
+<summary>更多进阶用法：类 Conda 安装包、模型路由配置、可组合 <code>FLOW.md</code>、HTML 画布与自建新 Agent</summary>
+
+```bash
+# 类 conda 一键安装隔离 Agent 或 Env 工具包
+agenv install nanolize --dry-run
+agenv install serena --dry-run
+
+# 配置无明文密钥的模型路由 Profile（只存环境变量名）
 agenv profile add live-flash --provider openai-compatible \
   --base-url https://api.deepseek.com --api-key-env DEEPSEEK_API_KEY \
   --fast deepseek-flash --balanced deepseek-flash --strong deepseek-flash
 agenv profile use live-flash
 
-# 4. 一键运行多阶段 DAG / 真上游引擎 / 可组合 Flow
-agenv run deep-code-review --target . --task "审计鉴权模块"
+# 运行真上游引擎或可组合 FLOW.md（并双向编译离线满屏画布）
 agenv run openevolve --engine native --iterations 5 --target . --model-profile live-flash
+agenv flow render flows/dev-ship-loop.flow.md -o dev-ship-loop.html
 agenv flow run flows/dev-ship-loop.flow.md --target . --task "完成功能实现并验证"
 
-# 5. 预览并安全合入已通过 verify 终检的隔离补丁（可建新分支）
-agenv apply <run_id> --check
-agenv apply <run_id> --branch feat/verified-change
-
-# 6. 双向编译离线满屏 draw.io 交互画布（字节级无损往返）
-agenv flow render flows/dev-ship-loop.flow.md -o dev-ship-loop.html
-agenv flow decompile dev-ship-loop.html -o flows/dev-ship-loop.flow.md --canonical
+# 一键脚手架、自动锁 40 位 SHA 并安装新 Agent
+agenv recipe new my-upstream --kind optimize --from-repo github:org/repo --install --json
 ```
+
+</details>
 
 ---
 
@@ -175,3 +193,10 @@ flowchart TB
 - **快速上手与 4 端一句话提示词**：[QUICKSTART.md](QUICKSTART.md)
 - **扩展新 Harness 适配器**：[docs/ADAPTER_GUIDE.md](docs/ADAPTER_GUIDE.md)
 - **PyPI 发布流程与本地开发**：[CONTRIBUTING.md](CONTRIBUTING.md) · [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) · [CHANGELOG.md](CHANGELOG.md)
+
+```bash
+# 本地零 API 成本开发自检（ruff 0 错误 + 568 项离线单测与集成测试）
+uv sync --dev
+uv run ruff check .
+uv run pytest tests/unit tests/integration -q
+```

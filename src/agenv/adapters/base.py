@@ -550,6 +550,8 @@ def build_system_prompt_body(
         role.hidden_paths,
     )
 
+    ws_role_label = "READ-ONLY for this role" if role.readonly else "ONLY writable root"
+    role_max_turns = role.max_turns if role.max_turns is not None else recipe.harness.max_turns
     lines: list[str] = [
         "# agenv Isolated Subagent Execution Contract",
         "",
@@ -558,7 +560,8 @@ def build_system_prompt_body(
             f"- **Recipe**: `{recipe.agent.name}` (`{recipe.agent.version}`, "
             f"role: `{role.id}`, phase: `{role.phase}`)"
         ),
-        f"- **Workspace Boundary (ONLY writable root)**: `{run_state.workspace_dir}`",
+        f"- **Turn Budget (from recipe)**: <= `{role_max_turns}` turns",
+        f"- **Workspace Boundary ({ws_role_label})**: `{run_state.workspace_dir}`",
         f"- **Target Repo (DO NOT mutate directly)**: `{run_state.target_repo}`",
         f"- **Sandbox Mode**: `{run_state.sandbox}`",
     ]

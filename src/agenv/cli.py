@@ -1142,6 +1142,7 @@ def _mount_impl(
             state.active_phase = effective_phase
             if model_profile is not None:
                 state.model_profile = model_profile
+            save_run_state(state)
         else:
             state = create_run(
                 recipe,
@@ -1154,19 +1155,55 @@ def _mount_impl(
                 phase=effective_phase,
             )
 
+        # Merge role-scoped readonly_paths / hidden_paths so BOOT-<role>.md and on-disk
+        # isolation/freeze manifests stay strictly consistent.
+        role_ro_paths = list(selected_role.readonly_paths) if selected_role is not None else []
+        role_hidden_paths = list(selected_role.hidden_paths) if selected_role is not None else []
+
         # Optional one-shot freeze + hidden_paths sealing BEFORE rendering BOOT.md so the
         # main agent saves a full LLM round-trip and BOOT.md reflects exact frozen paths.
-        extra_protect = list(protect or [])
-        extra_hide = list(hide or [])
+        extra_protect = dedupe_preserve_order([*(protect or ()), *role_ro_paths])
+        extra_hide = dedupe_preserve_order([*(hide or ()), *role_hidden_paths])
         protected_file_count: int | None = None
-        if freeze or extra_protect or extra_hide:
-            manifest = freeze_run(
-                state.run_id,
-                extra_protect=extra_protect,
-                extra_hide=extra_hide,
+        if freeze or protect or hide or role_hidden_paths:
+            is_rba_layout = (
+                (
+                    recipe.agent.name == "researchboost"
+                    or recipe.lineage.parent.endswith("::researchboost::main")
+                    or recipe.lineage.parent == "researchboost"
+                )
+                and (Path(state.workspace_dir) / "bench" / "bench.py").is_file()
             )
-            state = load_run_state(state.run_id)
-            protected_file_count = len(manifest.files)
+            if is_rba_layout and (freeze or protect or hide):
+                rba_hide_dirs = tuple(dedupe_preserve_order(["formulation", "prep", *extra_hide]))
+                rba_freeze = freeze_rba_phase1(
+                    state.run_id,
+                    hide_dirs=rba_hide_dirs,
+                )
+                protected_file_count = int(rba_freeze.get("protected_file_count", 0))
+                if extra_protect:
+                    extra_manifest = freeze_run(
+                        state.run_id,
+                        extra_protect=extra_protect,
+                        extra_hide=rba_hide_dirs,
+                    )
+                    protected_file_count = max(protected_file_count, len(extra_manifest.files))
+                state = load_run_state(state.run_id)
+            else:
+                manifest = freeze_run(
+                    state.run_id,
+                    extra_protect=extra_protect,
+                    extra_hide=extra_hide,
+                )
+                state = load_run_state(state.run_id)
+                protected_file_count = len(manifest.files)
+        elif state.frozen_manifest_path:
+            manifest_file = Path(state.frozen_manifest_path)
+            if manifest_file.is_file():
+                with contextlib.suppress(OSError, json.JSONDecodeError):
+                    mdata = json.loads(manifest_file.read_text(encoding="utf-8"))
+                    if isinstance(mdata, dict) and isinstance(mdata.get("files"), dict):
+                        protected_file_count = len(mdata["files"])
 
         # Auto-provision nanolize CLI/runner assets once per run when env is installed.
         if (

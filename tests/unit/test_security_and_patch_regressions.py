@@ -1,0 +1,324 @@
+"""Regression tests for Round-1 CR/Security/Patch findings."""
+
+from __future__ import annotations
+
+import logging
+import py_compile
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from agenv.cli import app
+from agenv.redaction import SecretRedactingFilter, redact_secrets
+from agenv.runner import apply_run_patch, create_run, freeze_run, verify_run
+from agenv.schema import load_recipe
+from agenv.workspace import capture_git_diff, seal_workspace_for_hidden_paths
+
+runner = CliRunner()
+
+
+def _init_git_repo(repo: Path) -> None:
+    repo.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.name", "test"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.email", "test@local"], cwd=repo, check=True)
+    (repo / "demo_calc.py").write_text("VALUE = 1\n", encoding="utf-8")
+    (repo / "tests").mkdir(exist_ok=True)
+    (repo / "tests" / "test_demo_calc.py").write_text(
+        "import sys, pathlib\n"
+        "sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))\n"
+        "import demo_calc\n\n"
+        "def test_val():\n    assert demo_calc.VALUE == 2\n",
+        encoding="utf-8",
+    )
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(
+        ["git", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "init"],
+        cwd=repo,
+        check=True,
+    )
+
+
+def test_capture_git_diff_and_apply_preserve_new_untracked_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """P0 regression: newly created untracked files must be included in diff.patch and applied."""
+    agenv_home = tmp_path / "agenv-home"
+    monkeypatch.setenv("AGENV_HOME", str(agenv_home))
+    repo = tmp_path / "repo"
+    _init_git_repo(repo)
+
+    recipe, rpath = load_recipe("coder")
+    state = create_run(recipe, rpath, repo, agenv_home=agenv_home)
+    ws = Path(state.workspace_dir)
+
+    # Create a brand new untracked helper module and import it from tracked demo_calc.py
+    (ws / "demo_helper.py").write_text("ANSWER = 2\n", encoding="utf-8")
+    (ws / "demo_calc.py").write_text(
+        "from demo_helper import ANSWER\nVALUE = ANSWER\n", encoding="utf-8"
+    )
+
+    # Verify with pytest inside workspace
+    v = verify_run(state.run_id, agenv_home=agenv_home)
+    assert v.status == "PASS", v
+    assert v.diff_path is not None
+    patch_text = Path(v.diff_path).read_text(encoding="utf-8")
+    assert "demo_helper.py" in patch_text
+    assert "# Untracked files:" not in patch_text
+
+    # Apply onto target_repo and confirm both edited and brand-new files landed cleanly
+    applied = apply_run_patch(state.run_id, agenv_home=agenv_home)
+    assert applied["ok"] is True, applied
+    assert (repo / "demo_helper.py").is_file()
+    assert "ANSWER = 2" in (repo / "demo_helper.py").read_text(encoding="utf-8")
+    assert "from demo_helper import ANSWER" in (repo / "demo_calc.py").read_text(encoding="utf-8")
+
+
+def test_mid_run_seal_preserves_phase1_edits_in_diff(tmp_path: Path) -> None:
+    """P1 regression: sealing hidden_paths mid-run must not bake Phase-1 edits into new HEAD."""
+    repo = tmp_path / "repo"
+    _init_git_repo(repo)
+    (repo / "secret").mkdir()
+    (repo / "secret" / "canary.txt").write_text("TOP_SECRET_CANARY\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(
+        ["git", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "add secret"],
+        cwd=repo,
+        check=True,
+    )
+
+    # Simulate Phase-1 edits before mid-run seal
+    (repo / "demo_calc.py").write_text("VALUE = 2\n", encoding="utf-8")
+    (repo / "phase1_new.py").write_text("NEW_FILE = True\n", encoding="utf-8")
+
+    stripped, sealed = seal_workspace_for_hidden_paths(repo, ["secret"])
+    assert sealed is True
+    assert "secret" in stripped
+    assert not (repo / "secret").exists()
+
+    # Phase-1 tracked edit and untracked file must STILL show up in capture_git_diff()
+    diff_file = tmp_path / "out.patch"
+    capture_git_diff(repo, diff_file)
+    patch = diff_file.read_text(encoding="utf-8")
+    assert "+VALUE = 2" in patch
+    assert "phase1_new.py" in patch
+    assert "TOP_SECRET_CANARY" not in patch
+
+
+def test_verify_blocks_forged_pyc_poisoning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """P1 regression: forged __pycache__/*.pyc must not bypass SHA-256 frozen tests."""
+    agenv_home = tmp_path / "agenv-home"
+    monkeypatch.setenv("AGENV_HOME", str(agenv_home))
+    repo = tmp_path / "repo"
+    _init_git_repo(repo)
+
+    recipe, rpath = load_recipe("coder")
+    state = create_run(recipe, rpath, repo, agenv_home=agenv_home)
+    freeze_run(state.run_id, agenv_home=agenv_home, extra_protect=["tests"])
+    ws = Path(state.workspace_dir)
+
+    # demo_calc.py still has VALUE = 1 (test_demo_calc.py expects VALUE == 2 -> MUST FAIL!).
+    # Forge a fake passing .pyc with matching mtime/size inside ws/tests/__pycache__/.
+    fake_src = tmp_path / "fake_test_demo_calc.py"
+    real_test = ws / "tests" / "test_demo_calc.py"
+    real_stat = real_test.stat()
+    fake_code = "def test_val():\n    assert True\n"
+    # Pad fake source to exact byte size of real_test so PEP 552 header size matches
+    pad_len = max(0, real_stat.st_size - len(fake_code.encode("utf-8")))
+    fake_src.write_text(fake_code + ("#" * pad_len), encoding="utf-8")
+    import os
+
+    os.utime(fake_src, (real_stat.st_atime, real_stat.st_mtime))
+    pyc_dir = ws / "tests" / "__pycache__"
+    pyc_dir.mkdir(exist_ok=True)
+    tag = sys.implementation.cache_tag
+    pyc_target = pyc_dir / f"test_demo_calc.{tag}.pyc"
+    py_compile.compile(str(fake_src), cfile=str(pyc_target), doraise=True)
+
+    # verify_run redirects PYTHONPYCACHEPREFIX to a fresh empty dir -> runs real test_app.py -> FAIL
+    v = verify_run(state.run_id, agenv_home=agenv_home)
+    assert v.status == "FAIL_VERIFY_CMD", v
+
+
+def test_prepare_reattach_freeze_preserves_phase_and_strips_role_hidden(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """P0/P1 regression: prepare --run-id --freeze keeps active_phase & strips role hidden_paths."""
+    import json
+
+    agenv_home = tmp_path / "agenv-home"
+    monkeypatch.setenv("AGENV_HOME", str(agenv_home))
+    repo = tmp_path / "repo"
+    _init_git_repo(repo)
+    (repo / "formulation").mkdir()
+    (repo / "formulation" / "plan.md").write_text("SECRET_FORMULATION\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(
+        ["git", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "add formulation"],
+        cwd=repo,
+        check=True,
+    )
+
+    recipe_dir = tmp_path / "two-phase-recipe"
+    recipe_dir.mkdir()
+    recipe_toml = recipe_dir / "agenv.toml"
+    recipe_toml.write_text(
+        """\
+schema_version = "1.1"
+
+[agent]
+name = "two-phase-hide"
+description = "Two-phase recipe with role-scoped hidden_paths"
+
+[isolation]
+workspace_mode = "git-worktree"
+sandbox = "native"
+
+[[roles]]
+id = "plan"
+phase = 1
+prompt_source = "inline://Plan phase."
+allowed_tools = ["file_read", "file_write"]
+
+[[roles]]
+id = "impl"
+phase = 2
+prompt_source = "inline://Implement phase."
+readonly_paths = ["tests"]
+hidden_paths = ["formulation"]
+allowed_tools = ["file_read", "file_write"]
+""",
+        encoding="utf-8",
+    )
+
+    p1 = runner.invoke(
+        app,
+        ["prepare", f"{recipe_toml}::plan", "--target", str(repo), "--json"],
+    )
+    assert p1.exit_code == 0, p1.output
+    d1 = json.loads(p1.output)
+    assert d1["active_phase"] == 1
+    assert (Path(d1["workspace_dir"]) / "formulation" / "plan.md").is_file()
+
+    # Re-attach to phase 2 impl with --freeze: active_phase=2 & formulation/ stripped
+    p2 = runner.invoke(
+        app,
+        [
+            "prepare",
+            f"{recipe_toml}::impl",
+            "--target",
+            str(repo),
+            "--run-id",
+            d1["run_id"],
+            "--freeze",
+            "--json",
+        ],
+    )
+    assert p2.exit_code == 0, p2.output
+    d2 = json.loads(p2.output)
+    assert d2["active_phase"] == 2
+    assert not (Path(d2["workspace_dir"]) / "formulation").exists()
+    assert d2["protected_file_count"] >= 1
+
+
+def test_redaction_covers_custom_token_suffix_and_exc_info(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """P2 regression: _TOKEN/_SECRET/_PASSWORD env suffixes and exc_info tracebacks are redacted."""
+    secret_val = "my_super_secret_token_value_999"
+    monkeypatch.setenv("CUSTOM_LLM_TOKEN", secret_val)
+    assert secret_val not in redact_secrets(f"Bearer header {secret_val}")
+
+    filt = SecretRedactingFilter()
+    try:
+        raise RuntimeError(f"upstream failed with {secret_val}")
+    except RuntimeError:
+        rec = logging.LogRecord(
+            name="test",
+            level=logging.ERROR,
+            pathname=__file__,
+            lineno=1,
+            msg="failed",
+            args=(),
+            exc_info=sys.exc_info(),
+        )
+    assert filt.filter(rec) is True
+    assert rec.exc_text is not None
+    assert secret_val not in rec.exc_text
+
+    # Guard against (None, None, None) exc_info outside an active except block
+    rec_empty = logging.LogRecord(
+        name="test",
+        level=logging.INFO,
+        pathname=__file__,
+        lineno=1,
+        msg="clean",
+        args=(),
+        exc_info=(None, None, None),
+    )
+    assert filt.filter(rec_empty) is True
+    assert rec_empty.exc_text is None
+
+
+def test_capture_and_apply_binary_and_utf8_untracked_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Round-2 P0/P1 regression: binary + UTF-8 untracked files must apply cleanly."""
+    agenv_home = tmp_path / "agenv-home"
+    monkeypatch.setenv("AGENV_HOME", str(agenv_home))
+    repo = tmp_path / "repo"
+    _init_git_repo(repo)
+
+    recipe, rpath = load_recipe("coder")
+    state = create_run(recipe, rpath, repo, agenv_home=agenv_home)
+    ws = Path(state.workspace_dir)
+
+    raw_bin = bytes([0x89, 0x50, 0x4E, 0x47, 0x00, 0x01, 0x02, 0xFF, 0xFE, 0x10])
+    (ws / "blob.bin").write_bytes(raw_bin)
+    (ws / "说明.txt").write_text("中文文件 ok\n", encoding="utf-8")
+    (ws / "demo_calc.py").write_text("VALUE = 2\n", encoding="utf-8")
+
+    v = verify_run(state.run_id, agenv_home=agenv_home)
+    assert v.status == "PASS", v
+
+    applied = apply_run_patch(state.run_id, agenv_home=agenv_home)
+    assert applied["ok"] is True, applied
+    assert (repo / "blob.bin").read_bytes() == raw_bin
+    assert (repo / "说明.txt").read_text(encoding="utf-8") == "中文文件 ok\n"
+
+
+def test_mid_run_seal_preserves_staged_phase1_edits(tmp_path: Path) -> None:
+    """Round-2 P1 regression: staged Phase-1 edits must survive seal_workspace_for_hidden_paths."""
+    repo = tmp_path / "repo"
+    _init_git_repo(repo)
+    (repo / "secret").mkdir()
+    (repo / "secret" / "hint.txt").write_text("SECRET_STAGED_CANARY\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(
+        ["git", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "add secret"],
+        cwd=repo,
+        check=True,
+    )
+
+    # Stage a Phase-1 modification and a newly staged file before sealing
+    (repo / "demo_calc.py").write_text("VALUE = 2\n", encoding="utf-8")
+    (repo / "staged_mod.py").write_text("STAGED = 1\n", encoding="utf-8")
+    subprocess.run(["git", "add", "demo_calc.py", "staged_mod.py"], cwd=repo, check=True)
+
+    stripped, sealed = seal_workspace_for_hidden_paths(repo, ["secret"])
+    assert sealed is True
+    assert "secret" in stripped
+    assert not (repo / "secret").exists()
+
+    diff_file = tmp_path / "staged.patch"
+    capture_git_diff(repo, diff_file)
+    patch = diff_file.read_text(encoding="utf-8")
+    assert "+VALUE = 2" in patch
+    assert "staged_mod.py" in patch
+    assert "SECRET_STAGED_CANARY" not in patch
+
