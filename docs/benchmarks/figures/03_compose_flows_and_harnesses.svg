@@ -1,225 +1,109 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 640" width="1120" height="640">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 520" width="1160" height="520">
   <defs>
-    <pattern id="dotgrid" width="20" height="20" patternUnits="userSpaceOnUse">
-      <circle cx="2" cy="2" r="1" fill="#E2E8F0" fill-opacity="0.7"/>
-    </pattern>
-    <filter id="soft" x="-4%" y="-4%" width="108%" height="114%">
-      <feDropShadow dx="0" dy="3" stdDeviation="6" flood-color="#0F172A" flood-opacity="0.06"/>
-    </filter>
-    <marker id="arr-slate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M1,1.5 L9,5 L1,8.5 z" fill="#64748B"/>
+    <linearGradient id="bg3" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#F8FAFC"/>
+    </linearGradient>
+    <marker id="arrSlate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#6366F1"/>
     </marker>
-    <marker id="arr-indigo" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-      <path d="M1,1.5 L9,5 L1,8.5 z" fill="#4F46E5"/>
+    <marker id="arrEm" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#059669"/>
     </marker>
-    <marker id="arr-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-      <path d="M1,1.5 L9,5 L1,8.5 z" fill="#0D9488"/>
-    </marker>
-    <marker id="arr-rose" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-      <path d="M1,1.5 L9,5 L1,8.5 z" fill="#E11D48"/>
-    </marker>
-    <marker id="arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M1,1.5 L9,5 L1,8.5 z" fill="#D97706"/>
-    </marker>
-    
-    <style>
-      .s { font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; }
-      .m { font-family: 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
-      .t { font-variant-numeric: tabular-nums; }
-    </style>
   </defs>
-  <rect width="1120" height="640" rx="16" fill="#F8FAFC"/>
-  <rect width="1120" height="640" rx="16" fill="url(#dotgrid)"/>
-  <rect x="0.75" y="0.75" width="1118.5" height="638.5" rx="15.5" fill="none" stroke="#CBD5E1" stroke-width="1.2"/>
+  <rect width="1160" height="520" rx="18" fill="url(#bg3)" stroke="#E2E8F0" stroke-width="1.5"/>
 
-  <rect x="28" y="24" width="1064" height="72" rx="12" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1" filter="url(#soft)"/>
-  <rect x="44" y="42" width="34" height="34" rx="8" fill="#4F46E5"/>
-  <text x="61" y="64" text-anchor="middle" class="m" font-size="13" font-weight="700" fill="#FFFFFF">03</text>
-  <text x="92" y="55" class="s" font-size="18.5" font-weight="700" fill="#0F172A">Extensibility: Chain Different Workflows &amp; Connect All 4 Harnesses</text>
-  <text x="92" y="76" class="s" font-size="12.2" fill="#64748B">Clean isolated building blocks compose on one shared worktree for compound gains — and run across every major coding harness</text>
+  <!-- Header -->
+  <text x="36" y="44" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="20" font-weight="700" fill="#0F172A">03 / Composable FLOW.md Gain &amp; Cross-Harness Portability</text>
+  <text x="36" y="66" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13" fill="#475569">Once specialist agents live in clean isolated envs, you can chain them on one shared worktree and run them across harnesses</text>
 
+  <!-- TOP HALF: Composable FLOW.md (N=5) -->
+  <rect x="32" y="88" width="1096" height="206" rx="14" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="52" y="114" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="14" font-weight="700" fill="#0F172A">A. Chaining Specialist Agents on 1 Shared Worktree (`agenv flow run`, Suite 5A · N = 5 Tasks)</text>
 
-  <rect x="28" y="112" width="608" height="496" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1" filter="url(#soft)"/>
-  <rect x="29" y="113" width="606" height="38" rx="13" fill="#F8FAFC"/>
-  <line x1="28" y1="151" x2="636" y2="151" stroke="#E2E8F0" stroke-width="1"/>
-  <text x="48" y="136" class="m" font-size="10.8" font-weight="700" fill="#334155">A. SHARED-WORKTREE COMPOSITION (metricflow_engine)</text>
+  <!-- Pipeline Boxes -->
+  <rect x="52" y="132" width="128" height="54" rx="9" fill="#F1F5F9" stroke="#CBD5E1"/>
+  <text x="116" y="154" text-anchor="middle" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="10.5" font-weight="700" fill="#334155">gate::freeze</text>
+  <text x="116" y="172" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10" fill="#64748B">bench + tests SHA</text>
 
-  <!-- Mini visual pipeline diagram inside top of left card -->
-  <g transform="translate(48, 166)">
-    <rect x="0" y="0" width="94" height="30" rx="7" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1"/>
-    <text x="47" y="19" text-anchor="middle" class="m" font-size="9.5" font-weight="700" fill="#334155">gate::freeze</text>
-    <line x1="94" y1="15" x2="114" y2="15" stroke="#4F46E5" stroke-width="1.6" marker-end="url(#arr-indigo)"/>
+  <line x1="180" y1="159" x2="206" y2="159" stroke="#6366F1" stroke-width="2" marker-end="url(#arrSlate)"/>
 
-    <rect x="118" y="0" width="112" height="30" rx="7" fill="#EEF2FF" stroke="#818CF8" stroke-width="1.1"/>
-    <text x="174" y="19" text-anchor="middle" class="m" font-size="9.5" font-weight="700" fill="#3730A3">rba-cpu-opt</text>
-    <line x1="230" y1="15" x2="250" y2="15" stroke="#4F46E5" stroke-width="1.6" marker-end="url(#arr-indigo)"/>
+  <rect x="212" y="132" width="174" height="54" rx="9" fill="#EEF2FF" stroke="#A5B4FC"/>
+  <text x="299" y="154" text-anchor="middle" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="10.5" font-weight="700" fill="#3730A3">researchboost@opt</text>
+  <text x="299" y="172" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10" fill="#4338CA">Stage 1: Vectorize hot loop</text>
 
-    <rect x="254" y="0" width="120" height="30" rx="7" fill="#EEF2FF" stroke="#818CF8" stroke-width="1.1"/>
-    <text x="314" y="19" text-anchor="middle" class="m" font-size="9.5" font-weight="700" fill="#3730A3">cap-simplifier</text>
-    <line x1="374" y1="15" x2="394" y2="15" stroke="#0D9488" stroke-width="1.6" marker-end="url(#arr-teal)"/>
+  <line x1="386" y1="159" x2="412" y2="159" stroke="#6366F1" stroke-width="2" marker-end="url(#arrSlate)"/>
 
-    <rect x="398" y="0" width="84" height="30" rx="7" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1.1"/>
-    <text x="440" y="19" text-anchor="middle" class="m" font-size="9.5" font-weight="700" fill="#0F766E">verifier</text>
-    <line x1="482" y1="15" x2="500" y2="15" stroke="#0D9488" stroke-width="1.6" marker-end="url(#arr-teal)"/>
+  <rect x="418" y="132" width="164" height="54" rx="9" fill="#ECFDF5" stroke="#6EE7B7"/>
+  <text x="500" y="154" text-anchor="middle" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="10.5" font-weight="700" fill="#065F46">coder (simplify)</text>
+  <text x="500" y="172" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10" fill="#047857">Stage 2: Strip dead legacy</text>
 
-    <rect x="504" y="0" width="64" height="30" rx="7" fill="#0D9488"/>
-    <text x="536" y="19" text-anchor="middle" class="m" font-size="9.5" font-weight="700" fill="#FFFFFF">PASS</text>
-  </g>
+  <line x1="582" y1="159" x2="608" y2="159" stroke="#6366F1" stroke-width="2" marker-end="url(#arrSlate)"/>
 
+  <rect x="614" y="132" width="146" height="54" rx="9" fill="#FEF3C7" stroke="#FCD34D"/>
+  <text x="687" y="154" text-anchor="middle" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="10.5" font-weight="700" fill="#92400E">verifier [RO]</text>
+  <text x="687" y="172" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10" fill="#B45309">Stage 3: Audit &amp; bench</text>
 
-  <rect x="502.5" y="224" width="105.5" height="146.5" rx="8" fill="#F0FDFA"/>
-  <text x="598" y="244" text-anchor="end" class="m" font-size="10" font-weight="700" fill="#0F766E">FASTER + CLEANER</text>
+  <line x1="760" y1="159" x2="786" y2="159" stroke="#059669" stroke-width="2" marker-end="url(#arrEm)"/>
 
-  <line x1="92" y1="473.5" x2="608" y2="473.5" stroke="#F1F5F9" stroke-width="1"/>
-  <text x="82" y="477.5" text-anchor="end" class="m t" font-size="10" fill="#94A3B8">100×</text>
-  <line x1="92" y1="393.0" x2="608" y2="393.0" stroke="#F1F5F9" stroke-width="1"/>
-  <text x="82" y="397.0" text-anchor="end" class="m t" font-size="10" fill="#94A3B8">200×</text>
-  <line x1="92" y1="312.5" x2="608" y2="312.5" stroke="#F1F5F9" stroke-width="1"/>
-  <text x="82" y="316.5" text-anchor="end" class="m t" font-size="10" fill="#94A3B8">300×</text>
-  <line x1="92" y1="232.0" x2="608" y2="232.0" stroke="#F1F5F9" stroke-width="1"/>
-  <text x="82" y="236.0" text-anchor="end" class="m t" font-size="10" fill="#94A3B8">400×</text>
-  <text x="112.6" y="571" text-anchor="middle" class="m t" font-size="10" fill="#94A3B8">-20%</text>
-  <text x="215.8" y="571" text-anchor="middle" class="m t" font-size="10" fill="#94A3B8">+0%</text>
-  <text x="319.0" y="571" text-anchor="middle" class="m t" font-size="10" fill="#94A3B8">+20%</text>
-  <text x="422.2" y="571" text-anchor="middle" class="m t" font-size="10" fill="#94A3B8">+40%</text>
-  <text x="525.4" y="571" text-anchor="middle" class="m t" font-size="10" fill="#94A3B8">+60%</text>
-  <line x1="215.8" y1="224" x2="215.8" y2="554" stroke="#E2E8F0" stroke-width="1"/>
-  <line x1="92" y1="554" x2="608" y2="554" stroke="#CBD5E1" stroke-width="1"/>
+  <rect x="792" y="132" width="144" height="54" rx="9" fill="#065F46"/>
+  <text x="864" y="154" text-anchor="middle" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="10.5" font-weight="700" fill="#FFFFFF">gate::verify</text>
+  <text x="864" y="172" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10" fill="#A7F3D0">5/5 PASS → apply</text>
 
-  <line x1="502.5" y1="224" x2="502.5" y2="554" stroke="#CBD5E1" stroke-width="1.2" stroke-dasharray="4 4"/>
-  <line x1="92" y1="370.5" x2="608" y2="370.5" stroke="#CBD5E1" stroke-width="1.2" stroke-dasharray="4 4"/>
+  <rect x="954" y="132" width="154" height="54" rx="9" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="1031" y="154" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" font-weight="700" fill="#0F172A">1 Shared Worktree</text>
+  <text x="1031" y="172" text-anchor="middle" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="10.5" font-weight="700" fill="#059669">0/5 dirty pre-apply</text>
 
+  <!-- 3 comparison pills under pipeline -->
+  <rect x="52" y="204" width="332" height="72" rx="10" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="68" y="226" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="700" fill="#475569">Speed-Only (researchboost alone)</text>
+  <text x="68" y="246" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="11.5" fill="#334155">Median: 326.4× · Tokens: -3.7%</text>
+  <text x="68" y="264" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#64748B">Fast, but legacy dead boilerplate stays behind</text>
 
-  <line x1="215.8" y1="545.2" x2="138.6" y2="271.1" stroke="#818CF8" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#arr-indigo)"/>
-  <text x="131.2" y="410.7" class="m" font-size="9.5" font-weight="600" fill="#4F46E5">Step 1: Speed</text>
+  <rect x="404" y="204" width="332" height="72" rx="10" fill="#FFF1F2" stroke="#FECDD3"/>
+  <text x="420" y="226" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="700" fill="#9F1239">Direct Combined (in-place)</text>
+  <text x="420" y="246" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="11.5" fill="#881337">Median: 3,088× · Tokens: -84.5%</text>
+  <text x="420" y="264" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#BE123C">5/5 repos mutated in-place · no freeze gate</text>
 
-  <path d="M144.6,264.1 Q328.0,326.0 533.0,353.5" fill="none" stroke="#0D9488" stroke-width="2" marker-end="url(#arr-teal)"/>
-  <text x="192" y="342" class="m" font-size="9.5" font-weight="700" fill="#0F766E">Step 2: Simplify + Verify</text>
+  <rect x="756" y="204" width="352" height="72" rx="10" fill="#ECFDF5" stroke="#34D399" stroke-width="1.5"/>
+  <text x="772" y="226" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="700" fill="#065F46">agenv flow run (Composed 3-Stage)</text>
+  <text x="772" y="246" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="11.5" font-weight="700" fill="#059669">Median: 2,608× · Tokens: -82.0%</text>
+  <text x="772" y="264" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#047857">5/5 PASS · up to 8,186× · 0/5 dirty · 0 tampered</text>
 
+  <!-- BOTTOM HALF: Cross-Harness Unlock (Suite 3 TrailofBits N=8) -->
+  <rect x="32" y="312" width="1096" height="182" rx="14" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="52" y="338" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="14" font-weight="700" fill="#0F172A">B. Unlocking Single-Harness Upstream Skills Across Harnesses (`trailofbits/skills`, Suite 3 · N = 8 CWEs)</text>
+  <text x="52" y="356" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" fill="#64748B">Upstream `trailofbits/skills` ships as a Claude-only plugin; agenv packages it once and runs it in isolated ro-snapshot across 3 harnesses</text>
 
-  <!-- Baseline -->
-  <circle cx="215.8" cy="553.2" r="5.5" fill="#94A3B8" stroke="#FFFFFF" stroke-width="1.6"/>
-  <text x="227.8" y="545.2" class="s" font-size="11" font-weight="600" fill="#64748B">Baseline (1× · 1,429 tok)</text>
+  <!-- Source Package Card -->
+  <rect x="52" y="376" width="228" height="96" rx="10" fill="#EEF2FF" stroke="#818CF8" stroke-width="1.5"/>
+  <text x="68" y="400" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="12" font-weight="700" fill="#1E1B4B">trailofbits-skills</text>
+  <text x="68" y="420" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" fill="#312E81">1 agenv.toml · 9 upstream skills</text>
+  <text x="68" y="438" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" fill="#312E81">ro-snapshot · 0 global writes</text>
+  <text x="68" y="458" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="10.5" font-weight="700" fill="#4338CA">6 vuln CWEs + 2 safe controls</text>
 
-  <!-- Speed-Only -->
-  <circle cx="134.6" cy="260.1" r="7" fill="#4F46E5" stroke="#FFFFFF" stroke-width="1.8"/>
-  <text x="148.6" y="248.1" class="s" font-size="11.2" font-weight="700" fill="#3730A3">Speed-only (rba-cpu-opt)</text>
-  <text x="148.6" y="263.1" class="m t" font-size="10" fill="#64748B">365.1× · +15.8% code bloat</text>
+  <!-- Fan-out connectors -->
+  <line x1="280" y1="424" x2="344" y2="424" stroke="#6366F1" stroke-width="2" marker-end="url(#arrSlate)"/>
 
-  <!-- Simplify-Only -->
-  <circle cx="554.2" cy="503.3" r="7" fill="#4F46E5" stroke="#FFFFFF" stroke-width="1.8"/>
-  <text x="540.2" y="498.3" text-anchor="end" class="s" font-size="11.2" font-weight="700" fill="#3730A3">Simplify-only (cap-simplifier)</text>
-  <text x="540.2" y="513.3" text-anchor="end" class="m t" font-size="10" fill="#64748B">63.0× · -65.6% tokens</text>
+  <!-- 3 Harness Result Cards -->
+  <rect x="350" y="376" width="242" height="96" rx="10" fill="#ECFDF5" stroke="#34D399" stroke-width="1.5"/>
+  <text x="366" y="399" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12.5" font-weight="700" fill="#065F46">Claude Code (Path A)</text>
+  <text x="366" y="421" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="14" font-weight="700" fill="#059669">F1 = 1.00</text>
+  <text x="458" y="421" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="11" fill="#047857">(P 1.00 · R 1.00)</text>
+  <text x="366" y="442" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" fill="#047857">6/6 TP · 2/2 TN · 0 FP</text>
+  <text x="366" y="460" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="10" fill="#065F46">main_peak -19.8% · 0 dirty</text>
 
-  <!-- Direct Prompt -->
-  <circle cx="502.5" cy="370.5" r="7" fill="#64748B" stroke="#FFFFFF" stroke-width="1.8"/>
-  <text x="490.5" y="390.5" text-anchor="end" class="s" font-size="11" font-weight="600" fill="#475569">Direct Prompt (227.9× · -55.6% · 4 dirty)</text>
+  <rect x="608" y="376" width="242" height="96" rx="10" fill="#F8FAFC" stroke="#94A3B8"/>
+  <text x="624" y="399" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12.5" font-weight="700" fill="#0F172A">DeepSeek Harness (dsh)</text>
+  <text x="624" y="421" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="14" font-weight="700" fill="#4F46E5">R = 1.00</text>
+  <text x="708" y="421" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="11" fill="#475569">(F1 = 0.86)</text>
+  <text x="624" y="442" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" fill="#334155">6/6 real CWEs caught</text>
+  <text x="624" y="460" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="10" fill="#64748B">Unlocked from Claude · 0 dirty</text>
 
-  <!-- agenv Composed Flow -->
-  <circle cx="547.0" cy="357.5" r="15" fill="#0D9488" fill-opacity="0.16"/>
-  <circle cx="547.0" cy="357.5" r="8.5" fill="#0D9488" stroke="#FFFFFF" stroke-width="2"/>
-  <line x1="518.0" y1="308.0" x2="542.0" y2="344.0" stroke="#0D9488" stroke-width="1.3" stroke-dasharray="3 2"/>
-  <rect x="330.0" y="264.0" width="262" height="44" rx="8" fill="#FFFFFF" stroke="#5EEAD4" stroke-width="1.2" filter="url(#soft)"/>
-  <text x="461.0" y="282.5" text-anchor="middle" class="s" font-size="11.5" font-weight="700" fill="#0F766E">agenv Composed Flow</text>
-  <text x="461.0" y="299.0" text-anchor="middle" class="m t" font-size="9.5" font-weight="600" fill="#115E59">244.1× · -64.2% tok · 6 ckpt · 0 dirty</text>
-
-  <text x="92" y="594" class="s" font-size="10.8" fill="#64748B">X: Code token reduction (%) → cleaner   |   Y: CPU speedup (×) → faster</text>
-
-
-  <rect x="654" y="112" width="438" height="496" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1" filter="url(#soft)"/>
-  <rect x="655" y="113" width="436" height="38" rx="13" fill="#F8FAFC"/>
-  <line x1="654" y1="151" x2="1092" y2="151" stroke="#E2E8F0" stroke-width="1"/>
-  <text x="674" y="136" class="m" font-size="10.8" font-weight="700" fill="#334155">B. 1 RECIPE → 4 HARNESSES (LIVE BUS TOPOLOGY)</text>
-
-  <!-- Central Source Node: Single agenv Recipe / FLOW.md -->
-  <rect x="674" y="174" width="136" height="196" rx="10" fill="#EEF2FF" stroke="#818CF8" stroke-width="1.4"/>
-  <rect x="686" y="188" width="112" height="24" rx="6" fill="#4F46E5"/>
-  <text x="742" y="204" text-anchor="middle" class="m" font-size="10" font-weight="700" fill="#FFFFFF">1 agenv.toml</text>
-  <text x="742" y="232" text-anchor="middle" class="s" font-size="11.5" font-weight="700" fill="#1E1B4B">Write Once</text>
-  <text x="742" y="251" text-anchor="middle" class="s" font-size="10.2" fill="#475569">• Pinned SHA</text>
-  <text x="742" y="268" text-anchor="middle" class="s" font-size="10.2" fill="#475569">• Role Firewalls</text>
-  <text x="742" y="285" text-anchor="middle" class="s" font-size="10.2" fill="#475569">• Worktree + Native SB</text>
-  <text x="742" y="302" text-anchor="middle" class="s" font-size="10.2" fill="#475569">• SHA-256 Verify</text>
-  <rect x="686" y="322" width="112" height="32" rx="6" fill="#FFFFFF" stroke="#C7D2FE" stroke-width="1"/>
-  <text x="742" y="336" text-anchor="middle" class="m" font-size="9.2" font-weight="600" fill="#3730A3">agentless</text>
-  <text x="742" y="348" text-anchor="middle" class="m" font-size="8.8" fill="#64748B">3-phase live test</text>
-
-  <line x1="810" y1="272" x2="834" y2="272" stroke="#4F46E5" stroke-width="2"/>
-  <line x1="834" y1="195" x2="834" y2="357" stroke="#4F46E5" stroke-width="2"/>
-
-  <line x1="834" y1="195" x2="858" y2="195" stroke="#4F46E5" stroke-width="1.8" marker-end="url(#arr-indigo)"/>
-  <rect x="864" y="174" width="208" height="42" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
-  <rect x="864" y="174" width="4" height="42" rx="2" fill="#4F46E5"/>
-  <text x="878" y="191" class="s" font-size="11.3" font-weight="700" fill="#0F172A">Antigravity (agy)</text>
-  <text x="878" y="207" class="m" font-size="9.2" fill="#64748B">auto Gemini bridge</text>
-  <rect x="1010" y="183" width="52" height="22" rx="6" fill="#F0FDFA" stroke="#99F6E4" stroke-width="0.9"/>
-  <text x="1036" y="197.5" text-anchor="middle" class="m t" font-size="9.5" font-weight="700" fill="#0F766E">83.9s</text>
-
-
-  <line x1="834" y1="249" x2="858" y2="249" stroke="#4F46E5" stroke-width="1.8" marker-end="url(#arr-indigo)"/>
-  <rect x="864" y="228" width="208" height="42" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
-  <rect x="864" y="228" width="4" height="42" rx="2" fill="#0D9488"/>
-  <text x="878" y="245" class="s" font-size="11.3" font-weight="700" fill="#0F172A">DeepSeek (dsh)</text>
-  <text x="878" y="261" class="m" font-size="9.2" fill="#64748B">native DeepSeek API</text>
-  <rect x="1010" y="237" width="52" height="22" rx="6" fill="#F0FDFA" stroke="#99F6E4" stroke-width="0.9"/>
-  <text x="1036" y="251.5" text-anchor="middle" class="m t" font-size="9.5" font-weight="700" fill="#0F766E">146.8s</text>
-
-
-  <line x1="834" y1="303" x2="858" y2="303" stroke="#4F46E5" stroke-width="1.8" marker-end="url(#arr-indigo)"/>
-  <rect x="864" y="282" width="208" height="42" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
-  <rect x="864" y="282" width="4" height="42" rx="2" fill="#2563EB"/>
-  <text x="878" y="299" class="s" font-size="11.3" font-weight="700" fill="#0F172A">Claude Code (claude)</text>
-  <text x="878" y="315" class="m" font-size="9.2" fill="#64748B">native Anthropic API</text>
-  <rect x="1010" y="291" width="52" height="22" rx="6" fill="#F0FDFA" stroke="#99F6E4" stroke-width="0.9"/>
-  <text x="1036" y="305.5" text-anchor="middle" class="m t" font-size="9.5" font-weight="700" fill="#0F766E">159.2s</text>
-
-
-  <line x1="834" y1="357" x2="858" y2="357" stroke="#4F46E5" stroke-width="1.8" marker-end="url(#arr-indigo)"/>
-  <rect x="864" y="336" width="208" height="42" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
-  <rect x="864" y="336" width="4" height="42" rx="2" fill="#7C3AED"/>
-  <text x="878" y="353" class="s" font-size="11.3" font-weight="700" fill="#0F172A">OpenAI Codex (codex)</text>
-  <text x="878" y="369" class="m" font-size="9.2" fill="#64748B">auto Responses bridge</text>
-  <rect x="1010" y="345" width="52" height="22" rx="6" fill="#F0FDFA" stroke="#99F6E4" stroke-width="0.9"/>
-  <text x="1036" y="359.5" text-anchor="middle" class="m t" font-size="9.5" font-weight="700" fill="#0F766E">286.4s</text>
-
-
-  <line x1="674" y1="398" x2="1072" y2="398" stroke="#E2E8F0" stroke-width="1"/>
-  <text x="674" y="422" class="m" font-size="10.5" font-weight="700" fill="#334155">VERIFIED MULTI-WORKFLOW CHAINS (SHARED WORKTREE)</text>
-
-
-  <rect x="674" y="440" width="112" height="24" rx="5" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="0.9"/>
-  <text x="730" y="455.5" text-anchor="middle" class="m" font-size="9.2" font-weight="600" fill="#1E293B">rba-cpu-opt</text>
-  <line x1="786" y1="452" x2="802" y2="452" stroke="#0D9488" stroke-width="1.5" marker-end="url(#arr-indigo)"/>
-  <rect x="806" y="440" width="116" height="24" rx="5" fill="#EEF2FF" stroke="#A5B4FC" stroke-width="0.9"/>
-  <text x="864" y="455.5" text-anchor="middle" class="m" font-size="9.2" font-weight="600" fill="#3730A3">cap-simplifier</text>
-  <line x1="922" y1="452" x2="938" y2="452" stroke="#0D9488" stroke-width="1.5" marker-end="url(#arr-teal)"/>
-  <rect x="942" y="440" width="92" height="24" rx="5" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="0.9"/>
-  <text x="988" y="455.5" text-anchor="middle" class="m" font-size="9.2" font-weight="700" fill="#0F766E">verifier</text>
-  <text x="1042" y="455.5" class="m" font-size="9.2" font-weight="700" fill="#0D9488">PASS</text>
-  <text x="676" y="479" class="s" font-size="10.2" fill="#64748B">244.1× · -64.2% tok · 6 ckpt</text>
-
-
-  <rect x="674" y="494" width="112" height="24" rx="5" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="0.9"/>
-  <text x="730" y="509.5" text-anchor="middle" class="m" font-size="9.2" font-weight="600" fill="#1E293B">sub-repair.flow</text>
-  <line x1="786" y1="506" x2="802" y2="506" stroke="#4F46E5" stroke-width="1.5" marker-end="url(#arr-indigo)"/>
-  <rect x="806" y="494" width="116" height="24" rx="5" fill="#EEF2FF" stroke="#A5B4FC" stroke-width="0.9"/>
-  <text x="864" y="509.5" text-anchor="middle" class="m" font-size="9.2" font-weight="600" fill="#3730A3">deep-code-review</text>
-  <line x1="922" y1="506" x2="938" y2="506" stroke="#4F46E5" stroke-width="1.5" marker-end="url(#arr-teal)"/>
-  <rect x="942" y="494" width="92" height="24" rx="5" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="0.9"/>
-  <text x="988" y="509.5" text-anchor="middle" class="m" font-size="9.2" font-weight="700" fill="#0F766E">gate::verify</text>
-  <text x="1042" y="509.5" class="m" font-size="9.2" font-weight="700" fill="#0D9488">PASS</text>
-  <text x="676" y="533" class="s" font-size="10.2" fill="#64748B">2nd-level nested · 7 ckpt</text>
-
-
-  <rect x="674" y="548" width="112" height="24" rx="5" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="0.9"/>
-  <text x="730" y="563.5" text-anchor="middle" class="m" font-size="9.2" font-weight="600" fill="#1E293B">loop(coder+dbg)</text>
-  <line x1="786" y1="560" x2="802" y2="560" stroke="#2563EB" stroke-width="1.5" marker-end="url(#arr-indigo)"/>
-  <rect x="806" y="548" width="116" height="24" rx="5" fill="#EEF2FF" stroke="#A5B4FC" stroke-width="0.9"/>
-  <text x="864" y="563.5" text-anchor="middle" class="m" font-size="9.2" font-weight="600" fill="#3730A3">diff hook</text>
-  <line x1="922" y1="560" x2="938" y2="560" stroke="#2563EB" stroke-width="1.5" marker-end="url(#arr-teal)"/>
-  <rect x="942" y="548" width="92" height="24" rx="5" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="0.9"/>
-  <text x="988" y="563.5" text-anchor="middle" class="m" font-size="9.2" font-weight="700" fill="#0F766E">gate::rollback</text>
-  <text x="1042" y="563.5" class="m" font-size="9.2" font-weight="700" fill="#0D9488">PASS</text>
-  <text x="676" y="587" class="s" font-size="10.2" fill="#64748B">Real LLM judge · 0 dirty</text>
-
+  <rect x="866" y="376" width="242" height="96" rx="10" fill="#F8FAFC" stroke="#94A3B8"/>
+  <text x="882" y="399" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12.5" font-weight="700" fill="#0F172A">OpenAI Codex (Bridge)</text>
+  <text x="882" y="421" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="14" font-weight="700" fill="#4F46E5">R = 0.83</text>
+  <text x="966" y="421" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="11" fill="#475569">(F1 = 0.77)</text>
+  <text x="882" y="442" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" fill="#334155">5/6 CWEs via auto-bridge</text>
+  <text x="882" y="460" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="10" fill="#64748B">Unlocked from Claude · 0 dirty</text>
 </svg>

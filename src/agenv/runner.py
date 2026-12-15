@@ -70,6 +70,7 @@ _SAFE_BASELINE_ENV_VARS: frozenset[str] = frozenset(
         "TZ",
         "VIRTUAL_ENV",
         "PYTHONPATH",
+        "PYTEST_ADDOPTS",
         "PYTHONDONTWRITEBYTECODE",
         "XDG_CACHE_HOME",
         "CODEX_HOME",

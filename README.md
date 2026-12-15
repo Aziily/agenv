@@ -197,23 +197,25 @@ Reusable env-scoped capability server under [`tools/`](tools/README.md):
 
 ---
 
-## 7. Benchmarks: Zero Side-Effects, Clean Isolation & Composable Gains
+## 7. Benchmarks: 112 Live Runs — Zero Side-Effects, O(1) Context & Composable Gains
 
-`agenv` is not a new agent algorithm — it is an **open-source environment & subagent runtime**. Our benchmarks verify three practical engineering guarantees (full data in [docs/benchmarks/COMPARATIVE_EXPERIMENTS_20261214.md](docs/benchmarks/COMPARATIVE_EXPERIMENTS_20261214.md), [MACOS_LIVE_AB_REPORT.md](docs/benchmarks/MACOS_LIVE_AB_REPORT.md), and [AB_BENCHMARK_REPORT.md](docs/benchmarks/AB_BENCHMARK_REPORT.md)):
+`agenv` is not a new agent algorithm — it is an **open-source environment & native subagent runtime**. Across **5 paired statistical suites (112 live isolated runs on `deepseek-flash` across Claude Code, Codex CLI, and DeepSeek Harness)**, we compare **Direct Reference Repo** (main agent pointed directly at the upstream agent repo, editing in-place) vs **`agenv` Native Subagent** (full data & sanitized raw JSON in [docs/benchmarks/BENCHMARKS.md](docs/benchmarks/BENCHMARKS.md)):
 
-### 01 · Isolation Without Performance Loss (Real Upstream Agents & Open-Source Repos)
+### 01 · Quality Parity & O(1) Main-Session Context Scaling (`1.8k → 128.5k` Real OSS Repos)
 
-![01 Zero-Side-Effect Parity](docs/benchmarks/figures/01_zero_side_effect_parity.svg)
+![01 Zero-Side-Effect Parity and O(1) Context Scaling](docs/benchmarks/figures/01_zero_side_effect_parity.svg)
 
-Wrapping real specialist agents (`NVlabs/nanolize` on `hukkin/tomli` & `capability_project`, `hukkin/tomli-w` with 269 upstream tests, `OpenAutoCoder/Agentless` 5-Bug SWE, `ResearchBoost-Agent`, `OpenEvolve`) into isolated subagents preserves full upstream capability — with **0 dirty files** in your working tree before `agenv apply` and **0 host dotfile writes**.
+- **Flat O(1) main context on large repos**: Across 6 real Python OSS libraries (`tomli-w`, `tomli`, `itsdangerous`, `requests`, `click`, `packaging` — `1.8k → 128.5k` tokens), Direct Reference Repo grows linearly to **`121.9k` peak tokens** (leaving `14–19` dirty files in-place and breaking `packaging`'s test suite), while `agenv` Native Subagent stays flat at **`14.5k–16.5k` tokens (`-75.0%` median, `-86.4%` on `packaging`)** with **0 dirty files** before `agenv apply`.
+- **Statistical quality parity**: `ResearchBoost-Agent` (`3×3 = 9` pairs): **`9/9` correct**, median **`313.0×`** vs Direct `197.7×` (`9/9` hidden stripped, `0` tampered); `trailofbits/skills` (`N = 8` CWEs): **`F1 = 1.00`** vs Direct `0.92`; `OpenAutoCoder/Agentless` (`N = 10` real historical OSS bugs): **`8/10` pass** (1 hit 260s cap), **`0/10` dirty** vs `10/10` dirty.
+- **Scoped 51-tool MCP**: Real Linux `NVlabs/nanolize` 4-role `bwrap` verified all **51 MCP tools scoped strictly inside the env (`0` permanent main-session MCP bloat)**, delivering `-16.3%` (`tomli-w`) and `-24.3%` (`tomli`) with untouched `HEAD`.
 
 ### 02 · Why Subagent + Isolated Environment?
 
 ![02 Why Subagent + Isolated Environment](docs/benchmarks/figures/02_why_isolated_subagent.svg)
 
-### 03 · Cross-Workflow Chaining & 4-Harness Portability
+### 03 · Composable `FLOW.md` Gain (`N = 5`) & Cross-Harness Unlock
 
-![03 Composable Flows and 4-Harness Extensibility](docs/benchmarks/figures/03_compose_flows_and_harnesses.svg)
+![03 Composable Flows and Multi-Harness Extensibility](docs/benchmarks/figures/03_compose_flows_and_harnesses.svg)
 
 ---
 

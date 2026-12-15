@@ -350,8 +350,8 @@ def test_release_metadata_ci_and_moved_benchmark_reports() -> None:
         f"ci.yml must assert curated bundled registry count == 11: {ci_count_thresholds}"
     )
 
-    assert (REPO_ROOT / "docs" / "benchmarks" / "OVERNIGHT_REPORT.md").is_file()
-    assert (REPO_ROOT / "docs" / "benchmarks" / "AB_BENCHMARK_REPORT.md").is_file()
+    assert (REPO_ROOT / "docs" / "benchmarks" / "BENCHMARKS.md").is_file()
+    assert (REPO_ROOT / "docs" / "benchmarks" / "benchmark_results_20261215.json").is_file()
     assert not (REPO_ROOT / "OVERNIGHT_REPORT.md").exists()
     assert not (REPO_ROOT / "AB_BENCHMARK_REPORT.md").exists()
     assert get_bundled_recipes_dir().name == "_bundled_recipes"

@@ -1571,34 +1571,53 @@ def verify_cmd(
 
             if state.status == RunStatus.CLEANED:
                 raise RunStateError(f"Cannot verify cleaned run {validated_id!r}")
-            if not state.metadata.get("rba_judge_manifest_path"):
-                _emit_verify_failure(
-                    state=state,
-                    run_dir=run_dir,
-                    run_id=validated_id,
-                    status="FAIL_ERROR",
-                    detail=(
-                        "ResearchBoost run has not been frozen (missing rba_judge_manifest_path); "
-                        "run 'agenv freeze <run_id>' before verify."
-                    ),
-                    event="rba_verify_unfrozen",
-                    json_output=json_output,
-                )
-            rba_verdict = verify_rba_accept_gate(
-                validated_id,
-                min_speedup=min_speedup,
-                sandbox_override=sandbox_clean,
+            ws = Path(state.workspace_dir)
+            has_rba_layout = (
+                (ws / "bench").is_dir() and (ws / "numerics").is_dir() and (ws / "task").is_dir()
             )
-            if json_output:
-                _emit_json(rba_verdict)
-            else:
-                typer.echo(
-                    f"Verify {validated_id} (researchboost): {rba_verdict['status']} "
-                    f"(ok={rba_verdict['ok']})"
+            has_generic_frozen_files = False
+            if state.frozen_manifest_path:
+                fm_path = Path(state.frozen_manifest_path)
+                if fm_path.is_file():
+                    try:
+                        fm_doc = json.loads(fm_path.read_text(encoding="utf-8"))
+                        has_generic_frozen_files = bool(fm_doc.get("files"))
+                    except (OSError, json.JSONDecodeError):
+                        has_generic_frozen_files = False
+            if (
+                state.metadata.get("rba_judge_manifest_path")
+                or has_rba_layout
+                or not has_generic_frozen_files
+            ):
+                if not state.metadata.get("rba_judge_manifest_path"):
+                    _emit_verify_failure(
+                        state=state,
+                        run_dir=run_dir,
+                        run_id=validated_id,
+                        status="FAIL_ERROR",
+                        detail=(
+                            "ResearchBoost run has not been frozen "
+                            "(missing rba_judge_manifest_path); "
+                            "run 'agenv freeze <run_id>' before verify."
+                        ),
+                        event="rba_verify_unfrozen",
+                        json_output=json_output,
+                    )
+                rba_verdict = verify_rba_accept_gate(
+                    validated_id,
+                    min_speedup=min_speedup,
+                    sandbox_override=sandbox_clean,
                 )
-            if not rba_verdict["ok"]:
-                raise typer.Exit(code=5 if rba_verdict["status"] == "FAIL_TAMPERED" else 1)
-            return
+                if json_output:
+                    _emit_json(rba_verdict)
+                else:
+                    typer.echo(
+                        f"Verify {validated_id} (researchboost): {rba_verdict['status']} "
+                        f"(ok={rba_verdict['ok']})"
+                    )
+                if not rba_verdict["ok"]:
+                    raise typer.Exit(code=5 if rba_verdict["status"] == "FAIL_TAMPERED" else 1)
+                return
 
         # 2. Nanolize deterministic job verification dispatch (fail-closed, run_dir-contained)
         if state.agent_name == "nanolize":

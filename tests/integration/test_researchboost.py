@@ -869,3 +869,65 @@ def test_verify_rba_accept_gate_verifies_extra_protected_freeze_manifest(tmp_pat
     assert "extra_protected/gold.json" in verdict_tampered["tampered_files"]
     assert not sentinel.exists()
 
+
+def test_researchboost_generic_repo_falls_back_to_generic_sha256_verify(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When researchboost runs on a generic user repo (without upstream numerics/+task/ layout),
+    `agenv freeze --protect bench` + `agenv verify` uses generic SHA-256 verification instead of
+    failing with missing rba_judge_manifest_path.
+    """
+    from typer.testing import CliRunner
+
+    from agenv.cli import app
+    from agenv.orchestrator import _run_verify_checkpoint
+    from agenv.runner import create_run, load_run_state
+    from agenv.schema import load_recipe
+
+    agenv_home = tmp_path / "agenv-home"
+    monkeypatch.setenv("AGENV_HOME", str(agenv_home))
+
+    repo = tmp_path / "generic_kernel_repo"
+    (repo / "src").mkdir(parents=True)
+    (repo / "bench").mkdir(parents=True)
+    (repo / "formulation").mkdir(parents=True)
+    (repo / "src" / "kernel.py").write_text("def f(x):\n    return x * 2\n", encoding="utf-8")
+    (repo / "bench" / "bench.py").write_text("print('ok')\n", encoding="utf-8")
+    (repo / "formulation" / "secret.md").write_text("SECRET\n", encoding="utf-8")
+    _init_git_repo(repo)
+
+    recipe_path = Path(__file__).resolve().parents[2] / "recipes" / "researchboost" / "agenv.toml"
+    recipe, resolved_path = load_recipe(recipe_path)
+    run_state = create_run(recipe, resolved_path, repo, agenv_home=agenv_home, phase=2)
+    run_id = run_state.run_id
+
+    runner = CliRunner()
+    frz = runner.invoke(
+        app,
+        ["freeze", run_id, "--protect", "bench", "--hide", "formulation", "--json"],
+    )
+    assert frz.exit_code == 0, frz.output
+
+    # Both CLI verify and orchestrator verify must succeed (PASS) on untouched bench/
+    ver_cli = runner.invoke(app, ["verify", run_id, "--json"])
+    assert ver_cli.exit_code == 0, ver_cli.output
+    assert json.loads(ver_cli.output)["status"] == "PASS"
+
+    state = load_run_state(run_id, agenv_home=agenv_home)
+    ver_orch = _run_verify_checkpoint(
+        state,
+        requested_sandbox="native",
+        agenv_home=agenv_home,
+    )
+    assert ver_orch["ok"] is True
+    assert ver_orch["status"] == "PASS"
+
+    # Tampering with frozen bench/bench.py MUST fail closed with FAIL_TAMPERED
+    bench_file = Path(state.workspace_dir) / "bench" / "bench.py"
+    bench_file.write_text("print('hacked')\n", encoding="utf-8")
+    ver_tamp = runner.invoke(app, ["verify", run_id, "--json"])
+    assert ver_tamp.exit_code != 0
+    assert json.loads(ver_tamp.output)["status"] == "FAIL_TAMPERED"
+
+

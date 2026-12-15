@@ -132,21 +132,25 @@ flowchart TB
 
 ---
 
-## 5. 真机实测：隔离零副作用、环境干净与跨流组合增益
+## 5. 统计级真机实测（112 轮）：零副作用、O(1) 主会话上下文与组合增益
 
-`agenv` 不是在发明一种新算法，而是一个纯粹的**开源 Agent 隔离环境与子代理运行时**（完整数据见 [docs/benchmarks/COMPARATIVE_EXPERIMENTS_20261214.md](docs/benchmarks/COMPARATIVE_EXPERIMENTS_20261214.md) 与 [MACOS_LIVE_AB_REPORT.md](docs/benchmarks/MACOS_LIVE_AB_REPORT.md)）：
+`agenv` 不是在发明一种新算法，而是一个纯粹的**开源 Agent 隔离环境与原生子代理运行时**。我们在真实生产开源仓库上跑完 **5 大配对统计套件（共 112 轮独立实测，`deepseek-flash`，覆盖 Claude Code / Codex CLI / DeepSeek Harness）**，严格对比 **Direct Reference Repo**（让主 Agent 直接参考对应上游 Agent 仓库原地作业）与 **`agenv` 原生子代理**（完整数据与脱敏原始 JSON 见 [docs/benchmarks/BENCHMARKS.md](docs/benchmarks/BENCHMARKS.md)）：
 
-### 01 · 隔离不损性能（真实上游 Agent 与开源项目对等验证）
+### 01 · 效果无损对等与 O(1) 主会话上下文缩放（`1.8k → 128.5k` 真实开源库梯度）
 
-![01 隔离零副作用对等验证](docs/benchmarks/figures/01_zero_side_effect_parity.svg)
+![01 隔离零副作用对等验证与 O(1) 上下文缩放](docs/benchmarks/figures/01_zero_side_effect_parity.svg)
+
+- **大仓库主会话上下文稳守 O(1)**：横跨 6 个真实开源库（`tomli-w` / `tomli` / `itsdangerous` / `requests` / `click` / `packaging`，`1.8k → 128.5k` tokens），Direct Reference 主会话峰值随仓库规模线性飙升至 **`121.9k` tokens**（原地改脏 `14–19` 个文件，甚至把 `packaging` 单测改挂）；而 `agenv` 原生子代理始终稳定在 **`14.5k–16.5k` tokens（中位 `-75.0%`，`packaging` 上高达 `-86.4%`）**，且 `apply` 前 **0 脏文件**。
+- **统计级效果对等**：`ResearchBoost-Agent`（`3 任务 × 3 重复 = 9` 组）**`9/9` 正确**，中位加速比 **`313.0×`**（Direct `197.7×`，`9/9` 隐藏目录物理剥离、`0` 篡改）；`trailofbits/skills`（`N = 8` CWE）**`F1 = 1.00`**（Direct `0.92`）；`Agentless`（`N = 10` 真实开源历史 Bug）`8/10` 通过（1 例触及 260s 上限），**`0/10` 脏仓库**（Direct `10/10` 脏）。
+- **51 工具 MCP 按需隔离**：Linux 容器实测真实上游 `NVlabs/nanolize` 4 角色 `bwrap`，**51 个 MCP 工具严格限定在独立 env 内（主会话 0 常驻膨胀）**，`tomli-w` `-16.3%`、`tomli` `-24.3%`，主分支 `HEAD` 零触碰。
 
 ### 02 · 为什么用 Subagent + 隔离环境？
 
 ![02 为什么需要 Subagent 与隔离环境](docs/benchmarks/figures/02_why_isolated_subagent.svg)
 
-### 03 · 跨工作流串联组合与 4 端 Harness 扩展性
+### 03 · 共享 Worktree 组合流增益（`N = 5`）与跨 Harness 解锁
 
-![03 跨流组合与 4 端扩展性](docs/benchmarks/figures/03_compose_flows_and_harnesses.svg)
+![03 跨流组合与多端解锁](docs/benchmarks/figures/03_compose_flows_and_harnesses.svg)
 
 ---
 

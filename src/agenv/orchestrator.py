@@ -1326,17 +1326,33 @@ def _run_verify_checkpoint(
 ) -> dict[str, Any]:
     """Execute deterministic verification gate matching recipe type."""
     if state.agent_name == "researchboost":
-        if not state.metadata.get("rba_judge_manifest_path"):
-            return {
-                "run_id": state.run_id,
-                "ok": False,
-                "status": "FAIL_ERROR",
-                "detail": (
-                    "ResearchBoost run has not been frozen "
-                    "(missing rba_judge_manifest_path); refusing unverified pass."
-                ),
-            }
-        return verify_rba_accept_gate(state.run_id, agenv_home=agenv_home)
+        ws = Path(state.workspace_dir)
+        has_rba_layout = (
+            (ws / "bench").is_dir() and (ws / "numerics").is_dir() and (ws / "task").is_dir()
+        )
+        has_generic_frozen_files = False
+        if state.frozen_manifest_path and Path(state.frozen_manifest_path).is_file():
+            try:
+                fm_doc = json.loads(Path(state.frozen_manifest_path).read_text(encoding="utf-8"))
+                has_generic_frozen_files = bool(fm_doc.get("files"))
+            except (OSError, json.JSONDecodeError):
+                has_generic_frozen_files = False
+        if (
+            state.metadata.get("rba_judge_manifest_path")
+            or has_rba_layout
+            or not has_generic_frozen_files
+        ):
+            if not state.metadata.get("rba_judge_manifest_path"):
+                return {
+                    "run_id": state.run_id,
+                    "ok": False,
+                    "status": "FAIL_ERROR",
+                    "detail": (
+                        "ResearchBoost run has not been frozen "
+                        "(missing rba_judge_manifest_path); refusing unverified pass."
+                    ),
+                }
+            return verify_rba_accept_gate(state.run_id, agenv_home=agenv_home)
     if state.agent_name == "nanolize":
         return verify_nanolize_run(state.run_id, state, agenv_home=agenv_home)
     ver_result = verify_run(
