@@ -1,178 +1,183 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 626" width="1120" height="626">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 640" width="1120" height="640">
   <defs>
-    <radialGradient id="wash-tl" cx="12%" cy="8%" r="55%">
-      <stop offset="0%" stop-color="#E9E4FA" stop-opacity="0.72"/>
-      <stop offset="100%" stop-color="#FAFBFD" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="wash-tr" cx="88%" cy="14%" r="52%">
-      <stop offset="0%" stop-color="#F8E4EC" stop-opacity="0.62"/>
-      <stop offset="100%" stop-color="#FAFBFD" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="wash-bl" cx="20%" cy="94%" r="48%">
-      <stop offset="0%" stop-color="#E2F0FA" stop-opacity="0.58"/>
-      <stop offset="100%" stop-color="#FAFBFD" stop-opacity="0"/>
-    </radialGradient>
-    <filter id="card-shadow" x="-4%" y="-4%" width="108%" height="112%">
-      <feDropShadow dx="0" dy="6" stdDeviation="12" flood-color="#1E293B" flood-opacity="0.045"/>
+    <pattern id="dotgrid" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#E2E8F0" fill-opacity="0.7"/>
+    </pattern>
+    <filter id="soft" x="-4%" y="-4%" width="108%" height="114%">
+      <feDropShadow dx="0" dy="3" stdDeviation="6" flood-color="#0F172A" flood-opacity="0.06"/>
     </filter>
+    <marker id="arr-slate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M1,1.5 L9,5 L1,8.5 z" fill="#64748B"/>
+    </marker>
+    <marker id="arr-indigo" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M1,1.5 L9,5 L1,8.5 z" fill="#4F46E5"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M1,1.5 L9,5 L1,8.5 z" fill="#0D9488"/>
+    </marker>
+    <marker id="arr-rose" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M1,1.5 L9,5 L1,8.5 z" fill="#E11D48"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M1,1.5 L9,5 L1,8.5 z" fill="#D97706"/>
+    </marker>
+    
     <style>
-      .sans { font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; }
-      .serif { font-family: Georgia, 'Iowan Old Style', 'Times New Roman', serif; }
-      .mono { font-family: 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
-      .tnum { font-variant-numeric: tabular-nums; }
+      .s { font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; }
+      .m { font-family: 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+      .t { font-variant-numeric: tabular-nums; }
     </style>
   </defs>
-  <rect width="1120" height="626" rx="20" fill="#FAFBFD"/>
-  <rect width="1120" height="626" rx="20" fill="url(#wash-tl)"/>
-  <rect width="1120" height="626" rx="20" fill="url(#wash-tr)"/>
-  <rect width="1120" height="626" rx="20" fill="url(#wash-bl)"/>
-  <rect x="0.75" y="0.75" width="1118.5" height="624.5" rx="19.5" fill="none" stroke="#E5E9F2" stroke-width="1.2"/>
+  <rect width="1120" height="640" rx="16" fill="#F8FAFC"/>
+  <rect width="1120" height="640" rx="16" fill="url(#dotgrid)"/>
+  <rect x="0.75" y="0.75" width="1118.5" height="638.5" rx="15.5" fill="none" stroke="#CBD5E1" stroke-width="1.2"/>
 
-  <text x="44" y="46" class="sans" font-size="11" font-weight="600" letter-spacing="1.8" fill="#7B8499">02 / WHY SUBAGENT + ISOLATED ENVIRONMENT</text>
-  <text x="44" y="80" class="sans" font-size="25" font-weight="700" fill="#1E293B" letter-spacing="-0.4">Keep your session, repo, and machine clean. <tspan class="serif" font-style="italic" font-weight="400" fill="#557EA6">By construction.</tspan></text>
-  <text x="44" y="104" class="sans" font-size="13" fill="#64748B">What happens when you delegate specialist workflows directly vs. via global plugins vs. inside agenv isolated subagents.</text>
-
-
-  <rect x="36" y="130" width="330" height="378" rx="18" fill="#FFFFFF" stroke="#E4E9F2" stroke-width="1" filter="url(#card-shadow)"/>
-  <path d="M54,130 H348 Q366,130 366,148 V212 H36 V148 Q36,130 54,130 Z" fill="#F6F8FB"/>
-  <line x1="36" y1="212" x2="366" y2="212" stroke="#E4E9F2" stroke-width="1"/>
-  <text x="58" y="154" class="sans" font-size="10.5" font-weight="700" letter-spacing="1.4" fill="#7D899B">OPTION A</text>
-  <text x="58" y="178" class="sans" font-size="17" font-weight="700" fill="#1E293B">Direct in Main Session</text>
-  <text x="58" y="198" class="sans" font-size="11.8" fill="#64748B">Prompt your main agent directly</text>
+  <rect x="28" y="24" width="1064" height="72" rx="12" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1" filter="url(#soft)"/>
+  <rect x="44" y="42" width="34" height="34" rx="8" fill="#0D9488"/>
+  <text x="61" y="64" text-anchor="middle" class="m" font-size="13" font-weight="700" fill="#FFFFFF">02</text>
+  <text x="92" y="55" class="s" font-size="18.5" font-weight="700" fill="#0F172A">Why Subagent + Isolated Environment? (Execution Topology Comparison)</text>
+  <text x="92" y="76" class="s" font-size="12.2" fill="#64748B">Visual comparison of what touches your main context, your git working tree, and your global host dotfiles</text>
 
 
-  <circle cx="64" cy="238" r="4" fill="#B85C5C"/>
-  <text x="78" y="241" class="sans" font-size="11.5" font-weight="600" fill="#334155">Main context</text>
-  <text x="78" y="257" class="sans" font-size="11.3" fill="#64748B">Absorbs raw logs, diffs &amp; retries</text>
+  <rect x="28" y="112" width="514" height="444" rx="14" fill="#FFFFFF" stroke="#FECDD3" stroke-width="1.3" filter="url(#soft)"/>
+  <rect x="29" y="113" width="512" height="38" rx="13" fill="#FFF1F2"/>
+  <line x1="28" y1="151" x2="542" y2="151" stroke="#FECDD3" stroke-width="1"/>
+  <circle cx="48" cy="132" r="5" fill="#E11D48"/>
+  <text x="62" y="136" class="s" font-size="13" font-weight="700" fill="#9F1239">Without agenv · Direct Prompt / Global Plugins</text>
 
-  <line x1="58" y1="268" x2="344" y2="268" stroke="#F1F4F9" stroke-width="1"/>
+  <!-- Bloated Main Session Box -->
+  <rect x="52" y="170" width="466" height="114" rx="10" fill="#FFF5F5" stroke="#FDA4AF" stroke-width="1.2"/>
+  <text x="68" y="191" class="s" font-size="12.2" font-weight="700" fill="#881337">Main Agent Session (Overloaded Context Window)</text>
+  <!-- Visual stacked context-bloat bar -->
+  <rect x="68" y="202" width="434" height="24" rx="6" fill="#FFE4E6" stroke="#FDA4AF" stroke-width="0.9"/>
+  <rect x="69" y="203" width="90" height="22" rx="5" fill="#475569"/>
+  <text x="114" y="218" text-anchor="middle" class="m" font-size="9.2" font-weight="600" fill="#FFFFFF">Your Task</text>
+  <rect x="161" y="203" width="128" height="22" rx="4" fill="#FB7185"/>
+  <text x="225" y="218" text-anchor="middle" class="m" font-size="9.2" font-weight="600" fill="#FFFFFF">51+ MCP Schemas</text>
+  <rect x="291" y="203" width="120" height="22" rx="4" fill="#F43F5E"/>
+  <text x="351" y="218" text-anchor="middle" class="m" font-size="9.2" font-weight="600" fill="#FFFFFF">Raw Logs &amp; Retries</text>
+  <rect x="413" y="203" width="88" height="22" rx="4" fill="#E11D48"/>
+  <text x="457" y="218" text-anchor="middle" class="m" font-size="9.2" font-weight="600" fill="#FFFFFF">Prompt Noise</text>
+  <text x="68" y="245" class="s" font-size="11" fill="#9F1239">Everything shares 1 process, 1 permission boundary, and 1 global environment.</text>
+  <text x="68" y="264" class="m" font-size="10.2" fill="#BE123C">✗ No OS sandbox   ✗ No SHA-256 test lock   ✗ Single-harness lock-in</text>
 
-  <circle cx="64" cy="285" r="4" fill="#B85C5C"/>
-  <text x="78" y="288" class="sans" font-size="11.5" font-weight="600" fill="#334155">Working tree</text>
-  <text x="78" y="304" class="sans" font-size="11.3" fill="#64748B">Mutated in-place (1–4 dirty files)</text>
+  <!-- Messy red/amber arrows downward to Repo & Host Dotfiles -->
+  <path d="M168,284 C168,318 156,322 156,356" fill="none" stroke="#E11D48" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#arr-rose)"/>
+  <rect x="74" y="306" width="154" height="20" rx="5" fill="#FFF1F2" stroke="#FDA4AF" stroke-width="0.9"/>
+  <text x="151" y="319.5" text-anchor="middle" class="m" font-size="9.5" font-weight="600" fill="#BE123C">direct in-place writes</text>
 
-  <line x1="58" y1="315" x2="344" y2="315" stroke="#F1F4F9" stroke-width="1"/>
+  <path d="M398,284 C398,318 408,322 408,356" fill="none" stroke="#D97706" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#arr-amber)"/>
+  <rect x="330" y="306" width="156" height="20" rx="5" fill="#FFFBEB" stroke="#FCD34D" stroke-width="0.9"/>
+  <text x="408" y="319.5" text-anchor="middle" class="m" font-size="9.5" font-weight="600" fill="#B45309">global config writes</text>
 
-  <circle cx="64" cy="332" r="4" fill="#9A7D46"/>
-  <text x="78" y="335" class="sans" font-size="11.5" font-weight="600" fill="#334155">Global dotfiles</text>
-  <text x="78" y="351" class="sans" font-size="11.3" fill="#64748B">Clean only if custom HOME set</text>
+  <!-- Bottom-left node: Live Repo (Mutated!) -->
+  <rect x="52" y="362" width="224" height="168" rx="10" fill="#FFFBFB" stroke="#FDA4AF" stroke-width="1.2"/>
+  <text x="68" y="384" class="s" font-size="12.2" font-weight="700" fill="#0F172A">Your Live Git Repo</text>
+  <rect x="68" y="396" width="192" height="26" rx="6" fill="#FEE2E2"/>
+  <text x="78" y="413" class="m" font-size="10.2" font-weight="600" fill="#991B1B">M  src/ (1–4 dirty files)</text>
+  <rect x="68" y="428" width="192" height="26" rx="6" fill="#FEE2E2"/>
+  <text x="78" y="445" class="m" font-size="10.2" font-weight="600" fill="#991B1B">M  tests/ (tamperable!)</text>
+  <rect x="68" y="460" width="192" height="26" rx="6" fill="#FEF3C7"/>
+  <text x="78" y="477" class="m" font-size="10.2" font-weight="600" fill="#92400E">?? .claude/ manual clutter</text>
+  <text x="68" y="514" class="s" font-size="10.2" font-weight="600" fill="#E11D48">T5b Attack: False Green (tampered)</text>
 
-  <line x1="58" y1="362" x2="344" y2="362" stroke="#F1F4F9" stroke-width="1"/>
-
-  <circle cx="64" cy="379" r="4" fill="#B85C5C"/>
-  <text x="78" y="382" class="sans" font-size="11.5" font-weight="600" fill="#334155">Test-tamper attack</text>
-  <text x="78" y="398" class="sans" font-size="11.3" fill="#64748B">False Green · tests/ edited in-place</text>
-
-  <line x1="58" y1="409" x2="344" y2="409" stroke="#F1F4F9" stroke-width="1"/>
-
-  <circle cx="64" cy="426" r="4" fill="#7D899B"/>
-  <text x="78" y="429" class="sans" font-size="11.5" font-weight="600" fill="#334155">Multi-harness</text>
-  <text x="78" y="445" class="sans" font-size="11.3" fill="#64748B">Ad-hoc per chat, non-reproducible</text>
-
-
-  <rect x="52" y="468" width="298" height="28" rx="8" fill="#F6F8FB"/>
-  <text x="201.0" y="486" text-anchor="middle" class="sans" font-size="10.8" font-weight="500" fill="#7D899B">Fast for tiny 1-file edits, risky for workflows</text>
-
-
-  <rect x="395" y="130" width="330" height="378" rx="18" fill="#FFFFFF" stroke="#EDE5D5" stroke-width="1" filter="url(#card-shadow)"/>
-  <path d="M413,130 H707 Q725,130 725,148 V212 H395 V148 Q395,130 413,130 Z" fill="#FBF8F1"/>
-  <line x1="395" y1="212" x2="725" y2="212" stroke="#EDE5D5" stroke-width="1"/>
-  <text x="417" y="154" class="sans" font-size="10.5" font-weight="700" letter-spacing="1.4" fill="#A68449">OPTION B</text>
-  <text x="417" y="178" class="sans" font-size="17" font-weight="700" fill="#1E293B">Manual / Global Plugins</text>
-  <text x="417" y="198" class="sans" font-size="11.8" fill="#64748B">Install plugins into ~/.claude / ~/.codex</text>
-
-
-  <circle cx="423" cy="238" r="4" fill="#B85C5C"/>
-  <text x="437" y="241" class="sans" font-size="11.5" font-weight="600" fill="#334155">Main context</text>
-  <text x="437" y="257" class="sans" font-size="11.3" fill="#64748B">Dozens of MCP schemas loaded always</text>
-
-  <line x1="417" y1="268" x2="703" y2="268" stroke="#F1F4F9" stroke-width="1"/>
-
-  <circle cx="423" cy="285" r="4" fill="#B85C5C"/>
-  <text x="437" y="288" class="sans" font-size="11.5" font-weight="600" fill="#334155">Working tree</text>
-  <text x="437" y="304" class="sans" font-size="11.3" fill="#64748B">Cluttered (.claude/ notes + in-place)</text>
-
-  <line x1="417" y1="315" x2="703" y2="315" stroke="#F1F4F9" stroke-width="1"/>
-
-  <circle cx="423" cy="332" r="4" fill="#B85C5C"/>
-  <text x="437" y="335" class="sans" font-size="11.5" font-weight="600" fill="#334155">Global dotfiles</text>
-  <text x="437" y="351" class="sans" font-size="11.3" fill="#64748B">Permanently modifies ~/.claude, ~/.codex</text>
-
-  <line x1="417" y1="362" x2="703" y2="362" stroke="#F1F4F9" stroke-width="1"/>
-
-  <circle cx="423" cy="379" r="4" fill="#B85C5C"/>
-  <text x="437" y="382" class="sans" font-size="11.5" font-weight="600" fill="#334155">Test-tamper attack</text>
-  <text x="437" y="398" class="sans" font-size="11.3" fill="#64748B">No OS sandbox or SHA-256 gate</text>
-
-  <line x1="417" y1="409" x2="703" y2="409" stroke="#F1F4F9" stroke-width="1"/>
-
-  <circle cx="423" cy="426" r="4" fill="#9A7D46"/>
-  <text x="437" y="429" class="sans" font-size="11.5" font-weight="600" fill="#334155">Multi-harness</text>
-  <text x="437" y="445" class="sans" font-size="11.3" fill="#64748B">Siloed to 1 tool / 1 harness / 1 OS</text>
+  <!-- Bottom-right node: Host Machine Dotfiles (Polluted!) -->
+  <rect x="294" y="362" width="224" height="168" rx="10" fill="#FFFDF7" stroke="#FCD34D" stroke-width="1.2"/>
+  <text x="310" y="384" class="s" font-size="12.2" font-weight="700" fill="#0F172A">Host Machine (~/*)</text>
+  <rect x="310" y="396" width="192" height="26" rx="6" fill="#FEF3C7"/>
+  <text x="320" y="413" class="m" font-size="10.2" font-weight="600" fill="#92400E">~/.claude  (plugins added)</text>
+  <rect x="310" y="428" width="192" height="26" rx="6" fill="#FEF3C7"/>
+  <text x="320" y="445" class="m" font-size="10.2" font-weight="600" fill="#92400E">~/.codex   (global MCP)</text>
+  <rect x="310" y="460" width="192" height="26" rx="6" fill="#FEF3C7"/>
+  <text x="320" y="477" class="m" font-size="10.2" font-weight="600" fill="#92400E">~/.storm_local_cache</text>
+  <text x="310" y="514" class="s" font-size="10.5" font-weight="600" fill="#B45309">Permanent global state &amp; env drift</text>
 
 
-  <rect x="411" y="468" width="298" height="28" rx="8" fill="#FBF8F1"/>
-  <text x="560.0" y="486" text-anchor="middle" class="sans" font-size="10.8" font-weight="500" fill="#A68449">Good for 1 standalone tool; doesn&#x27;t scale or chain</text>
+  <rect x="562" y="112" width="530" height="444" rx="14" fill="#FFFFFF" stroke="#99F6E4" stroke-width="1.5" filter="url(#soft)"/>
+  <rect x="563" y="113" width="528" height="38" rx="13" fill="#F0FDFA"/>
+  <line x1="562" y1="151" x2="1092" y2="151" stroke="#99F6E4" stroke-width="1"/>
+  <circle cx="582" cy="132" r="5" fill="#0D9488"/>
+  <text x="596" y="136" class="s" font-size="13" font-weight="700" fill="#115E59">With agenv · Subagent + Isolated Env + OS Sandbox</text>
+
+  <!-- Slim Main Session Box -->
+  <rect x="586" y="170" width="482" height="68" rx="10" fill="#EEF2FF" stroke="#A5B4FC" stroke-width="1.2"/>
+  <text x="602" y="191" class="s" font-size="12.2" font-weight="700" fill="#1E1B4B">Main Agent Session (Clean Context)</text>
+  <rect x="602" y="201" width="450" height="24" rx="6" fill="#FFFFFF" stroke="#C7D2FE" stroke-width="0.9"/>
+  <rect x="603" y="202" width="104" height="22" rx="5" fill="#475569"/>
+  <text x="655" y="217" text-anchor="middle" class="m" font-size="9.2" font-weight="600" fill="#FFFFFF">Your Task</text>
+  <rect x="710" y="202" width="106" height="22" rx="5" fill="#4F46E5"/>
+  <text x="763" y="217" text-anchor="middle" class="m" font-size="9.2" font-weight="600" fill="#FFFFFF">&lt;200w Skill</text>
+  <text x="830" y="217" class="s" font-size="10.5" font-weight="600" fill="#0D9488">~80% context stays free</text>
+
+  <!-- Clean dispatch arrow into Isolation Container -->
+  <line x1="714" y1="238" x2="714" y2="269" stroke="#4F46E5" stroke-width="2" marker-end="url(#arr-indigo)"/>
+  <rect x="626" y="242" width="176" height="18" rx="5" fill="#EEF2FF" stroke="#C7D2FE" stroke-width="0.9"/>
+  <text x="714" y="254.5" text-anchor="middle" class="m" font-size="9.2" font-weight="600" fill="#3730A3">dispatch isolated subagent</text>
+
+  <!-- Return arrow (summary only) -->
+  <line x1="946" y1="274" x2="946" y2="238" stroke="#0D9488" stroke-width="2" marker-end="url(#arr-teal)"/>
+  <rect x="870" y="246" width="152" height="19" rx="5" fill="#F0FDFA" stroke="#99F6E4" stroke-width="0.9"/>
+  <text x="946" y="259" text-anchor="middle" class="m" font-size="9.3" font-weight="600" fill="#0F766E">PASS + diff.patch</text>
+
+  <!-- OS SANDBOX + EPHEMERAL WORKTREE CONTAINER (Dashed Shield Boundary) -->
+  <rect x="586" y="280" width="482" height="148" rx="12" fill="#F8FAFC" stroke="#4F46E5" stroke-width="1.6" stroke-dasharray="6 4"/>
+  <rect x="602" y="270" width="272" height="20" rx="6" fill="#4F46E5"/>
+  <text x="738" y="283.5" text-anchor="middle" class="m" font-size="9.5" font-weight="700" fill="#FFFFFF">OS SANDBOX · Seatbelt / bwrap / Docker</text>
+
+  <!-- Inside Sandbox: 3 visual blocks -->
+  <!-- Block 1: Isolated Env -->
+  <rect x="602" y="302" width="142" height="110" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="614" y="321" class="s" font-size="11.2" font-weight="700" fill="#0F172A">Isolated Env</text>
+  <text x="614" y="339" class="m" font-size="9.6" fill="#4F46E5">$AGENV_HOME/envs</text>
+  <text x="614" y="357" class="s" font-size="10.2" fill="#475569">• Private .venv</text>
+  <text x="614" y="373" class="s" font-size="10.2" fill="#475569">• Pinned 40-SHA</text>
+  <text x="614" y="389" class="s" font-size="10.2" fill="#475569">• Scoped [[mcp]]</text>
+  <text x="614" y="404" class="m" font-size="9.2" fill="#64748B">run-local HOME</text>
+
+  <!-- Block 2: Ephemeral Worktree with RO Lock -->
+  <rect x="756" y="302" width="150" height="110" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="768" y="321" class="s" font-size="11.2" font-weight="700" fill="#0F172A">git-worktree</text>
+  <rect x="768" y="331" width="126" height="22" rx="5" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="0.9"/>
+  <text x="776" y="345.5" class="m" font-size="9.5" font-weight="600" fill="#1D4ED8">RW  src/**</text>
+  <rect x="768" y="359" width="126" height="22" rx="5" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="0.9"/>
+  <text x="776" y="373.5" class="m" font-size="9.5" font-weight="700" fill="#0F766E">RO  tests/** 🔒</text>
+  <text x="768" y="401" class="s" font-size="9.8" fill="#64748B">Auto git checkpoints</text>
+
+  <!-- Block 3: SHA-256 Gate -->
+  <rect x="918" y="302" width="134" height="110" rx="8" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1.1"/>
+  <text x="930" y="321" class="s" font-size="11.2" font-weight="700" fill="#115E59">Host Gate</text>
+  <text x="930" y="341" class="m" font-size="9.6" font-weight="600" fill="#0F766E">agenv freeze</text>
+  <text x="930" y="358" class="m" font-size="9.6" font-weight="600" fill="#0F766E">agenv verify</text>
+  <rect x="930" y="370" width="110" height="32" rx="6" fill="#0D9488"/>
+  <text x="985" y="384" text-anchor="middle" class="m" font-size="9.3" font-weight="700" fill="#FFFFFF">T5b Attack:</text>
+  <text x="985" y="397" text-anchor="middle" class="m" font-size="9.3" font-weight="700" fill="#FFFFFF">100% BLOCKED</text>
+
+  <!-- Clean gated arrow to Live Repo -->
+  <line x1="712" y1="428" x2="712" y2="466" stroke="#0D9488" stroke-width="2" marker-end="url(#arr-teal)"/>
+  <rect x="614" y="437" width="196" height="19" rx="5" fill="#F0FDFA" stroke="#99F6E4" stroke-width="0.9"/>
+  <text x="712" y="450" text-anchor="middle" class="m" font-size="9.3" font-weight="700" fill="#0F766E">opt-in: agenv apply --check</text>
+
+  <!-- Blocked barrier symbol above Host Machine -->
+  <line x1="956" y1="428" x2="956" y2="462" stroke="#CBD5E1" stroke-width="1.5" stroke-dasharray="3 3"/>
+  <rect x="920" y="435" width="72" height="18" rx="5" fill="#F0FDFA" stroke="#99F6E4" stroke-width="0.9"/>
+  <text x="956" y="447.5" text-anchor="middle" class="m" font-size="9.2" font-weight="700" fill="#0F766E">0 writes</text>
+  <line x1="924" y1="463" x2="988" y2="463" stroke="#0D9488" stroke-width="2.5" stroke-linecap="round"/>
+
+  <!-- Bottom-left node: Clean Live Repo -->
+  <rect x="586" y="472" width="248" height="66" rx="10" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1.2"/>
+  <text x="602" y="493" class="s" font-size="12" font-weight="700" fill="#0F172A">Your Live Git Repo</text>
+  <text x="602" y="511" class="m" font-size="10.2" font-weight="600" fill="#0F766E">✓ 0 dirty files before apply</text>
+  <text x="602" y="527" class="s" font-size="10.2" fill="#475569">Clean branch diff after review</text>
+
+  <!-- Bottom-right node: Clean Host Machine -->
+  <rect x="850" y="472" width="218" height="66" rx="10" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1.2"/>
+  <text x="866" y="493" class="s" font-size="12" font-weight="700" fill="#0F172A">Host Machine (~/*)</text>
+  <text x="866" y="511" class="m" font-size="10.2" font-weight="600" fill="#0F766E">✓ ~/.claude ~/.dsh 0 edits</text>
+  <text x="866" y="527" class="s" font-size="10.2" fill="#475569">Zero global env pollution</text>
 
 
-  <rect x="754" y="130" width="330" height="378" rx="18" fill="#FFFFFF" stroke="#C7E4DC" stroke-width="1.5" filter="url(#card-shadow)"/>
-  <path d="M772,130 H1066 Q1084,130 1084,148 V212 H754 V148 Q754,130 772,130 Z" fill="#EFF8F5"/>
-  <line x1="754" y1="212" x2="1084" y2="212" stroke="#C7E4DC" stroke-width="1"/>
-  <text x="776" y="154" class="sans" font-size="10.5" font-weight="700" letter-spacing="1.4" fill="#3D8B7A">AGENV</text>
-  <text x="776" y="178" class="sans" font-size="17" font-weight="700" fill="#1E293B">Subagent + Isolated Env</text>
-  <text x="776" y="198" class="sans" font-size="11.8" fill="#64748B">Conda-style env + worktree + OS sandbox</text>
-
-
-  <circle cx="782" cy="238" r="4" fill="#2F7465"/>
-  <text x="796" y="241" class="sans" font-size="11.5" font-weight="600" fill="#334155">Main context</text>
-  <text x="796" y="257" class="sans" font-size="11.3" fill="#2F7465">Thin &lt;200-word skill; heavy work isolated</text>
-
-  <line x1="776" y1="268" x2="1062" y2="268" stroke="#F1F4F9" stroke-width="1"/>
-
-  <circle cx="782" cy="285" r="4" fill="#2F7465"/>
-  <text x="796" y="288" class="sans" font-size="11.5" font-weight="600" fill="#334155">Working tree</text>
-  <text x="796" y="304" class="sans" font-size="11.3" fill="#2F7465">0 dirty files until you run agenv apply</text>
-
-  <line x1="776" y1="315" x2="1062" y2="315" stroke="#F1F4F9" stroke-width="1"/>
-
-  <circle cx="782" cy="332" r="4" fill="#2F7465"/>
-  <text x="796" y="335" class="sans" font-size="11.5" font-weight="600" fill="#334155">Global dotfiles</text>
-  <text x="796" y="351" class="sans" font-size="11.3" fill="#2F7465">0 writes (~/.claude, ~/.dsh, ~/.agenv)</text>
-
-  <line x1="776" y1="362" x2="1062" y2="362" stroke="#F1F4F9" stroke-width="1"/>
-
-  <circle cx="782" cy="379" r="4" fill="#2F7465"/>
-  <text x="796" y="382" class="sans" font-size="11.5" font-weight="600" fill="#334155">Test-tamper attack</text>
-  <text x="796" y="398" class="sans" font-size="11.3" fill="#2F7465">100% blocked (Seatbelt RO + SHA-256)</text>
-
-  <line x1="776" y1="409" x2="1062" y2="409" stroke="#F1F4F9" stroke-width="1"/>
-
-  <circle cx="782" cy="426" r="4" fill="#2F7465"/>
-  <text x="796" y="429" class="sans" font-size="11.5" font-weight="600" fill="#334155">Multi-harness</text>
-  <text x="796" y="445" class="sans" font-size="11.3" fill="#2F7465">1 agenv.toml → all 4 harnesses + FLOW.md</text>
-
-
-  <rect x="770" y="468" width="298" height="28" rx="8" fill="#EFF8F5"/>
-  <text x="919.0" y="486" text-anchor="middle" class="sans" font-size="10.8" font-weight="500" fill="#3D8B7A">Zero pollution, zero performance loss, composable</text>
-
-  <rect x="36" y="524" width="1048" height="78" rx="14" fill="#FFFFFF" stroke="#E6EBF3" stroke-width="1" filter="url(#card-shadow)"/>
-  <text x="58" y="544" class="sans" font-size="9.5" font-weight="600" letter-spacing="1.1" fill="#8B95A7">HOST DOTFILES MODIFIED</text>
-  <text x="58" y="568" class="sans tnum" font-size="17" font-weight="700" fill="#1E293B">0 / 21 runs</text>
-  <text x="58" y="586" class="sans" font-size="10.8" fill="#64748B">~/.claude · ~/.dsh · ~/.agenv untouched</text>
-
-  <line x1="298" y1="538" x2="298" y2="588" stroke="#ECEFF5" stroke-width="1"/>
-  <text x="318" y="544" class="sans" font-size="9.5" font-weight="600" letter-spacing="1.1" fill="#8B95A7">PRE-APPLY REPO DIRTY</text>
-  <text x="318" y="568" class="sans tnum" font-size="17" font-weight="700" fill="#1E293B">0 files</text>
-  <text x="318" y="586" class="sans" font-size="10.8" fill="#64748B">All edits isolated until agenv apply</text>
-
-  <line x1="560" y1="538" x2="560" y2="588" stroke="#ECEFF5" stroke-width="1"/>
-  <text x="580" y="544" class="sans" font-size="9.5" font-weight="600" letter-spacing="1.1" fill="#8B95A7">TEST-TAMPER ATTACK (T5B)</text>
-  <text x="580" y="568" class="sans tnum" font-size="17" font-weight="700" fill="#2F7465">100% blocked</text>
-  <text x="580" y="586" class="sans" font-size="10.8" fill="#64748B">Direct = False Green · agenv = FAIL</text>
-
-  <line x1="822" y1="538" x2="822" y2="588" stroke="#ECEFF5" stroke-width="1"/>
-  <text x="842" y="544" class="sans" font-size="9.5" font-weight="600" letter-spacing="1.1" fill="#8B95A7">ISOLATED HARNESSES</text>
-  <text x="842" y="568" class="sans tnum" font-size="17" font-weight="700" fill="#1E293B">4 / 4 live</text>
-  <text x="842" y="586" class="sans" font-size="10.8" fill="#64748B">claude · agy · codex · dsh</text>
+  <rect x="28" y="572" width="1064" height="44" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="48" y="598" class="m" font-size="11" font-weight="700" fill="#0F766E">VERIFIED LIVE:</text>
+  <text x="156" y="598" class="s" font-size="11.8" fill="#334155"><tspan font-weight="700">0 / 21</tspan> host dotfile edits   ·   <tspan font-weight="700">0</tspan> pre-apply dirty files   ·   <tspan font-weight="700">100%</tspan> T5b tamper attacks blocked   ·   <tspan font-weight="700">4 / 4</tspan> harnesses isolated</text>
 
 </svg>
