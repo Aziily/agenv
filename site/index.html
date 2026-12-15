@@ -344,42 +344,53 @@ agenv uninstall nanolize</pre>
         <div class="obs-shell" id="benchmarkObservatory">
           <div class="obs-toolbar">
             <div class="obs-tabs" role="tablist" aria-label="Benchmark views">
-              <button class="obs-tab active" data-obs-view="all">全部视图 (3)</button>
-              <button class="obs-tab" data-obs-view="parity">01 · 无性能损失对等</button>
-              <button class="obs-tab" data-obs-view="clean">02 · 为什么隔离 Subagent</button>
-              <button class="obs-tab" data-obs-view="compose">03 · 跨流组合与 4 端扩展</button>
+              <button class="obs-tab active" data-obs-view="all">全部 (4)</button>
+              <button class="obs-tab" data-obs-view="parity">01 · 对等 &amp; O(1)</button>
+              <button class="obs-tab" data-obs-view="pareto">02 · 组合流帕累托</button>
+              <button class="obs-tab" data-obs-view="clean">03 · 0 污染 &amp; 安全</button>
+              <button class="obs-tab" data-obs-view="overhead">04 · 跨端 &amp; 降本</button>
             </div>
-            <span class="mono" style="font-size:11.5px; color:var(--text-muted);">113 Live Runs · Native Harness Isolation + Linux bwrap · 点击图表可全屏查看</span>
+            <span class="mono" style="font-size:11.5px; color:var(--text-muted);">113 Live Runs · 4 张纯数据图表 · 点击可全屏查看</span>
           </div>
 
           <div class="obs-stage">
             <article class="obs-panel" data-obs-panel="parity">
-              <div class="obs-svg-wrap" data-lightbox-src="./assets/figures/01_zero_side_effect_parity.svg" data-lightbox-alt="01 Zero-Side-Effect Parity">
-                <img src="./assets/figures/01_zero_side_effect_parity.svg" alt="Paired dots parity across real upstream agents and open-source repos" loading="lazy" />
+              <div class="obs-svg-wrap" data-lightbox-src="./assets/figures/01_zero_side_effect_parity.svg" data-lightbox-alt="01 Zero-Side-Effect Parity and O(1) Scaling">
+                <img src="./assets/figures/01_zero_side_effect_parity.svg" alt="Paired dumbbell quality parity and O(1) main context scaling across 6 real OSS repos" loading="lazy" />
               </div>
               <div class="obs-panel-bar">
-                <p class="obs-panel-note"><strong>01 · 效果无损与 O(1) 主会话缩放：</strong>横跨 6 个真实开源库（<code>tomli-w</code> → <code>packaging</code>，1.8k→128.5k tok）、<code>Agentless</code> 10 个真实历史 Bug（<strong>10/10</strong>）、<code>ResearchBoost</code> 3×3 重复（<strong>313.0×</strong> 中位）与 <code>trailofbits/skills</code>（三端 <strong>F1=1.00</strong>），效果完整对等甚至更优，主会话峰值稳守 <strong>15.6k–27.1k</strong> 且 <code>apply</code> 前恒为 <strong>0 脏文件</strong>。</p>
+                <p class="obs-panel-note"><strong>01 · 效果无损与 O(1) 缩放：</strong>横跨 6 个真实开源库（1.8k→128.5k tok）与 5 大套件，主会话峰值稳守 <strong>13.6k–16.6k（中位 -79.0%，packaging 降 88.6%）</strong>，<code>Agentless</code> <strong>10/10</strong>、<code>ResearchBoost</code> <strong>313.0×</strong>、<code>Nanolize</code> <strong>6/6</strong> 且 0 超时。</p>
                 <a class="obs-open-link mono" href="./assets/figures/01_zero_side_effect_parity.svg" target="_blank" rel="noopener">Open SVG ↗</a>
               </div>
             </article>
 
-            <article class="obs-panel" data-obs-panel="clean">
-              <div class="obs-svg-wrap" data-lightbox-src="./assets/figures/02_why_isolated_subagent.svg" data-lightbox-alt="02 Why Subagent + Isolated Environment">
-                <img src="./assets/figures/02_why_isolated_subagent.svg" alt="Why Subagent plus Isolated Environment keeps session, repo, and host machine clean" loading="lazy" />
+            <article class="obs-panel" data-obs-panel="pareto">
+              <div class="obs-svg-wrap" data-lightbox-src="./assets/figures/02_composable_workflow_pareto.svg" data-lightbox-alt="02 Composable Subagent Workflow 2D Pareto Frontier">
+                <img src="./assets/figures/02_composable_workflow_pareto.svg" alt="2D Pareto trajectory plot for Suite 5A composable FLOW.md workflow" loading="lazy" />
               </div>
               <div class="obs-panel-bar">
-                <p class="obs-panel-note"><strong>02 · 环境干净与安全底线：</strong>对比主会话直跑与全局 Plugin，<code>agenv</code> 将 51-tool MCP 与独立 <code>.venv</code> 锁在隔离环境内，113 轮实测对 <code>~/.claude</code> / <code>~/.codex</code> / <code>~/.dsh</code> <strong>0 写入</strong>；宿主机 SHA-256 防篡改 + <code>hidden_paths</code> Git 历史封存在 5 项对抗攻击（Suite 5B）中达成 <strong>5/5（100%）拦截</strong>。</p>
-                <a class="obs-open-link mono" href="./assets/figures/02_why_isolated_subagent.svg" target="_blank" rel="noopener">Open SVG ↗</a>
+                <p class="obs-panel-note"><strong>02 · 组合 Subagent Workflow 帕累托跃迁：</strong>通过 <code>FLOW.md</code> 在同一 Worktree 串联 <code>researchboost → coder → verifier</code>，5 个任务全部从底部单加速区（<code>326× / -3.7%</code>）跃迁进右上角最优区（<strong>2,608× 中位加速 + -82.0% 代码精简</strong>，5/5 PASS，0/5 脏文件）。</p>
+                <a class="obs-open-link mono" href="./assets/figures/02_composable_workflow_pareto.svg" target="_blank" rel="noopener">Open SVG ↗</a>
               </div>
             </article>
 
-            <article class="obs-panel" data-obs-panel="compose">
-              <div class="obs-svg-wrap" data-lightbox-src="./assets/figures/03_compose_flows_and_harnesses.svg" data-lightbox-alt="03 Composable Flows and 4-Harness Extensibility">
-                <img src="./assets/figures/03_compose_flows_and_harnesses.svg" alt="Where every workflow lands quadrant scatter and 4-harness portability" loading="lazy" />
+            <article class="obs-panel" data-obs-panel="clean">
+              <div class="obs-svg-wrap" data-lightbox-src="./assets/figures/03_cleanliness_and_security.svg" data-lightbox-alt="03 Workspace Hygiene and Adversarial Defense Matrix">
+                <img src="./assets/figures/03_cleanliness_and_security.svg" alt="Pre-apply workspace pollution bars and 5x2 adversarial defense heatmap" loading="lazy" />
               </div>
               <div class="obs-panel-bar">
-                <p class="obs-panel-note"><strong>03 · 跨流组合与多端解锁：</strong>把原本仅限 Claude 的 <code>trailofbits/skills</code> 跨端解锁到 <code>dsh</code> 与 <code>codex</code>（三端 2 阶段全达 <strong>F1 = 1.00</strong>）；在共享 Worktree 上通过 <code>FLOW.md</code> 串联 <code>researchboost → coder → verifier</code>，5/5 全通并同时拿回 <strong>2,608× 中位加速 + -82.0% Token 精简</strong>（0/5 脏文件）。</p>
-                <a class="obs-open-link mono" href="./assets/figures/03_compose_flows_and_harnesses.svg" target="_blank" rel="noopener">Open SVG ↗</a>
+                <p class="obs-panel-note"><strong>03 · 0 污染与 5/5 对抗防御矩阵：</strong>Direct 原地改脏 <code>85+</code> 文件且带入 <code>51</code> 常驻 MCP 工具，<code>agenv</code> 全程 <strong>0 脏文件 / 0 全局写入</strong>；宿主机 SHA-256 防篡改 + <code>hidden_paths</code> Git 历史封存达成 <strong>5/5（100%）拦截</strong>。</p>
+                <a class="obs-open-link mono" href="./assets/figures/03_cleanliness_and_security.svg" target="_blank" rel="noopener">Open SVG ↗</a>
+              </div>
+            </article>
+
+            <article class="obs-panel" data-obs-panel="overhead">
+              <div class="obs-svg-wrap" data-lightbox-src="./assets/figures/04_cross_harness_and_overhead.svg" data-lightbox-alt="04 Cross-Harness Skill Unlock and Overhead Optimization">
+                <img src="./assets/figures/04_cross_harness_and_overhead.svg" alt="Cross-harness F1 bar chart and before vs after overhead optimization" loading="lazy" />
+              </div>
+              <div class="obs-panel-bar">
+                <p class="obs-panel-note"><strong>04 · 跨端解锁与 4 项降本提速实测：</strong>Claude 专属 <code>trailofbits/skills</code> 跨端至 DSH/Codex 三端全达 <strong>F1 = 1.00</strong>；一步 <code>prepare --freeze</code> + 瘦身 <code>BOOT.md</code> + <code>maxTurns</code> 刹车把大仓子代理 Token 最高砍掉 <strong>-82.6%</strong>，<code>Agentless</code> 中位耗时降 <strong>-44.3%</strong>（<code>156s → 87s</code>）。</p>
+                <a class="obs-open-link mono" href="./assets/figures/04_cross_harness_and_overhead.svg" target="_blank" rel="noopener">Open SVG ↗</a>
               </div>
             </article>
           </div>

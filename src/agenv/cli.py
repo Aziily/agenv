@@ -1092,6 +1092,9 @@ def _mount_impl(
     run_id: str | None,
     phase: int | None,
     json_output: bool,
+    freeze: bool = False,
+    protect: list[str] | None = None,
+    hide: list[str] | None = None,
 ) -> None:
     harnesses = _parse_harnesses(harness_raw)
     target_root = target.expanduser().resolve()
@@ -1149,6 +1152,20 @@ def _mount_impl(
                 mode=mode,
                 phase=effective_phase,
             )
+
+        # Optional one-shot freeze + hidden_paths sealing BEFORE rendering BOOT.md so the
+        # main agent saves a full LLM round-trip and BOOT.md reflects exact frozen paths.
+        extra_protect = list(protect or [])
+        extra_hide = list(hide or [])
+        protected_file_count: int | None = None
+        if freeze or extra_protect or extra_hide:
+            manifest = freeze_run(
+                state.run_id,
+                extra_protect=extra_protect,
+                extra_hide=extra_hide,
+            )
+            state = load_run_state(state.run_id)
+            protected_file_count = len(manifest.files)
 
         # Auto-provision nanolize CLI/runner assets once per run when env is installed.
         if (
@@ -1240,6 +1257,7 @@ def _mount_impl(
         "generated_files": state.generated_files,
         "mcp_configs": state.mcp_configs,
         "frozen_manifest_path": state.frozen_manifest_path,
+        "protected_file_count": protected_file_count,
         "provisioned_assets": state.metadata.get("provisioned_assets"),
     }
     if json_output:
@@ -1313,6 +1331,28 @@ def prepare_cmd(
         None, "--run-id", help="Optional explicit or existing run_id to attach a new phase/role."
     ),
     phase: int | None = typer.Option(None, "--phase", help="Optional role phase filter."),
+    freeze: bool = typer.Option(
+        False,
+        "--freeze/--no-freeze",
+        help="Also run SHA-256 freeze (and hidden_paths sealing) in one single call.",
+    ),
+    protect: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--protect",
+            help="Extra read-only / SHA-256 protected paths (implies --freeze; repeatable).",
+        ),
+    ] = None,
+    hide: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--hide",
+            help=(
+                "Extra hidden paths to strip & seal from git history "
+                "(implies --freeze; repeatable)."
+            ),
+        ),
+    ] = None,
     json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON output."),
 ) -> None:
     """Prepare isolated workspace and render BOOT*.md for zero-restart agenv-runner Bootloader."""
@@ -1325,6 +1365,9 @@ def prepare_cmd(
         run_id=run_id,
         phase=phase,
         json_output=json_output,
+        freeze=freeze,
+        protect=protect,
+        hide=hide,
     )
 
 

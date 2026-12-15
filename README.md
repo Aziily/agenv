@@ -197,25 +197,28 @@ Reusable env-scoped capability server under [`tools/`](tools/README.md):
 
 ---
 
-## 7. Benchmarks: 113 Live Runs — Zero Side-Effects, O(1) Context & Composable Gains
+## 7. Benchmarks: 113 Live Runs — Zero Side-Effects, Composable Gains & Overhead Control
 
-`agenv` is not a new agent algorithm — it is an **open-source environment & native subagent runtime**. Across **5 paired statistical suites (113 live isolated runs on `deepseek-flash` across Claude Code, Codex CLI, and DeepSeek Harness)**, we compare **Direct Reference Repo** (main agent pointed directly at the upstream agent repo, editing in-place) vs **`agenv` Native Subagent** (full data & sanitized raw JSON in [docs/benchmarks/BENCHMARKS.md](docs/benchmarks/BENCHMARKS.md)):
+`agenv` is not a new agent algorithm — it is an **open-source environment & native subagent runtime**. Across **5 paired statistical suites (113 live isolated runs on `deepseek-flash` across Claude Code, Codex CLI, and DeepSeek Harness)**, we compare **Direct Reference Repo** (main agent pointed directly at the upstream agent repo, editing in-place) vs **`agenv` Native Subagent** (full tables, optimization ledger & sanitized raw JSON in [docs/benchmarks/BENCHMARKS.md](docs/benchmarks/BENCHMARKS.md)):
 
 ### 01 · Quality Parity & O(1) Main-Session Context Scaling (`1.8k → 128.5k` Real OSS Repos)
 
 ![01 Zero-Side-Effect Parity and O(1) Context Scaling](docs/benchmarks/figures/01_zero_side_effect_parity.svg)
 
-- **Flat O(1) main context on large repos (`6/6` PASS)**: Across 6 real Python OSS libraries (`tomli-w`, `tomli`, `itsdangerous`, `requests`, `click`, `packaging` — `1.8k → 128.5k` tokens), Direct Reference Repo grows linearly to **`121.9k` peak tokens** (mutating `61` files in-place and breaking `packaging`'s test suite), while `agenv` Native Subagent passes **`6/6` (`-58.3%` median code tokens, `-89.3%` on `packaging` with 5,495/5,495 tests passing)** while staying flat at **`15.6k–27.1k` tokens (`-72.6%` median, up to `-78.4%`)** and **0 dirty files** before `agenv apply`.
-- **100% statistical quality parity & adversarial defense**: `OpenAutoCoder/Agentless` (`N = 10` real historical OSS bugs): **`10/10` pass** (`0/10` dirty vs `10/10` dirty); `ResearchBoost-Agent` (`3×3 = 9` pairs): **`9/9` correct**, median **`313.0×`** vs Direct `197.7×`; `trailofbits/skills` (`N = 8` CWEs, 2-stage `auditor → triage`): **`F1 = 1.00` across all 3 harnesses (Claude, Codex, DSH)** vs Direct `0.92`; Adversarial probes (`N = 5`): **`5/5` (`100%`) blocked** (4/4 SHA-256 tamper + 1/1 `hidden_paths` git-history sealing).
-- **Scoped 51-tool MCP**: Real Linux `NVlabs/nanolize` 4-role `bwrap` verified all **51 MCP tools scoped strictly inside the env (`0` permanent main-session MCP bloat)**, delivering `-16.3%` (`tomli-w`), `-24.3%` (`tomli`), and `-59.1%` draft (`click`, fail-closed at budget) with **0 dirty files** and untouched `HEAD`.
+- **Flat O(1) main context on large repos (`6/6` PASS, 0 timeouts)**: Across 6 real Python OSS libraries (`tomli-w`, `tomli`, `itsdangerous`, `requests`, `click`, `packaging` — `1.8k → 128.5k` tokens), Direct Reference Repo grows linearly to **`121.9k` peak tokens** (mutating `61` files in-place and breaking `packaging`'s tests), while optimized `agenv` passes **`6/6`** while staying flat at **`13.6k–16.6k` tokens (`-79.0%` median, `-88.6%` on `packaging`)** with **0 dirty files** — and finishes **faster than Direct** on `requests` (`134s` vs `163s`) and `click` (`200s` vs `300s`).
+- **100% statistical parity**: `Agentless` (`N = 10` real historical OSS bugs): **`10/10` pass** (`87.0s` median vs Direct `78.9s`, `-44.9%` main peak, `0/10` dirty); `ResearchBoost-Agent` (`3×3 = 9` pairs): **`9/9` correct**, median **`313.0×`** vs Direct `197.7×`; `trailofbits/skills` (`N = 8` CWEs): **`F1 = 1.00` across Claude, Codex & DSH** vs Direct `0.92`.
 
-### 02 · Why Subagent + Isolated Environment?
+### 02 · Composable Subagent Workflow: 2D Pareto Frontier (`FLOW.md`, `N = 5`)
 
-![02 Why Subagent + Isolated Environment](docs/benchmarks/figures/02_why_isolated_subagent.svg)
+![02 Composable Subagent Workflow Pareto Frontier](docs/benchmarks/figures/02_composable_workflow_pareto.svg)
 
-### 03 · Composable `FLOW.md` Gain (`N = 5`) & Cross-Harness Unlock
+### 03 · Workspace Hygiene, 51-Tool MCP Isolation & 5/5 Adversarial Defense
 
-![03 Composable Flows and Multi-Harness Extensibility](docs/benchmarks/figures/03_compose_flows_and_harnesses.svg)
+![03 Workspace Hygiene and Adversarial Defense Matrix](docs/benchmarks/figures/03_cleanliness_and_security.svg)
+
+### 04 · Cross-Harness Skill Unlock & Overhead Optimization Impact
+
+![04 Cross-Harness Unlock and Overhead Optimization](docs/benchmarks/figures/04_cross_harness_and_overhead.svg)
 
 ---
 

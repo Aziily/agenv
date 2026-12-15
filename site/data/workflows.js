@@ -809,7 +809,7 @@ window.AGENV_SITE_DATA = {
       subtitle: "tomli-w / tomli / itsdangerous / requests / click / packaging · 主会话峰值上下文对比",
       metricLabel: "主会话峰值上下文（越低越干净 · O(1) 隔离）",
       armA: { label: "Direct Reference Repo（原地改脏 61 文件 · 破坏 packaging）", value: 65.4, display: "中位 65.4k tok（packaging 飙至 121.9k 且破坏单测 · 5/6）" },
-      armB: { label: "agenv 原生子代理（6/6 PASS · 0 脏文件 · 51-tool MCP）", value: 17.9, display: "稳定 O(1) 15.6k–27.1k tok（中位 -72.6% · 精简 -58.3%）" },
+      armB: { label: "agenv 原生子代理（6/6 PASS · 0 超时 · 0 脏文件）", value: 13.7, display: "稳定 O(1) 13.6k–16.6k tok（中位 -79.0% · 最高 -88.6%）" },
       maxVal: 125,
       badge: "O(1) 主会话上下文 · 0 脏文件",
     },

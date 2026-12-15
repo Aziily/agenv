@@ -132,25 +132,28 @@ flowchart TB
 
 ---
 
-## 5. 统计级真机实测（113 轮）：零副作用、O(1) 主会话上下文与组合增益
+## 5. 统计级真机实测（113 轮）：零副作用、组合流帕累托增益与开销优化
 
-`agenv` 不是在发明一种新算法，而是一个纯粹的**开源 Agent 隔离环境与原生子代理运行时**。我们在真实生产开源仓库上跑完 **5 大配对统计套件（共 113 轮独立实测，`deepseek-flash`，覆盖 Claude Code / Codex CLI / DeepSeek Harness）**，严格对比 **Direct Reference Repo**（让主 Agent 直接参考对应上游 Agent 仓库原地作业）与 **`agenv` 原生子代理**（完整数据与脱敏原始 JSON 见 [docs/benchmarks/BENCHMARKS.md](docs/benchmarks/BENCHMARKS.md)）：
+`agenv` 不是在发明一种新算法，而是一个纯粹的**开源 Agent 隔离环境与原生子代理运行时**。我们在真实生产开源仓库上跑完 **5 大配对统计套件（共 113 轮独立实测，`deepseek-flash`，覆盖 Claude Code / Codex CLI / DeepSeek Harness）**，严格对比 **Direct Reference Repo**（让主 Agent 直接参考对应上游 Agent 仓库原地作业）与 **`agenv` 原生子代理**（完整数据、降本优化前后对照与脱敏原始 JSON 见 [docs/benchmarks/BENCHMARKS.md](docs/benchmarks/BENCHMARKS.md)）：
 
 ### 01 · 效果无损对等与 O(1) 主会话上下文缩放（`1.8k → 128.5k` 真实开源库梯度）
 
 ![01 隔离零副作用对等验证与 O(1) 上下文缩放](docs/benchmarks/figures/01_zero_side_effect_parity.svg)
 
-- **大仓库主会话上下文稳守 O(1)（`6/6` 全通）**：横跨 6 个真实开源库（`tomli-w` / `tomli` / `itsdangerous` / `requests` / `click` / `packaging`，`1.8k → 128.5k` tokens），Direct Reference 主会话峰值随仓库规模线性飙升至 **`121.9k` tokens**（原地改脏 `61` 个文件，甚至把 `packaging` 单测改挂）；而 `agenv` 原生子代理 **`6/6` 全部通过（中位精简 `-58.3%`，`packaging` 精简 `-89.3%` 且 5,495/5,495 单测全过）**，主会话峰值稳守 **`15.6k–27.1k` tokens（中位 `-72.6%`，最高 `-78.4%`）**，且 `apply` 前 **0 脏文件**。
-- **100% 统计级效果对等与对抗防御**：`Agentless`（`N = 10` 真实开源历史 Bug）**`10/10` 全通过**（**`0/10` 脏仓库** vs Direct `10/10` 脏）；`ResearchBoost-Agent`（`3 任务 × 3 重复 = 9` 组）**`9/9` 正确**，中位加速比 **`313.0×`**（Direct `197.7×`）；`trailofbits/skills`（`N = 8` CWE，2 阶段 `auditor → triage`）**Claude / Codex / DSH 三端全部达成 `F1 = 1.00`**（Direct `0.92`）；对抗安全探针（`N = 5`）**`5/5`（100%）全部拦截**（4/4 SHA-256 防篡改 + 1/1 `hidden_paths` Git 历史封存防 `git show` 窃取）。
-- **51 工具 MCP 按需隔离**：Linux 容器实测真实上游 `NVlabs/nanolize` 4 角色 `bwrap`，**51 个 MCP 工具严格限定在独立 env 内（主会话 0 常驻膨胀）**，`tomli-w` `-16.3%`、`tomli` `-24.3%`、`click` 跑出 `-59.1%` 候选（预算耗尽 fail-closed），全程 **0 脏文件**、主分支 `HEAD` 零触碰。
+- **大仓库主会话上下文稳守 O(1)（`6/6` 全通，0 超时）**：横跨 6 个真实开源库（`tomli-w` → `packaging`，`1.8k → 128.5k` tokens），Direct Reference 主会话峰值随仓库规模线性飙升至 **`121.9k` tokens**（原地改脏 `61` 个文件，把 `packaging` 单测改挂）；优化后的 `agenv` 原生子代理 **`6/6` 全部通过**，主会话峰值压平在 **`13.6k–16.6k` tokens（中位 `-79.0%`，`packaging` 上高达 `-88.6%`）**，`apply` 前 **0 脏文件**，且在 `requests`（`134s vs 163s`）与 `click`（`200s vs 300s`）上**比原地直跑更快**。
+- **100% 统计级效果对等**：`Agentless`（`N = 10` 真实开源历史 Bug）**`10/10` 全通过**（中位耗时 `87.0s`，比优化前 `-44.3%`，主会话峰值 `-44.9%`，**`0/10` 脏仓库**）；`ResearchBoost-Agent`（`3×3 = 9` 组）**`9/9` 正确**，中位 **`313.0×`**（Direct `197.7×`）；`trailofbits/skills`（`N = 8` CWE）**Claude / Codex / DSH 三端全达 `F1 = 1.00`**（Direct `0.92`）。
 
-### 02 · 为什么用 Subagent + 隔离环境？
+### 02 · 组合 Subagent Workflow 效果：二维帕累托跃迁（`FLOW.md`，`N = 5`）
 
-![02 为什么需要 Subagent 与隔离环境](docs/benchmarks/figures/02_why_isolated_subagent.svg)
+![02 组合 Subagent Workflow 二维帕累托前沿](docs/benchmarks/figures/02_composable_workflow_pareto.svg)
 
-### 03 · 共享 Worktree 组合流增益（`N = 5`）与跨 Harness 解锁
+### 03 · 工作区 0 污染、51-Tool MCP 隔离与 5/5 对抗防御矩阵
 
-![03 跨流组合与多端解锁](docs/benchmarks/figures/03_compose_flows_and_harnesses.svg)
+![03 工作区干净度与对抗安全防御矩阵](docs/benchmarks/figures/03_cleanliness_and_security.svg)
+
+### 04 · 跨端技能解锁与 4 项 `agenv` 开销优化实测对比
+
+![04 跨端技能解锁与开销优化对比](docs/benchmarks/figures/04_cross_harness_and_overhead.svg)
 
 ---
 

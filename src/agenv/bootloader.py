@@ -26,8 +26,8 @@ from agenv.exec_env import resolve_effective_sandbox
 from agenv.paths import write_redacted_text
 from agenv.schema import HarnessName, Recipe, RoleSpec, RunState
 
-_SKILL_INLINE_LIMIT = 4000
-_SKILL_SUMMARY_LIMIT = 1600
+_SKILL_INLINE_LIMIT = 1500
+_SKILL_SUMMARY_LIMIT = 600
 
 
 def _clip_summary(lines: list[str], max_chars: int) -> str:
@@ -136,32 +136,24 @@ description: "Discover workflows, read playbooks, and orchestrate <pkg>::<role> 
 
 # agenv Control Plane
 
-Use `agenv` to run isolated multi-agent workflows (`<pkg>::<role>` or 4-level
-`<kind>::<source>::<agent_name>::<branch>[@<role>]`) in sandboxed worktrees with zero
-global pollution.
+Run isolated `<pkg>::<role>` workflows in ephemeral worktrees with zero global pollution.
 
-## Playbook-Driven Orchestration Loop (Zero-Restart)
+## Low-Overhead Orchestration Loop (Zero-Restart)
 
-1. **Discover workflows**: `agenv registry --json` (use `agenv env create <pkg> --json`
-   for upstream runtimes, or `agenv derive` for domain branches).
-2. **Read the workflow playbook**: `agenv playbook <ref>` (loads the original workflow
-   guide, role topology, advisory flow, and checkpoints).
-3. **Flexibly orchestrate `<pkg>::<role>` subagents**:
-   - Prepare role contract (reuse `--run-id` across phases):
-     `agenv prepare <ref> --target . [--run-id <run_id>] --json`
-   - Dispatch `agenv-runner-ro` for `readonly: true` roles (e.g. `reviewer`, `triage`,
-     `localizer`, `auditor`) or `agenv-runner` for writable roles (e.g. `fixer`,
-     `optimizer`, `improver`), passing ONLY `boot_doc_path` (`BOOT.md` / `BOOT-<role>.md`).
-   - Optional checkpoint between phases: `agenv freeze <run_id> --json`
-4. **Verify & clean up**: `agenv verify <run_id> --json` then
+1. **Discover**: `agenv registry --json` (`agenv playbook <ref>`, `agenv derive` for branches).
+2. **One-shot prepare + freeze** (1 CLI turn):
+   `agenv prepare <ref> --target . --freeze [--protect tests] [--hide ...] --json`
+   (or `agenv freeze <run_id> --json` for mid-run checkpoints; pass `--run-id` across phases).
+3. **Dispatch subagent** (keep main session thin — do NOT read target source here):
+   `agenv-runner-ro` for `readonly: true` roles, `agenv-runner` for writable roles, passing
+   `boot_doc_path` (`BOOT.md` / `BOOT-<role>.md`) and any Phase 1 handoff.
+4. **Verify & apply**: `agenv verify <run_id> --json` -> `agenv apply <run_id> --json` ->
    `agenv finish <run_id> --cleanup --json`.
 
 ### Authoring New Agent Envs & Composable Flows
 
-1. `agenv recipe new <name> [--from-repo <repo>] [--install]`
-2. Edit `prompts/*.md` & `install_steps`.
-3. `agenv recipe validate <dir>` -> `agenv recipe add` / `agenv env create`.
-4. `agenv flow render` / `agenv flow run`.
+- `agenv recipe new <name>` -> `agenv recipe validate` -> `agenv recipe add` / `agenv env create`
+- `agenv flow render` / `agenv flow run`
 """
 
 _RUNNER_BODY = """# agenv-runner (Zero-Restart Bootloader Subagent)
@@ -183,10 +175,14 @@ You are the reusable isolated execution subagent for `agenv`.
    SHA-256 `agenv verify`.
 5. NEVER modify read-only or SHA-256 protected files, and NEVER attempt to access
    hidden or firewalled paths.
-6. Read any materialized Skill Cards listed in `BOOT*.md` when relevant to your task.
-7. When finished, report a concise summary of changes, metrics, and command outcomes back to
-   the main agent so it can dispatch the next `<pkg>::<role>` phase or run
-   `agenv verify <run_id> --json` and `agenv finish <run_id> --cleanup --json`.
+6. Read materialized Skill Cards listed in `BOOT*.md` only when needed for your task.
+7. **Execution Efficiency**:
+   - If a prior phase handoff gives exact files/lines, jump straight there instead of re-scanning
+     the whole repository.
+   - Batch related reads and edits together before running tests; avoid single-line micro-loops.
+   - Stop immediately once the goal and required tests pass — do not spend extra turns polishing.
+8. Return a concise (<120 words) structured summary of changed files, test outcomes, and metrics
+   so the main session stays tiny.
 """
 
 _RUNNER_RO_BODY = """# agenv-runner-ro (Read-Only Zero-Restart Bootloader Subagent)
@@ -207,10 +203,11 @@ such as `reviewer`, `triage`, `localizer`, and `auditor`).
    strictly inside `workspace_dir`. Protected paths are enforced by native Harness read-only
    permissions and host-side SHA-256 `agenv verify`.
 5. NEVER attempt to access hidden or firewalled paths.
-6. Read any materialized Skill Cards listed in `BOOT*.md` when relevant to your task.
-7. When finished, return a concise structured report (findings, citations, metrics, and
-   command outcomes) to the coordinator so it can dispatch the next `<pkg>::<role>` phase
-   or run `agenv verify <run_id> --json` and `agenv finish <run_id> --cleanup --json`.
+6. Read materialized Skill Cards listed in `BOOT*.md` only when needed for your task.
+7. **Structured Handoff (Low-Overhead)**: Stop as soon as you have verified evidence. Return a
+   concise (<150 words) structured handoff listing exact `file:line` citations, root cause or
+   verdict, and a concrete minimal action plan so the next phase can act immediately without
+   re-exploring the repository.
 """
 
 
@@ -225,7 +222,7 @@ def _render_claude_runner(model_profile: str, *, agenv_home: Path | None = None)
             ),
             "tools": "Read, Edit, Write, Glob, Grep, Bash",
             "model": model,
-            "maxTurns": 40,
+            "maxTurns": 25,
         }
     )
     return f"{frontmatter}\n\n{_RUNNER_BODY}"
@@ -242,7 +239,7 @@ def _render_claude_runner_ro(model_profile: str, *, agenv_home: Path | None = No
             ),
             "tools": "Read, Glob, Grep, Bash",
             "model": model,
-            "maxTurns": 40,
+            "maxTurns": 16,
         }
     )
     return f"{frontmatter}\n\n{_RUNNER_RO_BODY}"

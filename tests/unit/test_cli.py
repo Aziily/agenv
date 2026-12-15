@@ -1598,4 +1598,60 @@ def test_doctor_cross_platform_isolation_runtime_and_failure_cases(
     assert json.loads(r_fail.output)["ok"] is False
 
 
+def test_prepare_one_shot_freeze_protect_and_hide(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`agenv prepare --freeze --protect --hide` prepares, freezes, and seals in 1 CLI call."""
+    import subprocess
+
+    agenv_home = tmp_path / "agenv-home"
+    monkeypatch.setenv("AGENV_HOME", str(agenv_home))
+
+    repo = tmp_path / "repo"
+    (repo / "src").mkdir(parents=True)
+    (repo / "tests").mkdir(parents=True)
+    (repo / "secret").mkdir(parents=True)
+    (repo / "src" / "app.py").write_text("X = 1\n", encoding="utf-8")
+    (repo / "tests" / "test_ok.py").write_text(
+        "def test_ok():\n    assert True\n", encoding="utf-8"
+    )
+    (repo / "secret" / "hint.md").write_text("CANARY_ONE_SHOT_99\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.name", "t"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.email", "t@local"], cwd=repo, check=True)
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(
+        ["git", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "init"],
+        cwd=repo,
+        check=True,
+    )
+
+    res = runner.invoke(
+        app,
+        [
+            "prepare",
+            "coder",
+            "--target",
+            str(repo),
+            "--freeze",
+            "--protect",
+            "tests",
+            "--hide",
+            "secret",
+            "--json",
+        ],
+    )
+    assert res.exit_code == 0, res.output
+    doc = json.loads(res.output)
+    assert doc["ok"] is True
+    assert doc["frozen_manifest_path"]
+    assert doc["protected_file_count"] >= 1
+    ws = Path(doc["workspace_dir"])
+    assert not (ws / "secret").exists()
+    boot = Path(doc["boot_doc_path"]).read_text(encoding="utf-8")
+    assert "`tests`" in boot
+    assert "`secret`" in boot
+
+
+
 
