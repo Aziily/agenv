@@ -22,8 +22,8 @@ from agenv.adapters.base import (
 from agenv.adapters.codex import render_codex_bootloader_files
 from agenv.adapters.dsh import render_dsh_bootloader_files
 from agenv.errors import RecipeValidationError, SandboxError
+from agenv.exec_env import resolve_effective_sandbox
 from agenv.paths import write_redacted_text
-from agenv.sandbox import resolve_effective_sandbox
 from agenv.schema import HarnessName, Recipe, RoleSpec, RunState
 
 _SKILL_INLINE_LIMIT = 4000
@@ -177,9 +177,10 @@ You are the reusable isolated execution subagent for `agenv`.
 3. Operate strictly inside `workspace_dir` declared in `BOOT*.md`. NEVER modify
    `target_repo` directly or write to `~/.claude`, `~/.gemini`, `~/.codex`, `~/.dsh`,
    or `~/.config`.
-4. Execute ALL shell commands through `agenv exec <run_id> [--role <role>] -- <cmd>` as specified
-   in `BOOT*.md` so OS sandbox isolation (`bwrap` on Linux, Seatbelt `sandbox-exec` on macOS, or
-   Docker), read-only binds, hidden-path firewalls, shims, and audit logging are enforced.
+4. Use your native Harness tools inside `workspace_dir` (isolated env shims are on `PATH`), or
+   optionally run audited commands via `agenv exec <run_id> [--role <role>] -- <cmd>` as specified
+   in `BOOT*.md`. Protected paths are enforced by native Harness permissions and host-side
+   SHA-256 `agenv verify`.
 5. NEVER modify read-only or SHA-256 protected files, and NEVER attempt to access
    hidden or firewalled paths.
 6. Read any materialized Skill Cards listed in `BOOT*.md` when relevant to your task.
@@ -202,10 +203,9 @@ such as `reviewer`, `triage`, `localizer`, and `auditor`).
 3. **STRICT READ-ONLY CONTRACT**: NEVER edit, write, create, or delete files inside
    `workspace_dir`, `target_repo`, or any host path (`~/.claude`, `~/.gemini`, `~/.codex`,
    `~/.dsh`, `~/.config`).
-4. Execute ALL read-only inspection commands through
-   `agenv exec <run_id> --role <role> -- <cmd>` as specified in `BOOT*.md` so OS sandbox
-   (`bwrap`/`seatbelt`/`docker`) read-only isolation, hidden-path firewalls, shims, and audit
-   logging are enforced.
+4. Use read-only inspection tools (or optional `agenv exec <run_id> --role <role> -- <cmd>`)
+   strictly inside `workspace_dir`. Protected paths are enforced by native Harness read-only
+   permissions and host-side SHA-256 `agenv verify`.
 5. NEVER attempt to access hidden or firewalled paths.
 6. Read any materialized Skill Cards listed in `BOOT*.md` when relevant to your task.
 7. When finished, return a concise structured report (findings, citations, metrics, and
@@ -512,10 +512,8 @@ def render_boot_md(
             "`~/.gemini`, `~/.codex`, `~/.dsh`, or `~/.config`."
         )
         command_contract_intro = (
-            "If this runner has shell access (`claude`/`agy` `agenv-runner-ro`), run ALL "
-            "read-only inspection commands via `agenv exec` so sandbox mounts and audit logging "
-            "apply. Bash-less runners (`dsh`/`codex` `agenv-runner-ro`) inspect files read-only "
-            "or from coordinator-inlined context without invoking shell commands:"
+            "If this runner has shell access, run read-only inspection commands inside "
+            "`workspace_dir` (env shims are on `PATH`; optional `agenv exec` logs audit trails):"
         )
     else:
         workspace_boundary_line = (
@@ -524,7 +522,8 @@ def render_boot_md(
             "or touch `~/.claude`, `~/.gemini`, `~/.codex`, `~/.dsh`, or `~/.config`."
         )
         command_contract_intro = (
-            "Run ALL shell commands via `agenv exec` so sandbox mounts and audit logging apply:"
+            "Run commands inside `workspace_dir` using native Harness tools (isolated env shims "
+            "are on `PATH`) or via optional audited `agenv exec`:"
         )
 
     lines.extend(

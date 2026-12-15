@@ -271,10 +271,10 @@ def test_researchboost_asm_opt_derivative_loads_and_preserves_invariants() -> No
     # Runtime toolchain for C + assembly optimization
     assert "gcc" in by_coord.runtime.system_bins
     assert "objdump" in by_coord.runtime.system_bins
-    assert "bwrap" in by_coord.runtime.system_bins
+    assert "git" in by_coord.runtime.system_bins
 
     # Frozen Judge anti-tamper invariants match parent researchboost
-    assert by_coord.isolation.sandbox == "bwrap"
+    assert by_coord.isolation.sandbox == "native"
     assert by_coord.isolation.workspace_mode == "git-worktree"
     formulator = by_coord.get_role("formulator")
     optimizer = by_coord.get_role("optimizer")
@@ -341,14 +341,14 @@ branch = "main"
 
 [runtime]
 python = ">=3.11"
-system_bins = ["git", "bwrap", "uv"]
+system_bins = ["git", "uv"]
 install_steps = ["uv venv .venv --python 3.12"]
 shims = ["python"]
 env_passthrough = ["DEEPSEEK_API_KEY"]
 
 [isolation]
 workspace_mode = "git-worktree"
-sandbox = "bwrap"
+sandbox = "native"
 readonly_paths = ["targets"]
 hidden_paths = ["prep"]
 gpu_passthrough = false
@@ -434,7 +434,7 @@ def test_derive_recipe_python_to_assembly_and_round_trip(tmp_path: Path) -> None
     assert loaded.agent.upstream_ref == RBA_SHA
     assert loaded.lineage.parent == "optimize::dagroup-pku::researchboost::main"
     assert loaded.lineage.parent_upstream_ref == RBA_SHA
-    assert loaded.isolation.sandbox == "bwrap"
+    assert loaded.isolation.sandbox == "native"
     assert loaded.isolation.readonly_paths == ["targets"]
     assert loaded.isolation.hidden_paths == ["prep"]
     assert loaded.fidelity.hash_protected_globs == ["bench/**", "numerics/**"]
@@ -471,7 +471,7 @@ name = "smoke-demo"
 description = "Local prompt base agent"
 
 [isolation]
-sandbox = "bwrap"
+sandbox = "native"
 readonly_paths = ["tests/test_contract.py"]
 
 [fidelity]

@@ -1,9 +1,9 @@
 """True upstream engine integration for codelion/openevolve under agenv.
 
 Executes the real upstream ``openevolve-run`` MAP-Elites evolutionary loop inside
-``agenv``'s OS sandbox (Linux ``bwrap``, macOS ``seatbelt``, or ``docker``) while
-keeping ``evaluator.py`` SHA-256 frozen and mounted read-only so evolved candidates
-cannot tamper with the scoring harness or escape via post-exec symlinks.
+``agenv``'s isolated ephemeral git-worktree while keeping ``evaluator.py`` SHA-256
+frozen so evolved candidates cannot tamper with the scoring harness or escape via
+post-exec symlinks.
 """
 
 from __future__ import annotations
@@ -185,7 +185,7 @@ def run_openevolve_engine(
     - Refuses to execute unless ``freeze_manifest.json`` exists and protects canonical
       ``evaluator_file``.
     - Refuses symlinks and workspace-escaping paths both before and after sandbox execution.
-    - Runs ``openevolve-run`` strictly inside ``exec_in_run`` (Seatbelt / bwrap / Docker)
+    - Runs ``openevolve-run`` strictly inside ``exec_in_run`` (isolated worktree)
       with ``evaluator_file`` mounted read-only.
     - Copies winning ``<out>/best/best_program.py`` safely via ``atomic_write_text`` ONLY
       when ``rc == 0`` (never following symlinks at source or destination).

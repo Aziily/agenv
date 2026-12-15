@@ -303,23 +303,10 @@ def test_check_system_bins_missing_raises(tmp_path: Path) -> None:
     assert not (agenv_home / "envs" / "missing-dep").exists()
 
 
-def test_check_system_bins_maps_bwrap_on_macos(monkeypatch: pytest.MonkeyPatch) -> None:
-    # On macOS, a recipe requiring "bwrap" is satisfied when Seatbelt (or Docker) is available.
-    monkeypatch.setattr(
-        "agenv.env_manager.resolve_effective_sandbox",
-        lambda mode, *, platform=None: ("seatbelt", "mapped Linux bwrap recipe to macOS seatbelt"),
-    )
-    check_system_bins(["git", "bwrap"], platform="darwin")
-
-    # Fail closed if no sandbox backend is available on macOS.
-    def _no_sandbox(_mode: str, *, platform: str | None = None):
-        from agenv.errors import SandboxError
-
-        raise SandboxError("No sandbox backend available on macOS")
-
-    monkeypatch.setattr("agenv.env_manager.resolve_effective_sandbox", _no_sandbox)
-    with pytest.raises(MissingDependencyError, match="bwrap"):
-        check_system_bins(["git", "bwrap"], platform="darwin")
+def test_check_system_bins_reports_missing_binary() -> None:
+    check_system_bins(["git"])
+    with pytest.raises(MissingDependencyError, match="definitely-missing-bin-999"):
+        check_system_bins(["git", "definitely-missing-bin-999"])
 
 
 def test_fetch_upstream_mismatched_sha_raises(tmp_path: Path) -> None:

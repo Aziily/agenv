@@ -7,7 +7,6 @@ import importlib
 import json
 import os
 import shutil
-import subprocess
 import sys
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -39,7 +38,7 @@ ProviderKind = Literal[
     "ollama",
 ]
 ALL_HARNESSES: tuple[HarnessName, ...] = ("claude", "agy", "codex", "dsh")
-VALID_SANDBOX_MODES: frozenset[str] = frozenset({"bwrap", "seatbelt", "docker", "auto", "none"})
+VALID_SANDBOX_MODES: frozenset[str] = frozenset({"native", "none"})
 
 
 def _lazy_callable(module_name: str, attr_name: str) -> Any:
@@ -120,7 +119,7 @@ inspect_run = _lazy_callable("agenv.runner", "inspect_run")
 load_run_state = _lazy_callable("agenv.runner", "load_run_state")
 save_run_state = _lazy_callable("agenv.runner", "save_run_state")
 verify_run = _lazy_callable("agenv.runner", "verify_run")
-probe_sandbox_backends = _lazy_callable("agenv.sandbox", "probe_sandbox_backends")
+probe_isolation_runtime = _lazy_callable("agenv.exec_env", "probe_isolation_runtime")
 load_recipe = _lazy_callable("agenv.schema", "load_recipe")
 parse_agent_coord = _lazy_callable("agenv.schema", "parse_agent_coord")
 wrap_repository = _lazy_callable("agenv.wrap", "wrap_repository")
@@ -130,8 +129,8 @@ _VALID_RECIPE_TIERS: tuple[str, ...] = ("verified_live", "install_tested", "expe
 app = typer.Typer(
     name="agenv",
     help=(
-        "Isolated agent environment manager, 4-harness subagent builder, OS sandbox, "
-        "and composable FLOW.md workflow engine."
+        "Isolated agent environment manager, native 4-harness subagent builder, "
+        "worktree isolation, SHA-256 verification, and composable FLOW.md runtime."
     ),
     no_args_is_help=True,
 )
@@ -234,54 +233,6 @@ def _probe_binary(name: str) -> dict[str, object]:
     return {"available": found is not None, "path": found}
 
 
-def _probe_bwrap_ro_isolation() -> dict[str, object]:
-    bwrap = shutil.which("bwrap")
-    if not bwrap:
-        return {"ok": False, "detail": "bwrap binary not found"}
-    try:
-        proc = subprocess.run(
-            [bwrap, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--", "true"],
-            capture_output=True,
-            text=True,
-            timeout=10,
-            check=False,
-        )
-        return {
-            "ok": proc.returncode == 0,
-            "detail": "ok" if proc.returncode == 0 else proc.stderr.strip(),
-        }
-    except Exception as exc:  # pragma: no cover - defensive
-        return {"ok": False, "detail": str(exc)}
-
-
-def _probe_seatbelt_ro_isolation() -> dict[str, object]:
-    seatbelt = shutil.which("/usr/bin/sandbox-exec") or shutil.which("sandbox-exec")
-    if not seatbelt:
-        return {"ok": False, "detail": "sandbox-exec binary not found"}
-    if not sys.platform.startswith("darwin"):
-        return {"ok": False, "detail": "seatbelt is macOS-only"}
-    try:
-        proc = subprocess.run(
-            [
-                seatbelt,
-                "-p",
-                "(version 1)(allow default)(deny file-write*)",
-                "--",
-                "/usr/bin/true",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=10,
-            check=False,
-        )
-        return {
-            "ok": proc.returncode == 0,
-            "detail": "ok" if proc.returncode == 0 else proc.stderr.strip(),
-        }
-    except Exception as exc:  # pragma: no cover - defensive
-        return {"ok": False, "detail": str(exc)}
-
-
 @app.command(rich_help_panel=_PANEL_PROJECT)
 def version() -> None:
     """Show the agenv version."""
@@ -305,14 +256,8 @@ def doctor(
     workspace_root = _discover_workspace_root()
     home = Path.home()
     harness_probes = detect_installed_harnesses(workspace_root=workspace_root)
-    sandbox_backends = probe_sandbox_backends()
-    platform = str(sandbox_backends["platform"])
-    bwrap_sandbox = _probe_bwrap_ro_isolation()
-    seatbelt_sandbox = (
-        _probe_seatbelt_ro_isolation()
-        if platform.startswith("darwin")
-        else {"ok": False, "detail": "seatbelt is macOS-only"}
-    )
+    isolation_runtime = probe_isolation_runtime()
+    platform = str(isolation_runtime["platform"])
 
     checks: dict[str, Any] = {
         "agenv_version": __version__,
@@ -324,7 +269,6 @@ def doctor(
             "git": _probe_binary("git"),
             "uv": _probe_binary("uv"),
             "node": _probe_binary("node"),
-            "bwrap": _probe_binary("bwrap"),
             "rg": _probe_binary("rg"),
             **{
                 h: {
@@ -334,9 +278,7 @@ def doctor(
                 for h in ALL_HARNESSES
             },
         },
-        "bwrap_sandbox": bwrap_sandbox,
-        "seatbelt_sandbox": seatbelt_sandbox,
-        "sandbox_backends": sandbox_backends,
+        "isolation_runtime": isolation_runtime,
         "global_pollution_guard": {
             "host_dot_claude_exists": (home / ".claude").exists(),
             "host_gemini_config_exists": (home / ".gemini" / "config").exists(),
@@ -348,22 +290,8 @@ def doctor(
         },
     }
 
-    if platform.startswith("darwin"):
-        required_bins: tuple[str, ...] = ("git", "uv")
-        seatbelt_ready = bool(sandbox_backends["seatbelt"]["available"]) and bool(
-            seatbelt_sandbox["ok"]
-        )
-        sandbox_ok = seatbelt_ready or bool(sandbox_backends["docker"]["available"])
-    elif platform.startswith("linux"):
-        required_bins = ("git", "uv")
-        sandbox_ok = bool(bwrap_sandbox["ok"]) or bool(sandbox_backends["docker"]["available"])
-    else:
-        required_bins = ("git", "uv")
-        sandbox_ok = bool(sandbox_backends["docker"]["available"])
-
-    all_ok = (
-        all(checks["binaries"][b]["available"] for b in required_bins) and sandbox_ok
-    )
+    required_bins: tuple[str, ...] = ("git", "uv")
+    all_ok = all(checks["binaries"][b]["available"] for b in required_bins)
     checks["ok"] = all_ok
 
     if json_output:
@@ -373,25 +301,10 @@ def doctor(
         for name, info in checks["binaries"].items():
             status = "OK" if info["available"] else "MISSING"
             typer.echo(f"  [{status}] {name}: {info['path'] or '-'}")
-        if bwrap_sandbox["ok"]:
-            bwrap_state = "OK"
-        elif not platform.startswith("linux"):
-            bwrap_state = "N/A"
-        else:
-            bwrap_state = "FAIL"
-        typer.echo(f"  [{bwrap_state}] bwrap sandbox: {bwrap_sandbox['detail']}")
-        if platform.startswith("darwin"):
-            sb_probe_state = "OK" if seatbelt_sandbox["ok"] else "FAIL"
-            typer.echo(
-                f"  [{sb_probe_state}] seatbelt sandbox: {seatbelt_sandbox['detail']}"
-            )
-        rec = sandbox_backends.get("recommended") or "none"
-        sb_parts = ", ".join(
-            f"{k}={'OK' if sandbox_backends[k]['available'] else 'NO'}"
-            for k in ("bwrap", "seatbelt", "docker")
+        typer.echo(
+            "  [OK] isolation runtime: native harness subagent + ephemeral git-worktree + "
+            "host-side SHA-256 freeze/verify"
         )
-        sb_state = "OK" if sandbox_ok else "FAIL"
-        typer.echo(f"  [{sb_state}] sandbox backends ({sb_parts}; recommended={rec})")
 
     if not all_ok:
         raise typer.Exit(code=1)
@@ -713,10 +626,10 @@ def project_init_cmd(
         "--model-profile",
         help="Default model profile (defaults to active profile).",
     ),
-    sandbox: Literal["auto", "bwrap", "seatbelt", "docker", "none"] = typer.Option(
-        "auto",
+    sandbox: Literal["native", "none"] = typer.Option(
+        "native",
         "--sandbox",
-        help="Default sandbox backend (auto | bwrap | seatbelt | docker | none).",
+        help="Default isolation mode (native | none).",
     ),
     force: bool = typer.Option(False, "--force", help="Overwrite existing agenv.project.toml."),
     json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON output."),
@@ -1427,7 +1340,7 @@ def exec_cmd(
     sandbox: str | None = typer.Option(
         None,
         "--sandbox",
-        help="Override sandbox backend: auto | bwrap | seatbelt | docker | none.",
+        help="Override isolation mode: native | none.",
     ),
     timeout: float = typer.Option(180.0, "--timeout", help="Command timeout in seconds."),
     json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON output."),
@@ -1633,7 +1546,7 @@ def verify_cmd(
     sandbox: str | None = typer.Option(
         None,
         "--sandbox",
-        help="Override sandbox backend: auto | bwrap | seatbelt | docker | none.",
+        help="Override isolation mode: native | none.",
     ),
     json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON output."),
 ) -> None:
@@ -2436,10 +2349,10 @@ def status_cmd(
         _emit_json(result)
     else:
         man = result["manifest"]
-        rec_sb = result["sandbox_backends"].get("recommended") or "none"
+        iso_mode = result["isolation_runtime"].get("mode") or "native"
         typer.echo(
             f"agenv status ({result['target_root']}) | "
-            f"profile={result['active_profile']} | sandbox={rec_sb}"
+            f"profile={result['active_profile']} | isolation={iso_mode}"
         )
         typer.echo(f"  manifest: {man['lock_state']} ({man['manifest_path']})")
         if man.get("drifts"):
@@ -2484,7 +2397,7 @@ def run_cmd(
     sandbox: str | None = typer.Option(
         None,
         "--sandbox",
-        help="Sandbox override: auto | bwrap | seatbelt | docker | none.",
+        help="Isolation mode override: native | none.",
     ),
     auto_env: bool = typer.Option(
         False,
@@ -2532,7 +2445,7 @@ def run_cmd(
         "--engine",
         help=(
             "Execution engine: 'playbook' (multi-stage harness subagent DAG) or "
-            "'native' (true upstream openevolve-run / STORMWikiRunner engine inside sandbox)."
+            "'native' (true upstream openevolve-run engine inside isolated worktree)."
         ),
     ),
     iterations: int = typer.Option(
@@ -2914,7 +2827,7 @@ def flow_run_cmd(
     sandbox: str | None = typer.Option(
         None,
         "--sandbox",
-        help="Sandbox override: auto | bwrap | seatbelt | docker | none.",
+        help="Isolation mode override: native | none.",
     ),
     auto_env: bool = typer.Option(
         False,

@@ -76,7 +76,7 @@ def _make_run_and_env(tmp_path: Path) -> tuple[RunState, EnvMetadata, Path]:
         target_repo=str(target_repo),
         workspace_dir=str(ws_dir),
         workspace_mode="git-worktree",
-        sandbox="bwrap",
+        sandbox="native",
         audit_log_path=str(run_dir / "audit.jsonl"),
     )
     return run_state, env_meta, agenv_home
@@ -94,7 +94,7 @@ def test_nanolize_recipe_schema_and_sha() -> None:
     assert recipe.agent.integration_mode == "mcp_orchestrated"
 
     assert recipe.runtime.python == ">=3.11"
-    assert recipe.runtime.system_bins == ["git", "bwrap"]
+    assert recipe.runtime.system_bins == ["git"]
     assert recipe.runtime.install_steps == [
         "uv venv .venv --python 3.12",
         "uv pip install --python .venv/bin/python {store_dir}",
@@ -115,7 +115,7 @@ def test_nanolize_recipe_schema_and_sha() -> None:
         assert key in recipe.runtime.env_passthrough
 
     assert recipe.isolation.workspace_mode == "git-worktree"
-    assert recipe.isolation.sandbox == "bwrap"
+    assert recipe.isolation.sandbox == "native"
     assert recipe.isolation.gpu_passthrough is False
 
     assert recipe.fidelity.cleanup_command == "nanolize stop --all"

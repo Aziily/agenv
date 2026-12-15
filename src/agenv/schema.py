@@ -28,7 +28,7 @@ IntegrationMode = Literal[
     "hybrid",
 ]
 WorkspaceMode = Literal["git-worktree", "ro-snapshot", "dedicated-dir"]
-SandboxMode = Literal["bwrap", "seatbelt", "docker", "auto", "none"]
+SandboxMode = Literal["native", "none"]
 ModelTier = Literal["fast", "balanced", "strong"]
 HarnessName = Literal["claude", "agy", "codex", "dsh"]
 RecipeTier = Literal["verified_live", "install_tested", "experimental"]
@@ -163,7 +163,7 @@ class IsolationSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     workspace_mode: WorkspaceMode = "git-worktree"
-    sandbox: SandboxMode = "bwrap"
+    sandbox: SandboxMode = "native"
     readonly_paths: list[str] = Field(default_factory=list)
     hidden_paths: list[str] = Field(default_factory=list)
     extra_expose_paths: list[str] = Field(default_factory=list)
@@ -354,7 +354,7 @@ class RunState(BaseModel):
     workspace_dir: str
     workspace_mode: WorkspaceMode
     worktree_branch: str | None = None
-    sandbox: SandboxMode = "bwrap"
+    sandbox: SandboxMode = "native"
     readonly_paths: list[str] = Field(default_factory=list)
     hidden_paths: list[str] = Field(default_factory=list)
     extra_expose_paths: list[str] = Field(default_factory=list)

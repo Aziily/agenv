@@ -4,7 +4,7 @@ Policy:
     New recipes MUST be authored declaratively via ``agenv.toml`` (using ``[runtime]``
     ``.venv``/shims/``[[mcp]]``, ``[isolation]``, ``[fidelity]``, and ``[[roles]]``) without
     adding per-repository Python glue under ``agenv.integrations``. This package is strictly
-    scoped to existing native algorithm engine drivers (``openevolve``, ``storm``) and
+    scoped to native algorithm engine drivers (``openevolve``) and
     benchmark/protocol helpers (``researchboost``, ``nanolize``) and is lazy-loaded so core
     CLI startup remains fast and decoupled.
 """
@@ -27,10 +27,6 @@ _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
         "build_openevolve_config_yaml",
     ),
     "run_openevolve_engine": ("agenv.integrations.openevolve", "run_openevolve_engine"),
-    "freeze_storm_phase1": ("agenv.integrations.storm", "freeze_storm_phase1"),
-    "run_storm_engine_phase1": ("agenv.integrations.storm", "run_storm_engine_phase1"),
-    "run_storm_engine_phase2": ("agenv.integrations.storm", "run_storm_engine_phase2"),
-    "storm_article_dir_name": ("agenv.integrations.storm", "storm_article_dir_name"),
 }
 
 
@@ -47,14 +43,10 @@ __all__ = [
     "NANOLIZE_UPSTREAM_SHA",
     "build_openevolve_config_yaml",
     "cleanup_nanolize_run",
-    "freeze_storm_phase1",
     "install_runner_env_shim",
     "prepare_nanolize_run_assets",
     "probe_nanolize_mcp_stdio",
     "run_openevolve_engine",
-    "run_storm_engine_phase1",
-    "run_storm_engine_phase2",
-    "storm_article_dir_name",
     "verify_nanolize_job",
     "verify_nanolize_run",
 ]

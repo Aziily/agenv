@@ -1,9 +1,9 @@
 """One-command isolated workflow orchestrator (`agenv run`).
 
-Wraps the full agenv lifecycle (`prepare -> freeze -> harness exec -> verify -> finish`)
+Wraps the full agenv lifecycle (`prepare -> freeze -> native harness subagent -> verify -> finish`)
 into a single conda-like ergonomic entrypoint while preserving strict zero-global-pollution,
-minimal child-env allowlisting, OS sandbox boundaries, platform compatibility checks, and
-fail-closed verification.
+minimal child-env allowlisting, isolated git-worktree + native harness sandboxing, platform
+compatibility checks, and fail-closed SHA-256 verification.
 """
 
 from __future__ import annotations
@@ -33,6 +33,7 @@ from agenv.bridges import GeminiToChatBridge, ResponsesToChatBridge
 from agenv.bridges.responses_proxy import render_codex_bridge_config_toml
 from agenv.env_manager import create_env, env_name_for_recipe, inspect_env
 from agenv.errors import AgenvError, RecipeValidationError
+from agenv.exec_env import VALID_SANDBOX_MODES, resolve_effective_sandbox
 from agenv.integrations.nanolize import (
     cleanup_nanolize_run,
     provision_nanolize_cli_run,
@@ -40,11 +41,6 @@ from agenv.integrations.nanolize import (
 )
 from agenv.integrations.openevolve import run_openevolve_engine
 from agenv.integrations.researchboost import freeze_rba_phase1, verify_rba_accept_gate
-from agenv.integrations.storm import (
-    freeze_storm_phase1,
-    run_storm_engine_phase1,
-    run_storm_engine_phase2,
-)
 from agenv.paths import (
     current_host_platform,
     get_agenv_home,
@@ -71,7 +67,6 @@ from agenv.runner import (
     save_run_state,
     verify_run,
 )
-from agenv.sandbox import VALID_SANDBOX_MODES, resolve_effective_sandbox
 from agenv.schema import HarnessName, ModelTier, Recipe, SandboxMode, load_recipe, parse_agent_coord
 
 # Strict non-secret OS environment allowlist forwarded into harness subprocesses.
@@ -177,10 +172,11 @@ def _build_orchestrator_prompt(
     role_clause = f" --role {role_id}" if role_id else ""
     parts = [
         f"Read the agenv execution contract at `{boot_doc_path}` FIRST before taking any action.",
-        f"Operate strictly inside `{workspace_dir}` and run ALL shell commands via "
-        f"`agenv exec {run_id}{role_clause} -- <cmd>`.",
+        f"Operate strictly inside the isolated worktree `{workspace_dir}` using your native "
+        "tools (any installed agent env shims are already on PATH; use "
+        f"`agenv exec {run_id}{role_clause} -- <cmd>` when you want an audited command record).",
         "Do NOT touch host global directories (~/.claude, ~/.codex, ~/.dsh, ~/.gemini) or "
-        "protected/hidden paths.",
+        "protected/frozen paths (verified via host-side SHA-256 after execution).",
     ]
     if handoff.strip():
         parts.append(
@@ -669,14 +665,9 @@ def _build_harness_invocation(
             else:
                 runtime_key_mappings[key_target_var] = f"${custom.api_key_env}"
 
-    # On macOS, Apple Seatbelt forbids nesting `sandbox-exec` inside an outer Seatbelt
-    # sandbox; let `agenv exec` enforce the per-path Seatbelt boundary for writable runs.
-    mac_nested_seatbelt = (
-        current_host_platform() == "darwin"
-        and effective_sandbox == "seatbelt"
-        and not is_readonly
-    )
-    outer_writable_mode = "danger-full-access" if mac_nested_seatbelt else "workspace-write"
+    # Rely directly on each Harness's native workspace sandbox (`read-only` / `workspace-write`)
+    # inside agenv's ephemeral git-worktree + host-side SHA-256 freeze/verify gate.
+    outer_writable_mode = "workspace-write"
 
     if harness == "claude":
         env_overrides["HOME"] = str(harness_home)
@@ -763,6 +754,7 @@ def _build_isolated_child_env(
         val = os.environ.get(key)
         if val is not None:
             child_env[key] = val
+    child_env.setdefault("PYTHONDONTWRITEBYTECODE", "1")
 
     # Forward explicit recipe env_passthrough vars (except conflicting provider auth vars
     # when a custom profile or auto-bridge owns provider auth).
@@ -856,7 +848,7 @@ def _check_platform_compatibility(
     return warnings
 
 
-NATIVE_ENGINE_AGENTS: tuple[str, ...] = ("openevolve", "storm")
+NATIVE_ENGINE_AGENTS: tuple[str, ...] = ("openevolve",)
 VALID_RUN_ENGINES: frozenset[str] = frozenset({"playbook", "native"})
 
 
@@ -1030,10 +1022,6 @@ def plan_agent_run(
                 f"Native {recipe.agent.name!r} engine refuses --no-freeze; cryptographic "
                 "SHA-256 freeze checkpoints are mandatory."
             )
-        if recipe.agent.name == "storm" and not task.strip():
-            raise RecipeValidationError(
-                "Native STORM engine (--engine native) requires a non-empty --task <topic>."
-            )
         native_api_base, native_model, native_key_env = _resolve_native_engine_llm(
             resolved_profile,
             custom,
@@ -1049,45 +1037,18 @@ def plan_agent_run(
                     "(missing; pass --auto-env or run agenv env create)"
                 )
             )
-        if recipe.agent.name == "openevolve":
-            native_stages.append({"kind": "freeze", "protect_paths": [], "mid_flow": False})
-            native_stages.append(
-                {
-                    "kind": "native_engine",
-                    "engine": "openevolve-run",
-                    "iterations": engine_iterations,
-                    "resolved_model": native_model,
-                }
-            )
-            native_steps.extend(
-                ["freeze", f"native_engine:openevolve-run(iters={engine_iterations})"]
-            )
-        else:
-            storm_model = native_model if "/" in native_model else f"openai/{native_model}"
-            native_stages.extend(
-                [
-                    {
-                        "kind": "native_engine",
-                        "engine": "storm-phase1",
-                        "topic": task.strip(),
-                        "resolved_model": storm_model,
-                    },
-                    {"kind": "freeze", "protect_paths": [], "mid_flow": True},
-                    {
-                        "kind": "native_engine",
-                        "engine": "storm-phase2",
-                        "topic": task.strip(),
-                        "resolved_model": storm_model,
-                    },
-                ]
-            )
-            native_steps.extend(
-                [
-                    "native_engine:storm-phase1",
-                    "freeze:storm_phase1",
-                    "native_engine:storm-phase2",
-                ]
-            )
+        native_stages.append({"kind": "freeze", "protect_paths": [], "mid_flow": False})
+        native_stages.append(
+            {
+                "kind": "native_engine",
+                "engine": "openevolve-run",
+                "iterations": engine_iterations,
+                "resolved_model": native_model,
+            }
+        )
+        native_steps.extend(
+            ["freeze", f"native_engine:openevolve-run(iters={engine_iterations})"]
+        )
         if not no_verify:
             native_stages.append({"kind": "verify"})
             native_steps.append("verify")
@@ -1402,7 +1363,7 @@ def _execute_native_engine_run(
     run_id: str | None,
     run_t0: float,
 ) -> dict[str, Any]:
-    """Execute a native upstream algorithm engine (`openevolve` or `storm`) via `agenv run`."""
+    """Execute a native upstream algorithm engine (`openevolve`) via `agenv run`."""
     recipe, _ = load_recipe(recipe_path, recipes_dir=recipes_dir, agenv_home=resolved_home)
     resolved_profile: str = plan["model_profile"]
     requested_sandbox: SandboxMode = plan["requested_sandbox"]
@@ -1454,113 +1415,42 @@ def _execute_native_engine_run(
     last_stderr = ""
 
     try:
-        if recipe.agent.name == "openevolve":
-            t_fr = time.monotonic()
-            manifest = freeze_run(state.run_id, agenv_home=resolved_home)
-            stage_results.append(
-                {
-                    "kind": "freeze",
-                    "ok": True,
-                    "protected_file_count": len(manifest.files),
-                    "duration_s": round(time.monotonic() - t_fr, 3),
-                }
-            )
-            oe_res = run_openevolve_engine(
-                state.run_id,
-                iterations=engine_iterations,
-                api_base=raw_api_base,
-                primary_model=native_model,
-                api_key_env=native_key_env,
-                sandbox_override=requested_sandbox,
-                timeout_s=timeout_s,
-                agenv_home=resolved_home,
-            )
-            engine_result = oe_res
-            last_rc = int(oe_res.get("returncode", -1))
-            last_stdout = str(oe_res.get("stdout_excerpt") or "")
-            last_stderr = str(oe_res.get("stderr_excerpt") or "")
-            stage_results.append(
-                {
-                    "kind": "native_engine",
-                    "engine": "openevolve-run",
-                    "ok": bool(oe_res.get("ok")),
-                    "returncode": last_rc,
-                    "resolved_model": native_model,
-                    "duration_s": oe_res.get("duration_s", 0.0),
-                }
-            )
-            if not oe_res.get("ok"):
-                overall_ok = False
-        else:
-            storm_model = native_model if "/" in native_model else f"openai/{native_model}"
-            p1 = run_storm_engine_phase1(
-                state.run_id,
-                topic=task.strip(),
-                model=storm_model,
-                api_base=raw_api_base,
-                api_key_env=native_key_env,
-                sandbox_override=requested_sandbox,
-                timeout_s=timeout_s,
-                agenv_home=resolved_home,
-            )
-            last_rc = int(p1.get("returncode", -1))
-            last_stdout = str(p1.get("stdout_excerpt") or "")
-            last_stderr = str(p1.get("stderr_excerpt") or "")
-            stage_results.append(
-                {
-                    "kind": "native_engine",
-                    "engine": "storm-phase1",
-                    "ok": bool(p1.get("ok")),
-                    "returncode": last_rc,
-                    "resolved_model": storm_model,
-                    "duration_s": p1.get("duration_s", 0.0),
-                }
-            )
-            engine_result = {"phase1": p1}
-            if not p1.get("ok"):
-                overall_ok = False
-            else:
-                t_fr = time.monotonic()
-                fr = freeze_storm_phase1(
-                    state.run_id,
-                    article_dir_rel=str(p1["article_dir_rel"]),
-                    agenv_home=resolved_home,
-                )
-                stage_results.append(
-                    {
-                        "kind": "freeze",
-                        "ok": bool(fr.get("ok")),
-                        "protected_file_count": len(fr.get("protected_files", [])),
-                        "duration_s": round(time.monotonic() - t_fr, 3),
-                    }
-                )
-                engine_result["freeze"] = fr
-                p2 = run_storm_engine_phase2(
-                    state.run_id,
-                    topic=task.strip(),
-                    model=storm_model,
-                    api_base=raw_api_base,
-                    api_key_env=native_key_env,
-                    sandbox_override=requested_sandbox,
-                    timeout_s=timeout_s,
-                    agenv_home=resolved_home,
-                )
-                last_rc = int(p2.get("returncode", -1))
-                last_stdout = str(p2.get("stdout_excerpt") or "")
-                last_stderr = str(p2.get("stderr_excerpt") or "")
-                stage_results.append(
-                    {
-                        "kind": "native_engine",
-                        "engine": "storm-phase2",
-                        "ok": bool(p2.get("ok")),
-                        "returncode": last_rc,
-                        "resolved_model": storm_model,
-                        "duration_s": p2.get("duration_s", 0.0),
-                    }
-                )
-                engine_result["phase2"] = p2
-                if not p2.get("ok"):
-                    overall_ok = False
+        t_fr = time.monotonic()
+        manifest = freeze_run(state.run_id, agenv_home=resolved_home)
+        stage_results.append(
+            {
+                "kind": "freeze",
+                "ok": True,
+                "protected_file_count": len(manifest.files),
+                "duration_s": round(time.monotonic() - t_fr, 3),
+            }
+        )
+        oe_res = run_openevolve_engine(
+            state.run_id,
+            iterations=engine_iterations,
+            api_base=raw_api_base,
+            primary_model=native_model,
+            api_key_env=native_key_env,
+            sandbox_override=requested_sandbox,
+            timeout_s=timeout_s,
+            agenv_home=resolved_home,
+        )
+        engine_result = oe_res
+        last_rc = int(oe_res.get("returncode", -1))
+        last_stdout = str(oe_res.get("stdout_excerpt") or "")
+        last_stderr = str(oe_res.get("stderr_excerpt") or "")
+        stage_results.append(
+            {
+                "kind": "native_engine",
+                "engine": "openevolve-run",
+                "ok": bool(oe_res.get("ok")),
+                "returncode": last_rc,
+                "resolved_model": native_model,
+                "duration_s": oe_res.get("duration_s", 0.0),
+            }
+        )
+        if not oe_res.get("ok"):
+            overall_ok = False
 
         if overall_ok and not no_verify:
             t_ver = time.monotonic()
@@ -2032,6 +1922,11 @@ def execute_agent_run(
                     agenv_home=resolved_home,
                     using_auto_bridge=active_bridge_url is not None,
                 )
+                if shims_dir is not None and shims_dir.is_dir():
+                    cur_path = child_env.get("PATH", "")
+                    child_env["PATH"] = (
+                        f"{shims_dir}{os.pathsep}{cur_path}" if cur_path else str(shims_dir)
+                    )
                 if bridge_auth_token:
                     extra_secrets = (*extra_secrets, bridge_auth_token)
 

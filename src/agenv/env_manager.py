@@ -9,7 +9,6 @@ import shlex
 import shutil
 import stat
 import subprocess
-import sys
 import uuid
 from collections.abc import Sequence
 from pathlib import Path
@@ -17,7 +16,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from agenv.errors import AgenvError, MissingDependencyError, RecipeValidationError, SandboxError
+from agenv.errors import AgenvError, MissingDependencyError, RecipeValidationError
 from agenv.paths import (
     ensure_agenv_layout,
     get_agenv_home,
@@ -27,7 +26,6 @@ from agenv.paths import (
     write_redacted_text,
 )
 from agenv.redaction import redact_secrets
-from agenv.sandbox import resolve_effective_sandbox
 from agenv.schema import EnvMetadata, Recipe, load_recipe, resolve_package_path
 from agenv.store import fetch_upstream
 from agenv.workspace import _rmtree_force
@@ -46,16 +44,12 @@ _SHIM_MODE = (
 def check_system_bins(
     bins: Sequence[str],
     *,
-    platform: str | None = None,
+    platform: str | None = None,  # noqa: ARG001
 ) -> None:
     """Strictly verify every required system binary exists on PATH.
 
-    On non-Linux platforms (e.g. macOS), recipes declaring ``"bwrap"`` are checked
-    fail-closed against ``resolve_effective_sandbox("bwrap")`` (Seatbelt / Docker)
-    so portable Linux recipes work natively on macOS without degrading to ``"none"``.
     Raises MissingDependencyError listing all missing binaries; never silently degrades.
     """
-    plat = (platform if platform is not None else sys.platform).strip().lower()
     missing: list[str] = []
     seen: set[str] = set()
     for raw_name in bins:
@@ -63,13 +57,6 @@ def check_system_bins(
         if not name or name in seen:
             continue
         seen.add(name)
-        if name == "bwrap" and not plat.startswith("linux"):
-            try:
-                resolve_effective_sandbox("bwrap", platform=plat)
-                continue
-            except SandboxError:
-                missing.append(name)
-                continue
         if shutil.which(name) is None:
             missing.append(name)
     if missing:
@@ -583,7 +570,7 @@ def install_package(
     """Conda-style one-command installer: resolve config + pinned upstream + isolated env.
 
     Accepts a curated recipe name (``nanolize``, ``researchboost``), env-scoped tool pack
-    (``serena``, ``browser-use``), 4-level coordinate, local package directory / ``agenv.toml``,
+    (``serena``), 4-level coordinate, local package directory / ``agenv.toml``,
     or remote GitHub/Git source (``github:owner/repo[//subpath]``).
     """
     raw = str(package_ref).strip()

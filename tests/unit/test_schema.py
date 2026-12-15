@@ -22,12 +22,16 @@ from agenv.schema import (
 )
 from tests.helpers.env import REPO_ROOT
 
-SMOKE_RECIPE_TOML = REPO_ROOT / "recipes" / "smoke-refactor" / "agenv.toml"
+SMOKE_RECIPE_TOML = REPO_ROOT / "tests" / "fixtures" / "recipes" / "smoke-refactor" / "agenv.toml"
+CODER_RECIPE_TOML = REPO_ROOT / "recipes" / "coder" / "agenv.toml"
 VALID_SHA40 = "7924214e0b423096f5aa33aa61e98450fb0cdc4a"
 
 
 def test_load_smoke_refactor_recipe_by_name_and_path() -> None:
-    recipe_by_name, resolved_by_name = load_recipe("smoke-refactor")
+    fixtures_recipes_dir = SMOKE_RECIPE_TOML.parents[1]
+    recipe_by_name, resolved_by_name = load_recipe(
+        "smoke-refactor", recipes_dir=fixtures_recipes_dir
+    )
     recipe_by_path, resolved_by_path = load_recipe(SMOKE_RECIPE_TOML)
 
     assert resolved_by_name == SMOKE_RECIPE_TOML.resolve()
@@ -39,12 +43,12 @@ def test_load_smoke_refactor_recipe_by_name_and_path() -> None:
     assert recipe_by_name.agent.integration_mode == "native_subagent"
 
     assert recipe_by_name.runtime.python == ">=3.11"
-    assert recipe_by_name.runtime.system_bins == ["git", "bwrap"]
+    assert recipe_by_name.runtime.system_bins == ["git"]
     assert recipe_by_name.runtime.install_steps == []
     assert recipe_by_name.runtime.env_passthrough == []
 
     assert recipe_by_name.isolation.workspace_mode == "git-worktree"
-    assert recipe_by_name.isolation.sandbox == "bwrap"
+    assert recipe_by_name.isolation.sandbox == "native"
     assert recipe_by_name.isolation.readonly_paths == ["tests/test_contract.py"]
     assert recipe_by_name.isolation.hidden_paths == [".agenv_secret_notes"]
 
@@ -248,7 +252,7 @@ def test_rejects_invalid_enum_literals() -> None:
 
 def test_resolve_recipe_path_variants(tmp_path: Path) -> None:
     # 1. Resolve built-in recipe by name
-    assert resolve_recipe_path("smoke-refactor") == SMOKE_RECIPE_TOML.resolve()
+    assert resolve_recipe_path("coder") == CODER_RECIPE_TOML.resolve()
 
     # 2. Resolve custom recipe via recipes_dir, directory path, and direct file path
     custom_dir = tmp_path / "custom_recipes" / "demo-agent"

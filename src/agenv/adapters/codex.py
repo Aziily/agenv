@@ -74,8 +74,8 @@ description: "Manage isolated agent envs and dispatch <pkg>::<role> subagents vi
 
 # agenv Control Plane
 
-Dispatch isolated agents (`<kind>::<source>::<name>::<branch>[@<role>]`) in OS sandboxes
-(`bwrap` / macOS Seatbelt / Docker) with zero global pollution.
+Dispatch isolated agents (`<kind>::<source>::<name>::<branch>[@<role>]`) in isolated worktrees
+with native Harness permissions and zero global pollution.
 
 ## Subagent Dispatch Loop
 
@@ -110,7 +110,8 @@ You are the reusable isolated execution subagent for `agenv` running inside Open
    `target_repo` directly or write to `~/.codex`, `~/.claude`, `~/.gemini`, `~/.dsh`,
    or `~/.config`.
 4. Execute ALL shell commands through `agenv exec <run_id> [--role <role>] -- <cmd>` as specified
-   in `BOOT*.md` so OS sandbox isolation (`bwrap`/`seatbelt`/`docker`), read-only binds,
+   in `BOOT*.md` (native Harness permissions + isolated worktree + host SHA-256 `agenv verify`
+   protect the repository and shims stay isolated).
    hidden-path firewalls, shims, and audit logging are enforced.
 5. NEVER modify read-only or SHA-256 protected files, and NEVER attempt to access
    hidden or firewalled paths.

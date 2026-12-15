@@ -437,7 +437,7 @@ def test_embedded_recipe_catalog_contains_all_builtin_recipes_and_leaves_ir_pure
     catalog = json.loads(raw_catalog)
     registry = list_registry()
     assert isinstance(catalog, list)
-    assert len(catalog) == len(registry) == 15
+    assert len(catalog) == len(registry) == 11
 
     expected_coords = {e.coord for e in registry}
     actual_coords = {item["coord"] for item in catalog}
@@ -465,8 +465,8 @@ def test_embedded_recipe_catalog_contains_all_builtin_recipes_and_leaves_ir_pure
         "reviewer",
         "fixer",
     ]
-    # All 15 built-in recipes belong exclusively to the 5 canonical domains in canonical order
-    canonical_domains = ["plan", "build", "optimize", "verify", "research"]
+    # All 11 built-in recipes belong exclusively to the canonical domains in canonical order
+    canonical_domains = ["plan", "build", "optimize", "verify"]
     seen_domains: list[str] = []
     for item in catalog:
         if item["kind"] not in seen_domains:
@@ -580,10 +580,9 @@ def test_canonical_five_domains_order_and_custom_domain_extensibility(tmp_path: 
         counts[entry["kind"]] = counts.get(entry["kind"], 0) + 1
     assert counts == {
         "plan": 1,
-        "build": 4,
+        "build": 3,
         "optimize": 4,
-        "verify": 4,
-        "research": 2,
+        "verify": 3,
     }
 
     # Custom user domains remain valid in LineageSpec & FlowRef
@@ -628,7 +627,6 @@ def test_canonical_five_domains_order_and_custom_domain_extensibility(tmp_path: 
         "build",
         "optimize",
         "verify",
-        "research",
         "audit",
         "zeta-ops",
     ]

@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-import shutil
 import stat
 import subprocess
 import sys
@@ -16,7 +15,7 @@ from typing import Any
 import pytest
 
 from agenv.env_manager import _render_install_step, create_env
-from agenv.errors import AgenvError, RecipeValidationError, RunStateError, SandboxError
+from agenv.errors import AgenvError, RecipeValidationError, RunStateError
 from agenv.fidelity import build_freeze_manifest, verify_freeze_manifest
 from agenv.integrations.nanolize import (
     _ensure_isolated_test_env,
@@ -48,10 +47,9 @@ from agenv.runner import (
     load_run_state,
     verify_run,
 )
-from agenv.sandbox import build_bwrap_command, run_in_sandbox
 from agenv.schema import AgentMeta, EnvMetadata, Recipe, RunState, RunStatus, load_recipe
 from agenv.store import fetch_upstream
-from agenv.workspace import _rmtree_force, prepare_workspace
+from agenv.workspace import _rmtree_force, prepare_workspace, strip_hidden_paths
 from tests.helpers.git import git as _git
 
 
@@ -85,11 +83,11 @@ def _write_basic_recipe(
         'version = "0.1.0"\n'
         'description = "Security regression recipe"\n\n'
         "[runtime]\n"
-        'system_bins = ["git", "bwrap"]\n'
+        'system_bins = ["git"]\n'
         f"env_passthrough = {json.dumps(env_passthrough or [])}\n\n"
         "[isolation]\n"
         'workspace_mode = "git-worktree"\n'
-        'sandbox = "bwrap"\n\n'
+        'sandbox = "native"\n\n'
         "[fidelity]\n"
         f"hash_protected_globs = {json.dumps(hash_protected_globs or [])}\n"
         f"verify_command = {json.dumps(verify_command)}\n"
@@ -393,85 +391,42 @@ def test_terminate_pid_reaps_process_group_safely() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 4. sandbox.py hardening (symlinks, expose overlap, host dirs, runner-env.json)
+# 4. Physical hidden_paths stripping & symlink-escape hardening
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.skipif(shutil.which("bwrap") is None, reason="requires Linux bubblewrap (bwrap)")
-def test_sandbox_symlink_handling_expose_checks_and_secret_hiding(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    run_dir = tmp_path / "run-1"
-    ws = run_dir / "workspace"
+def test_strip_hidden_paths_removes_targets_and_rejects_escapes(tmp_path: Path) -> None:
+    ws = tmp_path / "workspace"
     ws.mkdir(parents=True)
+    outside = tmp_path / "outside-secret"
+    outside.mkdir()
+    (outside / "keep.txt").write_text("DO_NOT_DELETE\n", encoding="utf-8")
 
-    # Sibling runner-env.json must be automatically hidden and refused in extra_expose_paths.
-    runner_env = run_dir / "runner-env.json"
-    runner_env.write_text('{"DEEPSEEK_API_KEY": "sk-secret1234567890"}\n', encoding="utf-8")
+    # Normal hidden dir & file inside workspace are physically stripped.
+    (ws / "formulation").mkdir()
+    (ws / "formulation" / "notes.md").write_text("SECRET_FORMULATION\n", encoding="utf-8")
+    (ws / "secret.txt").write_text("SECRET_FILE\n", encoding="utf-8")
 
-    # Dangling symlink in readonly_paths and hidden_paths + symlink-to-dir in hidden_paths.
-    (ws / "dangling_ro").symlink_to(ws / "does_not_exist_1")
-    (ws / "dangling_hid").symlink_to(ws / "does_not_exist_2")
-    real_secret_dir = ws / "real_secret_dir"
-    real_secret_dir.mkdir()
-    (real_secret_dir / "canary.txt").write_text("HIDDEN_VIA_SYMLINK\n", encoding="utf-8")
-    (ws / "secret_link_dir").symlink_to(real_secret_dir)
+    # Symlink inside workspace pointing outside is unlinked WITHOUT touching outside target.
+    (ws / "escape_link").symlink_to(outside)
 
-    # Fake $HOME with .claude and .dsh dirs to verify --tmpfs hiding without touching real $HOME.
-    fake_home = tmp_path / "fake-home"
-    (fake_home / ".claude").mkdir(parents=True)
-    (fake_home / ".claude" / "creds.json").write_text("HOST_CLAUDE_SECRET\n", encoding="utf-8")
-    (fake_home / ".dsh").mkdir(parents=True)
-    monkeypatch.setattr(Path, "home", classmethod(lambda cls: fake_home))
+    removed = strip_hidden_paths(ws, ["formulation", "secret.txt", "escape_link"])
+    assert removed == ["formulation", "secret.txt", "escape_link"]
+    assert not (ws / "formulation").exists()
+    assert not (ws / "secret.txt").exists()
+    assert not (ws / "escape_link").exists()
+    assert (outside / "keep.txt").read_text(encoding="utf-8") == "DO_NOT_DELETE\n"
 
-    # Refuses exposing runner-env.json, workspace parent, or realpath of symlinked hidden dir.
-    with pytest.raises(SandboxError, match="runner-env.json|secret|hidden"):
-        build_bwrap_command(
-            ["true"],
-            workspace_dir=ws,
-            readonly_paths=[],
-            hidden_paths=[],
-            extra_expose_paths=[str(runner_env)],
-        )
-    with pytest.raises(SandboxError, match="parent of workspace|parent of hidden"):
-        build_bwrap_command(
-            ["true"],
-            workspace_dir=ws,
-            readonly_paths=[],
-            hidden_paths=[],
-            extra_expose_paths=[str(run_dir)],
-        )
-    with pytest.raises(SandboxError, match="parent of hidden path"):
-        build_bwrap_command(
-            ["true"],
-            workspace_dir=ws,
-            readonly_paths=[],
-            hidden_paths=["secret_link_dir"],
-            extra_expose_paths=[str(real_secret_dir)],
-        )
+    # Reject path traversal, absolute paths, and symlink ancestors.
+    with pytest.raises(AgenvError, match="relative"):
+        strip_hidden_paths(ws, [str(outside)])
+    with pytest.raises(AgenvError, match="parent traversal"):
+        strip_hidden_paths(ws, ["../outside-secret"])
 
-    # Running inside bwrap succeeds cleanly despite dangling symlinks & symlink-to-dir hidden path.
-    check_script = (
-        "import pathlib\n"
-        f"p = pathlib.Path({str(runner_env)!r})\n"
-        "try:\n"
-        "    txt = p.read_text() if p.exists() else ''\n"
-        "    assert 'sk-secret' not in txt and txt == ''\n"
-        "except PermissionError:\n"
-        "    pass\n"
-        "assert not pathlib.Path('secret_link_dir/canary.txt').exists()\n"
-        f"assert not pathlib.Path({str(fake_home / '.claude' / 'creds.json')!r}).exists()\n"
-        "print('SANDBOX_OK')\n"
-    )
-    proc = run_in_sandbox(
-        ["python3", "-c", check_script],
-        workspace_dir=ws,
-        sandbox="bwrap",
-        readonly_paths=["dangling_ro"],
-        hidden_paths=["dangling_hid", "secret_link_dir"],
-    )
-    assert proc.returncode == 0, proc.stderr
-    assert proc.stdout.strip() == "SANDBOX_OK"
+    (ws / "link_dir").symlink_to(outside)
+    with pytest.raises(AgenvError, match="symlink ancestor"):
+        strip_hidden_paths(ws, ["link_dir/keep.txt"])
+    assert (outside / "keep.txt").is_file()
 
 
 # ---------------------------------------------------------------------------

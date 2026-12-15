@@ -107,7 +107,7 @@ def test_project_init_sync_frozen_drift_and_status(
     # Mutate manifest -> status reports drifted & frozen sync fails closed
     manifest_text = manifest_path.read_text(encoding="utf-8")
     manifest_path.write_text(
-        manifest_text.replace('sandbox = "auto"', 'sandbox = "seatbelt"'),
+        manifest_text.replace('sandbox = "native"', 'sandbox = "none"'),
         encoding="utf-8",
     )
     st3 = project_status(proj_dir, agenv_home=agenv_home)

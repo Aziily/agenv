@@ -23,6 +23,11 @@ from agenv.adapters.base import (
     restore_mcp_config,
 )
 from agenv.errors import AgenvError, RunStateError, SandboxError
+from agenv.exec_env import (
+    VALID_SANDBOX_MODES,
+    resolve_effective_sandbox,
+    run_isolated_command,
+)
 from agenv.fidelity import build_freeze_manifest, run_verify_command, verify_freeze_manifest
 from agenv.paths import (
     ensure_agenv_layout,
@@ -35,7 +40,6 @@ from agenv.paths import (
     write_redacted_json,
 )
 from agenv.redaction import redact_secrets
-from agenv.sandbox import VALID_SANDBOX_MODES, resolve_effective_sandbox, run_in_sandbox
 from agenv.schema import (
     FreezeManifest,
     HarnessName,
@@ -50,6 +54,7 @@ from agenv.workspace import (
     capture_git_diff,
     cleanup_workspace,
     prepare_workspace,
+    strip_hidden_paths,
 )
 
 _SAFE_BASELINE_ENV_VARS: frozenset[str] = frozenset(
@@ -153,6 +158,8 @@ def create_run(
             mode=recipe.isolation.workspace_mode,
             run_id=resolved_run_id,
         )
+        if recipe.isolation.hidden_paths:
+            strip_hidden_paths(workspace_dir, recipe.isolation.hidden_paths)
 
         frozen_manifest_path: str | None = None
         if recipe.fidelity.hash_protected_globs or recipe.isolation.readonly_paths:
@@ -235,6 +242,7 @@ def _build_exec_env(
 
     env["AGENV_RUN_ID"] = state.run_id
     env["AGENV_WORKSPACE"] = state.workspace_dir
+    env.setdefault("PYTHONDONTWRITEBYTECODE", "1")
 
     if isolate_caches:
         cache_dir = get_cache_dir(agenv_home)
@@ -413,34 +421,19 @@ def exec_in_run(
         state.status = RunStatus.RUNNING
         save_run_state(state, agenv_home=agenv_home)
 
-    env, exposed_env_dir = _build_exec_env(
+    env, _ = _build_exec_env(
         state,
         agenv_home,
         extra_env=extra_env,
         env_passthrough=recipe.runtime.env_passthrough,
     )
-    extra_expose = list(state.extra_expose_paths)
-    if exposed_env_dir is not None and str(exposed_env_dir) not in extra_expose:
-        extra_expose.append(str(exposed_env_dir))
-
-    allowed_git_root: Path | None = None
-    if state.workspace_mode == "git-worktree" and state.target_repo:
-        allowed_git_root = resolve_allowed_git_root(Path(state.target_repo)) or (
-            Path(state.target_repo).expanduser().resolve() / ".git"
-        )
 
     started = time.monotonic()
-    proc = run_in_sandbox(
+    proc = run_isolated_command(
         command,
         workspace_dir=Path(state.workspace_dir),
-        sandbox=effective_sandbox,
-        readonly_paths=readonly_paths,
-        hidden_paths=hidden_paths,
-        extra_expose_paths=extra_expose,
-        gpu_passthrough=recipe.isolation.gpu_passthrough,
         env=env,
         timeout_s=timeout_s,
-        allowed_git_root=allowed_git_root,
     )
     duration_s = round(time.monotonic() - started, 4)
 
@@ -485,6 +478,8 @@ def freeze_run(
     state.hidden_paths = _dedup_preserve([*state.hidden_paths, *extra_hide])
 
     workspace_dir = Path(state.workspace_dir)
+    if state.hidden_paths:
+        strip_hidden_paths(workspace_dir, state.hidden_paths)
     manifest = build_freeze_manifest(
         workspace_dir,
         globs=recipe.fidelity.hash_protected_globs,
@@ -587,7 +582,11 @@ def verify_run(
 
         ok, tampered, missing, unexpected = verify_freeze_manifest(workspace_dir, manifest)
         if not ok:
-            diff_path = capture_git_diff(workspace_dir, run_dir / "diff.patch")
+            diff_path = capture_git_diff(
+                workspace_dir,
+                run_dir / "diff.patch",
+                exclude_paths=state.hidden_paths,
+            )
             result = VerifyResult(
                 run_id=validated_id,
                 ok=False,
@@ -625,7 +624,7 @@ def verify_run(
         )
 
     verify_cmd = recipe.fidelity.verify_command.strip()
-    verify_env, exposed_env_dir = _build_exec_env(
+    verify_env, _ = _build_exec_env(
         state,
         agenv_home,
         env_passthrough=(),
@@ -644,20 +643,10 @@ def verify_run(
             if requested_verify_sandbox == "none":
                 proc = run_verify_command(verify_cmd, workspace_dir, env=verify_env)
             else:
-                extra_expose = list(state.extra_expose_paths)
-                if exposed_env_dir is not None and str(exposed_env_dir) not in extra_expose:
-                    extra_expose.append(str(exposed_env_dir))
-                target_dot_git = resolve_allowed_git_root(state.target_repo)
-                proc = run_in_sandbox(
+                proc = run_isolated_command(
                     ["/bin/sh", "-c", verify_cmd],
                     workspace_dir=workspace_dir,
-                    sandbox=requested_verify_sandbox,  # type: ignore[arg-type]
-                    readonly_paths=state.readonly_paths,
-                    hidden_paths=state.hidden_paths,
-                    extra_expose_paths=extra_expose,
-                    gpu_passthrough=recipe.isolation.gpu_passthrough,
                     env=verify_env,
-                    allowed_git_root=target_dot_git,
                 )
             verify_returncode = proc.returncode
             verify_stdout = redact_secrets(proc.stdout)
@@ -670,7 +659,11 @@ def verify_run(
             status = "FAIL_ERROR"
             details["error"] = redact_secrets(str(exc))
 
-    diff_path = capture_git_diff(workspace_dir, run_dir / "diff.patch")
+    diff_path = capture_git_diff(
+        workspace_dir,
+        run_dir / "diff.patch",
+        exclude_paths=state.hidden_paths,
+    )
     result = VerifyResult(
         run_id=validated_id,
         ok=cmd_ok,

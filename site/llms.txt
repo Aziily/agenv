@@ -1,45 +1,34 @@
-# agenv — Isolated Agent Environments, 4-Harness Subagent Builder & Composable FLOW.md Engine
+# agenv — Isolated Agent Environments, 4-Harness Native Subagent Builder & Composable FLOW.md Engine
 
 > Repository: https://github.com/Aziily/agenv
 > Version: 0.1.0
-> Platforms: Linux (bwrap / Docker), macOS (Seatbelt sandbox-exec / Docker)
+> Platforms: Linux, macOS (Native Harness Sandbox + Ephemeral git-worktree + Host SHA-256 Gate)
 > Harnesses: Claude Code (claude), Antigravity (agy), OpenAI Codex CLI (codex), DeepSeek Harness (dsh)
 
 ## What agenv Does
 - Acts as **Conda for AI Agents**: installs any specialist agent or env-scoped tool pack (`agenv install nanolize`, `agenv install serena`, `agenv install github:org/repo`) from a standardized self-contained package directory (`agenv.toml` + `upstream.lock` + `install.sh` + `workflow.md`) strictly into `$AGENV_HOME/envs/` with zero host dotfile pollution (`~/.claude`, `~/.codex`, `~/.dsh`, `~/.gemini` untouched).
 - Compiles specialist open-source agents into isolated, cross-harness native subagents (`agenv-runner` / `agenv-runner-ro`) for Claude Code, Antigravity, Codex CLI, and DeepSeek Harness with zero Main-Agent context bloat; `agenv`'s own control plane is 100% native subagents + CLI.
-- Enforces OS-kernel isolation (`bwrap` / macOS Seatbelt / Docker), ephemeral `git-worktree` / `ro-snapshot` workspaces, deterministic SHA-256 `freeze` / `verify` anti-tamper gates, and fail-closed patch landing (`agenv apply`).
+- Delegates process sandboxing to each Harness's own native sandbox while enforcing ephemeral `git-worktree` / `ro-snapshot` isolation, physical `hidden_paths` stripping, deterministic host-side SHA-256 `freeze` / `verify` anti-tamper gates, and fail-closed patch landing (`agenv apply`).
 - Composes pure 3-pillar `FLOW.md` pipelines — `[agent]`, `[workflow]` (including recursive `.flow.md`), and `[tool]` (`loop`/`while`, `hook`, `gate::freeze|verify|checkpoint|rollback`) — on a single shared isolated worktree with lossless bidirectional draw.io HTML Studio compilation.
 
 ## Core CLI Verbs (all commands support --json)
 - `agenv install <pkg>` / `agenv uninstall <name>` — Conda-style one-command install/uninstall for recipes, env-scoped tool packs, or `github:org/repo`
 - `agenv quickstart --target . --harness claude,agy,codex,dsh` — Project-local 4-harness bootloader setup (zero global pollution)
 - `agenv env create|list|inspect|rm|activate` — Manage isolated per-agent `.venv`, shims, and env-scoped `[[mcp]]` servers
-- `agenv run <ref> --target . --task "..." [--engine playbook|native] [--auto-bridge]` — Multi-stage Playbook DAG or true upstream engine (`openevolve-run`, `STORMWikiRunner`)
+- `agenv run <ref> --target . --task "..." [--engine playbook|native] [--auto-bridge]` — Multi-stage Playbook DAG or true upstream engine (`openevolve-run`)
 - `agenv flow validate|format|render|decompile|compile|run <file.flow.md>` — Pure 3-pillar composable workflow engine & bidirectional HTML Studio
 - `agenv apply <run_id> [--check] [--branch <name>]` — Fail-closed landing of verified `diff.patch` onto target git repo
 
-## Additional Commands
-- `agenv profile add|list|use|rm|check` — Non-secret model/provider routing profiles under `$AGENV_HOME/profiles.json`
-- `agenv project init` / `agenv sync [--frozen]` / `agenv status` — Declarative `agenv.project.toml` + `agenv.lock.json`
-- `agenv recipe new|validate|add|list|rm` — Self-authoring & community recipe management
-- `agenv derive` / `agenv lineage` / `agenv sync-check` / `agenv rebase` — 4-level coordinate lineage & derivative branches
-
-## Curated 5-Domain Catalog (15 verified_live Recipes + 2 MCP Tools)
+## Curated Catalog (11 verified_live Recipes + 1 Env Tool Pack)
 1. plan::local::brainstorm::main — Atomic read-only architectural planner
-2. build::local::coder::main — Atomic writable coder with frozen tests/**
-3. build::local::debugger::main — Atomic root-cause surgical debugger with frozen tests/**
+2. build::local::coder::main — Atomic writable coder with SHA-256 frozen tests/**
+3. build::local::debugger::main — Atomic root-cause surgical debugger with SHA-256 frozen tests/**
 4. build::openautocoder::agentless::main — 3-stage SWE repair (localizer[ro] -> repairer[rw] -> validator[ro], 5/5 SWE parity)
-5. build::local::smoke-refactor::main — Tier-0 anti-tamper & sandbox gate fixture
-6. optimize::dagroup-pku::researchboost::main — DAGroup-PKU/ResearchBoost-Agent (6 Skill Cards + 4-Gate A-B-A Frozen Judge)
-7. optimize::local::researchboost::asm-opt — Derivative branch for x86-64 AVX2/FMA & ARM64 NEON SIMD/ASM optimization
-8. optimize::nvlabs::nanolize::main — NVlabs/nanolize (51-tool MCP + 4-role simplification firewall)
-9. optimize::codelion::openevolve::main — MAP-Elites evolutionary coding (`--engine native`, frozen evaluator.py)
-10. verify::local::verifier::main — Atomic read-only diff/test certifier & Flow NL judge
-11. verify::local::deep-code-review::main — 3-phase local review workflow (4/4 harnesses live verified)
-12. verify::codium-ai::pr-agent::main — Local-diff PR review & improvement (reviewer[ro] -> improver[rw])
-13. verify::trailofbits::trailofbits-skills::main — 9 upstream Trail of Bits security SKILL.md cards compiled for all 4 harnesses on ro-snapshot
-14. research::stanford-oval::storm::main — Multi-perspective research (`--engine native`, Phase 1 -> SHA-256 freeze -> Phase 2)
-15. research::sakanaai::ai-scientist-v2::main — 4-phase scientific discovery with blind peer review
-16. code-nav::oraios::serena::main (tools/serena) — Scoped LSP semantic navigation & editing MCP tool
-17. web::browser-use::browser-use::main (tools/browser-use) — Scoped CDP browser automation & QA MCP tool
+5. optimize::dagroup-pku::researchboost::main — DAGroup-PKU/ResearchBoost-Agent (6 Skill Cards + 4-Gate A-B-A Frozen Judge)
+6. optimize::local::researchboost::asm-opt — Derivative branch for x86-64 AVX2/FMA & ARM64 NEON SIMD/ASM optimization
+7. optimize::nvlabs::nanolize::main — NVlabs/nanolize (51-tool MCP + 4-role simplification firewall)
+8. optimize::codelion::openevolve::main — MAP-Elites evolutionary coding (`--engine native`, frozen evaluator.py)
+9. verify::local::verifier::main — Atomic read-only diff/test certifier & Flow NL judge
+10. verify::local::deep-code-review::main — 3-phase local review workflow (4/4 harnesses live verified)
+11. verify::trailofbits::trailofbits-skills::main — 9 upstream Trail of Bits security SKILL.md cards compiled for all 4 harnesses on ro-snapshot
+12. code-nav::oraios::serena::main (tools/serena) — Scoped LSP semantic navigation & editing MCP tool (21 tools)

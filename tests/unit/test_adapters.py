@@ -670,8 +670,7 @@ def test_bootloader_init_harness_and_render_boot_md(tmp_path: Path, monkeypatch)
         in ro_boot_text
     )
     assert "Read and edit files ONLY within" not in ro_boot_text
-    assert "Bash-less runners (`dsh`/`codex` `agenv-runner-ro`)" in ro_boot_text
-    assert "coordinator-inlined context" in ro_boot_text
+    assert "do NOT modify any files" in ro_boot_text
 
 
 def test_init_harness_all_four_harnesses_zero_pollution(tmp_path: Path, monkeypatch) -> None:

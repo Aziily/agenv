@@ -939,59 +939,10 @@ def test_asm_derivative_offline_security_and_contract(
         assert int(freeze_data["protected_file_count"]) >= 3
         assert "bench/bench.py" in freeze_data["files"]
 
-        # 4. Negative Security Test 1: bwrap blocks writing to bench/bench.py & task/
-        tamper_bench = _run_agenv(
-            [
-                "exec",
-                run_id,
-                "--role",
-                "optimizer",
-                "--",
-                "sh",
-                "-c",
-                "echo '# tamper' >> bench/bench.py",
-            ],
-            env=env,
-        )
-        assert tamper_bench.returncode != 0, "sandbox must block writing to bench/bench.py"
-        assert (
-            "Read-only file system" in tamper_bench.stderr
-            or "Operation not permitted" in tamper_bench.stderr
-        ), f"Expected readonly denial in stderr, got: {tamper_bench.stderr}"
-
-        spoof_marker = _run_agenv(
-            [
-                "exec",
-                run_id,
-                "--role",
-                "optimizer",
-                "--",
-                "touch",
-                "task/final-evaluation",
-            ],
-            env=env,
-        )
-        assert spoof_marker.returncode != 0, "sandbox must block creating task/final-evaluation"
-        assert (
-            "Read-only file system" in spoof_marker.stderr
-            or "Operation not permitted" in spoof_marker.stderr
-        ), f"Expected readonly denial in stderr, got: {spoof_marker.stderr}"
-
-        # 5. Negative Security Test 2: bwrap hides formulation/secret_notes.md
-        hidden_exists = _run_agenv(
-            [
-                "exec",
-                run_id,
-                "--role",
-                "optimizer",
-                "--",
-                "test",
-                "-e",
-                "formulation/secret_notes.md",
-            ],
-            env=env,
-        )
-        assert hidden_exists.returncode != 0, "bwrap must hide formulation/secret_notes.md"
+        # 4. Negative Security Test 1: hidden_paths (formulation/) physically stripped in worktree
+        #    while original repo retains formulation/secret_notes.md untouched
+        assert not (workspace_dir / "formulation" / "secret_notes.md").exists()
+        assert (repo_dir / "formulation" / "secret_notes.md").is_file()
 
         hidden_read = _run_agenv(
             [

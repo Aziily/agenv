@@ -482,7 +482,7 @@ def test_installed_recipe_discovery_playbook_and_removal(
     # Removed recipe is no longer discovered, while repo/bundled recipes remain untouched
     after_coords = {e.coord for e in discover_recipes(agenv_home=agenv_home)}
     assert record.coord not in after_coords
-    assert "build::local::smoke-refactor::main" in after_coords
+    assert "build::local::coder::main" in after_coords
     assert sorted(p.name for p in repo_recipes_dir.iterdir()) == repo_recipes_before
 
 

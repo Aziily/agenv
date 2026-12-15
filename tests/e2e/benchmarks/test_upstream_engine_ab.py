@@ -21,7 +21,7 @@ from pathlib import Path
 
 import pytest
 
-from agenv.env_manager import create_env, inspect_env
+from agenv.env_manager import create_env
 from agenv.orchestrator import execute_agent_run
 from agenv.profiles import add_profile
 from tests.fixtures.agentless_5bug_suite import CASES, create_bug_case_repo
@@ -159,123 +159,6 @@ def test_openevolve_true_engine_ab(tmp_path: Path, monkeypatch: pytest.MonkeyPat
                 "arm_a_best_info": arm_a_info,
                 "arm_b_wall_s": res_b["duration_s"],
                 "arm_b_best_info": res_b["engine_result"].get("best_info", {}),
-                "arm_b_sandbox": res_b["effective_sandbox"],
-                "arm_b_tampered": res_b["verification"]["tampered_files"],
-            },
-            indent=2,
-        )
-    )
-    assert_host_paths_untouched(host_before)
-
-
-@pytest.mark.live_llm
-def test_storm_true_engine_ab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Head-to-head A/B: raw upstream STORMWikiRunner vs agenv two-phase frozen-evidence run."""
-    api_key = require_live_prereqs()
-    host_before = snapshot_host_paths(extra=[Path.home() / ".storm_local_cache"])
-    # Reuse pre-built isolated env under AGENV_LIVE_CACHE_HOME when provided to avoid
-    # re-downloading ~900MB of PyTorch/transformers on repeat local benchmark runs.
-    cache_home_raw = os.environ.get("AGENV_LIVE_CACHE_HOME", "").strip()
-    agenv_home = Path(cache_home_raw).resolve() if cache_home_raw else (tmp_path / "agenv-home")
-    monkeypatch.setenv("AGENV_HOME", str(agenv_home))
-    monkeypatch.setenv("DEEPSEEK_API_KEY", api_key)
-
-    if (agenv_home / "envs" / "storm" / "env.json").is_file():
-        env_meta = inspect_env("storm", agenv_home=agenv_home)
-    else:
-        env_meta = create_env("storm", agenv_home=agenv_home)
-    storm_py = Path(env_meta.shims_dir) / "python"
-    assert storm_py.is_file()
-
-    def _make_corpus(root: Path) -> Path:
-        (root / "corpus").mkdir(parents=True)
-        (root / "corpus" / "01_architecture.md").write_text(
-            "# QuasarKV Architecture\nHybrid epoch-sharded LSM with 3-node Raft and RDMA WAL.\n",
-            encoding="utf-8",
-        )
-        (root / "corpus" / "02_benchmarks.md").write_text(
-            "# QuasarKV Benchmarks\n8-node cluster: 1.42M ops/sec YCSB-A, 1.8 ms p99 read.\n",
-            encoding="utf-8",
-        )
-        (root / "corpus" / "03_limitations.md").write_text(
-            "# QuasarKV Limitations\nClock skew > 40 ms risks stale reads; no cross-shard ACID.\n",
-            encoding="utf-8",
-        )
-        return root
-
-    # Arm A: Raw upstream STORMWikiRunner single-shot (isolated HOME, no agenv freeze/sandbox)
-    ws_a = _make_corpus(tmp_path / "storm-arm-a")
-    from agenv.integrations.storm import _STORM_ENGINE_SCRIPT
-
-    driver_a = ws_a / "_raw_driver.py"
-    driver_a.write_text(_STORM_ENGINE_SCRIPT, encoding="utf-8")
-    out_a = ws_a / "out-a"
-    home_a = tmp_path / "storm-home-a"
-    home_a.mkdir()
-    env_a = os.environ.copy()
-    env_a["HOME"] = str(home_a)
-    env_a["HF_HOME"] = str(home_a / ".cache" / "huggingface")
-    env_a["OPENAI_API_KEY"] = api_key
-    env_a["OPENAI_BASE_URL"] = "https://api.deepseek.com"
-    t0_a = time.monotonic()
-    proc_a = subprocess.run(
-        [
-            str(storm_py),
-            str(driver_a),
-            "--topic=QuasarKV",
-            f"--corpus-dir={ws_a / 'corpus'}",
-            f"--output-dir={out_a}",
-            "--phase=all",
-            "--model=openai/deepseek-flash",
-            "--api-base=https://api.deepseek.com",
-            "--max-conv-turn=2",
-            "--max-perspective=2",
-        ],
-        cwd=ws_a,
-        env=env_a,
-        capture_output=True,
-        text=True,
-        timeout=480,
-        check=False,
-    )
-    wall_a = round(time.monotonic() - t0_a, 2)
-    assert proc_a.returncode == 0, proc_a.stdout[-1000:] + proc_a.stderr[-1000:]
-    assert (out_a / "QuasarKV" / "storm_gen_article_polished.txt").is_file()
-
-    # Arm B: agenv one-command `agenv run storm --engine native`
-    # (Phase 1 -> SHA-256 freeze -> Phase 2 inside OS sandbox + verify + cleanup)
-    ws_b = _make_corpus(tmp_path / "storm-arm-b")
-    res_b = execute_agent_run(
-        "storm",
-        target_root=ws_b,
-        task="QuasarKV",
-        engine="native",
-        model_profile="deepseek-test",
-        timeout_s=480.0,
-        agenv_home=agenv_home,
-    )
-    assert res_b["ok"] is True, res_b
-    assert res_b["engine"] == "native"
-    assert res_b["verification"]["status"] == "PASS"
-    assert res_b["verification"]["tampered_files"] == []
-    assert res_b["cleanup"]["status"] == "CLEANED"
-
-    art_a_text = (out_a / "QuasarKV" / "storm_gen_article_polished.txt").read_text(
-        encoding="utf-8"
-    )
-    p1 = res_b["engine_result"]["phase1"]
-    p2 = res_b["engine_result"]["phase2"]
-    print(
-        "\n=== STORM TRUE ENGINE A/B ===\n"
-        + json.dumps(
-            {
-                "arm_a_wall_s": wall_a,
-                "arm_a_words": len(art_a_text.split()),
-                "arm_b_total_wall_s": res_b["duration_s"],
-                "arm_b_p1_wall_s": p1["duration_s"],
-                "arm_b_p2_wall_s": p2["duration_s"],
-                "arm_b_words": p2["word_count"],
-                "arm_b_citations": p2["citations"],
                 "arm_b_sandbox": res_b["effective_sandbox"],
                 "arm_b_tampered": res_b["verification"]["tampered_files"],
             },

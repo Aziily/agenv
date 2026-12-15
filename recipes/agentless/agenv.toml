@@ -21,7 +21,7 @@ notes = "Strictly separate read-only hierarchical localization from minimal patc
 
 [runtime]
 python = ">=3.11"
-system_bins = ["git", "uv", "bwrap"]
+system_bins = ["git", "uv"]
 install_steps = [
   "uv venv .venv --python 3.11",
   "uv pip install --python .venv/bin/python anthropic openai tiktoken libcst jsonlines datasets",
@@ -39,7 +39,7 @@ env_passthrough = [
 
 [isolation]
 workspace_mode = "git-worktree"
-sandbox = "bwrap"
+sandbox = "native"
 readonly_paths = []
 hidden_paths = []
 gpu_passthrough = false

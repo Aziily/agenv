@@ -66,8 +66,8 @@
       wireIdx: 1,
     },
     {
-      title: "Step 4 — agenv freeze Locks Judge & OS Sandbox Enforces Firewalls",
-      desc: "跨阶段调用 agenv freeze 生成 SHA-256 哈希清单；所有命令经 agenv exec 进入 Linux bwrap / macOS Seatbelt / Docker：锁死只读裁判、隐藏机密目录、阻断硬链接/父目录重命名与越权写。",
+      title: "Step 4 — agenv freeze Locks Judge & Strips hidden_paths",
+      desc: "跨阶段调用 agenv freeze 生成 SHA-256 哈希清单，并在临时 worktree 内物理剥离 hidden_paths（原仓库完好且不进 diff.patch），同时阻断 Shell 与原生 Read 工具越权窥探。",
       activeNode: 3,
       wireIdx: 2,
     },
@@ -89,7 +89,7 @@
     { x: 24, y: 74, w: 138, h: 86, label: "agenv install", sub: "config + lock + env", accent: "#6366f1" },
     { x: 186, y: 74, w: 138, h: 86, label: "Worktree + BOOT", sub: "Ephemeral Isolation", accent: "#06b6d4" },
     { x: 348, y: 74, w: 138, h: 86, label: "Native Subagent", sub: "4 Harnesses · 0 Loop", accent: "#8b5cf6" },
-    { x: 510, y: 74, w: 146, h: 86, label: "OS Sandbox", sub: "bwrap·Seatbelt·Docker", accent: "#f59e0b" },
+    { x: 510, y: 74, w: 146, h: 86, label: "Worktree Guard", sub: "Native SB + Hide Strip", accent: "#f59e0b" },
     { x: 680, y: 74, w: 138, h: 86, label: "Frozen Verify", sub: "SHA-256 + 4-Gate", accent: "#10b981" },
     { x: 842, y: 74, w: 122, h: 86, label: "apply & clean", sub: "PASS Only · 0 Leak", accent: "#22d3ee" },
   ];
@@ -685,7 +685,7 @@
       svgBody += `
         <rect x="32" y="138" width="924" height="28" rx="8" fill="var(--svg-bar-bg)" stroke="rgba(245,158,11,0.35)" />
         <text x="494" y="156" text-anchor="middle" fill="var(--svg-bar-text)" font-size="11" font-weight="700" font-family="monospace">
-          agenv Control Plane Bridge: agenv.toml + upstream.lock  ⇄  Isolated env  ⇄  OS Sandbox (bwrap / Seatbelt / Docker)  ⇄  SHA-256 Verify + apply
+          agenv Control Plane Bridge: agenv.toml + upstream.lock  ⇄  Isolated env  ⇄  Native Harness Sandbox + Worktree  ⇄  SHA-256 Verify + apply
         </text>
       `;
     }
@@ -947,7 +947,7 @@
       action: () => selectAgent(a.id, true),
     })),
     { title: "Dynamic Architecture Flow", tag: "Core", keywords: "architecture control plane lifecycle", action: () => $("#architecture").scrollIntoView({ behavior: "smooth" }) },
-    { title: "Why OS Sandbox vs Harness Default", tag: "Security", keywords: "sandbox bwrap seatbelt docker harness why", action: () => $("#why-sandbox").scrollIntoView({ behavior: "smooth" }) },
+    { title: "Native Harness Sandbox + Worktree + SHA-256", tag: "Security", keywords: "sandbox worktree sha256 hidden harness native why", action: () => $("#why-sandbox").scrollIntoView({ behavior: "smooth" }) },
     { title: "Upstream Parity Benchmarks (nanolize & RBA)", tag: "Benchmarks", keywords: "benchmark parity nanolize rba researchboost speedup tomli", action: () => $("#benchmarks").scrollIntoView({ behavior: "smooth" }) },
     { title: "4 Native Harness Adapters", tag: "Harnesses", keywords: "claude codex dsh agy antigravity adapter", action: () => $("#harnesses").scrollIntoView({ behavior: "smooth" }) },
     { title: "1-Prompt Quickstart & CLI Reference", tag: "CLI", keywords: "quickstart cli install doctor freeze verify lineage", action: () => $("#quickstart").scrollIntoView({ behavior: "smooth" }) },

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>agenv Docs — Conda for AI Agents · 4-Harness Isolated Runtime &amp; FLOW.md Engine</title>
-  <meta name="description" content="Interactive documentation for agenv: Conda-style isolated agent environments, 4-harness native subagent building, OS kernel sandboxing, pure 3-pillar FLOW.md composition, and dual-layer animated workflows for all 15 recipes + 2 env-scoped tool packs." />
+  <meta name="description" content="Interactive documentation for agenv: Conda-style isolated agent environments, 4-harness native subagent building, ephemeral git-worktree + SHA-256 verification, pure 3-pillar FLOW.md composition, and dual-layer animated workflows for 11 curated recipes + serena." />
   <link rel="stylesheet" href="./assets/styles.css" />
 </head>
 <body>
@@ -20,7 +20,7 @@
         <button class="top-tab active" data-jump="#overview">Mission</button>
         <button class="top-tab" data-jump="#architecture">Architecture</button>
         <button class="top-tab" data-jump="#flow-algebra">3-Pillar Flow</button>
-        <button class="top-tab" data-jump="#workflow-studio">Packages (17)</button>
+        <button class="top-tab" data-jump="#workflow-studio">Packages (12)</button>
         <button class="top-tab" data-jump="#benchmarks">Benchmarks</button>
         <button class="top-tab" data-jump="#harnesses">Harnesses</button>
       </nav>
@@ -50,12 +50,12 @@
         <div class="nav-group-title">Core Design &amp; Composition</div>
         <a class="nav-item" href="#architecture">Dynamic Lifecycle Flow</a>
         <a class="nav-item" href="#flow-algebra">3-Pillar FLOW.md Simulator</a>
-        <a class="nav-item" href="#why-sandbox">OS Sandbox vs Harness</a>
+        <a class="nav-item" href="#why-sandbox">Native Isolation Model</a>
         <a class="nav-item" href="#harnesses">4 Harness Adapters</a>
       </div>
 
       <div class="nav-group">
-        <div class="nav-group-title">Packages (15 Agents + 2 Env Tools)</div>
+        <div class="nav-group-title">Packages (11 Curated + serena)</div>
         <div id="sidebarAgentList"></div>
       </div>
 
@@ -72,7 +72,7 @@
       <section class="doc-section" id="overview">
         <div class="eyebrow">
           <span class="pulse-dot"></span>
-          <span>Conda for AI Agents · 4 Native Harnesses · Linux bwrap · macOS Seatbelt · Docker</span>
+          <span>Conda for AI Agents · 4 Native Harnesses · Ephemeral Worktree · Host SHA-256 Gate</span>
         </div>
         <h1>
           Standardized, Non-Intrusive Agent Environments —
@@ -84,24 +84,24 @@
 
         <div class="stats-grid" id="heroStats">
           <div class="stat-card">
-            <div class="stat-num" data-count="15">15</div>
-            <div class="stat-label">Verified Live Agents</div>
+            <div class="stat-num" data-count="11">11</div>
+            <div class="stat-label">Curated Live Recipes</div>
           </div>
           <div class="stat-card">
-            <div class="stat-num" data-count="2">2</div>
-            <div class="stat-label">Env Tool Packs</div>
+            <div class="stat-num" data-count="1">1</div>
+            <div class="stat-label">LSP Env Tool Pack</div>
           </div>
           <div class="stat-card">
             <div class="stat-num" data-count="4">4 / 4</div>
             <div class="stat-label">Native Harnesses</div>
           </div>
           <div class="stat-card">
-            <div class="stat-num" data-count="3">3</div>
-            <div class="stat-label">OS Kernel Sandboxes</div>
+            <div class="stat-num" data-count="0">0</div>
+            <div class="stat-label">Host Dotfile Edits</div>
           </div>
           <div class="stat-card">
-            <div class="stat-num" data-count="580">580+</div>
-            <div class="stat-label">Offline + Kernel Tests</div>
+            <div class="stat-num" data-count="560">560+</div>
+            <div class="stat-label">Offline Verification Tests</div>
           </div>
         </div>
 
@@ -119,7 +119,7 @@
           <div class="mission-card">
             <div class="mission-card-kicker">03 · 4-Harness Native</div>
             <h3>一份声明编译 4 端原生子代理</h3>
-            <p>覆盖 90% 无官方 plugin、无沙盒或单端锁定的开源/科研工作流，100% 复用宿主原生子代理推理与工具循环，统一加装 OS 沙盒与 SHA-256 防篡改裁判。</p>
+            <p>覆盖无官方 plugin 或单端锁定的高价值开源工作流，100% 复用宿主原生子代理与原生沙盒，统一加装临时 Worktree、物理隐藏与 SHA-256 防篡改裁判。</p>
           </div>
           <div class="mission-card">
             <div class="mission-card-kicker">04 · Pure 3-Pillar Flow</div>
@@ -131,7 +131,7 @@
         <div class="boundary-callout">
           <strong>诚实的边界（与单工具官方 Plugin 的关系）：</strong>
           如果你只在 Linux 上单独跑 <code>NVlabs/nanolize</code>，直接装官方 Claude/Codex plugin 就够用。
-          <code>agenv</code> 解决的是单个全局 plugin 无法解决的 4 件事：① 避免同时装 5+ 插件把全局 dotfiles 和主会话塞满 50+ 工具 schema；② 把 <code>ResearchBoost</code> / <code>Agentless</code> / <code>OpenEvolve</code> / <code>STORM</code> / <code>AI-Scientist-v2</code> / <code>trailofbits</code> 等无 plugin 或单端锁定仓库一键赋能 4 端 + OS 沙盒；③ 在同一条共享隔离 worktree 上把多个工作流拼成可回滚流水线；④ 项目级 <code>agenv.project.toml</code> + <code>agenv.lock.json</code> 团队复现。
+          <code>agenv</code> 解决的是单个全局 plugin 无法解决的 4 件事：① 避免同时装 5+ 插件把全局 dotfiles 和主会话塞满 50+ 工具 schema；② 把 <code>ResearchBoost</code> / <code>Agentless</code> / <code>OpenEvolve</code> / <code>trailofbits</code> 等无 plugin 或单端锁定仓库一键赋能 4 端原生子代理 + Worktree 隔离 + SHA-256 验签；③ 在同一条共享隔离 worktree 上把多个工作流拼成可回滚流水线；④ 项目级 <code>agenv.project.toml</code> + <code>agenv.lock.json</code> 团队复现。
         </div>
       </section>
 
@@ -185,7 +185,7 @@ agenv uninstall nanolize</pre>
             </div>
             <div class="toolbar-group">
               <span class="pill-cyan mono">100% Native Subagents</span>
-              <span class="pill-yes mono">Fail-Closed OS Sandbox</span>
+              <span class="pill-yes mono">Worktree + Native Sandbox</span>
               <span class="pill-amber mono">SHA-256 + agenv apply</span>
             </div>
           </div>
@@ -236,42 +236,41 @@ agenv uninstall nanolize</pre>
         </div>
       </section>
 
-      <!-- 3. Responsibility Separation: Harness Subagents + OS Sandbox -->
+      <!-- 3. Responsibility Separation: Native Harness Sandbox + Worktree + SHA-256 -->
       <section class="doc-section" id="why-sandbox">
-        <h2>Harness Subagents + OS Sandbox · 分层隔离与防作弊架构</h2>
+        <h2>Native Harness Sandbox + Worktree + SHA-256 · 轻量化分层隔离</h2>
         <p>
-          <code>agenv</code> 采用<strong>职责解耦的双层设计</strong>：<strong>推理循环、工具调用与子代理调度 100% 复用宿主 Harness 原生能力</strong>；而 <code>agenv exec</code> 的 OS 内核沙盒（Linux <code>bwrap</code> / macOS Seatbelt / Docker）与 <code>agenv freeze / verify</code> 专门提供<strong>同一工作区内细粒度路径级契约</strong>（例如 ResearchBoost 要求 <code>candidate/</code> 可写、<code>bench/numerics/task/</code> 只读、<code>formulation/prep/</code> 隐藏，且阻断硬链接、父目录重命名、跨进程信号与 <code>target_repo</code> 旁路读取）。
+          <code>agenv</code> 采用<strong>极简职责解耦设计</strong>：<strong>推理循环、工具调用、子代理调度与进程沙盒 100% 复用各 Harness 原生能力</strong>（如 <code>codex --sandbox workspace-write|read-only</code>、<code>dsh --permission-mode</code>、<code>claude</code> 工具白名单、<code>agy --mode plan</code>）；而 <code>agenv</code> 聚焦提供宿主默认不具备的 4 项硬保障：<strong>① 临时 <code>git-worktree</code> / <code>ro-snapshot</code> 零原仓改脏</strong>、<strong>② <code>hidden_paths</code> 物理剥离（Shell 与 Read 工具同时不可见）</strong>、<strong>③ 宿主机确定性 SHA-256 防篡改终检（1 字节即 <code>FAIL_TAMPERED</code>）</strong> 与 <strong>④ 零宿主机全局 dotfile 污染</strong>。
         </p>
 
         <table class="compare-table" id="sandboxCompareTable">
           <thead>
             <tr>
-              <th style="width: 30%">安全 / 工作流能力</th>
-              <th style="width: 35%">仅依赖 Harness 默认子代理配置</th>
-              <th style="width: 35%">Harness 原生子代理 + <code>agenv exec</code> OS 沙盒</th>
+              <th style="width: 30%">隔离 / 工作流能力</th>
+              <th style="width: 35%">仅直接 Prompt / 全局 Plugin</th>
+              <th style="width: 35%">Harness 原生子代理 + <code>agenv</code> 轻量隔离层</th>
             </tr>
           </thead>
           <tbody></tbody>
         </table>
       </section>
 
-      <!-- 4. Interactive Dual-Layer Workflow Studio for ALL 17 Integrated Packages -->
+      <!-- 4. Interactive Dual-Layer Workflow Studio for ALL 12 Curated Packages -->
       <section class="doc-section" id="workflow-studio">
-        <h2>Integrated Packages · 全量 15 Agent/Workflow + 2 Env 工具包双层逻辑演示</h2>
+        <h2>Integrated Packages · 精选 11 Agent/Workflow + 1 Env 工具包双层逻辑演示</h2>
         <p class="lead">
-          选择任意已接入的原子代理 / 多阶段工作流 / Env 级工具包（覆盖 <code>plan</code> · <code>build</code> · <code>optimize</code> · <code>verify</code> · <code>research</code> 五大标准域 + <code>Env Tool Pack</code>），查看：
+          选择任意已接入的高价值原子代理 / 多阶段工作流 / Env 级工具包（覆盖 <code>plan</code> · <code>build</code> · <code>optimize</code> · <code>verify</code> 四大域 + <code>serena</code> LSP 工具包），查看：
           <strong>Layer A（Upstream Flow）</strong>上游本身如何运行；
           <strong>Layer B（agenv Integration Overlay）</strong>它如何以 <code>agenv.toml</code> + <code>upstream.lock</code> + <code>install.sh</code> 独立封装进隔离 <code>env</code>、编译 4 端原生子代理并支持 <code>FLOW.md</code> 串联。
         </p>
 
         <div class="filter-bar" id="agentFilterBar">
-          <button class="ctrl-btn active" data-filter="ALL">全部 (17)</button>
+          <button class="ctrl-btn active" data-filter="ALL">全部 (12)</button>
           <button class="ctrl-btn" data-filter="plan">plan (1)</button>
-          <button class="ctrl-btn" data-filter="build">build (4)</button>
+          <button class="ctrl-btn" data-filter="build">build (3)</button>
           <button class="ctrl-btn" data-filter="optimize">optimize (4)</button>
-          <button class="ctrl-btn" data-filter="verify">verify (4)</button>
-          <button class="ctrl-btn" data-filter="research">research (2)</button>
-          <button class="ctrl-btn" data-filter="Env Tool Pack">Env Tools (2)</button>
+          <button class="ctrl-btn" data-filter="verify">verify (3)</button>
+          <button class="ctrl-btn" data-filter="Env Tool Pack">Env Tools (1)</button>
         </div>
 
         <div class="agent-grid" id="agentGrid"></div>
@@ -472,8 +471,8 @@ agenv doctor --json</pre>
       <a href="#package-anatomy">Package Layout</a>
       <a href="#architecture">Dynamic Lifecycle</a>
       <a href="#flow-algebra">3-Pillar Flow Sim</a>
-      <a href="#why-sandbox">Why OS Sandbox</a>
-      <a href="#workflow-studio">Packages (17)</a>
+      <a href="#why-sandbox">Native Isolation</a>
+      <a href="#workflow-studio">Packages (12)</a>
       <a href="#benchmarks">A/B Benchmarks</a>
       <a href="#harnesses">4 Harnesses</a>
       <a href="#quickstart">Core CLI Verbs</a>
@@ -489,7 +488,7 @@ agenv doctor --json</pre>
   <!-- Cmd+K Instant Search Modal -->
   <div class="modal-backdrop" id="searchModal" role="dialog" aria-modal="true" aria-label="Search documentation">
     <div class="search-modal">
-      <input class="search-input" id="searchInput" type="text" placeholder="搜索 Agent（nanolize、researchboost、serena）或概念（install、apply、seatbelt、flow）…" />
+      <input class="search-input" id="searchInput" type="text" placeholder="搜索 Agent（nanolize、researchboost、serena）或概念（install、apply、worktree、flow）…" />
       <div class="search-results" id="searchResults"></div>
     </div>
   </div>

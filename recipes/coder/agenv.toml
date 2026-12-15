@@ -17,18 +17,18 @@ tier = "verified_live"
 [workflow]
 guide = "local://workflow.md"
 recommended_flow = ["freeze", "coder", "verify"]
-notes = "Freeze tests/** before running coder inside bwrap so all edits stay strictly in production source files."
+notes = "Freeze tests/** before running coder inside an isolated worktree so all edits stay strictly in production source files."
 
 [runtime]
 python = ">=3.11"
-system_bins = ["git", "bwrap"]
+system_bins = ["git"]
 install_steps = []
 shims = []
 env_passthrough = []
 
 [isolation]
 workspace_mode = "git-worktree"
-sandbox = "bwrap"
+sandbox = "native"
 readonly_paths = ["tests"]
 hidden_paths = []
 gpu_passthrough = false

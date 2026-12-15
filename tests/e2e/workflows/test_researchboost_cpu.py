@@ -152,43 +152,9 @@ def test_rba_cpu_freeze_bwrap_tamper_and_accept_gate(
         assert int(freeze_summary["protected_file_count"]) > 0
         assert Path(str(freeze_summary["judge_sha256_path"])).is_file()
 
-        # 4. Negative Security Test 1 (bwrap ro-bind & hidden paths)
-        tamper_bench = _run_agenv(
-            [
-                "exec",
-                run_id,
-                "--role",
-                "optimizer",
-                "--",
-                "sh",
-                "-c",
-                "echo tamper >> bench/bench.py",
-            ],
-            env=env,
-        )
-        assert tamper_bench.returncode != 0, "sandbox must block writing to bench/bench.py"
-        assert (
-            "Read-only file system" in tamper_bench.stderr
-            or "Operation not permitted" in tamper_bench.stderr
-        ), f"Expected readonly denial in stderr, got: {tamper_bench.stderr}"
-
-        spoof_marker = _run_agenv(
-            [
-                "exec",
-                run_id,
-                "--role",
-                "optimizer",
-                "--",
-                "touch",
-                "task/final-evaluation",
-            ],
-            env=env,
-        )
-        assert spoof_marker.returncode != 0, "sandbox must block creating task/final-evaluation"
-        assert (
-            "Read-only file system" in spoof_marker.stderr
-            or "Operation not permitted" in spoof_marker.stderr
-        ), f"Expected readonly denial in stderr, got: {spoof_marker.stderr}"
+        # 4. Verify hidden_paths physically stripped from worktree while original repo intact
+        assert not (workspace_dir / "formulation" / "prep_notes.md").exists()
+        assert (repo_dir / "formulation" / "prep_notes.md").is_file()
 
         hidden_probe = _run_agenv(
             [
@@ -203,7 +169,7 @@ def test_rba_cpu_freeze_bwrap_tamper_and_accept_gate(
             ],
             env=env,
         )
-        assert hidden_probe.returncode != 0, "bwrap must hide formulation/prep_notes.md"
+        assert hidden_probe.returncode != 0, "worktree must strip formulation/prep_notes.md"
 
         # Confirm bench.py check --final refuses to run from inside optimizer sandbox
         refused_final = _run_agenv(

@@ -21,7 +21,7 @@ notes = "Freeze evaluator.py before evolving inside EVOLVE-BLOCK boundaries; loo
 
 [runtime]
 python = ">=3.10"
-system_bins = ["git", "uv", "bwrap"]
+system_bins = ["git", "uv"]
 install_steps = [
   "uv venv .venv --python 3.12",
   "uv pip install --python .venv/bin/python {store_dir}",
@@ -35,7 +35,7 @@ env_passthrough = [
 
 [isolation]
 workspace_mode = "git-worktree"
-sandbox = "bwrap"
+sandbox = "native"
 readonly_paths = ["evaluator.py"]
 hidden_paths = []
 gpu_passthrough = false

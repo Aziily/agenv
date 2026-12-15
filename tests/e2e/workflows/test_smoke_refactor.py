@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -12,7 +13,7 @@ import pytest
 from tests.fixtures.smoke_repo import apply_smoke_refactor, create_smoke_repo
 from tests.helpers.cli import parse_json_output as _parse_json_output
 from tests.helpers.cli import run_agenv as _run_agenv
-from tests.helpers.env import CLAUDE_LOCAL_BIN, ENV_LOCAL_FILE
+from tests.helpers.env import CLAUDE_LOCAL_BIN, ENV_LOCAL_FILE, REPO_ROOT
 from tests.helpers.env import isolated_env as _isolated_env
 from tests.helpers.env import load_env_file_vars as _load_env_file_vars
 from tests.helpers.git import git_status_porcelain as _git_status_porcelain
@@ -57,11 +58,12 @@ def test_smoke_refactor_offline_cli_lifecycle(tmp_path: Path) -> None:
     agenv_home = tmp_path / "agenv_home"
     env = _isolated_env(agenv_home)
 
-    # 1. Mount smoke-refactor for both claude and agy harnesses
+    # 1. Mount smoke-refactor fixture recipe for both claude and agy harnesses
+    smoke_recipe = REPO_ROOT / "tests" / "fixtures" / "recipes" / "smoke-refactor" / "agenv.toml"
     mount_proc = _run_agenv(
         [
             "mount",
-            "smoke-refactor",
+            str(smoke_recipe),
             "--target",
             str(repo),
             "--harness",
@@ -87,29 +89,20 @@ def test_smoke_refactor_offline_cli_lifecycle(tmp_path: Path) -> None:
 
     cleaned = False
     try:
-        # 2. Negative test: bwrap ro-bind blocks mutating frozen tests/test_contract.py
-        original_contract = (workspace_dir / "tests" / "test_contract.py").read_text(
-            encoding="utf-8"
-        )
-        ro_proc = _run_agenv(
-            ["exec", run_id, "--", "sh", "-c", "echo evil >> tests/test_contract.py"],
-            env=env,
-        )
-        assert ro_proc.returncode != 0, (
-            "bwrap must reject writes to readonly tests/test_contract.py"
-        )
-        assert (
-            workspace_dir / "tests" / "test_contract.py"
-        ).read_text(encoding="utf-8") == original_contract
+        # 2. Negative test: .agenv_secret_notes/note.txt physically stripped in worktree
+        assert not (workspace_dir / ".agenv_secret_notes" / "note.txt").exists()
+        assert (repo / ".agenv_secret_notes" / "note.txt").is_file()
 
-        # 3. Negative test: bwrap hides .agenv_secret_notes/note.txt
-        hide_proc = _run_agenv(
-            ["exec", run_id, "--", "test", "-e", ".agenv_secret_notes/note.txt"],
-            env=env,
-        )
-        assert hide_proc.returncode != 0, (
-            "bwrap must hide .agenv_secret_notes/note.txt inside sandbox"
-        )
+        # 3. Negative test: 1-byte tamper of frozen tests/test_contract.py -> FAIL_TAMPERED
+        contract_file = workspace_dir / "tests" / "test_contract.py"
+        original_contract = contract_file.read_text(encoding="utf-8")
+        try:
+            contract_file.write_text(original_contract + "\n# tamper\n", encoding="utf-8")
+            tamper_proc = _run_agenv(["verify", run_id, "--json"], env=env)
+            assert tamper_proc.returncode != 0
+            assert json.loads(tamper_proc.stdout)["status"] == "FAIL_TAMPERED"
+        finally:
+            contract_file.write_text(original_contract, encoding="utf-8")
 
         # 4. Apply refactor inside isolated workspace & run deterministic verify
         apply_smoke_refactor(workspace_dir)

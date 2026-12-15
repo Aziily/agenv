@@ -59,7 +59,7 @@
   <rect x="413" y="203" width="88" height="22" rx="4" fill="#E11D48"/>
   <text x="457" y="218" text-anchor="middle" class="m" font-size="9.2" font-weight="600" fill="#FFFFFF">Prompt Noise</text>
   <text x="68" y="245" class="s" font-size="11" fill="#9F1239">Everything shares 1 process, 1 permission boundary, and 1 global environment.</text>
-  <text x="68" y="264" class="m" font-size="10.2" fill="#BE123C">✗ No OS sandbox   ✗ No SHA-256 test lock   ✗ Single-harness lock-in</text>
+  <text x="68" y="264" class="m" font-size="10.2" fill="#BE123C">✗ No worktree isolation   ✗ No SHA-256 test lock   ✗ Single-harness lock-in</text>
 
   <!-- Messy red/amber arrows downward to Repo & Host Dotfiles -->
   <path d="M168,284 C168,318 156,322 156,356" fill="none" stroke="#E11D48" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#arr-rose)"/>
@@ -89,7 +89,7 @@
   <rect x="310" y="428" width="192" height="26" rx="6" fill="#FEF3C7"/>
   <text x="320" y="445" class="m" font-size="10.2" font-weight="600" fill="#92400E">~/.codex   (global MCP)</text>
   <rect x="310" y="460" width="192" height="26" rx="6" fill="#FEF3C7"/>
-  <text x="320" y="477" class="m" font-size="10.2" font-weight="600" fill="#92400E">~/.storm_local_cache</text>
+  <text x="320" y="477" class="m" font-size="10.2" font-weight="600" fill="#92400E">~/.cache/  (tool drift)</text>
   <text x="310" y="514" class="s" font-size="10.5" font-weight="600" fill="#B45309">Permanent global state &amp; env drift</text>
 
 
@@ -97,7 +97,7 @@
   <rect x="563" y="113" width="528" height="38" rx="13" fill="#F0FDFA"/>
   <line x1="562" y1="151" x2="1092" y2="151" stroke="#99F6E4" stroke-width="1"/>
   <circle cx="582" cy="132" r="5" fill="#0D9488"/>
-  <text x="596" y="136" class="s" font-size="13" font-weight="700" fill="#115E59">With agenv · Subagent + Isolated Env + OS Sandbox</text>
+  <text x="596" y="136" class="s" font-size="13" font-weight="700" fill="#115E59">With agenv · Native Subagent + Isolated Worktree + SHA-256</text>
 
   <!-- Slim Main Session Box -->
   <rect x="586" y="170" width="482" height="68" rx="10" fill="#EEF2FF" stroke="#A5B4FC" stroke-width="1.2"/>
@@ -119,10 +119,10 @@
   <rect x="870" y="246" width="152" height="19" rx="5" fill="#F0FDFA" stroke="#99F6E4" stroke-width="0.9"/>
   <text x="946" y="259" text-anchor="middle" class="m" font-size="9.3" font-weight="600" fill="#0F766E">PASS + diff.patch</text>
 
-  <!-- OS SANDBOX + EPHEMERAL WORKTREE CONTAINER (Dashed Shield Boundary) -->
+  <!-- ISOLATED WORKTREE + NATIVE HARNESS CONTAINER (Dashed Shield Boundary) -->
   <rect x="586" y="280" width="482" height="148" rx="12" fill="#F8FAFC" stroke="#4F46E5" stroke-width="1.6" stroke-dasharray="6 4"/>
-  <rect x="602" y="270" width="272" height="20" rx="6" fill="#4F46E5"/>
-  <text x="738" y="283.5" text-anchor="middle" class="m" font-size="9.5" font-weight="700" fill="#FFFFFF">OS SANDBOX · Seatbelt / bwrap / Docker</text>
+  <rect x="602" y="270" width="330" height="20" rx="6" fill="#4F46E5"/>
+  <text x="767" y="283.5" text-anchor="middle" class="m" font-size="9.3" font-weight="700" fill="#FFFFFF">NATIVE HARNESS SANDBOX · Ephemeral Worktree</text>
 
   <!-- Inside Sandbox: 3 visual blocks -->
   <!-- Block 1: Isolated Env -->

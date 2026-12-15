@@ -571,7 +571,7 @@ def _render_worker_prompt(recipe: Recipe, info: dict[str, Any]) -> str:
         mcp_names = ", ".join(f"`{m.name}`" for m in recipe.mcp) or f"`{recipe.agent.name}`"
         workflow = [
             f"1. Drive upstream through scoped MCP server(s): {mcp_names}.",
-            "2. Preserve upstream's role firewalls and `bwrap` confinement; do not bypass MCP.",
+            "2. Preserve upstream's role firewalls and workspace isolation; do not bypass MCP.",
             "3. Never auto-merge or push delivery branches.",
         ]
     elif mode == "multi_phase_subagent":
@@ -599,7 +599,7 @@ def _render_worker_prompt(recipe: Recipe, info: dict[str, Any]) -> str:
         "1. Operate strictly inside `workspace_dir`; never mutate "
         "`~/.claude`, `~/.gemini`, or `~/.config`.",
         "2. Run shell commands via `agenv exec <run_id> -- <cmd>` "
-        "so `bwrap` confinement stays active.",
+        "so isolated worktree and SHA-256 verification invariants stay active.",
         "3. Never edit read-only/SHA-256-protected files or read hidden paths.",
         "4. Never print or persist API keys or auth tokens.",
         "",
@@ -659,7 +659,7 @@ def _render_wrap_analysis(recipe: Recipe, info: dict[str, Any]) -> str:
             "## 2. Upstream Firewall & Isolation Audit",
             "- [ ] Confirm all upstream roles, `readonly_paths`, and `hidden_paths` "
             "match upstream context firewalls.",
-            '- [ ] Keep `isolation.sandbox = "bwrap"`, `harness.isolate_parent_context = true`, '
+            '- [ ] Keep `isolation.sandbox = "native"`, `harness.isolate_parent_context = true`, '
             "and `gpu_passthrough = false` on CPU hosts.",
             "",
             "## 3. Frozen Checks & Deterministic Verification Audit",
@@ -733,7 +733,7 @@ def draft_recipe_from_inspection(
     python_req = str(py.get("requires_python") or "").strip() or ">=3.11"
     node_req = (str(pkg.get("node_engine") or "").strip() or ">=22") if pkg.get("present") else None
 
-    system_bins = ["git", "bwrap", *(["node", "npm"] if pkg.get("present") else [])]
+    system_bins = ["git", *(["node", "npm"] if pkg.get("present") else [])]
     install_steps: list[str] = []
     if py.get("present"):
         install_steps.extend(
@@ -807,7 +807,7 @@ def draft_recipe_from_inspection(
                 "phase": 1,
                 "description": (
                     f"Orchestrate {agent_name} via its scoped MCP server while preserving "
-                    "upstream firewalls and bwrap confinement."
+                    "upstream firewalls and isolated worktree boundaries."
                 ),
                 "prompt_source": "local://prompts/worker.md",
                 "readonly": False,
@@ -838,7 +838,7 @@ def draft_recipe_from_inspection(
                 "phase": 2,
                 "description": (
                     f"Phase 2 Optimizer for {agent_name}: iterate on target code "
-                    "under bwrap read-only frozen judge paths."
+                    "with SHA-256 frozen judge paths."
                 ),
                 "prompt_source": "local://prompts/worker.md",
                 "readonly": False,
@@ -882,7 +882,7 @@ def draft_recipe_from_inspection(
             },
             "isolation": {
                 "workspace_mode": "git-worktree",
-                "sandbox": "bwrap",
+                "sandbox": "native",
                 "readonly_paths": [],
                 "hidden_paths": [],
                 "gpu_passthrough": False,

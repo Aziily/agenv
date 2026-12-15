@@ -21,14 +21,14 @@ notes = "3-stage read-only security audit on ro-snapshot: Recon & Attack-Surface
 
 [runtime]
 python = ">=3.11"
-system_bins = ["git", "bwrap"]
+system_bins = ["git"]
 install_steps = []
 shims = []
 env_passthrough = []
 
 [isolation]
 workspace_mode = "ro-snapshot"
-sandbox = "bwrap"
+sandbox = "native"
 readonly_paths = []
 hidden_paths = []
 gpu_passthrough = false

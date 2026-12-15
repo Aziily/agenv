@@ -559,14 +559,13 @@ skill_sources = ["local://GUIDE.md", "local://huge_module.py"]
     assert "x = 1\n" * 3_500 not in body
 
 
-def test_agentless_and_ai_scientist_v2_wire_upstream_pth() -> None:
+def test_agentless_wires_upstream_pth() -> None:
     repo_root = Path(__file__).resolve().parents[2]
-    for name in ("agentless", "ai-scientist-v2"):
-        recipe, _ = load_recipe(repo_root / "recipes" / name / "agenv.toml")
-        joined = "\n".join(recipe.runtime.install_steps)
-        assert "agenv_upstream.pth" in joined
-        assert "AGENV_STORE_DIR" in joined
-        assert "python" in recipe.runtime.shims
+    recipe, _ = load_recipe(repo_root / "recipes" / "agentless" / "agenv.toml")
+    joined = "\n".join(recipe.runtime.install_steps)
+    assert "agenv_upstream.pth" in joined
+    assert "AGENV_STORE_DIR" in joined
+    assert "python" in recipe.runtime.shims
 
 
 def test_apply_rejects_bad_branch_and_non_git_target(tmp_path: Path) -> None:
@@ -731,4 +730,4 @@ def test_all_external_packages_have_synced_upstream_lock_and_install_sh() -> Non
             chk = subprocess.run(["bash", "-n", str(sh_path)], capture_output=True, text=True)
             assert chk.returncode == 0, chk.stderr
             checked += 1
-    assert checked == 10
+    assert checked == 6

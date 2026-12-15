@@ -17,18 +17,18 @@ tier = "verified_live"
 [workflow]
 guide = "local://workflow.md"
 recommended_flow = ["freeze", "worker", "verify"]
-notes = "Tier 0 smoke fixture: freeze tests/test_contract.py, run worker inside bwrap with .agenv_secret_notes hidden, and confirm deterministic agenv verify PASS."
+notes = "Tier 0 smoke fixture: freeze tests/test_contract.py, run worker inside an isolated worktree with .agenv_secret_notes hidden, and confirm deterministic agenv verify PASS."
 
 [runtime]
 python = ">=3.11"
-system_bins = ["git", "bwrap"]
+system_bins = ["git"]
 install_steps = []
 shims = []
 env_passthrough = []
 
 [isolation]
 workspace_mode = "git-worktree"
-sandbox = "bwrap"
+sandbox = "native"
 readonly_paths = ["tests/test_contract.py"]
 hidden_paths = [".agenv_secret_notes"]
 gpu_passthrough = false

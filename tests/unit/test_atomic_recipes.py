@@ -97,7 +97,7 @@ def test_atomic_recipe_loads_by_short_name_and_4level_coord(
     assert recipe_short.runtime.install_steps == []
     assert recipe_short.runtime.shims == []
     assert "git" in recipe_short.runtime.system_bins
-    assert "bwrap" in recipe_short.runtime.system_bins
+    assert recipe_short.isolation.sandbox == "native"
 
     # Fidelity and single-role isolation invariants
     assert recipe_short.fidelity.hash_protected_globs == spec["hash_protected_globs"]

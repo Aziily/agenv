@@ -310,18 +310,17 @@ def test_deep_code_review_workflow_offline_contract(tmp_path: Path) -> None:
 
     cleaned = False
     try:
-        # Prove bwrap enforces read-only tests/ on Phase 3 fixer
-        tamper_probe = exec_in_run(
-            run_id,
-            ["sh", "-c", "echo '# tamper' >> tests/test_ranges.py"],
-            role_id="fixer",
-            agenv_home=agenv_home,
-        )
-        assert tamper_probe["returncode"] != 0
-        assert (
-            "Read-only file system" in tamper_probe["stderr"]
-            or "Operation not permitted" in tamper_probe["stderr"]
-        ), f"Unexpected readonly tamper stderr: {tamper_probe['stderr']}"
+        # Prove host-side SHA-256 tamper detection catches edits to frozen tests/
+        ws_dir = Path(run_state.workspace_dir)
+        test_file = ws_dir / "tests" / "test_ranges.py"
+        orig_test_bytes = test_file.read_bytes()
+        try:
+            test_file.write_bytes(orig_test_bytes + b"\n# tamper\n")
+            tamper_report = verify_run(run_id, agenv_home=agenv_home)
+            assert tamper_report.ok is False and tamper_report.status == "FAIL_TAMPERED"
+            assert "tests/test_ranges.py" in tamper_report.tampered_files
+        finally:
+            test_file.write_bytes(orig_test_bytes)
 
         # Deterministic verify_run passes with zero tampering
         venv_bin = str(Path(sys.executable).parent)

@@ -52,6 +52,8 @@ def _add_path_entries(
             return
 
         if target.is_file():
+            if target.suffix in {".pyc", ".pyo"} or "__pycache__" in Path(rel).parts:
+                return
             files_out[rel] = target
             return
     elif target.is_symlink():
@@ -69,6 +71,8 @@ def _add_path_entries(
                     d_rel = _lexical_rel_posix(workspace_dir, d_path)
                     if d_rel is not None:
                         symlinks_out.add(d_rel)
+                elif d_name == "__pycache__":
+                    continue
                 else:
                     kept_dirs.append(d_name)
             dirs[:] = kept_dirs
@@ -83,6 +87,8 @@ def _add_path_entries(
                 if child.is_symlink():
                     symlinks_out.add(c_rel)
                 elif child.is_file():
+                    if child.suffix in {".pyc", ".pyo"}:
+                        continue
                     files_out[c_rel] = child
 
 

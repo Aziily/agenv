@@ -1,4 +1,4 @@
-"""Release packaging, wheel bundling, LineageSpec.tier, rebase, and Docker sandbox tests."""
+"""Release packaging, wheel bundling, LineageSpec.tier, and derivative rebase tests."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from agenv.errors import RecipeValidationError, SandboxError
+from agenv.errors import RecipeValidationError
 from agenv.lineage import (
     check_derivative_drift,
     derive_recipe,
@@ -22,7 +22,6 @@ from agenv.lineage import (
     rebase_derivative,
     render_recipe_toml,
 )
-from agenv.sandbox import build_docker_command, run_in_sandbox
 from agenv.schema import (
     AgentMeta,
     LineageSpec,
@@ -71,7 +70,7 @@ tier = "{tier}"
 
 [isolation]
 workspace_mode = "git-worktree"
-sandbox = "bwrap"
+sandbox = "native"
 readonly_paths = ["bench"]
 hidden_paths = ["formulation"]
 
@@ -237,19 +236,19 @@ def test_derive_falls_back_to_agenv_home_and_overrides_registry(
 
     # No ./recipes in cwd -> derives cleanly into $AGENV_HOME/recipes/derivatives/
     derived = derive_recipe(
-        "smoke-refactor",
+        "coder",
         branch="home-fallback",
         overlay_notes="Derived outside repo into AGENV_HOME",
         agenv_home=agenv_home,
     )
     expected_toml = (
-        agenv_home / "recipes" / "derivatives" / "smoke-refactor--home-fallback" / "agenv.toml"
+        agenv_home / "recipes" / "derivatives" / "coder--home-fallback" / "agenv.toml"
     ).resolve()
     assert Path(derived.recipe_path) == expected_toml
     assert expected_toml.is_file()
 
     # Search root priority discovers user derivative automatically
-    assert resolve_recipe_path("smoke-refactor--home-fallback", agenv_home=agenv_home) == (
+    assert resolve_recipe_path("coder--home-fallback", agenv_home=agenv_home) == (
         expected_toml
     )
     registry = list_registry(agenv_home=agenv_home)
@@ -263,7 +262,7 @@ def test_derive_falls_back_to_agenv_home_and_overrides_registry(
     ro_recipes.chmod(stat.S_IRUSR | stat.S_IXUSR)
     try:
         derived_ro = derive_recipe(
-            "smoke-refactor",
+            "coder",
             branch="ro-fallback",
             agenv_home=agenv_home,
         )
@@ -274,7 +273,7 @@ def test_derive_falls_back_to_agenv_home_and_overrides_registry(
         ro_recipes.chmod(stat.S_IRWXU)
 
     # Higher-priority $AGENV_HOME/recipes/ overrides repo recipe for the same canonical coord
-    override_dir = agenv_home / "recipes" / "smoke-refactor"
+    override_dir = agenv_home / "recipes" / "coder"
     override_dir.mkdir(parents=True)
     override_toml = override_dir / "agenv.toml"
     override_toml.write_text(
@@ -282,7 +281,7 @@ def test_derive_falls_back_to_agenv_home_and_overrides_registry(
 schema_version = "1.1"
 
 [agent]
-name = "smoke-refactor"
+name = "coder"
 version = "0.9.9"
 description = "User override from AGENV_HOME"
 
@@ -294,11 +293,11 @@ tier = "verified_live"
 """,
         encoding="utf-8",
     )
-    assert resolve_recipe_path("smoke-refactor", agenv_home=agenv_home) == override_toml.resolve()
+    assert resolve_recipe_path("coder", agenv_home=agenv_home) == override_toml.resolve()
     override_entries = [
         e
         for e in list_registry(agenv_home=agenv_home)
-        if e.coord == "build::local::smoke-refactor::main"
+        if e.coord == "build::local::coder::main"
     ]
     assert len(override_entries) == 1
     assert override_entries[0].recipe_path == str(override_toml.resolve())
@@ -306,169 +305,7 @@ tier = "verified_live"
 
 
 # ---------------------------------------------------------------------------
-# 4. Docker sandbox backend (build_docker_command & fail-closed run_in_sandbox)
-# ---------------------------------------------------------------------------
-
-
-def test_build_docker_command_mounts_gpu_and_fail_closed_guards(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    run_dir = tmp_path / "run-docker"
-    ws = run_dir / "workspace"
-    (ws / "bench").mkdir(parents=True)
-    (ws / "bench" / "judge.py").write_text("OK = True\n", encoding="utf-8")
-    (ws / "contract.py").write_text("assert True\n", encoding="utf-8")
-    (ws / "secret_dir").mkdir()
-    (ws / "secret_dir" / "notes.md").write_text("SECRET\n", encoding="utf-8")
-    (ws / "secret_file.txt").write_text("SECRET_FILE\n", encoding="utf-8")
-    runner_env = run_dir / "runner-env.json"
-    runner_env.write_text('{"DEEPSEEK_API_KEY": "sk-test"}\n', encoding="utf-8")
-    extra_ro = tmp_path / "shared-tools"
-    extra_ro.mkdir()
-
-    monkeypatch.setattr("agenv.sandbox.shutil.which", lambda name: "/usr/bin/docker")
-
-    cmd = build_docker_command(
-        ["python3", "-c", "print('hi')"],
-        workspace_dir=ws,
-        readonly_paths=["bench", "contract.py"],
-        hidden_paths=["secret_dir", "secret_file.txt"],
-        extra_expose_paths=[str(extra_ro)],
-        gpu_passthrough=False,
-        image="python:3.12-slim",
-    )
-    assert cmd[:7] == [
-        "/usr/bin/docker",
-        "run",
-        "--rm",
-        "--init",
-        "--read-only",
-        "--tmpfs",
-        "/tmp",
-    ]
-    assert "--gpus" not in cmd
-    assert f"{extra_ro.resolve()}:{extra_ro.resolve()}:ro" in cmd
-    assert f"{ws.resolve()}:{ws.resolve()}:rw" in cmd
-    assert "-w" in cmd and str(ws.resolve()) in cmd
-    assert f"{(ws / 'bench').resolve()}:{(ws / 'bench').resolve()}:ro" in cmd
-    assert f"{(ws / 'contract.py').resolve()}:{(ws / 'contract.py').resolve()}:ro" in cmd
-    assert "--tmpfs" in cmd and str((ws / "secret_dir").resolve()) in cmd
-    assert f"/dev/null:{(ws / 'secret_file.txt').resolve()}:ro" in cmd
-    assert cmd[-4:] == ["python:3.12-slim", "python3", "-c", "print('hi')"]
-
-    # Ordering invariant: extra expose -> ws rw -> readonly overlays -> hidden overlays
-    idx_ws = cmd.index(f"{ws.resolve()}:{ws.resolve()}:rw")
-    idx_ro = cmd.index(f"{(ws / 'bench').resolve()}:{(ws / 'bench').resolve()}:ro")
-    idx_hid = cmd.index(str((ws / "secret_dir").resolve()))
-    assert idx_ws < idx_ro < idx_hid
-
-    # GPU passthrough adds --gpus all
-    cmd_gpu = build_docker_command(
-        ["true"],
-        workspace_dir=ws,
-        readonly_paths=[],
-        hidden_paths=[],
-        gpu_passthrough=True,
-    )
-    assert "--gpus" in cmd_gpu and "all" in cmd_gpu
-
-    # Forbidden expose paths & secret guards fail closed
-    for bad_expose in ("/", "/tmp", str(runner_env), str(run_dir)):
-        with pytest.raises(SandboxError):
-            build_docker_command(
-                ["true"],
-                workspace_dir=ws,
-                readonly_paths=[],
-                hidden_paths=["secret_dir"],
-                extra_expose_paths=[bad_expose],
-            )
-
-    with pytest.raises(SandboxError, match="parent of hidden path"):
-        build_docker_command(
-            ["true"],
-            workspace_dir=ws,
-            readonly_paths=[],
-            hidden_paths=["secret_dir"],
-            extra_expose_paths=[str(ws / "secret_dir")],
-        )
-
-    with pytest.raises(SandboxError, match="Invalid Docker sandbox image"):
-        build_docker_command(
-            ["true"],
-            workspace_dir=ws,
-            readonly_paths=[],
-            hidden_paths=[],
-            image="--privileged",
-        )
-
-    # Missing docker binary fails closed (never degrades to none)
-    monkeypatch.setattr("agenv.sandbox.shutil.which", lambda _name: None)
-    with pytest.raises(SandboxError, match="Docker"):
-        build_docker_command(
-            ["true"],
-            workspace_dir=ws,
-            readonly_paths=[],
-            hidden_paths=[],
-        )
-
-
-def test_run_in_sandbox_docker_fails_closed_and_forwards_env_safely(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    ws = tmp_path / "ws"
-    ws.mkdir()
-
-    monkeypatch.setattr("agenv.sandbox.shutil.which", lambda _name: "/usr/bin/docker")
-
-    # 1. Unreachable Docker daemon -> fail-closed SandboxError
-    def _daemon_down(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
-        return subprocess.CompletedProcess(cmd, 1, "", "Cannot connect to the Docker daemon")
-
-    monkeypatch.setattr("agenv.sandbox.subprocess.run", _daemon_down)
-    with pytest.raises(SandboxError, match="Docker daemon is not reachable"):
-        run_in_sandbox(["true"], workspace_dir=ws, sandbox="docker")
-
-    # 2. Reachable daemon + ready image -> runs docker with -e KEY (never value in argv)
-    observed_cmds: list[list[str]] = []
-
-    def _daemon_ready(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
-        observed_cmds.append(list(cmd))
-        if cmd[1:3] == ["info", "--format"]:
-            return subprocess.CompletedProcess(cmd, 0, "29.0.0\n", "")
-        if cmd[1:3] == ["image", "inspect"]:
-            return subprocess.CompletedProcess(cmd, 0, "[]\n", "")
-        return subprocess.CompletedProcess(cmd, 0, "DOCKER_OK\n", "")
-
-    monkeypatch.setattr("agenv.sandbox.subprocess.run", _daemon_ready)
-    secret_val = "sk-docker-secret-never-in-argv-999"
-    proc = run_in_sandbox(
-        ["echo", "hi"],
-        workspace_dir=ws,
-        sandbox="docker",
-        env={"MY_TOKEN": secret_val},
-    )
-    assert proc.returncode == 0
-    assert proc.stdout.strip() == "DOCKER_OK"
-    run_cmd = observed_cmds[-1]
-    assert run_cmd[1] == "run"
-    assert "-e" in run_cmd and "MY_TOKEN" in run_cmd
-    assert all(secret_val not in arg for arg in run_cmd)
-
-    # 3. Docker exit code 125 (launch failure) -> fail-closed SandboxError
-    def _launch_error(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
-        if cmd[1] == "run":
-            return subprocess.CompletedProcess(cmd, 125, "", "invalid mount config")
-        return subprocess.CompletedProcess(cmd, 0, "ok\n", "")
-
-    monkeypatch.setattr("agenv.sandbox.subprocess.run", _launch_error)
-    with pytest.raises(SandboxError, match="exit 125"):
-        run_in_sandbox(["true"], workspace_dir=ws, sandbox="docker")
-
-
-# ---------------------------------------------------------------------------
-# 5. Release metadata & benchmark report layout
+# 4. Release metadata & benchmark report layout
 # ---------------------------------------------------------------------------
 
 
@@ -502,14 +339,15 @@ def test_release_metadata_ci_and_moved_benchmark_reports() -> None:
     ci_text = ci_yml.read_text(encoding="utf-8")
     assert "3.11" in ci_text and "3.12" in ci_text
     assert "macos-latest" in ci_text
-    assert "bubblewrap" in ci_text
     assert "uv run ruff check ." in ci_text
     assert 'uv run pytest -m "not live_llm and not docker_cleanroom"' in ci_text
     assert "uv build" in ci_text
-    ci_count_thresholds = [int(n) for n in re.findall(r'data\["count"\]\s*>=\s*(\d+)', ci_text)]
+    ci_count_thresholds = [
+        int(n) for n in re.findall(r'data\["count"\]\s*(?:>=|==)\s*(\d+)', ci_text)
+    ]
     assert ci_count_thresholds, "ci.yml wheel verification must assert registry count"
-    assert all(n <= 11 for n in ci_count_thresholds), (
-        f"ci.yml asserts stale bundled registry count > 11: {ci_count_thresholds}"
+    assert all(n == 11 for n in ci_count_thresholds), (
+        f"ci.yml must assert curated bundled registry count == 11: {ci_count_thresholds}"
     )
 
     assert (REPO_ROOT / "docs" / "benchmarks" / "OVERNIGHT_REPORT.md").is_file()
@@ -546,8 +384,8 @@ def test_real_wheel_build_and_isolated_venv_outside_repo(tmp_path: Path) -> None
     with zipfile.ZipFile(wheel_path) as zf:
         names = set(zf.namelist())
     assert "agenv/py.typed" in names
-    assert "agenv/_bundled_recipes/smoke-refactor/agenv.toml" in names
-    assert "agenv/_bundled_recipes/smoke-refactor/prompts/worker.md" in names
+    assert "agenv/_bundled_recipes/coder/agenv.toml" in names
+    assert "agenv/_bundled_recipes/coder/prompts/coder.md" in names
     assert "agenv/_bundled_recipes/researchboost/agenv.toml" in names
     assert "agenv/_bundled_recipes/derivatives/researchboost--asm-opt/agenv.toml" in names
     assert "agenv/_bundled_recipes/derivatives/researchboost--asm-opt/prompts/asm_optimizer.md" in (
@@ -599,7 +437,7 @@ def test_real_wheel_build_and_isolated_venv_outside_repo(tmp_path: Path) -> None
     assert reg_proc.returncode == 0, f"agenv registry failed:\n{reg_proc.stdout}\n{reg_proc.stderr}"
     reg_data = json.loads(reg_proc.stdout)
     assert reg_data["ok"] is True
-    assert reg_data["count"] >= 11
+    assert reg_data["count"] == 11
     for entry in reg_data["recipes"]:
         assert entry["tier"] in ("verified_live", "install_tested", "experimental")
         assert "_bundled_recipes" in entry["recipe_path"]
@@ -611,7 +449,7 @@ def test_real_wheel_build_and_isolated_venv_outside_repo(tmp_path: Path) -> None
         [
             str(agenv_bin),
             "derive",
-            "smoke-refactor",
+            "coder",
             "--branch",
             "wheel-smoke",
             "--overlay-notes",
@@ -630,7 +468,7 @@ def test_real_wheel_build_and_isolated_venv_outside_repo(tmp_path: Path) -> None
     )
     derive_data = json.loads(derive_proc.stdout)
     assert derive_data["ok"] is True
-    assert derive_data["coord"] == "build::local::smoke-refactor::wheel-smoke"
+    assert derive_data["coord"] == "build::local::coder::wheel-smoke"
     derived_toml = Path(derive_data["recipe_path"]).resolve()
     assert derived_toml.is_file()
     assert derived_toml.is_relative_to((isolated_home / "recipes" / "derivatives").resolve())
@@ -649,7 +487,7 @@ def test_real_wheel_build_and_isolated_venv_outside_repo(tmp_path: Path) -> None
     reg_after = json.loads(reg_after_proc.stdout)
     assert reg_after["count"] == reg_data["count"] + 1
     assert any(
-        r["coord"] == "build::local::smoke-refactor::wheel-smoke"
+        r["coord"] == "build::local::coder::wheel-smoke"
         for r in reg_after["recipes"]
     )
 

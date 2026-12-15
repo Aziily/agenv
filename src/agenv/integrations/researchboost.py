@@ -4,11 +4,11 @@ Preserves upstream's three-stage isolated workflow and anti-tamper Frozen Judge 
 - Verbatim copy of upstream ``numerics/`` into the Phase 1 workspace.
 - Exact ``judge.sha256`` / ``rba_judge_manifest.json`` hashing over ``bench/``, ``numerics/``,
   and ``task/`` (excluding ``__pycache__``, ``*.pyc``, and transient ``task/final-evaluation``).
-- Phase 1 -> Phase 2 freeze transition (ro-binding ``bench/``, ``numerics/``, ``task/``,
-  ``targets/`` and hiding ``formulation/``, ``prep/``).
+- Phase 1 -> Phase 2 freeze transition (freezing ``bench/``, ``numerics/``, ``task/``,
+  ``targets/`` via SHA-256 and physically stripping ``formulation/``, ``prep/``).
 - Deterministic Accept Gate matching upstream ``goal/clawo/judge.sh`` + ``accept.py``:
   pre-check SHA-256 -> create host-side transient ``task/final-evaluation`` marker ->
-  execute ``bench/bench.py check --final`` inside ``bwrap`` -> guaranteed marker cleanup ->
+  execute ``bench/bench.py check --final`` inside isolated worktree -> guaranteed marker cleanup ->
   post-check SHA-256 -> enforce ``accept.py`` verdict rules.
 - Optional ``@enderfga/claw-orchestrator`` (``clawo goal``) command builder for unattended runs.
 """
@@ -32,6 +32,7 @@ from pydantic import ValidationError
 
 from agenv.adapters.base import dedupe_preserve_order as _dedup_preserve
 from agenv.errors import AgenvError, RunStateError, SandboxError
+from agenv.exec_env import run_isolated_command
 from agenv.fidelity import compute_sha256, verify_freeze_manifest
 from agenv.paths import (
     has_symlink_ancestor,
@@ -47,10 +48,8 @@ from agenv.runner import (
     append_audit_log,
     freeze_run,
     load_run_state,
-    resolve_allowed_git_root,
     save_run_state,
 )
-from agenv.sandbox import run_in_sandbox
 from agenv.schema import FreezeManifest, RunState, RunStatus, load_recipe
 from agenv.workspace import capture_git_diff
 
@@ -554,8 +553,8 @@ def verify_rba_accept_gate(
     1. Pre-check ``rba_judge_manifest.json`` (and ``freeze_manifest.json`` if present)
        against ``workspace_dir`` (``FAIL_TAMPERED``).
     2. Parse & validate ``ws/FINAL.json`` (``tree``, optional ``config``).
-    3. Create host-side transient ``ws/task/final-evaluation`` marker outside ``bwrap``.
-    4. Run ``bench/bench.py check --final`` inside ``bwrap`` with ``RBA_RO_DIRS`` ro-bound.
+    3. Create host-side transient ``ws/task/final-evaluation`` marker.
+    4. Run ``bench/bench.py check --final`` inside the isolated worktree.
     5. Always remove ``ws/task/final-evaluation`` in ``finally``.
     6. Post-check ``rba_judge_manifest.json`` (and ``freeze_manifest.json`` if present)
        against ``workspace_dir``.
@@ -764,24 +763,7 @@ def verify_rba_accept_gate(
     if config:
         cmd.extend(["--config", config])
 
-    from agenv.env_manager import resolve_env_dir_for_run_state
-
-    readonly_paths = _dedup_preserve([*RBA_RO_DIRS, *state.readonly_paths])
-    hidden_paths = list(state.hidden_paths)
-    env_dir = resolve_env_dir_for_run_state(state, agenv_home)
-    extra_expose_paths = _collect_safe_expose_paths(
-        ws=ws,
-        env_dir=env_dir,
-        python_bin=resolved_python,
-        hidden_paths=hidden_paths,
-        existing_expose=state.extra_expose_paths,
-    )
     exec_env = _build_rba_gate_env(state, agenv_home, ws)
-    allowed_git_root: Path | None = None
-    if state.workspace_mode == "git-worktree" and state.target_repo:
-        allowed_git_root = resolve_allowed_git_root(Path(state.target_repo)) or (
-            Path(state.target_repo).expanduser().resolve() / ".git"
-        )
 
     marker_path = ws / RBA_FINAL_MARKER_REL
     try:
@@ -797,21 +779,12 @@ def verify_rba_accept_gate(
         )
 
     try:
-        effective_sandbox = (
-            sandbox_override.strip() if sandbox_override is not None else state.sandbox
-        )
         try:
-            proc = run_in_sandbox(
+            proc = run_isolated_command(
                 cmd,
                 workspace_dir=ws,
-                sandbox=effective_sandbox,  # type: ignore[arg-type]
-                readonly_paths=readonly_paths,
-                hidden_paths=hidden_paths,
-                extra_expose_paths=extra_expose_paths,
-                gpu_passthrough=recipe.isolation.gpu_passthrough,
                 env=exec_env,
                 timeout_s=timeout_s,
-                allowed_git_root=allowed_git_root,
             )
         finally:
             if marker_path.exists() or marker_path.is_symlink():

@@ -203,8 +203,8 @@ def build_one_prompt_templates(
         "codex": (
             f"Initialize `agenv` project-locally in `{target_str}` (never touch `~/.codex`; "
             f"note: Codex `workspace-write` mounts `.codex/` and `.git/` read-only, so run "
-            f"`agenv init`/`agenv prepare` in your shell or with `--sandbox danger-full-access` "
-            f"while `agenv exec` enforces OS sandboxing (`bwrap`/`seatbelt`/`docker`)): "
+            f"`agenv init`/`agenv prepare` in your shell while native Codex subagent permissions "
+            f"and host-side SHA-256 `agenv verify` protect your repository): "
             f"run `agenv init --target {target_str} --harness codex --bootloader --json`, list "
             f"workflows (`agenv registry --json`), and read `agenv playbook <workflow>` (e.g. "
             f"`{role_example}` or `{derivative_example}`). Autonomously orchestrate roles via "

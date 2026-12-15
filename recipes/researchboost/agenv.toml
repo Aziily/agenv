@@ -21,7 +21,7 @@ notes = "Freeze bench/, numerics/, task/, and targets/ via agenv freeze after fo
 
 [runtime]
 python = ">=3.11"
-system_bins = ["git", "bwrap"]
+system_bins = ["git"]
 install_steps = [
   "uv venv .venv --python 3.12",
   "sh -c 'if [ \"$(uname -s)\" = \"Linux\" ]; then uv pip install --python .venv/bin/python --index-url https://download.pytorch.org/whl/cpu torch; else uv pip install --python .venv/bin/python torch; fi'",
@@ -42,7 +42,7 @@ env_passthrough = [
 
 [isolation]
 workspace_mode = "git-worktree"
-sandbox = "bwrap"
+sandbox = "native"
 readonly_paths = []
 hidden_paths = []
 gpu_passthrough = false
@@ -68,7 +68,7 @@ allowed_tools = ["file_read", "file_write", "shell_exec", "search"]
 [[roles]]
 id = "optimizer"
 phase = 2
-description = "Phase 2 Optimizer: profiles and optimizes candidate training code under bwrap ro-bound Frozen Judge"
+description = "Phase 2 Optimizer: profiles and optimizes candidate training code under SHA-256 Frozen Judge isolation"
 prompt_source = "upstream://tasks/dmd2/GOAL.md"
 readonly = false
 readonly_paths = ["bench", "numerics", "task", "targets"]

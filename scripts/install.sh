@@ -28,7 +28,7 @@ Options:
   --harness SPEC       Harness selection: auto | all | comma list (claude,agy,codex,dsh)
   --mode MODE          Install mode: venv (isolated under AGENV_HOME) | tool (uv tool install)
   --dry-run            Print planned commands without modifying the filesystem or using network
-  --check              Verify prerequisites (uv, git, python3, OS sandbox) and detected harnesses only
+  --check              Verify prerequisites (uv, git, python3) and detected harnesses only
   -h, --help           Show this help message
 EOF
 }
@@ -183,57 +183,7 @@ check_prereqs() {
     fi
   done
 
-  case "${host_os}" in
-    Darwin)
-      local has_seatbelt=0
-      local has_docker=0
-      if [[ -x "/usr/bin/sandbox-exec" ]]; then
-        has_seatbelt=1
-        echo "  [ok]      seatbelt: /usr/bin/sandbox-exec"
-      else
-        echo "  [missing] seatbelt (/usr/bin/sandbox-exec)"
-      fi
-      if command -v docker >/dev/null 2>&1; then
-        has_docker=1
-        echo "  [ok]      docker: $(command -v docker)"
-      else
-        echo "  [optional] docker (not found; Seatbelt handles default sandboxing on macOS)"
-      fi
-      if [[ "${has_seatbelt}" -eq 0 && "${has_docker}" -eq 0 ]]; then
-        echo "  [error]   No macOS sandbox backend found. Ensure /usr/bin/sandbox-exec is available or install Docker (Docker Desktop / Colima)."
-        missing+=("sandbox(seatbelt|docker)")
-      fi
-      ;;
-    Linux)
-      local has_bwrap=0
-      if command -v bwrap >/dev/null 2>&1; then
-        has_bwrap=1
-        echo "  [ok]      bwrap: $(command -v bwrap)"
-      else
-        echo "  [missing] bwrap"
-      fi
-      if command -v docker >/dev/null 2>&1; then
-        echo "  [ok]      docker: $(command -v docker)"
-      else
-        echo "  [optional] docker (not found; bwrap handles default sandboxing on Linux)"
-      fi
-      if [[ "${has_bwrap}" -eq 0 ]]; then
-        echo "  [hint]    Install bubblewrap on Linux (e.g. 'sudo apt-get install -y bubblewrap', 'sudo dnf install -y bubblewrap', or 'sudo pacman -S bubblewrap'), or use '--sandbox docker'."
-        if ! command -v docker >/dev/null 2>&1; then
-          missing+=("sandbox(bwrap|docker)")
-        fi
-      fi
-      ;;
-    *)
-      for tool in bwrap docker; do
-        if command -v "${tool}" >/dev/null 2>&1; then
-          echo "  [ok]      ${tool}: $(command -v "${tool}")"
-        else
-          echo "  [optional] ${tool}"
-        fi
-      done
-      ;;
-  esac
+  echo "  [ok]      isolation: native harness subagent + ephemeral git-worktree + host SHA-256 verify"
 
   local detected
   detected="$(detect_harnesses)"

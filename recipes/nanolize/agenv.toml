@@ -21,7 +21,7 @@ notes = "Preserve upstream 4-role Author/Test Designer/Controller/Verifier firew
 
 [runtime]
 python = ">=3.11"
-system_bins = ["git", "bwrap"]
+system_bins = ["git"]
 platforms = ["linux"]
 requires_linux_bwrap_internal = true
 platform_notes = "Upstream NVlabs/nanolize CLI (count-tokens) and 51-tool stdio MCP server run on Linux and macOS, while unattended 4-role execution jobs internally invoke Linux bubblewrap (run on Linux or inside a Linux Docker container)."
@@ -45,7 +45,7 @@ env_passthrough = [
 
 [isolation]
 workspace_mode = "git-worktree"
-sandbox = "bwrap"
+sandbox = "native"
 gpu_passthrough = false
 
 [fidelity]

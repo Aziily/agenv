@@ -36,6 +36,11 @@ from typing import Any
 
 from agenv.adapters.base import guard_not_home_target
 from agenv.errors import AgenvError, RecipeValidationError, SandboxError, TamperDetectedError
+from agenv.exec_env import (
+    VALID_SANDBOX_MODES,
+    resolve_effective_sandbox,
+    run_isolated_command,
+)
 from agenv.fidelity import build_freeze_manifest, run_verify_command, verify_freeze_manifest
 from agenv.flow.parser import detect_flow_cycles, load_flow_md
 from agenv.flow.schema import (
@@ -68,12 +73,7 @@ from agenv.profiles import get_active_profile_name
 from agenv.project import DEFAULT_MANIFEST_FILENAME, load_project_manifest
 from agenv.quickstart import ALL_HARNESSES, detect_installed_harnesses
 from agenv.redaction import redact_secrets
-from agenv.runner import finish_run, load_run_state, resolve_allowed_git_root
-from agenv.sandbox import (
-    VALID_SANDBOX_MODES,
-    resolve_effective_sandbox,
-    run_in_sandbox,
-)
+from agenv.runner import finish_run, load_run_state
 from agenv.schema import FreezeManifest, HarnessName, SandboxMode
 from agenv.store import isolated_git_env, run_git
 from agenv.workspace import cleanup_workspace, prepare_workspace
@@ -421,7 +421,7 @@ def _resolve_runtime_settings(
     requested_sandbox_raw = (
         (sandbox.strip() if sandbox else "")
         or str(proj_defaults.get("sandbox") or "")
-        or "auto"
+        or "native"
     )
     if requested_sandbox_raw not in VALID_SANDBOX_MODES:
         allowed_sb = ", ".join(sorted(VALID_SANDBOX_MODES))
@@ -785,31 +785,13 @@ def _run_flow_check_command(
     *,
     timeout_s: float,
 ) -> subprocess.CompletedProcess[str]:
-    """Run a check or gate::verify command inside the flow's configured OS sandbox."""
+    """Run a check or gate::verify command inside the flow's isolated workspace."""
     env = _safe_check_env()
-    if state.effective_sandbox == "none":
-        return subprocess.run(
-            command,
-            cwd=str(state.workspace_dir),
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=timeout_s,
-            check=False,
-        )
-    readonly_paths = (
-        list(state.active_freeze_manifest.protected_dirs)
-        if state.active_freeze_manifest is not None
-        else []
-    )
-    return run_in_sandbox(
+    return run_isolated_command(
         command,
         workspace_dir=state.workspace_dir,
-        sandbox=state.requested_sandbox,
-        readonly_paths=readonly_paths,
         env=env,
         timeout_s=timeout_s,
-        allowed_git_root=resolve_allowed_git_root(state.target_root),
     )
 
 

@@ -230,7 +230,7 @@ def test_roles_prepare_mount_with_4_level_coord_and_codex_mcp_restore(tmp_path: 
         app,
         [
             "prepare",
-            "build::local::smoke-refactor::main@worker",
+            "build::local::coder::main@coder",
             "--target",
             str(repo),
             "--json",
@@ -239,8 +239,8 @@ def test_roles_prepare_mount_with_4_level_coord_and_codex_mcp_restore(tmp_path: 
     )
     assert r_prep.exit_code == 0, r_prep.output
     prep = json.loads(r_prep.output)
-    assert prep["coord"] == "build::local::smoke-refactor::main"
-    assert prep["role"] == "worker"
+    assert prep["coord"] == "build::local::coder::main"
+    assert prep["role"] == "coder"
     assert prep["agent_names"] == ["agenv-runner"]
 
     r_prep_ro = runner.invoke(
@@ -337,7 +337,7 @@ def test_prepare_reattach_guards_and_run_id_traversal_rejected(tmp_path: Path) -
 
     # Path traversal run_id rejected across commands
     for args in (
-        ["prepare", "smoke-refactor", "--target", str(repo_a), "--run-id", "../evil", "--json"],
+        ["prepare", "coder", "--target", str(repo_a), "--run-id", "../evil", "--json"],
         ["exec", "../evil", "--json", "--", "true"],
         ["freeze", "../evil", "--json"],
         ["verify", "../evil", "--json"],
@@ -349,7 +349,7 @@ def test_prepare_reattach_guards_and_run_id_traversal_rejected(tmp_path: Path) -
     # Create a real run targeting repo_a
     p1 = runner.invoke(
         app,
-        ["prepare", "smoke-refactor::worker", "--target", str(repo_a), "--json"],
+        ["prepare", "coder::coder", "--target", str(repo_a), "--json"],
         env=env,
     )
     assert p1.exit_code == 0, p1.output
@@ -360,7 +360,7 @@ def test_prepare_reattach_guards_and_run_id_traversal_rejected(tmp_path: Path) -
         app,
         [
             "prepare",
-            "smoke-refactor::worker",
+            "coder::coder",
             "--target",
             str(repo_b),
             "--run-id",
@@ -380,7 +380,7 @@ def test_prepare_reattach_guards_and_run_id_traversal_rejected(tmp_path: Path) -
         app,
         [
             "prepare",
-            "smoke-refactor::worker",
+            "coder::coder",
             "--target",
             str(repo_a),
             "--run-id",
@@ -769,15 +769,11 @@ def test_doctor_json_with_isolated_env(tmp_path: Path, monkeypatch) -> None:
     assert payload["agenv_home"] == str(agenv_home)
     assert payload["claude_config_dir"] == str(claude_cfg)
     assert payload["platform"] == sys.platform
-    assert "bwrap_sandbox" in payload
-    assert "sandbox_backends" in payload
-    if sys.platform.startswith("linux"):
-        assert payload["bwrap_sandbox"]["ok"] is True
-    elif sys.platform.startswith("darwin"):
-        assert (
-            payload["sandbox_backends"]["seatbelt"]["available"]
-            or payload["sandbox_backends"]["docker"]["available"]
-        )
+    assert "isolation_runtime" in payload
+    assert payload["isolation_runtime"]["mode"] == "native"
+    assert payload["isolation_runtime"]["sha256_verify"] is True
+    assert payload["isolation_runtime"]["hidden_path_stripping"] is True
+    assert payload["isolation_runtime"]["native_harness_sandbox"] is True
     assert payload["global_pollution_guard"]["host_dot_claude_exists"] is host_dot_claude_before
     assert payload["global_pollution_guard"]["host_gemini_config_exists"] is host_gemini_cfg_before
     assert (Path.home() / ".claude").exists() is host_dot_claude_before
@@ -913,7 +909,7 @@ integration_mode = "multi_phase_subagent"
 
 [isolation]
 workspace_mode = "git-worktree"
-sandbox = "bwrap"
+sandbox = "native"
 
 [[roles]]
 id = "design"
@@ -1339,7 +1335,7 @@ recommended_flow = ["auditor"]
 
 [isolation]
 workspace_mode = "git-worktree"
-sandbox = "auto"
+sandbox = "native"
 
 [[roles]]
 id = "auditor"
@@ -1487,7 +1483,7 @@ def test_exec_sandbox_override_and_inspect_run_cli(tmp_path: Path) -> None:
 
     r_prep = runner.invoke(
         app,
-        ["prepare", "smoke-refactor::worker", "--target", str(repo), "--json"],
+        ["prepare", "coder::coder", "--target", str(repo), "--json"],
         env=env,
     )
     assert r_prep.exit_code == 0, r_prep.output
@@ -1508,7 +1504,7 @@ def test_exec_sandbox_override_and_inspect_run_cli(tmp_path: Path) -> None:
             "exec",
             run_id,
             "--role",
-            "worker",
+            "coder",
             "--sandbox",
             "none",
             "--json",
@@ -1531,20 +1527,20 @@ def test_exec_sandbox_override_and_inspect_run_cli(tmp_path: Path) -> None:
     insp = json.loads(r_insp.output)
     assert insp["ok"] is True
     assert insp["run_id"] == run_id
-    assert insp["agent_name"] == "smoke-refactor"
+    assert insp["agent_name"] == "coder"
     assert insp["status"] == "RUNNING"
     assert insp["verification"] is None
     assert insp["exec_summary"]["total_calls"] == 1
     assert insp["exec_summary"]["succeeded"] == 1
     assert insp["exec_summary"]["failed"] == 0
     assert insp["exec_summary"]["sandboxes_used"] == ["none"]
-    assert insp["exec_summary"]["by_role"]["worker"]["calls"] == 1
+    assert insp["exec_summary"]["by_role"]["coder"]["calls"] == 1
 
     # Human output of inspect-run renders concise readable summary
     r_insp_human = runner.invoke(app, ["inspect-run", run_id], env=env)
     assert r_insp_human.exit_code == 0, r_insp_human.output
     assert run_id in r_insp_human.output
-    assert "smoke-refactor" in r_insp_human.output
+    assert "coder" in r_insp_human.output
     assert "1 call(s)" in r_insp_human.output
 
     # Clean up
@@ -1552,35 +1548,20 @@ def test_exec_sandbox_override_and_inspect_run_cli(tmp_path: Path) -> None:
     assert r_fin.exit_code == 0, r_fin.output
 
 
-def test_doctor_cross_platform_darwin_seatbelt_and_failure_cases(
+def test_doctor_cross_platform_isolation_runtime_and_failure_cases(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    darwin_seatbelt = {
+    darwin_runtime = {
         "platform": "darwin",
-        "bwrap": {"available": False, "supported_on_platform": False, "path": None},
-        "seatbelt": {
-            "available": True,
-            "supported_on_platform": True,
-            "path": "/usr/bin/sandbox-exec",
-        },
-        "docker": {
-            "available": False,
-            "supported_on_platform": True,
-            "path": None,
-            "daemon_ready": False,
-        },
-        "recommended": "seatbelt",
+        "mode": "native",
+        "git_worktree": {"available": True, "path": "/usr/bin/git"},
+        "sha256_verify": True,
+        "hidden_path_stripping": True,
+        "native_harness_sandbox": True,
+        "recommended": "native",
     }
 
-    monkeypatch.setattr("agenv.cli.probe_sandbox_backends", lambda: darwin_seatbelt)
-    monkeypatch.setattr(
-        "agenv.cli._probe_bwrap_ro_isolation",
-        lambda: {"ok": False, "detail": "bwrap binary not found"},
-    )
-    monkeypatch.setattr(
-        "agenv.cli._probe_seatbelt_ro_isolation",
-        lambda: {"ok": True, "detail": "ok"},
-    )
+    monkeypatch.setattr("agenv.cli.probe_isolation_runtime", lambda: darwin_runtime)
     monkeypatch.setattr(
         "agenv.cli._probe_binary",
         lambda name: (
@@ -1590,47 +1571,31 @@ def test_doctor_cross_platform_darwin_seatbelt_and_failure_cases(
         ),
     )
 
-    # 1. On macOS with Seatbelt ready, doctor returns ok=True & preserves bwrap_sandbox key!
+    # 1. With git + uv available on darwin, doctor returns ok=True and reports isolation_runtime
     r_mac = runner.invoke(app, ["doctor", "--json"])
     assert r_mac.exit_code == 0, r_mac.output
     mac_doc = json.loads(r_mac.output)
     assert mac_doc["ok"] is True
     assert mac_doc["platform"] == "darwin"
-    assert mac_doc["bwrap_sandbox"] == {"ok": False, "detail": "bwrap binary not found"}
-    assert mac_doc["seatbelt_sandbox"] == {"ok": True, "detail": "ok"}
-    assert mac_doc["sandbox_backends"]["seatbelt"]["available"] is True
-    assert mac_doc["sandbox_backends"]["recommended"] == "seatbelt"
+    assert mac_doc["isolation_runtime"]["mode"] == "native"
+    assert mac_doc["isolation_runtime"]["recommended"] == "native"
 
-    # Human output on macOS shows N/A for bwrap, OK for seatbelt probe & sandbox backends
     r_mac_human = runner.invoke(app, ["doctor"])
     assert r_mac_human.exit_code == 0, r_mac_human.output
-    assert "[N/A] bwrap sandbox" in r_mac_human.output
-    assert "[OK] seatbelt sandbox: ok" in r_mac_human.output
-    assert "recommended=seatbelt" in r_mac_human.output
+    assert "native harness subagent" in r_mac_human.output
 
-    # 2. On macOS when seatbelt kernel probe fails and Docker is unavailable, fail closed!
+    # 2. Missing required binary (git) fails closed (exit 1, ok=False)
     monkeypatch.setattr(
-        "agenv.cli._probe_seatbelt_ro_isolation",
-        lambda: {"ok": False, "detail": "sandbox-exec: Operation not permitted"},
+        "agenv.cli._probe_binary",
+        lambda name: (
+            {"available": True, "path": "/usr/bin/uv"}
+            if name == "uv"
+            else {"available": False, "path": None}
+        ),
     )
-    r_mac_probe_fail = runner.invoke(app, ["doctor", "--json"])
-    assert r_mac_probe_fail.exit_code == 1
-    assert json.loads(r_mac_probe_fail.output)["ok"] is False
-    monkeypatch.setattr(
-        "agenv.cli._probe_seatbelt_ro_isolation",
-        lambda: {"ok": True, "detail": "ok"},
-    )
-
-    # 3. On macOS with NEITHER seatbelt NOR docker ready, doctor fails closed (exit 1, ok=False)
-    darwin_none = {
-        **darwin_seatbelt,
-        "seatbelt": {"available": False, "supported_on_platform": True, "path": None},
-        "recommended": None,
-    }
-    monkeypatch.setattr("agenv.cli.probe_sandbox_backends", lambda: darwin_none)
-    r_mac_fail = runner.invoke(app, ["doctor", "--json"])
-    assert r_mac_fail.exit_code == 1
-    assert json.loads(r_mac_fail.output)["ok"] is False
+    r_fail = runner.invoke(app, ["doctor", "--json"])
+    assert r_fail.exit_code == 1
+    assert json.loads(r_fail.output)["ok"] is False
 
 
 

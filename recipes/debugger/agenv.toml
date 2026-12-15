@@ -21,14 +21,14 @@ notes = "Invoke when tests fail to isolate root cause and apply a surgical produ
 
 [runtime]
 python = ">=3.11"
-system_bins = ["git", "bwrap"]
+system_bins = ["git"]
 install_steps = []
 shims = []
 env_passthrough = []
 
 [isolation]
 workspace_mode = "git-worktree"
-sandbox = "bwrap"
+sandbox = "native"
 readonly_paths = ["tests"]
 hidden_paths = []
 gpu_passthrough = false

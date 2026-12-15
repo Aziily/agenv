@@ -385,7 +385,7 @@ exit 0
             target_root=repo_dir,
             harness="codex",
             model_profile="sglang-local",
-            sandbox="auto",
+            sandbox="native",
             agenv_home=agenv_home,
         )
     assert list((agenv_home / "runs").iterdir()) == []
@@ -398,7 +398,7 @@ exit 0
         target_root=repo_dir,
         harness="codex",
         model_profile="sglang-local",
-        sandbox="auto",
+        sandbox="native",
         no_verify=True,
         agenv_home=agenv_home,
     )
@@ -409,7 +409,7 @@ exit 0
     assert obs["openai_key"] == custom_secret
     assert obs["openai_url"] == "http://127.0.0.1:30000/v1"
     assert obs["aws_key"] == ""
-    assert obs["agenv_sandbox"] == "auto"
+    assert obs["agenv_sandbox"] == "native"
     assert str(agenv_home.resolve()) in obs["xdg_config"]
     assert str(agenv_home.resolve()) in obs["codex_home"]
 
@@ -580,10 +580,6 @@ def test_orchestrator_loopback_no_proxy_darwin_seatbelt_and_agy_url(
     monkeypatch.setenv("NO_PROXY", "internal.corp,localhost")
     monkeypatch.setenv("no_proxy", "extra.internal")
     monkeypatch.setattr("agenv.paths.sys.platform", "darwin")
-    monkeypatch.setattr(
-        "agenv.orchestrator.resolve_effective_sandbox",
-        lambda mode: ("none" if mode == "none" else "seatbelt", "mock"),
-    )
 
     add_profile(
         "bridge-loopback",
@@ -596,16 +592,17 @@ def test_orchestrator_loopback_no_proxy_darwin_seatbelt_and_agy_url(
         agenv_home=agenv_home,
     )
 
-    # 1. Codex writable role on macOS under effective_sandbox=seatbelt avoids nested sandbox-exec
+    # 1. Codex writable role ALWAYS runs in Codex's native workspace-write sandbox on macOS & Linux
     codex_plan = plan_agent_run(
         "deep-code-review::fixer",
         target_root=proj_dir,
         harness="codex",
         model_profile="bridge-loopback",
-        sandbox="seatbelt",
+        sandbox="native",
         agenv_home=agenv_home,
     )
-    assert "danger-full-access" in codex_plan["command"]
+    assert "workspace-write" in codex_plan["command"]
+    assert "danger-full-access" not in codex_plan["command"]
     np_tokens = codex_plan["isolated_env_vars"]["NO_PROXY"].split(",")
     assert np_tokens.count("localhost") == 1
     assert {"internal.corp", "extra.internal", "127.0.0.2", "127.0.0.1", "localhost", "::1"} <= set(
@@ -615,14 +612,13 @@ def test_orchestrator_loopback_no_proxy_darwin_seatbelt_and_agy_url(
         codex_plan["isolated_env_vars"]["no_proxy"] == codex_plan["isolated_env_vars"]["NO_PROXY"]
     )
 
-    # Negative paths: readonly on macOS stays read-only; sandbox="none" stays workspace-write;
-    # macOS docker fallback & Linux both stay workspace-write.
+    # Readonly role stays read-only; Linux also uses workspace-write
     codex_ro = plan_agent_run(
         "deep-code-review::reviewer",
         target_root=proj_dir,
         harness="codex",
         model_profile="bridge-loopback",
-        sandbox="seatbelt",
+        sandbox="native",
         agenv_home=agenv_home,
     )
     assert "read-only" in codex_ro["command"]
@@ -638,55 +634,31 @@ def test_orchestrator_loopback_no_proxy_darwin_seatbelt_and_agy_url(
     assert "workspace-write" in codex_none["command"]
     assert "danger-full-access" not in codex_none["command"]
 
-    monkeypatch.setattr(
-        "agenv.orchestrator.resolve_effective_sandbox",
-        lambda mode: ("docker", "mock fallback"),
-    )
-    codex_docker_fallback = plan_agent_run(
-        "deep-code-review::fixer",
-        target_root=proj_dir,
-        harness="codex",
-        model_profile="bridge-loopback",
-        sandbox="auto",
-        agenv_home=agenv_home,
-    )
-    assert codex_docker_fallback["effective_sandbox"] == "docker"
-    assert "workspace-write" in codex_docker_fallback["command"]
-    assert "danger-full-access" not in codex_docker_fallback["command"]
-
     monkeypatch.setattr("agenv.paths.sys.platform", "linux")
-    monkeypatch.setattr(
-        "agenv.orchestrator.resolve_effective_sandbox",
-        lambda mode: ("bwrap", "mock linux"),
-    )
     codex_linux = plan_agent_run(
         "deep-code-review::fixer",
         target_root=proj_dir,
         harness="codex",
         model_profile="bridge-loopback",
-        sandbox="bwrap",
+        sandbox="native",
         agenv_home=agenv_home,
     )
     assert "workspace-write" in codex_linux["command"]
     assert "danger-full-access" not in codex_linux["command"]
 
-    # Restore darwin + seatbelt for remaining assertions
     monkeypatch.setattr("agenv.paths.sys.platform", "darwin")
-    monkeypatch.setattr(
-        "agenv.orchestrator.resolve_effective_sandbox",
-        lambda mode: ("none" if mode == "none" else "seatbelt", "mock"),
-    )
 
-    # 2. dsh writable role on macOS under seatbelt avoids nested sandbox-exec
+    # 2. dsh writable role also uses its native workspace-write sandbox directly
     dsh_plan = plan_agent_run(
         "deep-code-review::fixer",
         target_root=proj_dir,
         harness="dsh",
         model_profile="bridge-loopback",
-        sandbox="seatbelt",
+        sandbox="native",
         agenv_home=agenv_home,
     )
-    assert "danger-full-access" in dsh_plan["command"]
+    assert "workspace-write" in dsh_plan["command"]
+    assert "danger-full-access" not in dsh_plan["command"]
 
     # 3. agy: HOME isolated to harness_home, GOOGLE_GEMINI_BASE_URL + --settings,
     #    and readonly roles enforce --mode plan (no --dangerously-skip-permissions).

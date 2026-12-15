@@ -22,12 +22,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install bubblewrap
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y bubblewrap
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
-
       - name: Install uv and Python ${{ matrix.python-version }}
         uses: astral-sh/setup-uv@v5
         with:
@@ -64,12 +58,12 @@ jobs:
           import json, pathlib, sys
           data = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
           assert data["ok"] is True, data
-          assert data["count"] >= 11, data["count"]
+          assert data["count"] == 11, data["count"]
           assert all("tier" in r for r in data["recipes"])
           assert all("_bundled_recipes" in r["recipe_path"] for r in data["recipes"])
           ' "$TMP_ROOT/registry.json"
 
-          "$TMP_ROOT/venv/bin/agenv" derive smoke-refactor \
+          "$TMP_ROOT/venv/bin/agenv" derive coder \
             --branch ci-wheel-smoke \
             --overlay-notes "CI isolated wheel derive smoke test" \
             --json > "$TMP_ROOT/derive.json"
@@ -106,7 +100,7 @@ jobs:
       - name: Lint with ruff
         run: uv run ruff check .
 
-      - name: Verify macOS doctor & Seatbelt readiness
+      - name: Verify macOS doctor readiness
         run: uv run agenv doctor --json
 
       - name: Run offline pytest suite on macOS

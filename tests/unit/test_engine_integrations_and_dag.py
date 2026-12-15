@@ -15,13 +15,6 @@ from typer.testing import CliRunner
 from agenv.cli import app as cli_app
 from agenv.errors import AgenvError, RecipeValidationError, RunStateError
 from agenv.integrations.openevolve import build_openevolve_config_yaml, run_openevolve_engine
-from agenv.integrations.storm import (
-    DEFAULT_STORM_OUT_REL,
-    freeze_storm_phase1,
-    run_storm_engine_phase1,
-    run_storm_engine_phase2,
-    storm_article_dir_name,
-)
 from agenv.orchestrator import (
     _detect_auto_bridge,
     _extract_stage_handoff,
@@ -126,16 +119,16 @@ def test_multistage_dag_plan_and_execution_with_handoff_and_failfast(
             agenv_home=agenv_home,
         )
 
-    # all_stages=True on a 0-role recipe still includes a default role stage
-    zero_role_plan = plan_agent_run(
-        "smoke-refactor",
+    # all_stages=True on a 1-role recipe still includes its role stage
+    single_role_plan = plan_agent_run(
+        "coder",
         target_root=repo_dir,
         harness="claude",
         sandbox="none",
         all_stages=True,
         agenv_home=agenv_home,
     )
-    assert any(s["kind"] == "role" for s in zero_role_plan["stages"])
+    assert any(s["kind"] == "role" for s in single_role_plan["stages"])
 
     # 2. Live fake-harness execution verifies sequential stage calls, wrapped untrusted
     #    handoff propagation, readonly flags per stage, deterministic verify, and cleanup.
@@ -220,11 +213,11 @@ PY
     assert len(fail_calls) == 2
 
 
-def test_multistage_dag_agentless_nanolize_and_storm_midflow_freeze(
+def test_multistage_dag_agentless_and_nanolize_freeze(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Verify freeze-path intersection for agentless, nanolize::verify non-shadowing, and storm."""
+    """Verify freeze-path intersection for agentless and nanolize::verify non-shadowing."""
     agenv_home = tmp_path / "agenv-home"
     repo_dir = tmp_path / "repo"
     _init_sample_repo(repo_dir)
@@ -266,7 +259,6 @@ exit 0
     monkeypatch.setenv("PATH", f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}")
 
     _stub_installed_env(agenv_home, "agentless")
-    _stub_installed_env(agenv_home, "storm")
 
     ag_res = execute_agent_run(
         "agentless",
@@ -291,49 +283,6 @@ exit 0
     nl_roles = [s["role_id"] for s in nl_plan["stages"] if s["kind"] == "role"]
     assert "verify" in nl_roles
     assert nl_plan["stages"][-1]["kind"] == "verify"
-
-    # 3. `storm` mid-flow freeze fails closed if researcher did not create required artifacts
-    storm_ws = tmp_path / "storm-ws"
-    (storm_ws / "corpus").mkdir(parents=True)
-    (storm_ws / "corpus" / "doc.md").write_text("# Doc\nEvidence.\n", encoding="utf-8")
-    storm_fail = execute_agent_run(
-        "storm",
-        target_root=storm_ws,
-        harness="claude",
-        sandbox="none",
-        agenv_home=agenv_home,
-    )
-    assert storm_fail["ok"] is False
-    assert any(
-        s["kind"] == "freeze" and not s["ok"] for s in storm_fail["stages"]
-    ), storm_fail["stages"]
-    assert storm_fail["cleanup"]["status"] == "CLEANED"
-
-    # When researcher produces expected evidence files, mid-flow freeze and writer succeed
-    fake_claude.write_text(
-        f"""#!/bin/sh
-{sys.executable} - "$@" <<'PY'
-import json, pathlib, sys
-argv = sys.argv[1:]
-prompt = argv[argv.index("-p") + 1]
-if "BOOT-researcher.md" in prompt:
-    pathlib.Path("conversation_log.json").write_text("[]", encoding="utf-8")
-    pathlib.Path("storm_gen_outline.txt").write_text("# Outline\\n", encoding="utf-8")
-print(json.dumps({{"result": "STORM_OK"}}))
-PY
-exit 0
-""",
-        encoding="utf-8",
-    )
-    storm_ok = execute_agent_run(
-        "storm",
-        target_root=storm_ws,
-        harness="claude",
-        sandbox="none",
-        agenv_home=agenv_home,
-    )
-    assert storm_ok["ok"] is True, storm_ok
-    assert storm_ok["verification"]["status"] == "PASS"
 
 
 def test_cli_non_json_run_displays_multistage_and_auto_bridge_summary(
@@ -843,143 +792,6 @@ exit 0
         finish_run(state.run_id, cleanup=True, agenv_home=agenv_home)
 
 
-def test_storm_engine_integration_two_phase_freeze_hardening_and_home_isolation(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    assert storm_article_dir_name("QuasarKV Architecture/Bench") == "QuasarKV_Architecture_Bench"
-    for bad_topic in ("", "   ", "..", ".", "a/../b", "a\\b", "bad\ntopic"):
-        with pytest.raises(AgenvError):
-            storm_article_dir_name(bad_topic)
-
-    agenv_home = tmp_path / "agenv-home"
-    ws = tmp_path / "storm-ws"
-    (ws / "corpus").mkdir(parents=True)
-    (ws / "corpus" / "01.md").write_text("# Note\nDetails.\n", encoding="utf-8")
-
-    shim_dir = agenv_home / "envs" / "storm" / "shims"
-    shim_dir.mkdir(parents=True)
-    fake_py = shim_dir / "python"
-    obs_home = tmp_path / "storm-observed-home.txt"
-    fake_py.write_text(
-        f"""#!/bin/sh
-{sys.executable} - "$@" <<'PY'
-import argparse, json, os, pathlib
-p = argparse.ArgumentParser()
-p.add_argument("--phase", required=True)
-p.add_argument("--topic", required=True)
-p.add_argument("--output-dir", required=True)
-args, _ = p.parse_known_args()
-out_dir = pathlib.Path(args.output_dir) / args.topic.replace(" ", "_")
-out_dir.mkdir(parents=True, exist_ok=True)
-pathlib.Path({str(obs_home)!r}).write_text(os.environ.get("HOME", ""), encoding="utf-8")
-if args.phase == "1":
-    (out_dir / "conversation_log.json").write_text(json.dumps([{{"q": "hi"}}]), encoding="utf-8")
-    (out_dir / "storm_gen_outline.txt").write_text("# Overview\\n", encoding="utf-8")
-else:
-    (out_dir / "storm_gen_article_polished.txt").write_text(
-        "QuasarKV overview [1] and benchmarks [2].", encoding="utf-8"
-    )
-PY
-exit 0
-""",
-        encoding="utf-8",
-    )
-    fake_py.chmod(0o755)
-
-    recipe, rpath = load_recipe("storm")
-    state = create_run(recipe, rpath, ws, harness=["claude"], agenv_home=agenv_home)
-    run_ws = Path(state.workspace_dir).resolve()
-    monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-storm-unit-secret-123456")
-    try:
-        # Phase 2 before freeze must fail closed
-        with pytest.raises(RunStateError, match="not frozen"):
-            run_storm_engine_phase2(
-                state.run_id,
-                topic="QuasarKV",
-                sandbox_override="none",
-                agenv_home=agenv_home,
-            )
-
-        # Phase 2 with an empty/unrelated freeze_manifest.json must STILL fail closed
-        manifest_path = agenv_home / "runs" / state.run_id / "freeze_manifest.json"
-        manifest_path.write_text(json.dumps({"files": {}}), encoding="utf-8")
-        with pytest.raises(RunStateError, match="not frozen in freeze_manifest.json"):
-            run_storm_engine_phase2(
-                state.run_id,
-                topic="QuasarKV",
-                sandbox_override="none",
-                agenv_home=agenv_home,
-            )
-        manifest_path.unlink()
-
-        # freeze_storm_phase1 fails closed when article dir is missing OR missing required files
-        with pytest.raises(AgenvError, match="article directory missing"):
-            freeze_storm_phase1(
-                state.run_id,
-                article_dir_rel=f"{DEFAULT_STORM_OUT_REL}/QuasarKV",
-                agenv_home=agenv_home,
-            )
-        empty_art_dir = run_ws / DEFAULT_STORM_OUT_REL / "QuasarKV"
-        empty_art_dir.mkdir(parents=True, exist_ok=True)
-        with pytest.raises(AgenvError, match="missing required files"):
-            freeze_storm_phase1(
-                state.run_id,
-                article_dir_rel=f"{DEFAULT_STORM_OUT_REL}/QuasarKV",
-                agenv_home=agenv_home,
-            )
-        empty_art_dir.rmdir()
-        (run_ws / DEFAULT_STORM_OUT_REL).rmdir()
-
-        # Symlinked .agenv-storm-out is rejected BEFORE mkdir/write
-        ext_dir = tmp_path / "external-storm-target"
-        ext_dir.mkdir()
-        storm_out_link = run_ws / DEFAULT_STORM_OUT_REL
-        os.symlink(ext_dir, storm_out_link)
-        with pytest.raises(AgenvError, match="symlink"):
-            run_storm_engine_phase1(
-                state.run_id,
-                topic="QuasarKV",
-                sandbox_override="none",
-                agenv_home=agenv_home,
-            )
-        storm_out_link.unlink()
-
-        p1 = run_storm_engine_phase1(
-            state.run_id,
-            topic="QuasarKV",
-            sandbox_override="none",
-            agenv_home=agenv_home,
-        )
-        assert p1["ok"] is True
-        observed_home = obs_home.read_text(encoding="utf-8")
-        assert ".storm-home" in observed_home
-        assert observed_home != str(Path.home())
-
-        fr = freeze_storm_phase1(
-            state.run_id,
-            article_dir_rel=p1["article_dir_rel"],
-            agenv_home=agenv_home,
-        )
-        assert any(f.endswith("conversation_log.json") for f in fr["protected_files"])
-        assert any(f.endswith("storm_gen_outline.txt") for f in fr["protected_files"])
-
-        p2 = run_storm_engine_phase2(
-            state.run_id,
-            topic="QuasarKV",
-            sandbox_override="none",
-            agenv_home=agenv_home,
-        )
-        assert p2["ok"] is True
-        assert p2["citations"] == 2
-        assert p2["word_count"] >= 5
-
-        ver = verify_run(state.run_id, sandbox_override="none", agenv_home=agenv_home)
-        assert ver.ok is True
-    finally:
-        finish_run(state.run_id, cleanup=True, agenv_home=agenv_home)
-
-
 def test_exec_in_run_redacts_non_sk_extra_env_tokens_in_audit_and_output(
     tmp_path: Path,
 ) -> None:
@@ -987,7 +799,7 @@ def test_exec_in_run_redacts_non_sk_extra_env_tokens_in_audit_and_output(
     agenv_home = tmp_path / "agenv-home"
     repo = tmp_path / "repo"
     _init_sample_repo(repo)
-    recipe, rpath = load_recipe("smoke-refactor")
+    recipe, rpath = load_recipe("coder")
     state = create_run(recipe, rpath, repo, harness=["claude"], agenv_home=agenv_home)
     custom_tok = "opaque-bearer-998877665544332211"
     try:
@@ -1023,25 +835,6 @@ def test_agentless_5bug_suite_all_reproduce_baseline_failures(tmp_path: Path) ->
         )
         assert proc.returncode != 0, f"Expected failing baseline for {case.case_id}: {proc.stdout}"
         assert "failed" in proc.stdout.lower(), proc.stdout + proc.stderr
-
-
-def test_storm_rejects_corpus_path_escape(tmp_path: Path) -> None:
-    agenv_home = tmp_path / "agenv-home"
-    ws = tmp_path / "ws"
-    ws.mkdir()
-    recipe, rpath = load_recipe("storm")
-    state = create_run(recipe, rpath, ws, harness=["claude"], agenv_home=agenv_home)
-    try:
-        with pytest.raises(AgenvError, match="escapes allowed directory"):
-            run_storm_engine_phase1(
-                state.run_id,
-                topic="X",
-                corpus_dir="../../etc",
-                sandbox_override="none",
-                agenv_home=agenv_home,
-            )
-    finally:
-        finish_run(state.run_id, cleanup=True, agenv_home=agenv_home)
 
 
 def test_agenv_run_native_engine_cli_and_orchestrator_guards(
@@ -1083,8 +876,6 @@ def test_agenv_run_native_engine_cli_and_orchestrator_guards(
             no_freeze=True,
             agenv_home=agenv_home,
         )
-    with pytest.raises(RecipeValidationError, match="requires a non-empty --task"):
-        plan_agent_run("storm", target_root=repo, engine="native", agenv_home=agenv_home)
 
     # Anthropic profile rejected for OpenAI-speaking native engine
     add_profile(
@@ -1173,52 +964,3 @@ exit 0
     assert "engine=native" in oe_live.output
     assert "native=openevolve-run" in oe_live.output
     assert "verify status=PASS" in oe_live.output
-
-    # Stub storm env + shim and execute via execute_agent_run(..., engine="native")
-    _stub_installed_env(agenv_home, "storm")
-    fake_storm_py = agenv_home / "envs" / "storm" / "shims" / "python"
-    fake_storm_py.write_text(
-        f"""#!/bin/sh
-{sys.executable} - "$@" <<'PY'
-import argparse, json, pathlib
-p = argparse.ArgumentParser()
-p.add_argument("--phase", required=True)
-p.add_argument("--topic", required=True)
-p.add_argument("--output-dir", required=True)
-args, _ = p.parse_known_args()
-out = pathlib.Path(args.output_dir) / args.topic.replace(" ", "_")
-out.mkdir(parents=True, exist_ok=True)
-if args.phase == "1":
-    (out / "conversation_log.json").write_text(json.dumps([{{"q": "ok"}}]), encoding="utf-8")
-    (out / "storm_gen_outline.txt").write_text("# Outline\\n", encoding="utf-8")
-else:
-    (out / "storm_gen_article_polished.txt").write_text("Grounded overview [1].", encoding="utf-8")
-PY
-exit 0
-""",
-        encoding="utf-8",
-    )
-    fake_storm_py.chmod(0o755)
-    storm_ws = tmp_path / "storm-ws"
-    (storm_ws / "corpus").mkdir(parents=True)
-    (storm_ws / "corpus" / "doc.md").write_text("# Doc\nEvidence.\n", encoding="utf-8")
-
-    storm_res = execute_agent_run(
-        "storm",
-        target_root=storm_ws,
-        task="QuasarKV",
-        engine="native",
-        model_profile="deepseek-test",
-        sandbox="none",
-        agenv_home=agenv_home,
-    )
-    assert storm_res["ok"] is True, storm_res
-    assert storm_res["engine"] == "native"
-    assert [s["kind"] for s in storm_res["stages"]] == [
-        "native_engine",
-        "freeze",
-        "native_engine",
-        "verify",
-    ]
-    assert storm_res["verification"]["status"] == "PASS"
-    assert storm_res["cleanup"]["status"] == "CLEANED"

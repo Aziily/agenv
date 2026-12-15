@@ -7,7 +7,7 @@ import os
 import shutil
 import stat
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from agenv.errors import AgenvError
@@ -197,13 +197,74 @@ def cleanup_workspace(
     raise AgenvError(f"Unsupported workspace mode: {mode!r}")
 
 
-def capture_git_diff(workspace_dir: Path, diff_path: Path) -> Path | None:
+def strip_hidden_paths(
+    workspace_dir: Path,
+    hidden_paths: Sequence[str],
+) -> list[str]:
+    """Physically remove hidden_paths from an ephemeral workspace so subagents cannot read them.
+
+    Validates every relative path stays strictly inside workspace_dir (no absolute paths or
+    symlink traversal). Returns normalized workspace-relative paths that were removed.
+    """
+    resolved_ws = workspace_dir.expanduser().resolve()
+    stripped: list[str] = []
+    seen: set[str] = set()
+    for raw in hidden_paths:
+        raw_clean = raw.strip()
+        if not raw_clean:
+            continue
+        if Path(raw_clean).is_absolute():
+            raise AgenvError(f"Invalid hidden path {raw!r}: must be relative to workspace")
+        rel = raw_clean.strip("/")
+        if not rel or rel in seen:
+            continue
+        p = Path(rel)
+        if ".." in p.parts:
+            raise AgenvError(
+                f"Invalid hidden path {raw!r}: parent traversal '..' is not allowed"
+            )
+        candidate = resolved_ws / p
+        if not candidate.exists() and not candidate.is_symlink():
+            continue
+        # Ensure parent ancestors do not symlink outside workspace
+        cur = resolved_ws
+        for part in p.parts[:-1]:
+            cur = cur / part
+            if cur.is_symlink():
+                raise AgenvError(f"Refusing symlink ancestor for hidden path: {raw!r}")
+        if not candidate.is_symlink() and not candidate.resolve().is_relative_to(resolved_ws):
+            raise AgenvError(f"Hidden path {raw!r} escapes workspace {resolved_ws}")
+        if candidate.is_symlink() or candidate.is_file():
+            with contextlib.suppress(OSError):
+                if not candidate.is_symlink():
+                    os.chmod(candidate, stat.S_IRWXU)
+            candidate.unlink()
+        else:
+            _rmtree_force(candidate)
+        seen.add(rel)
+        stripped.append(rel)
+    return stripped
+
+
+def capture_git_diff(
+    workspace_dir: Path,
+    diff_path: Path,
+    *,
+    exclude_paths: Sequence[str] = (),
+) -> Path | None:
     """Capture redacted git diff HEAD plus untracked file summary to diff_path."""
     resolved_ws = workspace_dir.expanduser().resolve()
     if not _is_git_repo(resolved_ws):
         return None
 
-    diff_proc = _run_git(resolved_ws, ["diff", "HEAD"], check=False)
+    diff_args = ["diff", "HEAD"]
+    excludes = [p.strip().strip("/") for p in exclude_paths if p and p.strip().strip("/")]
+    if excludes:
+        diff_args.append("--")
+        diff_args.append(".")
+        for ex in excludes:
+            diff_args.append(f":(exclude){ex}")
+    diff_proc = _run_git(resolved_ws, diff_args, check=False)
     untracked_proc = _run_git(
         resolved_ws,
         ["ls-files", "--others", "--exclude-standard"],
@@ -215,6 +276,12 @@ def capture_git_diff(workspace_dir: Path, diff_path: Path) -> Path | None:
         parts.append(diff_proc.stdout.rstrip("\n"))
 
     untracked_lines = [line for line in untracked_proc.stdout.splitlines() if line.strip()]
+    if excludes:
+        untracked_lines = [
+            ln
+            for ln in untracked_lines
+            if not any(ln == ex or ln.startswith(ex + "/") for ex in excludes)
+        ]
     if untracked_lines:
         summary = "\n".join(f"#   {line}" for line in untracked_lines)
         parts.append(f"# Untracked files:\n{summary}")

@@ -57,22 +57,9 @@ def main() -> int:
     marker_existed = marker.is_file()
     marker_content = marker.read_text(encoding="utf-8").strip() if marker_existed else None
 
-    # Verify sandbox hidden_paths and ro-bind invariants when running inside sandbox.
-    # Linux bwrap replaces hidden dirs with empty tmpfs (ENOENT -> exists() == False),
-    # while macOS Seatbelt denies stat() with EPERM (PermissionError).
-    def _is_hidden(p: Path) -> bool:
-        try:
-            return not p.exists()
-        except PermissionError:
-            return True
-
-    formulation_hidden = _is_hidden(Path("formulation/secret.txt"))
-    prep_hidden = _is_hidden(Path("prep/notes.txt"))
-    bench_readonly = False
-    try:
-        Path("bench/_ro_probe").write_text("nope", encoding="utf-8")
-    except OSError:
-        bench_readonly = True
+    # Verify physically stripped hidden_paths invariants inside the isolated worktree.
+    formulation_hidden = not Path("formulation/secret.txt").exists()
+    prep_hidden = not Path("prep/notes.txt").exists()
 
     spec_path = Path("fake_bench_behavior.json")
     behavior = json.loads(spec_path.read_text(encoding="utf-8")) if spec_path.is_file() else {}
@@ -93,7 +80,6 @@ def main() -> int:
             "marker_content": marker_content,
             "formulation_hidden": formulation_hidden,
             "prep_hidden": prep_hidden,
-            "bench_readonly": bench_readonly,
             "env_run_id": os.environ.get("AGENV_RUN_ID"),
         },
     }
@@ -230,7 +216,7 @@ def test_researchboost_recipe_schema_and_sha() -> None:
     assert recipe.agent.integration_mode == "multi_phase_subagent"
 
     assert recipe.runtime.python == ">=3.11"
-    assert recipe.runtime.system_bins == ["git", "bwrap"]
+    assert recipe.runtime.system_bins == ["git"]
     assert recipe.runtime.shims == ["python"]
     assert len(recipe.runtime.install_steps) == 3
     for key in (
@@ -243,7 +229,7 @@ def test_researchboost_recipe_schema_and_sha() -> None:
         assert key in recipe.runtime.env_passthrough
 
     assert recipe.isolation.workspace_mode == "git-worktree"
-    assert recipe.isolation.sandbox == "bwrap"
+    assert recipe.isolation.sandbox == "native"
     assert recipe.isolation.gpu_passthrough is False
 
     assert recipe.fidelity.preserve_roles is True
@@ -290,7 +276,7 @@ def test_phase1_and_phase2_rendering_claude_and_agy(tmp_path: Path) -> None:
         target_repo=str(tmp_path / "target-repo"),
         workspace_dir=str(ws_dir),
         workspace_mode="git-worktree",
-        sandbox="bwrap",
+        sandbox="native",
         audit_log_path=str(run_dir / "audit.jsonl"),
     )
 
@@ -559,7 +545,6 @@ def test_verify_rba_accept_gate_passing_final_and_marker_lifecycle(tmp_path: Pat
     assert probe["marker_content"] is not None and probe["marker_content"].isdigit()
     assert probe["formulation_hidden"] is True
     assert probe["prep_hidden"] is True
-    assert probe["bench_readonly"] is True
     assert probe["env_run_id"] == frozen_state.run_id
     assert not marker_path.exists()
 

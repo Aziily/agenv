@@ -37,7 +37,7 @@ def make_run_state(
         target_repo=str(target_repo),
         workspace_dir=str(workspace_dir),
         workspace_mode="git-worktree",
-        sandbox="bwrap",
+        sandbox="native",
         readonly_paths=readonly_paths or [],
         hidden_paths=hidden_paths or [],
         audit_log_path=str(run_dir / "audit.jsonl"),

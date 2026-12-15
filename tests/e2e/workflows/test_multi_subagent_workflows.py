@@ -26,7 +26,6 @@ import pytest
 from agenv.env_manager import create_env
 from agenv.runner import (
     create_run,
-    exec_in_run,
     finish_run,
     freeze_run,
     load_run_state,
@@ -730,79 +729,35 @@ def _create_ai_scientist_workspace(root: Path) -> Path:
 # ---------------------------------------------------------------------------
 
 
-def test_remaining_3_recipes_offline_sandbox_and_freeze_contracts(tmp_path: Path) -> None:
-    """Fast offline contract check: workspace isolation, bwrap firewalls, and SHA-256 freeze."""
+def test_curated_workflows_offline_isolation_and_freeze_contracts(tmp_path: Path) -> None:
+    """Fast offline contract check: worktree/ro-snapshot isolation and SHA-256 freeze."""
     agenv_home = tmp_path / "agenv-home"
 
-    # 1. pr-agent: git-worktree + readonly reviewer + git diff --check
-    pr_repo, _ = _create_pr_agent_repo(tmp_path)
-    r_pr, p_pr = load_recipe("verify::codium-ai::pr-agent::main", recipes_dir=RECIPES_DIR)
-    assert r_pr.isolation.workspace_mode == "git-worktree"
-    assert r_pr.fidelity.verify_command == "git diff --check"
-    st_pr = create_run(r_pr, p_pr, pr_repo, agenv_home=agenv_home)
-    ro_probe = exec_in_run(
-        st_pr.run_id,
-        ["sh", "-c", "touch forbidden.txt"],
-        agenv_home=agenv_home,
-        role_id="reviewer",
-    )
-    assert ro_probe["returncode"] != 0, "pr-agent reviewer must be strictly read-only in bwrap"
-    ver_pr = verify_run(st_pr.run_id, agenv_home=agenv_home)
-    assert ver_pr.ok and ver_pr.status == "PASS"
-    finish_run(st_pr.run_id, cleanup=True, agenv_home=agenv_home)
+    # 1. agentless: git-worktree + frozen tests/ + SHA-256 tamper detection
+    repo = _create_invoice_repo(tmp_path)
+    r_al, p_al = load_recipe("build::openautocoder::agentless::main", recipes_dir=RECIPES_DIR)
+    assert r_al.isolation.workspace_mode == "git-worktree"
+    st_al = create_run(r_al, p_al, repo, agenv_home=agenv_home)
+    ws_al = Path(st_al.workspace_dir)
+    manifest_al = freeze_run(st_al.run_id, agenv_home=agenv_home, extra_protect=["tests"])
+    assert "tests/test_invoice.py" in manifest_al.files
+    orig_test = (ws_al / "tests" / "test_invoice.py").read_bytes()
+    (ws_al / "tests" / "test_invoice.py").write_bytes(orig_test + b"\n# tamper\n")
+    tamper_al = verify_run(st_al.run_id, agenv_home=agenv_home)
+    assert tamper_al.ok is False and tamper_al.status == "FAIL_TAMPERED"
+    assert "tests/test_invoice.py" in tamper_al.tampered_files
+    finish_run(st_al.run_id, cleanup=True, agenv_home=agenv_home)
 
-    # 2. storm: ro-snapshot copies corpus/, freeze locks conversation_log.json + outline
-    storm_ws = _create_storm_corpus_workspace(tmp_path)
-    r_storm, p_storm = load_recipe("research::stanford-oval::storm::main", recipes_dir=RECIPES_DIR)
-    assert r_storm.isolation.workspace_mode == "ro-snapshot"
-    st_storm = create_run(r_storm, p_storm, storm_ws, agenv_home=agenv_home)
-    ws_storm = Path(st_storm.workspace_dir)
-    assert (ws_storm / "corpus" / "01_architecture.md").is_file()
-    (ws_storm / "conversation_log.json").write_text('{"turns": []}\n', encoding="utf-8")
-    (ws_storm / "storm_gen_outline.txt").write_text("# QuasarKV\n", encoding="utf-8")
-    manifest_storm = freeze_run(
-        st_storm.run_id,
-        agenv_home=agenv_home,
-        extra_protect=["conversation_log.json", "storm_gen_outline.txt"],
+    # 2. trailofbits-skills: ro-snapshot copies source without touching original repo
+    r_tob, p_tob = load_recipe(
+        "verify::trailofbits::trailofbits-skills::main", recipes_dir=RECIPES_DIR
     )
-    assert "conversation_log.json" in manifest_storm.files
-    assert "storm_gen_outline.txt" in manifest_storm.files
-    ver_storm = verify_run(st_storm.run_id, agenv_home=agenv_home)
-    assert ver_storm.ok and ver_storm.tampered_files == []
-    finish_run(st_storm.run_id, cleanup=True, agenv_home=agenv_home)
-
-    # 3. ai-scientist-v2: ro-snapshot copies data/, bwrap protects data/ and hides ideation_scratch/
-    sci_ws = _create_ai_scientist_workspace(tmp_path)
-    r_sci, p_sci = load_recipe("research::sakanaai::ai-scientist-v2::main", recipes_dir=RECIPES_DIR)
-    assert r_sci.isolation.workspace_mode == "ro-snapshot"
-    st_sci = create_run(r_sci, p_sci, sci_ws, agenv_home=agenv_home)
-    ws_sci = Path(st_sci.workspace_dir)
-    assert (ws_sci / "data" / "measurements.csv").is_file()
-    manifest_sci = freeze_run(st_sci.run_id, agenv_home=agenv_home)
-    assert "data/measurements.csv" in manifest_sci.files
-    # Experimenter cannot mutate frozen data/ inside bwrap
-    data_mut = exec_in_run(
-        st_sci.run_id,
-        ["sh", "-c", "echo tamper >> data/measurements.csv"],
-        agenv_home=agenv_home,
-        role_id="experimenter",
-    )
-    assert data_mut["returncode"] != 0, "ai-scientist-v2 experimenter must not mutate frozen data/"
-    # Reviewer cannot see ideation_scratch/ inside bwrap
-    (ws_sci / "ideation_scratch").mkdir(exist_ok=True)
-    (ws_sci / "ideation_scratch" / "secret_note.md").write_text("SECRET_IDEA", encoding="utf-8")
-    rev_hide = exec_in_run(
-        st_sci.run_id,
-        ["sh", "-c", "test ! -f ideation_scratch/secret_note.md"],
-        agenv_home=agenv_home,
-        role_id="reviewer",
-    )
-    assert rev_hide["returncode"] == 0, (
-        "ai-scientist-v2 reviewer must have ideation_scratch/ hidden"
-    )
-    ver_sci = verify_run(st_sci.run_id, agenv_home=agenv_home)
-    assert ver_sci.ok and ver_sci.tampered_files == []
-    finish_run(st_sci.run_id, cleanup=True, agenv_home=agenv_home)
+    assert r_tob.isolation.workspace_mode == "ro-snapshot"
+    st_tob = create_run(r_tob, p_tob, repo, agenv_home=agenv_home)
+    assert (Path(st_tob.workspace_dir) / "src" / "invoice.py").is_file()
+    ver_tob = verify_run(st_tob.run_id, agenv_home=agenv_home)
+    assert ver_tob.ok and ver_tob.tampered_files == []
+    finish_run(st_tob.run_id, cleanup=True, agenv_home=agenv_home)
 
 
 # ---------------------------------------------------------------------------

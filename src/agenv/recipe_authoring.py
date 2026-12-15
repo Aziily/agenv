@@ -583,7 +583,7 @@ def _render_scaffold_toml(
         "",
         "[isolation]",
         f"workspace_mode = {_toml_str('git-worktree')}",
-        f"sandbox = {_toml_str('auto')}",
+        f"sandbox = {_toml_str('native')}",
         f"readonly_paths = {_toml_str_list(iso_ro)}",
         "hidden_paths = []",
         "gpu_passthrough = false",

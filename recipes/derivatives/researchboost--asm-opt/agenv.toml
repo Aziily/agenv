@@ -3,7 +3,7 @@ schema_version = "1.1"
 [agent]
 name = "researchboost"
 version = "0.1.0"
-description = "x86-64/ARM64 C + inline assembly (gcc/objdump/SIMD) kernel optimization derivative of ResearchBoost preserving the 4-gate Frozen Judge bwrap workflow."
+description = "x86-64/ARM64 C + inline assembly (gcc/objdump/SIMD) kernel optimization derivative of ResearchBoost preserving the 4-gate Frozen Judge workflow."
 upstream_repo = "https://github.com/DAGroup-PKU/ResearchBoost-Agent"
 upstream_ref = "f55512babed53dbe80f81c76eebcbf94b439b44a"
 integration_mode = "multi_phase_subagent"
@@ -15,16 +15,16 @@ branch = "asm-opt"
 tier = "verified_live"
 parent = "optimize::dagroup-pku::researchboost::main"
 parent_upstream_ref = "f55512babed53dbe80f81c76eebcbf94b439b44a"
-overlay_notes = "Adapts ResearchBoost Phase 1/2 PyTorch training optimization into x86-64/ARM64 C + inline assembly (gcc/objdump/SIMD) kernel optimization while preserving Frozen Judge bwrap readonly/hidden anti-tamper invariants."
+overlay_notes = "Adapts ResearchBoost Phase 1/2 PyTorch training optimization into x86-64/ARM64 C + inline assembly (gcc/objdump/SIMD) kernel optimization while preserving Frozen Judge readonly/hidden anti-tamper invariants."
 
 [workflow]
 guide = "local://workflow.md"
 recommended_flow = ["formulator", "freeze", "optimizer", "verify"]
-notes = "Freeze C/ASM benchmark harness after formulator, then iterate ISA/objdump/SIMD/inline-asm passes under bwrap Frozen Judge before Accept Gate."
+notes = "Freeze C/ASM benchmark harness after formulator, then iterate ISA/objdump/SIMD/inline-asm passes under SHA-256 Frozen Judge before Accept Gate."
 
 [runtime]
 python = ">=3.11"
-system_bins = ["git", "bwrap", "gcc", "objdump", "uv"]
+system_bins = ["git", "gcc", "objdump", "uv"]
 install_steps = [
   "uv venv .venv --python 3.12",
   "uv pip install --python .venv/bin/python numpy",
@@ -44,7 +44,7 @@ env_passthrough = [
 
 [isolation]
 workspace_mode = "git-worktree"
-sandbox = "bwrap"
+sandbox = "native"
 readonly_paths = []
 hidden_paths = []
 gpu_passthrough = false
@@ -71,7 +71,7 @@ skill_sources = ["local://prompts/asm_optimizer.md"]
 [[roles]]
 id = "optimizer"
 phase = 2
-description = "Phase 2 Optimizer (ASM/SIMD derivative): profiles and optimizes C + x86-64/ARM64 inline assembly kernels under bwrap ro-bound Frozen Judge"
+description = "Phase 2 Optimizer (ASM/SIMD derivative): profiles and optimizes C + x86-64/ARM64 inline assembly kernels under SHA-256 Frozen Judge isolation"
 prompt_source = "local://prompts/asm_optimizer.md"
 readonly = false
 readonly_paths = ["bench", "numerics", "task", "targets"]

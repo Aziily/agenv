@@ -29,6 +29,7 @@ from agenv.adapters.base import dedupe_preserve_order, guard_not_home_target
 from agenv.bootloader import init_harness
 from agenv.env_manager import ENV_NAME_RE, create_env, env_name_for_recipe, inspect_env, list_envs
 from agenv.errors import AgenvError, RecipeValidationError
+from agenv.exec_env import probe_isolation_runtime
 from agenv.paths import (
     atomic_write_text,
     current_host_platform,
@@ -41,7 +42,6 @@ from agenv.profiles import get_active_profile_name, validate_profile_exists
 from agenv.quickstart import ALL_HARNESSES, detect_installed_harnesses
 from agenv.recipe_store import install_recipe, list_installed_recipes
 from agenv.redaction import redact_secrets
-from agenv.sandbox import probe_sandbox_backends
 from agenv.schema import (
     NAME_RE,
     HarnessName,
@@ -76,7 +76,7 @@ class ProjectDefaults(BaseModel):
 
     harnesses: list[HarnessName] = Field(default_factory=lambda: ["claude"])
     model_profile: str = "default"
-    sandbox: SandboxMode = "auto"
+    sandbox: SandboxMode = "native"
 
 
 class ProjectRefsSection(BaseModel):
@@ -522,7 +522,7 @@ def init_project_manifest(
     tools: list[str] | None = None,
     recipes: list[str] | None = None,
     model_profile: str | None = None,
-    sandbox: SandboxMode = "auto",
+    sandbox: SandboxMode = "native",
     force: bool = False,
     agenv_home: Path | None = None,
 ) -> dict[str, Any]:
@@ -1086,7 +1086,7 @@ def project_status(
         "target_root": str(resolved_target),
         "agenv_home": str(get_agenv_home(agenv_home)),
         "active_profile": get_active_profile_name(agenv_home),
-        "sandbox_backends": probe_sandbox_backends(),
+        "isolation_runtime": probe_isolation_runtime(),
         "manifest": manifest_status,
         "harnesses": {
             h: {
@@ -1161,7 +1161,7 @@ def export_env_manifest(
         defaults=ProjectDefaults(
             harnesses=["claude"],
             model_profile=get_active_profile_name(agenv_home),
-            sandbox="auto",
+            sandbox="native",
         ),
         workflows=ProjectRefsSection(refs=dedupe_preserve_order(workflows)),
         tools=ProjectRefsSection(refs=dedupe_preserve_order(tools)),

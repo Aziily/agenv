@@ -30,17 +30,6 @@ TOOLS_DIR = REPO_ROOT / "tools"
 RESEARCH_CACHE_DIR = Path("/tmp/agenv-research/agents10")
 
 WORKFLOW_CATALOG_SPECS: dict[str, dict[str, object]] = {
-    "smoke-refactor": {
-        "coord": "build::local::smoke-refactor::main",
-        "path": RECIPES_DIR / "smoke-refactor" / "agenv.toml",
-        "kind": "build",
-        "source": "local",
-        "branch": "main",
-        "mode": "native_subagent",
-        "sha": "",
-        "roles": ["worker"],
-        "phases": {1},
-    },
     "nanolize": {
         "coord": "optimize::nvlabs::nanolize::main",
         "path": RECIPES_DIR / "nanolize" / "agenv.toml",
@@ -119,39 +108,6 @@ WORKFLOW_CATALOG_SPECS: dict[str, dict[str, object]] = {
         "roles": ["auditor", "triage"],
         "phases": {1, 2},
     },
-    "storm": {
-        "coord": "research::stanford-oval::storm::main",
-        "path": RECIPES_DIR / "storm" / "agenv.toml",
-        "kind": "research",
-        "source": "stanford-oval",
-        "branch": "main",
-        "mode": "multi_phase_subagent",
-        "sha": "fb951af7744dab086e34962e9bc6fe878e145f83",
-        "roles": ["researcher", "writer"],
-        "phases": {1, 2},
-    },
-    "ai-scientist-v2": {
-        "coord": "research::sakanaai::ai-scientist-v2::main",
-        "path": RECIPES_DIR / "ai-scientist-v2" / "agenv.toml",
-        "kind": "research",
-        "source": "sakanaai",
-        "branch": "main",
-        "mode": "multi_phase_subagent",
-        "sha": "e248f3b4cc49bf583d675087da232282754b1bdc",
-        "roles": ["ideator", "experimenter", "writer", "reviewer"],
-        "phases": {1, 2, 3, 4},
-    },
-    "pr-agent": {
-        "coord": "verify::codium-ai::pr-agent::main",
-        "path": RECIPES_DIR / "pr-agent" / "agenv.toml",
-        "kind": "verify",
-        "source": "codium-ai",
-        "branch": "main",
-        "mode": "hybrid",
-        "sha": "c5af43a14fc9830574e37edce3b7a85a31d68555",
-        "roles": ["reviewer", "improver"],
-        "phases": {1, 2},
-    },
 }
 
 MCP_TOOL_SPECS: dict[str, dict[str, object]] = {
@@ -165,19 +121,9 @@ MCP_TOOL_SPECS: dict[str, dict[str, object]] = {
         "roles": ["navigator", "editor"],
         "phases": {1, 2},
     },
-    "browser-use": {
-        "coord": "web::browser-use::browser-use::main",
-        "path": TOOLS_DIR / "browser-use" / "agenv.toml",
-        "kind": "web",
-        "source": "browser-use",
-        "mode": "mcp_orchestrated",
-        "sha": "8e6a1c11b8f869f066a8331f6c53975480946aee",
-        "roles": ["navigator", "qa_verifier"],
-        "phases": {1, 2},
-    },
 }
 
-EXPECTED_ALL_11_WORKFLOW_COORDS: set[str] = {
+EXPECTED_ALL_WORKFLOW_COORDS: set[str] = {
     str(spec["coord"]) for spec in WORKFLOW_CATALOG_SPECS.values()
 }
 
@@ -188,11 +134,20 @@ EXPECTED_ATOMIC_AGENT_COORDS: set[str] = {
     "verify::local::verifier::main",
 }
 
-EXPECTED_ALL_15_BUILTIN_COORDS: set[str] = (
-    EXPECTED_ALL_11_WORKFLOW_COORDS | EXPECTED_ATOMIC_AGENT_COORDS
+EXPECTED_ALL_11_BUILTIN_COORDS: set[str] = (
+    EXPECTED_ALL_WORKFLOW_COORDS | EXPECTED_ATOMIC_AGENT_COORDS
 )
 
-REMOVED_OR_MOVED_SLUGS = ("serena", "browser-use", "aider", "mini-swe-agent")
+REMOVED_OR_MOVED_SLUGS = (
+    "serena",
+    "browser-use",
+    "aider",
+    "mini-swe-agent",
+    "ai-scientist-v2",
+    "pr-agent",
+    "storm",
+    "smoke-refactor",
+)
 
 CODEX_STRIPPED_KEYS = frozenset(
     {"sandbox_mode", "approval_policy", "mcp_servers", "model_provider"}
@@ -397,21 +352,18 @@ def test_all_11_workflow_recipes_load_with_lineage_and_playbooks() -> None:
             assert "uv" in recipe.runtime.system_bins, (
                 f"{slug} uses uv without declaring uv in system_bins"
             )
-        if recipe.isolation.sandbox == "bwrap":
-            assert "bwrap" in recipe.runtime.system_bins, (
-                f"{slug} uses bwrap without declaring bwrap in system_bins"
-            )
+        assert recipe.isolation.sandbox == "native"
 
-    assert len(seen_coords) == 11
+    assert len(seen_coords) == 7
 
 
-def test_full_11_workflow_registry_lineage_and_tool_separation() -> None:
+def test_full_curated_registry_lineage_and_tool_separation() -> None:
     entries = list_registry(recipes_dir=RECIPES_DIR)
     coords = [e.coord for e in entries]
     assert len(coords) == len(set(coords)), f"Duplicate coordinates found: {coords}"
-    assert EXPECTED_ALL_11_WORKFLOW_COORDS.issubset(set(coords))
-    assert set(coords) == EXPECTED_ALL_15_BUILTIN_COORDS
-    assert len(entries) == 15
+    assert EXPECTED_ALL_WORKFLOW_COORDS.issubset(set(coords))
+    assert set(coords) == EXPECTED_ALL_11_BUILTIN_COORDS
+    assert len(entries) == 11
     assert all(e.tier == "verified_live" for e in entries), [
         (e.coord, e.tier) for e in entries if e.tier != "verified_live"
     ]
@@ -419,7 +371,7 @@ def test_full_11_workflow_registry_lineage_and_tool_separation() -> None:
 
     base_entries = [e for e in entries if not e.is_derivative]
     deriv_entries = [e for e in entries if e.is_derivative]
-    assert len(base_entries) == 14
+    assert len(base_entries) == 10
     assert [e.coord for e in deriv_entries] == ["optimize::local::researchboost::asm-opt"]
 
     # MCP tools and redundant generic coding CLIs are NOT in recipes/
@@ -473,7 +425,7 @@ def test_workflow_and_mcp_tool_specific_fidelity_and_isolation_guards() -> None:
     assert r_dcr.agent.integration_mode == "multi_phase_subagent"
     assert r_dcr.lineage.tier == "verified_live"
     assert r_dcr.runtime.install_steps == []
-    assert r_dcr.isolation.sandbox == "bwrap"
+    assert r_dcr.isolation.sandbox == "native"
     assert r_dcr.isolation.workspace_mode == "git-worktree"
     assert r_dcr.get_role("triage").phase == 1 and r_dcr.get_role("triage").readonly is True
     assert r_dcr.get_role("reviewer").phase == 2 and r_dcr.get_role("reviewer").readonly is True
@@ -502,22 +454,7 @@ def test_workflow_and_mcp_tool_specific_fidelity_and_isolation_guards() -> None:
     assert r_al.get_role("repairer").phase == 2 and r_al.get_role("repairer").readonly is False
     assert r_al.get_role("validator").phase == 3 and r_al.get_role("validator").readonly is True
 
-    r_pr, _ = load_recipe("pr-agent", recipes_dir=RECIPES_DIR)
-    assert r_pr.get_role("reviewer").phase == 1 and r_pr.get_role("reviewer").readonly is True
-    assert r_pr.get_role("improver").phase == 2 and r_pr.get_role("improver").readonly is False
-
-    r_storm, _ = load_recipe("storm", recipes_dir=RECIPES_DIR)
-    assert r_storm.get_role("researcher").phase == 1
-    assert r_storm.get_role("writer").phase == 2
-
-    r_ais, _ = load_recipe("ai-scientist-v2", recipes_dir=RECIPES_DIR)
-    assert r_ais.isolation.gpu_passthrough is False
-    assert r_ais.get_role("ideator").phase == 1
-    assert r_ais.get_role("experimenter").phase == 2
-    assert r_ais.get_role("writer").phase == 3
-    assert r_ais.get_role("reviewer").phase == 4 and r_ais.get_role("reviewer").readonly is True
-
-    # Reusable MCP Tool Servers under tools/
+    # Reusable MCP Tool Server under tools/
     r_serena, p_serena = load_recipe(TOOLS_DIR / "serena" / "agenv.toml")
     assert r_serena.canonical_coord() == "code-nav::oraios::serena::main"
     assert len(r_serena.mcp) == 1
@@ -525,14 +462,6 @@ def test_workflow_and_mcp_tool_specific_fidelity_and_isolation_guards() -> None:
     serena_nav_prompt = (p_serena.parent / "prompts" / "navigator.md").read_text(encoding="utf-8")
     assert "SERENA_HOME" in serena_nav_prompt
     assert r_serena.get_role("navigator").readonly is True
-
-    r_bu, _ = load_recipe(TOOLS_DIR / "browser-use" / "agenv.toml")
-    assert r_bu.canonical_coord() == "web::browser-use::browser-use::main"
-    assert r_bu.agent.integration_mode == "mcp_orchestrated"
-    assert len(r_bu.mcp) == 1
-    assert r_bu.mcp[0].command == "browser-use"
-    assert "--cli-mcp" in r_bu.mcp[0].args
-    assert r_bu.fidelity.cleanup_command == "browser-use close"
 
 
 @pytest.mark.parametrize("slug", sorted(WORKFLOW_CATALOG_SPECS))

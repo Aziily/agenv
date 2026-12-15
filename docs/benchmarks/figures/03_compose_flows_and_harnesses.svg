@@ -138,7 +138,7 @@
   <text x="742" y="232" text-anchor="middle" class="s" font-size="11.5" font-weight="700" fill="#1E1B4B">Write Once</text>
   <text x="742" y="251" text-anchor="middle" class="s" font-size="10.2" fill="#475569">• Pinned SHA</text>
   <text x="742" y="268" text-anchor="middle" class="s" font-size="10.2" fill="#475569">• Role Firewalls</text>
-  <text x="742" y="285" text-anchor="middle" class="s" font-size="10.2" fill="#475569">• Seatbelt / bwrap</text>
+  <text x="742" y="285" text-anchor="middle" class="s" font-size="10.2" fill="#475569">• Worktree + Native SB</text>
   <text x="742" y="302" text-anchor="middle" class="s" font-size="10.2" fill="#475569">• SHA-256 Verify</text>
   <rect x="686" y="322" width="112" height="32" rx="6" fill="#FFFFFF" stroke="#C7D2FE" stroke-width="1"/>
   <text x="742" y="336" text-anchor="middle" class="m" font-size="9.2" font-weight="600" fill="#3730A3">agentless</text>
