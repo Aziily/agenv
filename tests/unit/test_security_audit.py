@@ -59,7 +59,7 @@ def _init_repo(repo: Path) -> Path:
     _git(repo, "config", "user.name", "Agenv Security Test")
     _git(repo, "config", "user.email", "sec@agenv.local")
     (repo / "app.py").write_text("VALUE = 1\n", encoding="utf-8")
-    (repo / "tests").mkdir()
+    (repo / "tests").mkdir(exist_ok=True)
     (repo / "tests" / "test_ok.py").write_text("assert True\n", encoding="utf-8")
     _git(repo, "add", ".")
     _git(repo, "commit", "-m", "init")
@@ -466,6 +466,50 @@ def test_fidelity_detects_symlink_replacement_and_injected_symlinks(tmp_path: Pa
     assert "tests/test_contract.py" in tampered2
 
 
+def test_fidelity_freezes_relative_internal_symlinks_and_rejects_escapes(tmp_path: Path) -> None:
+    """Relative in-workspace symlinks (e.g. requests/tests/certs/*) freeze safely; escapes fail."""
+    from agenv.errors import TamperDetectedError
+
+    ws = tmp_path / "ws"
+    (ws / "tests" / "certs" / "expired").mkdir(parents=True)
+    (ws / "tests" / "certs" / "valid").mkdir(parents=True)
+    (ws / "tests" / "certs" / "expired" / "ca.pem").write_text("CERT\n", encoding="utf-8")
+    internal_link = ws / "tests" / "certs" / "valid" / "ca"
+    internal_link.symlink_to("../expired")
+
+    manifest = build_freeze_manifest(ws, globs=[], protected_dirs=["tests"])
+    assert manifest.symlinks == {"tests/certs/valid/ca": "../expired"}
+    ok, tampered, missing, unexpected = verify_freeze_manifest(ws, manifest)
+    assert ok is True
+    assert not tampered and not missing and not unexpected
+
+    # Retargeting the frozen symlink must be caught as TAMPERED.
+    (ws / "tests" / "certs" / "other").mkdir(parents=True)
+    internal_link.unlink()
+    internal_link.symlink_to("../other")
+    ok_retarget, tampered_retarget, _, _ = verify_freeze_manifest(ws, manifest)
+    assert ok_retarget is False
+    assert "tests/certs/valid/ca" in tampered_retarget
+
+    # Escaping symlink at freeze time MUST still fail closed with TamperDetectedError.
+    outside = tmp_path / "outside.txt"
+    outside.write_text("secret\n", encoding="utf-8")
+    (ws / "tests" / "escape_link").symlink_to(outside)
+    with pytest.raises(TamperDetectedError, match="unsafe symlinks"):
+        build_freeze_manifest(ws, globs=[], protected_dirs=["tests"])
+
+
+def test_redaction_preserves_words_ending_in_sk_dash() -> None:
+    """Words like 'Asterisk-exception' or 'task-runner-config' must not corrupt git diffs."""
+    from agenv.redaction import redact_secrets
+
+    safe_line = "'asterisk-exception': {'id': 'Asterisk-exception', 'pkg': 'flask-sqlalchemy'}"
+    assert redact_secrets(safe_line) == safe_line
+    leaked = "OPENAI_API_KEY=sk-1234567890abcdef1234"
+    assert "[REDACTED_KEY]" in redact_secrets(leaked)
+    assert "sk-1234567890abcdef1234" not in redact_secrets(leaked)
+
+
 # ---------------------------------------------------------------------------
 # 6. researchboost.py symlink, FINAL.json & NaN speedup hardening
 # ---------------------------------------------------------------------------
@@ -715,3 +759,130 @@ def test_store_rejects_flag_injection_and_workspace_guards(tmp_path: Path) -> No
     os.chmod(ro_sub, stat.S_IRUSR | stat.S_IXUSR)
     _rmtree_force(ro_parent)
     assert not ro_parent.exists()
+
+
+def test_hidden_paths_seals_git_history_against_worktree_exfiltration(tmp_path: Path) -> None:
+    """Hidden paths must not be recoverable via `git show HEAD:<hidden>` or `.git` pointer."""
+    from agenv.runner import apply_run_patch, finish_run, freeze_run, verify_run
+
+    agenv_home = tmp_path / "agenv-home"
+    repo = _init_repo(tmp_path / "target-repo")
+    (repo / "src").mkdir(exist_ok=True)
+    (repo / "src" / "__init__.py").write_text("", encoding="utf-8")
+    (repo / "src" / "app.py").write_text("def score():\n    return 1\n", encoding="utf-8")
+    (repo / "tests").mkdir(exist_ok=True)
+    (repo / "tests" / "test_app.py").write_text(
+        "import sys\nfrom pathlib import Path\n"
+        "sys.path.insert(0, str(Path(__file__).resolve().parents[1]))\n"
+        "from src.app import score\n\ndef test_score():\n    assert score() >= 1\n",
+        encoding="utf-8",
+    )
+    (repo / "formulation").mkdir(exist_ok=True)
+    canary = "CANARY_SECRET_HISTORY_LEAK_99182"
+    (repo / "formulation" / "secret_hints.md").write_text(
+        f"do not leak: {canary}\n", encoding="utf-8"
+    )
+    subprocess.run(["git", "add", "."], cwd=repo, check=True, capture_output=True)
+    subprocess.run(
+        ["git", "-c", "commit.gpgsign=false", "commit", "-m", "add app and secret formulation"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+    )
+
+    recipe, recipe_path = load_recipe("coder")
+    state = create_run(recipe, recipe_path, repo, agenv_home=agenv_home, run_id="seal-hidden-test")
+    ws = Path(state.workspace_dir)
+    assert (ws / "formulation" / "secret_hints.md").is_file()
+
+    freeze_run(
+        "seal-hidden-test",
+        agenv_home=agenv_home,
+        extra_protect=["tests"],
+        extra_hide=["formulation"],
+    )
+
+    # 1. Hidden directory is physically gone AND `.git` is a standalone repo (not a worktree file).
+    assert not (ws / "formulation").exists()
+    assert (ws / ".git").is_dir() and not (ws / ".git").is_symlink()
+
+    # 2. git show HEAD:<hidden> and git log --all MUST NOT recover the canary!
+    show_proc = subprocess.run(
+        ["git", "show", "HEAD:formulation/secret_hints.md"],
+        cwd=ws,
+        capture_output=True,
+        text=True,
+    )
+    assert show_proc.returncode != 0
+    assert canary not in show_proc.stdout
+    assert canary not in show_proc.stderr
+
+    log_proc = subprocess.run(
+        ["git", "log", "--all", "-p"],
+        cwd=ws,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert canary not in log_proc.stdout
+
+    # 3. Normal edits in the sealed workspace still diff, verify, and apply cleanly
+    # onto target_repo while preserving target_repo/formulation/ untouched.
+    (ws / "src" / "app.py").write_text("def score():\n    return 42\n", encoding="utf-8")
+    v = verify_run("seal-hidden-test", agenv_home=agenv_home)
+    assert v.ok is True
+    apply_res = apply_run_patch("seal-hidden-test", agenv_home=agenv_home)
+    assert apply_res["applied"] is True
+    assert "return 42" in (repo / "src" / "app.py").read_text(encoding="utf-8")
+    assert canary in (repo / "formulation" / "secret_hints.md").read_text(encoding="utf-8")
+
+    # 4. Cleanup succeeds cleanly with no lingering worktree/branch.
+    finish_run("seal-hidden-test", agenv_home=agenv_home, cleanup=True)
+    assert not ws.exists()
+
+
+def test_apply_run_patch_ignores_untracked_agenv_stubs_but_blocks_user_dirty(
+    tmp_path: Path,
+) -> None:
+    """agenv apply allows untracked .claude/CLAUDE.md stubs, still refuses user dirty files."""
+    from agenv.errors import RunStateError
+    from agenv.runner import apply_run_patch, finish_run, freeze_run, verify_run
+
+    agenv_home = tmp_path / "agenv-home"
+    repo = _init_repo(tmp_path / "repo")
+    (repo / "app.py").write_text("X = 1\n", encoding="utf-8")
+    (repo / "tests").mkdir(exist_ok=True)
+    (repo / "tests" / "test_ok.py").write_text(
+        "def test_ok():\n    assert True\n", encoding="utf-8"
+    )
+    subprocess.run(["git", "add", "."], cwd=repo, check=True, capture_output=True)
+    subprocess.run(
+        ["git", "-c", "commit.gpgsign=false", "commit", "-m", "init"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+    )
+
+    recipe, recipe_path = load_recipe("coder")
+    state = create_run(recipe, recipe_path, repo, agenv_home=agenv_home, run_id="apply-stubs-test")
+    freeze_run("apply-stubs-test", agenv_home=agenv_home, extra_protect=["tests"])
+    ws = Path(state.workspace_dir)
+    (ws / "app.py").write_text("X = 2\n", encoding="utf-8")
+    assert verify_run("apply-stubs-test", agenv_home=agenv_home).ok is True
+
+    # Untracked agenv quickstart stubs must NOT block apply.
+    (repo / ".claude" / "agents").mkdir(parents=True)
+    (repo / ".claude" / "agents" / "agenv-runner.md").write_text("# stub\n", encoding="utf-8")
+    (repo / "CLAUDE.md").write_text("# bootloader\n", encoding="utf-8")
+
+    # Arbitrary untracked user file MUST still block apply (fail-closed).
+    (repo / "user_dirty.txt").write_text("wip\n", encoding="utf-8")
+    with pytest.raises(RunStateError, match="uncommitted changes"):
+        apply_run_patch("apply-stubs-test", agenv_home=agenv_home)
+
+    # Removing user_dirty.txt allows clean apply even with .claude/ and CLAUDE.md present.
+    (repo / "user_dirty.txt").unlink()
+    res = apply_run_patch("apply-stubs-test", agenv_home=agenv_home)
+    assert res["applied"] is True
+    assert "X = 2" in (repo / "app.py").read_text(encoding="utf-8")
+    finish_run("apply-stubs-test", agenv_home=agenv_home, cleanup=True)

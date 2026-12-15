@@ -143,17 +143,39 @@ def build_freeze_manifest(
     """Build a SHA-256 manifest covering all files matching globs and inside protected_dirs."""
     ws = workspace_dir.expanduser().resolve()
     protected_files, symlinks = _collect_protected_entries(ws, globs, protected_dirs)
-    if symlinks:
-        preview = ", ".join(sorted(symlinks)[:10])
+    frozen_symlinks: dict[str, str] = {}
+    unsafe_symlinks: list[str] = []
+    for rel in sorted(symlinks):
+        link_path = ws / rel
+        if not link_path.is_symlink() or has_symlink_ancestor(ws, link_path.parent):
+            unsafe_symlinks.append(rel)
+            continue
+        try:
+            raw_target = os.readlink(link_path)
+            if Path(raw_target).is_absolute() or not link_path.exists():
+                unsafe_symlinks.append(rel)
+                continue
+            resolved_target = link_path.resolve()
+            if not resolved_target.is_relative_to(ws):
+                unsafe_symlinks.append(rel)
+                continue
+        except OSError:
+            unsafe_symlinks.append(rel)
+            continue
+        frozen_symlinks[rel] = raw_target
+
+    if unsafe_symlinks:
+        preview = ", ".join(unsafe_symlinks[:10])
         raise TamperDetectedError(
-            "Refusing to freeze protected paths containing symlinks "
-            f"(symlinks cannot be frozen inside protected directories): {preview}"
+            "Refusing to freeze protected paths containing unsafe symlinks "
+            f"(absolute, dangling, or escaping workspace): {preview}"
         )
     hashes = {rel: compute_sha256(abs_path) for rel, abs_path in protected_files.items()}
     return FreezeManifest(
         globs=list(globs),
         protected_dirs=list(protected_dirs),
         files=hashes,
+        symlinks=frozen_symlinks,
     )
 
 
@@ -190,12 +212,35 @@ def verify_freeze_manifest(
         if actual_hash != expected_hash:
             tampered_files.append(rel_path)
 
+    for rel_path, expected_target in sorted(manifest.symlinks.items()):
+        abs_path = ws / rel_path
+        if not abs_path.is_symlink() and not abs_path.exists():
+            missing_files.append(rel_path)
+            continue
+        if not abs_path.is_symlink() or has_symlink_ancestor(ws, abs_path.parent):
+            tampered_files.append(rel_path)
+            continue
+        try:
+            actual_target = os.readlink(abs_path)
+            if (
+                actual_target != expected_target
+                or not abs_path.exists()
+                or not abs_path.resolve().is_relative_to(ws)
+            ):
+                tampered_files.append(rel_path)
+        except OSError:
+            tampered_files.append(rel_path)
+
     for rel_path in sorted(current_files):
-        if rel_path not in manifest.files:
+        if rel_path not in manifest.files and rel_path not in manifest.symlinks:
             unexpected_files.append(rel_path)
 
     for rel_path in sorted(current_symlinks):
-        if rel_path not in manifest.files and rel_path not in unexpected_files:
+        if (
+            rel_path not in manifest.files
+            and rel_path not in manifest.symlinks
+            and rel_path not in unexpected_files
+        ):
             unexpected_files.append(rel_path)
 
     unexpected_files.sort()

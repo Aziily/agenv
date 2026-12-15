@@ -798,10 +798,14 @@ if __name__ == "__main__":
     (ws / "bench" / "bench.py").write_text(probe_bench, encoding="utf-8")
     freeze_rba_phase1(frozen_state.run_id, agenv_home=agenv_home)
 
-    # Even if <ws>/.git were hijacked to point at unrelated_repo/.git, pinned allowed_git_root
-    # refuses mounting unrelated_repo/.git inside bwrap.
-    orig_dot_git = (ws / ".git").read_text(encoding="utf-8")
-    (ws / ".git").write_text(f"gitdir: {(unrelated_repo / '.git').resolve()}\n", encoding="utf-8")
+    # Freeze seals hidden paths by converting ws/.git to a standalone repo; even if an attacker
+    # replaces ws/.git with a hijacked gitdir pointer to unrelated_repo/.git, pinned
+    # allowed_git_root refuses mounting unrelated_repo/.git inside bwrap.
+    git_entry = ws / ".git"
+    assert git_entry.is_dir()
+    backup_git = tmp_path / "backup_dot_git"
+    git_entry.rename(backup_git)
+    git_entry.write_text(f"gitdir: {(unrelated_repo / '.git').resolve()}\n", encoding="utf-8")
     try:
         verdict = verify_rba_accept_gate(
             frozen_state.run_id,
@@ -810,7 +814,8 @@ if __name__ == "__main__":
             python_bin=Path(sys.executable),
         )
     finally:
-        (ws / ".git").write_text(orig_dot_git, encoding="utf-8")
+        git_entry.unlink()
+        backup_git.rename(git_entry)
 
     assert verdict["ok"] is True, verdict
     assert verdict["check"]["leaked_env"] == {

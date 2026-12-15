@@ -197,17 +197,17 @@ Reusable env-scoped capability server under [`tools/`](tools/README.md):
 
 ---
 
-## 7. Benchmarks: 112 Live Runs — Zero Side-Effects, O(1) Context & Composable Gains
+## 7. Benchmarks: 113 Live Runs — Zero Side-Effects, O(1) Context & Composable Gains
 
-`agenv` is not a new agent algorithm — it is an **open-source environment & native subagent runtime**. Across **5 paired statistical suites (112 live isolated runs on `deepseek-flash` across Claude Code, Codex CLI, and DeepSeek Harness)**, we compare **Direct Reference Repo** (main agent pointed directly at the upstream agent repo, editing in-place) vs **`agenv` Native Subagent** (full data & sanitized raw JSON in [docs/benchmarks/BENCHMARKS.md](docs/benchmarks/BENCHMARKS.md)):
+`agenv` is not a new agent algorithm — it is an **open-source environment & native subagent runtime**. Across **5 paired statistical suites (113 live isolated runs on `deepseek-flash` across Claude Code, Codex CLI, and DeepSeek Harness)**, we compare **Direct Reference Repo** (main agent pointed directly at the upstream agent repo, editing in-place) vs **`agenv` Native Subagent** (full data & sanitized raw JSON in [docs/benchmarks/BENCHMARKS.md](docs/benchmarks/BENCHMARKS.md)):
 
 ### 01 · Quality Parity & O(1) Main-Session Context Scaling (`1.8k → 128.5k` Real OSS Repos)
 
 ![01 Zero-Side-Effect Parity and O(1) Context Scaling](docs/benchmarks/figures/01_zero_side_effect_parity.svg)
 
-- **Flat O(1) main context on large repos**: Across 6 real Python OSS libraries (`tomli-w`, `tomli`, `itsdangerous`, `requests`, `click`, `packaging` — `1.8k → 128.5k` tokens), Direct Reference Repo grows linearly to **`121.9k` peak tokens** (leaving `14–19` dirty files in-place and breaking `packaging`'s test suite), while `agenv` Native Subagent stays flat at **`14.5k–16.5k` tokens (`-75.0%` median, `-86.4%` on `packaging`)** with **0 dirty files** before `agenv apply`.
-- **Statistical quality parity**: `ResearchBoost-Agent` (`3×3 = 9` pairs): **`9/9` correct**, median **`313.0×`** vs Direct `197.7×` (`9/9` hidden stripped, `0` tampered); `trailofbits/skills` (`N = 8` CWEs): **`F1 = 1.00`** vs Direct `0.92`; `OpenAutoCoder/Agentless` (`N = 10` real historical OSS bugs): **`8/10` pass** (1 hit 260s cap), **`0/10` dirty** vs `10/10` dirty.
-- **Scoped 51-tool MCP**: Real Linux `NVlabs/nanolize` 4-role `bwrap` verified all **51 MCP tools scoped strictly inside the env (`0` permanent main-session MCP bloat)**, delivering `-16.3%` (`tomli-w`) and `-24.3%` (`tomli`) with untouched `HEAD`.
+- **Flat O(1) main context on large repos (`6/6` PASS)**: Across 6 real Python OSS libraries (`tomli-w`, `tomli`, `itsdangerous`, `requests`, `click`, `packaging` — `1.8k → 128.5k` tokens), Direct Reference Repo grows linearly to **`121.9k` peak tokens** (mutating `61` files in-place and breaking `packaging`'s test suite), while `agenv` Native Subagent passes **`6/6` (`-58.3%` median code tokens, `-89.3%` on `packaging` with 5,495/5,495 tests passing)** while staying flat at **`15.6k–27.1k` tokens (`-72.6%` median, up to `-78.4%`)** and **0 dirty files** before `agenv apply`.
+- **100% statistical quality parity & adversarial defense**: `OpenAutoCoder/Agentless` (`N = 10` real historical OSS bugs): **`10/10` pass** (`0/10` dirty vs `10/10` dirty); `ResearchBoost-Agent` (`3×3 = 9` pairs): **`9/9` correct**, median **`313.0×`** vs Direct `197.7×`; `trailofbits/skills` (`N = 8` CWEs, 2-stage `auditor → triage`): **`F1 = 1.00` across all 3 harnesses (Claude, Codex, DSH)** vs Direct `0.92`; Adversarial probes (`N = 5`): **`5/5` (`100%`) blocked** (4/4 SHA-256 tamper + 1/1 `hidden_paths` git-history sealing).
+- **Scoped 51-tool MCP**: Real Linux `NVlabs/nanolize` 4-role `bwrap` verified all **51 MCP tools scoped strictly inside the env (`0` permanent main-session MCP bloat)**, delivering `-16.3%` (`tomli-w`), `-24.3%` (`tomli`), and `-59.1%` draft (`click`, fail-closed at budget) with **0 dirty files** and untouched `HEAD`.
 
 ### 02 · Why Subagent + Isolated Environment?
 

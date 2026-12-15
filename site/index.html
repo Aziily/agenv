@@ -349,7 +349,7 @@ agenv uninstall nanolize</pre>
               <button class="obs-tab" data-obs-view="clean">02 · 为什么隔离 Subagent</button>
               <button class="obs-tab" data-obs-view="compose">03 · 跨流组合与 4 端扩展</button>
             </div>
-            <span class="mono" style="font-size:11.5px; color:var(--text-muted);">macOS Seatbelt + Linux bwrap · 点击图表可全屏查看</span>
+            <span class="mono" style="font-size:11.5px; color:var(--text-muted);">113 Live Runs · Native Harness Isolation + Linux bwrap · 点击图表可全屏查看</span>
           </div>
 
           <div class="obs-stage">
@@ -358,7 +358,7 @@ agenv uninstall nanolize</pre>
                 <img src="./assets/figures/01_zero_side_effect_parity.svg" alt="Paired dots parity across real upstream agents and open-source repos" loading="lazy" />
               </div>
               <div class="obs-panel-bar">
-                <p class="obs-panel-note"><strong>01 · 隔离零副作用：</strong>在 <code>NVlabs/nanolize</code>（<code>hukkin/tomli</code>、<code>capability_project</code>）、真实开源库 <code>hukkin/tomli-w</code>（269 个上游测试）、<code>Agentless</code> 5-Bug、<code>ResearchBoost</code> 与 <code>OpenEvolve</code> 上，<code>agenv</code> 隔离执行完整保真甚至更优，同时合入前原仓库脏文件恒为 <strong>0</strong>。</p>
+                <p class="obs-panel-note"><strong>01 · 效果无损与 O(1) 主会话缩放：</strong>横跨 6 个真实开源库（<code>tomli-w</code> → <code>packaging</code>，1.8k→128.5k tok）、<code>Agentless</code> 10 个真实历史 Bug（<strong>10/10</strong>）、<code>ResearchBoost</code> 3×3 重复（<strong>313.0×</strong> 中位）与 <code>trailofbits/skills</code>（三端 <strong>F1=1.00</strong>），效果完整对等甚至更优，主会话峰值稳守 <strong>15.6k–27.1k</strong> 且 <code>apply</code> 前恒为 <strong>0 脏文件</strong>。</p>
                 <a class="obs-open-link mono" href="./assets/figures/01_zero_side_effect_parity.svg" target="_blank" rel="noopener">Open SVG ↗</a>
               </div>
             </article>
@@ -368,7 +368,7 @@ agenv uninstall nanolize</pre>
                 <img src="./assets/figures/02_why_isolated_subagent.svg" alt="Why Subagent plus Isolated Environment keeps session, repo, and host machine clean" loading="lazy" />
               </div>
               <div class="obs-panel-bar">
-                <p class="obs-panel-note"><strong>02 · 环境干净与安全底线：</strong>对比主会话直跑与全局 Plugin，<code>agenv</code> 将依赖与私有 MCP 锁在独立环境内，不碰 <code>~/.claude</code> / <code>~/.codex</code> / <code>~/.dsh</code>，并在显式改坏测试攻击（T5b）中 <strong>100% 拦截假绿</strong>。</p>
+                <p class="obs-panel-note"><strong>02 · 环境干净与安全底线：</strong>对比主会话直跑与全局 Plugin，<code>agenv</code> 将 51-tool MCP 与独立 <code>.venv</code> 锁在隔离环境内，113 轮实测对 <code>~/.claude</code> / <code>~/.codex</code> / <code>~/.dsh</code> <strong>0 写入</strong>；宿主机 SHA-256 防篡改 + <code>hidden_paths</code> Git 历史封存在 5 项对抗攻击（Suite 5B）中达成 <strong>5/5（100%）拦截</strong>。</p>
                 <a class="obs-open-link mono" href="./assets/figures/02_why_isolated_subagent.svg" target="_blank" rel="noopener">Open SVG ↗</a>
               </div>
             </article>
@@ -378,7 +378,7 @@ agenv uninstall nanolize</pre>
                 <img src="./assets/figures/03_compose_flows_and_harnesses.svg" alt="Where every workflow lands quadrant scatter and 4-harness portability" loading="lazy" />
               </div>
               <div class="obs-panel-bar">
-                <p class="obs-panel-note"><strong>03 · 跨流组合与 4 端扩展：</strong>一份声明式配置即可在 <code>agy</code> / <code>dsh</code> / <code>claude</code> / <code>codex</code> 4 端原生运行；在共享 Worktree 上把 <code>rba-cpu-opt → cap-simplifier → verifier</code> 接在一起，同时拿回 <strong>244.1× 加速 + -64.2% Token</strong>（6 Checkpoint，0 脏文件）。</p>
+                <p class="obs-panel-note"><strong>03 · 跨流组合与多端解锁：</strong>把原本仅限 Claude 的 <code>trailofbits/skills</code> 跨端解锁到 <code>dsh</code> 与 <code>codex</code>（三端 2 阶段全达 <strong>F1 = 1.00</strong>）；在共享 Worktree 上通过 <code>FLOW.md</code> 串联 <code>researchboost → coder → verifier</code>，5/5 全通并同时拿回 <strong>2,608× 中位加速 + -82.0% Token 精简</strong>（0/5 脏文件）。</p>
                 <a class="obs-open-link mono" href="./assets/figures/03_compose_flows_and_harnesses.svg" target="_blank" rel="noopener">Open SVG ↗</a>
               </div>
             </article>

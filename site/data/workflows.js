@@ -1,5 +1,5 @@
 // Exact, verified metadata & dual-layer workflow definitions for all 15 agenv recipes + 2 MCP tools.
-// Generated from recipes/*/agenv.toml, tools/*/agenv.toml, and docs/benchmarks/BENCHMARKS.md (112 live runs).
+// Generated from recipes/*/agenv.toml, tools/*/agenv.toml, and docs/benchmarks/BENCHMARKS.md (113 live runs).
 
 window.AGENV_SITE_DATA = {
   version: "0.1.0",
@@ -808,8 +808,8 @@ window.AGENV_SITE_DATA = {
       title: "真实开源库规模梯度（1.8k → 128.5k tok · Suite 4）",
       subtitle: "tomli-w / tomli / itsdangerous / requests / click / packaging · 主会话峰值上下文对比",
       metricLabel: "主会话峰值上下文（越低越干净 · O(1) 隔离）",
-      armA: { label: "Direct Reference Repo（原地改脏 2–19 文件）", value: 65.4, display: "中位 65.4k tok（packaging 飙至 121.9k 且破坏单测）" },
-      armB: { label: "agenv 原生子代理（0 脏文件 · 51-tool MCP 隔离）", value: 16.4, display: "稳定 O(1) 14.5k–16.5k tok（-75.0% · 最高 -86.4%）" },
+      armA: { label: "Direct Reference Repo（原地改脏 61 文件 · 破坏 packaging）", value: 65.4, display: "中位 65.4k tok（packaging 飙至 121.9k 且破坏单测 · 5/6）" },
+      armB: { label: "agenv 原生子代理（6/6 PASS · 0 脏文件 · 51-tool MCP）", value: 17.9, display: "稳定 O(1) 15.6k–27.1k tok（中位 -72.6% · 精简 -58.3%）" },
       maxVal: 125,
       badge: "O(1) 主会话上下文 · 0 脏文件",
     },
@@ -827,9 +827,9 @@ window.AGENV_SITE_DATA = {
       subtitle: "6 真实高危漏洞 + 2 安全对照 · 将原本仅限 Claude 的技能包跨端解锁到 DSH & Codex",
       metricLabel: "Ground-Truth 检出 F1（0 全局插件污染）",
       armA: { label: "Direct Reference（Claude · 1 例误报）", value: 92, display: "F1 = 0.92 (P=0.86 · R=1.00) · 仅限单端" },
-      armB: { label: "agenv 隔离只读快照（Claude / DSH / Codex）", value: 100, display: "Claude F1=1.00 · DSH R=1.00 (F1 0.86) · Codex R=0.83" },
+      armB: { label: "agenv 2 阶段只读审计（Claude / DSH / Codex）", value: 100, display: "三端全达 F1 = 1.00 (P=1.00 · R=1.00 · 0 FP · 0 脏)" },
       maxVal: 100,
-      badge: "F1 = 1.00 · 跨 3 端解锁",
+      badge: "三端 F1 = 1.00 · 跨端无损解锁",
     },
     {
       title: "FLOW.md 共享 Worktree 组合流（N = 5 · Suite 5A）",

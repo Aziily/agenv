@@ -69,7 +69,7 @@
   <text x="606" y="170" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13" font-weight="700" fill="#065F46">Clean Main Session</text>
   <text x="606" y="190" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" fill="#047857">• &lt;200-word SKILL.md only</text>
   <text x="606" y="208" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" fill="#047857">• 0 global MCP tool bloat</text>
-  <text x="606" y="230" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="11" font-weight="700" fill="#059669">O(1) flat: 14.5k–16.5k</text>
+  <text x="606" y="230" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="11" font-weight="700" fill="#059669">Flat O(1): 15.6k–27.1k</text>
 
   <!-- Arrow to Native Subagent -->
   <line x1="810" y1="196" x2="848" y2="196" stroke="#059669" stroke-width="2.2" marker-end="url(#arrGreen)"/>
@@ -96,12 +96,12 @@
   <!-- Ephemeral Worktree Box -->
   <rect x="856" y="284" width="248" height="98" rx="10" fill="#F8FAFC" stroke="#CBD5E1"/>
   <text x="872" y="306" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12.5" font-weight="700" fill="#0F172A">Ephemeral git-worktree</text>
-  <text x="872" y="326" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" fill="#334155">• Physical hidden_paths strip (9/9)</text>
+  <text x="872" y="326" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" fill="#334155">• Hidden strip + git-history seal</text>
   <text x="872" y="344" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" fill="#334155">• Host SHA-256 freeze / verify</text>
-  <text x="872" y="362" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" fill="#334155">• 4/4 write-tamper blocked (100%)</text>
+  <text x="872" y="362" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" fill="#334155">• 5/5 adversarial blocked (100%)</text>
 
   <!-- Bottom Verified Summary Bar -->
   <rect x="590" y="400" width="514" height="58" rx="10" fill="#065F46"/>
-  <text x="610" y="424" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12.5" font-weight="700" fill="#FFFFFF">Verified Across 112 Live Runs → Explicit `agenv apply &lt;run_id&gt;`</text>
+  <text x="610" y="424" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12.5" font-weight="700" fill="#FFFFFF">Verified Across 113 Live Runs → Explicit `agenv apply &lt;run_id&gt;`</text>
   <text x="610" y="444" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="11" fill="#A7F3D0">0 pre-apply dirty repos · 0 host dotfile writes · 0 permanent MCP bloat</text>
 </svg>

@@ -54,7 +54,7 @@ from agenv.workspace import (
     capture_git_diff,
     cleanup_workspace,
     prepare_workspace,
-    strip_hidden_paths,
+    seal_workspace_for_hidden_paths,
 )
 
 _SAFE_BASELINE_ENV_VARS: frozenset[str] = frozenset(
@@ -160,7 +160,14 @@ def create_run(
             run_id=resolved_run_id,
         )
         if recipe.isolation.hidden_paths:
-            strip_hidden_paths(workspace_dir, recipe.isolation.hidden_paths)
+            _, sealed = seal_workspace_for_hidden_paths(
+                workspace_dir,
+                recipe.isolation.hidden_paths,
+                target_repo=target_repo,
+                worktree_branch=worktree_branch,
+            )
+            if sealed:
+                worktree_branch = None
 
         frozen_manifest_path: str | None = None
         if recipe.fidelity.hash_protected_globs or recipe.isolation.readonly_paths:
@@ -480,7 +487,15 @@ def freeze_run(
 
     workspace_dir = Path(state.workspace_dir)
     if state.hidden_paths:
-        strip_hidden_paths(workspace_dir, state.hidden_paths)
+        _, sealed = seal_workspace_for_hidden_paths(
+            workspace_dir,
+            state.hidden_paths,
+            target_repo=Path(state.target_repo),
+            worktree_branch=state.worktree_branch,
+        )
+        if sealed:
+            state.worktree_branch = None
+            state.metadata["history_sealed_hidden_paths"] = list(state.hidden_paths)
     manifest = build_freeze_manifest(
         workspace_dir,
         globs=recipe.fidelity.hash_protected_globs,
@@ -1244,7 +1259,35 @@ def apply_run_patch(
                 f"Failed to inspect git status in {target_repo}: "
                 f"{redact_secrets((status_proc.stderr or status_proc.stdout).strip())}"
             )
-        if status_proc.stdout.strip():
+        _agenv_untracked_prefixes = (
+            ".claude/",
+            ".agents/",
+            ".codex/",
+            ".dsh/",
+            ".gemini/",
+            ".agenv/",
+        )
+        _agenv_untracked_files = frozenset(
+            {
+                "CLAUDE.md",
+                "AGENTS.md",
+                "GEMINI.md",
+                "agenv.project.toml",
+            }
+        )
+        dirty_lines = []
+        for raw_line in status_proc.stdout.splitlines():
+            if not raw_line.strip():
+                continue
+            if raw_line.startswith("?? "):
+                rel_path = raw_line[3:].strip().strip('"')
+                if rel_path in _agenv_untracked_files or any(
+                    rel_path == p.rstrip("/") or rel_path.startswith(p)
+                    for p in _agenv_untracked_prefixes
+                ):
+                    continue
+            dirty_lines.append(raw_line)
+        if dirty_lines:
             raise RunStateError(
                 f"Target repository {target_repo} has uncommitted changes; "
                 "commit/stash them first, pass --check to preview, or pass --force."

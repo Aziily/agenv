@@ -320,6 +320,7 @@ class FreezeManifest(BaseModel):
     globs: list[str] = Field(default_factory=list)
     protected_dirs: list[str] = Field(default_factory=list)
     files: dict[str, str] = Field(default_factory=dict)
+    symlinks: dict[str, str] = Field(default_factory=dict)
 
 
 class VerifyResult(BaseModel):

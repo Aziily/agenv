@@ -246,6 +246,78 @@ def strip_hidden_paths(
     return stripped
 
 
+def seal_workspace_for_hidden_paths(
+    workspace_dir: Path,
+    hidden_paths: Sequence[str],
+    *,
+    target_repo: Path | None = None,
+    worktree_branch: str | None = None,
+) -> tuple[list[str], bool]:
+    """Strip hidden_paths AND detach/re-init workspace .git so git history cannot leak them.
+
+    Without detaching a git-worktree from its parent repository's `.git` object database,
+    `git show HEAD:<hidden_path>` or reading the `.git` gitdir pointer file can recover
+    committed blobs of hidden files. Sealing converts the ephemeral workspace into a
+    standalone, single-commit git repository whose HEAD contains only non-hidden files,
+    while preserving `git status`, `git diff HEAD`, `agenv verify`, and `agenv apply`.
+    """
+    resolved_ws = workspace_dir.expanduser().resolve()
+    stripped = strip_hidden_paths(resolved_ws, hidden_paths)
+    if not hidden_paths:
+        return stripped, False
+
+    git_entry = resolved_ws / ".git"
+    was_worktree_pointer = git_entry.is_file() and not git_entry.is_symlink()
+    has_git_dir = git_entry.is_dir() and not git_entry.is_symlink()
+    if not was_worktree_pointer and not has_git_dir:
+        return stripped, False
+
+    # Only need to re-seal if this is still attached as a worktree pointer OR if we just
+    # stripped files that may exist in the standalone repo's HEAD/history.
+    if not was_worktree_pointer and not stripped:
+        return stripped, False
+
+    if was_worktree_pointer:
+        git_entry.unlink()
+        if target_repo is not None:
+            resolved_target = target_repo.expanduser().resolve()
+            if _is_git_repo(resolved_target):
+                _run_git(resolved_target, ["worktree", "prune"], check=False)
+                if worktree_branch:
+                    cur = _run_git(
+                        resolved_target,
+                        ["rev-parse", "--abbrev-ref", "HEAD"],
+                        check=False,
+                    ).stdout.strip()
+                    if cur != worktree_branch:
+                        _run_git(
+                            resolved_target,
+                            ["branch", "-D", worktree_branch],
+                            check=False,
+                        )
+    elif has_git_dir:
+        _rmtree_force(git_entry)
+
+    _run_git(resolved_ws, ["init", "-q", "-b", "agenv-isolated"])
+    _run_git(resolved_ws, ["config", "user.name", "agenv"])
+    _run_git(resolved_ws, ["config", "user.email", "agenv@local"])
+    _run_git(resolved_ws, ["add", "-A"])
+    _run_git(
+        resolved_ws,
+        [
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-q",
+            "--no-verify",
+            "--allow-empty",
+            "-m",
+            "agenv isolated baseline",
+        ],
+    )
+    return stripped, True
+
+
 def capture_git_diff(
     workspace_dir: Path,
     diff_path: Path,

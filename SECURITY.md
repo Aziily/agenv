@@ -16,14 +16,14 @@
      - **Antigravity CLI (`agy`)**: Isolated `HOME` & `GEMINI_CLI_HOME` inside `run_dir`, enforcing `--mode plan` for read-only roles.
    - Subprocesses launched by `agenv` receive a strict non-secret allowlist of baseline environment variables plus explicitly declared `runtime.env_passthrough` keys — unrelated ambient host credentials (`AWS_*`, `GH_TOKEN`, etc.) are never copied.
 
-2. **Ephemeral `git-worktree` / `ro-snapshot` + Physical `hidden_paths` Stripping**
+2. **Ephemeral `git-worktree` / `ro-snapshot` + Physical `hidden_paths` Stripping & Git-History Sealing**
    - Every run executes inside an ephemeral workspace under `$AGENV_HOME/runs/<run_id>/workspace`. Your source repository stays completely untouched until you explicitly accept a verified patch via `agenv apply`.
-   - Any path declared in `isolation.hidden_paths` (or added via `agenv freeze --hide`, e.g., `formulation/`, `prep/` in ResearchBoost) is **physically removed from the ephemeral worktree** (while remaining untouched in your source repo and excluded via `:(exclude)` from `diff.patch`). This hides those files from **both** shell commands and native Harness `Read`/`Glob`/`Grep` tools with zero path-traversal or symlink escape.
+   - Any path declared in `isolation.hidden_paths` (or added via `agenv freeze --hide`, e.g., `formulation/`, `prep/` in ResearchBoost) is **physically removed from the ephemeral workspace AND sealed from git history** (`seal_workspace_for_hidden_paths` detaches the parent `.git` worktree pointer and initializes a standalone single-commit baseline containing only non-hidden files, while your source repository remains untouched). This prevents both filesystem reads (`Read`/`Glob`/`Grep`) and `git show HEAD:<hidden>` / `git log` history exfiltration.
 
 3. **Deterministic Host-Side SHA-256 Tamper Detection (`agenv freeze` / `agenv verify`)**
-   - `agenv freeze` hashes every regular file matched by `fidelity.hash_protected_globs` and `isolation.readonly_paths` using SHA-256 (explicitly refusing symlinks and ignoring transient Python `__pycache__` / `*.pyc` artifacts).
-   - `agenv verify` re-validates every frozen file on the host **before** running `fidelity.verify_command` (in a minimal allowlisted env with zero ambient LLM API keys). Any 1-byte edit, deletion, injected file, or symlink swap causes immediate `FAIL_TAMPERED` (exit code `5`).
-   - `agenv apply` is fail-closed: it refuses to apply any run whose `report.json` is missing, tampered, failed, or outside `run_dir`.
+   - `agenv freeze` hashes every regular file matched by `fidelity.hash_protected_globs` and `isolation.readonly_paths` using SHA-256, records safe relative in-workspace symlink targets (e.g. test fixture symlinks) while refusing absolute, dangling, or escaping symlinks, and ignores transient Python `__pycache__` / `*.pyc` artifacts.
+   - `agenv verify` re-validates every frozen file and symlink target on the host **before** running `fidelity.verify_command` (in a minimal allowlisted env with zero ambient LLM API keys). Any 1-byte edit, deletion, injected file, symlink swap, or symlink retargeting causes immediate `FAIL_TAMPERED` (exit code `5`).
+   - `agenv apply` is fail-closed: it refuses to apply any run whose `report.json` is missing, tampered, failed, or outside `run_dir`, and rejects dirty target repos (ignoring only untracked `agenv`-generated harness stubs such as `.claude/` and `CLAUDE.md`).
 
 4. **Atomic `0600` MCP Secret Backups & Per-Run Scoped `[[mcp]]`**
    - When merging scoped MCP server entries into project-local harness configs (`.mcp.json`, `.agents/mcp_config.json`, `.codex/config.toml`), pre-existing user configuration backups and `runner-env.json` are written atomically with mode `0600` (`O_NOFOLLOW`) and cleanly restored on `agenv finish --cleanup`.
