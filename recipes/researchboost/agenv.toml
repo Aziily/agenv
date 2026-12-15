@@ -63,6 +63,7 @@ phase = 1
 description = "Phase 1 Formulator: builds bench/, copies upstream numerics/, certifies baseline & frozen trajectories"
 prompt_source = "upstream://goal/templates/FORMULATOR_BRIEF.md"
 readonly = false
+max_turns = 20
 allowed_tools = ["file_read", "file_write", "shell_exec", "search"]
 
 [[roles]]
@@ -71,6 +72,7 @@ phase = 2
 description = "Phase 2 Optimizer: profiles and optimizes candidate training code under SHA-256 Frozen Judge isolation"
 prompt_source = "upstream://tasks/dmd2/GOAL.md"
 readonly = false
+max_turns = 30
 readonly_paths = ["bench", "numerics", "task", "targets"]
 hidden_paths = ["formulation", "prep"]
 allowed_tools = ["file_read", "file_write", "shell_exec", "search"]

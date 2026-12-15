@@ -51,6 +51,7 @@ phase = 1
 description = "Phase 1 Read-Only Diff Triage: maps diff scope, risk hotspots, and affected contracts into a structured review plan (review_triage.json)."
 prompt_source = "local://prompts/triage.md"
 readonly = true
+max_turns = 16
 allowed_tools = ["file_read", "shell_exec", "search"]
 
 [[roles]]
@@ -59,6 +60,7 @@ phase = 2
 description = "Phase 2 Read-Only Deep Reviewer: audits correctness, security, edge cases, and maintainability with concrete file:line findings (review_findings.md)."
 prompt_source = "local://prompts/reviewer.md"
 readonly = true
+max_turns = 20
 allowed_tools = ["file_read", "shell_exec", "search"]
 
 [[roles]]
@@ -67,5 +69,6 @@ phase = 3
 description = "Phase 3 Surgical Fixer: implements minimal verified fixes for confirmed findings with tests/ read-only and validates via agenv exec."
 prompt_source = "local://prompts/fixer.md"
 readonly = false
+max_turns = 25
 readonly_paths = ["tests"]
 allowed_tools = ["file_read", "file_write", "shell_exec", "search"]

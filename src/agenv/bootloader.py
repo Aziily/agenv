@@ -28,6 +28,13 @@ from agenv.schema import HarnessName, Recipe, RoleSpec, RunState
 
 _SKILL_INLINE_LIMIT = 1500
 _SKILL_SUMMARY_LIMIT = 600
+_BOOTLOADER_RW_MAX_TURNS_CEILING = 40
+_BOOTLOADER_RO_MAX_TURNS_CEILING = 25
+
+
+def resolve_role_max_turns(recipe: Recipe, role: RoleSpec) -> int:
+    """Resolve effective turn budget for a role (role override -> harness default)."""
+    return role.max_turns if role.max_turns is not None else recipe.harness.max_turns
 
 
 def _clip_summary(lines: list[str], max_chars: int) -> str:
@@ -176,7 +183,8 @@ You are the reusable isolated execution subagent for `agenv`.
 5. NEVER modify read-only or SHA-256 protected files, and NEVER attempt to access
    hidden or firewalled paths.
 6. Read materialized Skill Cards listed in `BOOT*.md` only when needed for your task.
-7. **Execution Efficiency**:
+7. **Execution Efficiency & Turn Budget**:
+   - Respect the recipe-declared `Turn Budget` (`max_turns`) in `BOOT*.md`.
    - If a prior phase handoff gives exact files/lines, jump straight there instead of re-scanning
      the whole repository.
    - Batch related reads and edits together before running tests; avoid single-line micro-loops.
@@ -204,10 +212,10 @@ such as `reviewer`, `triage`, `localizer`, and `auditor`).
    permissions and host-side SHA-256 `agenv verify`.
 5. NEVER attempt to access hidden or firewalled paths.
 6. Read materialized Skill Cards listed in `BOOT*.md` only when needed for your task.
-7. **Structured Handoff (Low-Overhead)**: Stop as soon as you have verified evidence. Return a
-   concise (<150 words) structured handoff listing exact `file:line` citations, root cause or
-   verdict, and a concrete minimal action plan so the next phase can act immediately without
-   re-exploring the repository.
+7. **Structured Handoff & Turn Budget**: Respect the recipe-declared `Turn Budget` (`max_turns`)
+   in `BOOT*.md` and stop as soon as you have verified evidence. Return a concise (<150 words)
+   structured handoff listing exact `file:line` citations, root cause or verdict, and a concrete
+   minimal action plan so the next phase can act immediately without re-exploring the repository.
 """
 
 
@@ -222,7 +230,7 @@ def _render_claude_runner(model_profile: str, *, agenv_home: Path | None = None)
             ),
             "tools": "Read, Edit, Write, Glob, Grep, Bash",
             "model": model,
-            "maxTurns": 25,
+            "maxTurns": _BOOTLOADER_RW_MAX_TURNS_CEILING,
         }
     )
     return f"{frontmatter}\n\n{_RUNNER_BODY}"
@@ -239,7 +247,7 @@ def _render_claude_runner_ro(model_profile: str, *, agenv_home: Path | None = No
             ),
             "tools": "Read, Glob, Grep, Bash",
             "model": model,
-            "maxTurns": 16,
+            "maxTurns": _BOOTLOADER_RO_MAX_TURNS_CEILING,
         }
     )
     return f"{frontmatter}\n\n{_RUNNER_RO_BODY}"
@@ -449,6 +457,10 @@ def render_boot_md(
     all_roles_readonly = bool(roles) and all(r.readonly for r, _ in roles)
     recommended_runner = "agenv-runner-ro" if all_roles_readonly else "agenv-runner"
     ws_label = "READ-ONLY for this role" if all_roles_readonly else "ONLY writable directory"
+    effective_max_turns = max(
+        (resolve_role_max_turns(recipe, r) for r, _ in roles),
+        default=recipe.harness.max_turns,
+    )
 
     try:
         effective_sb, _ = resolve_effective_sandbox(run_state.sandbox)
@@ -472,6 +484,7 @@ def render_boot_md(
         ),
         f"- **Active Role**: `{role_id or ', '.join(r.id for r, _ in roles)}`",
         f"- **Active Phase**: `{effective_phase}`",
+        f"- **Turn Budget (from recipe)**: <= `{effective_max_turns}` turns",
         f"- **Recommended Bootloader Subagent**: `{recommended_runner}` "
         "(use `agenv-runner-ro` for `readonly: true` roles, `agenv-runner` for writable roles)",
         f"- **Workspace Path ({ws_label})**: `{run_state.workspace_dir}`",
@@ -592,6 +605,7 @@ def render_boot_md(
 
         ro_flag = str(role.readonly).lower()
         role_runner = "agenv-runner-ro" if role.readonly else "agenv-runner"
+        role_max_turns = resolve_role_max_turns(recipe, role)
         role_header = (
             f"### Role: `{recipe.agent.name}::{role.id}` (phase {role.phase}, readonly={ro_flag})"
         )
@@ -601,6 +615,7 @@ def render_boot_md(
                 role_header,
                 "",
                 f"- **Recommended Runner**: `{role_runner}`",
+                f"- **Max Turns (from recipe)**: `{role_max_turns}`",
                 f"- **Exec Command**: `agenv exec {run_state.run_id} --role {role.id} -- <cmd>`",
                 "- **Role Read-Only Paths**: "
                 + (", ".join(f"`{p}`" for p in role_ro) if role_ro else "none"),

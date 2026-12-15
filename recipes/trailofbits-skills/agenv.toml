@@ -51,6 +51,7 @@ phase = 1
 description = "Phase 1 Read-Only Security Auditor: maps entry points, builds audit context, hunts sharp edges, differential regressions, and vulnerability variants."
 prompt_source = "local://prompts/auditor.md"
 readonly = true
+max_turns = 20
 allowed_tools = ["file_read", "search"]
 skill_sources = [
   "upstream://plugins/audit-context-building/agents/function-analyzer.md",
@@ -67,6 +68,7 @@ phase = 2
 description = "Phase 2 Read-Only Vulnerability Triage: eliminates false positives via fp-check, validates patches, and assesses supply-chain risk."
 prompt_source = "local://prompts/triage.md"
 readonly = true
+max_turns = 16
 allowed_tools = ["file_read", "search"]
 skill_sources = [
   "upstream://plugins/fp-check/skills/fp-check/SKILL.md",

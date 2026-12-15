@@ -60,6 +60,7 @@ def _lazy_callable(module_name: str, attr_name: str) -> Any:
 get_adapter = _lazy_callable("agenv.adapters", "get_adapter")
 init_harness = _lazy_callable("agenv.bootloader", "init_harness")
 render_boot_md = _lazy_callable("agenv.bootloader", "render_boot_md")
+resolve_role_max_turns = _lazy_callable("agenv.bootloader", "resolve_role_max_turns")
 run_gemini_bridge = _lazy_callable("agenv.bridges.gemini_proxy", "run_gemini_bridge")
 run_responses_bridge = _lazy_callable("agenv.bridges.responses_proxy", "run_responses_bridge")
 create_env = _lazy_callable("agenv.env_manager", "create_env")
@@ -1232,6 +1233,15 @@ def _mount_impl(
                         _upsert_mcp_restore_manifest(restore_manifests, manifest_entry)
                 agent_names.extend(artifacts.agent_names)
 
+        if selected_role is not None:
+            effective_max_turns = resolve_role_max_turns(recipe, selected_role)
+        else:
+            active_roles = [r for r in recipe.roles if phase is None or r.phase == phase]
+            effective_max_turns = max(
+                (resolve_role_max_turns(recipe, r) for r in active_roles),
+                default=recipe.harness.max_turns,
+            )
+
         state.generated_files = generated_files
         state.mcp_configs = mcp_configs
         if restore_manifests:
@@ -1249,6 +1259,7 @@ def _mount_impl(
         "coord": recipe.canonical_coord(),
         "role": role_id,
         "active_phase": state.active_phase,
+        "max_turns": effective_max_turns,
         "mode": state.mode,
         "workspace_dir": state.workspace_dir,
         "worktree_branch": state.worktree_branch,

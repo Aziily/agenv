@@ -110,14 +110,16 @@ You are the reusable isolated execution subagent for `agenv` running inside Open
    `target_repo` directly or write to `~/.codex`, `~/.claude`, `~/.gemini`, `~/.dsh`,
    or `~/.config`.
 4. Execute ALL shell commands through `agenv exec <run_id> [--role <role>] -- <cmd>` as specified
-   in `BOOT*.md` (native Harness permissions + isolated worktree + host SHA-256 `agenv verify`
-   protect the repository and shims stay isolated).
-   hidden-path firewalls, shims, and audit logging are enforced.
+   in `BOOT*.md` (native Harness permissions, isolated worktree, hidden-path firewalls,
+   env shims, audit logging, and host SHA-256 `agenv verify` protect the repository).
 5. NEVER modify read-only or SHA-256 protected files, and NEVER attempt to access
    hidden or firewalled paths.
-6. Read any materialized Skill Cards listed in `BOOT*.md` when relevant to your task.
-7. When finished, report a concise summary of changes, metrics, and command outcomes back to
-   the parent agent so it can dispatch the next phase or run `agenv verify` and `agenv finish`.
+6. Read materialized Skill Cards listed in `BOOT*.md` only when needed for your task.
+7. Respect the recipe-declared `Turn Budget` (`max_turns`) in `BOOT*.md`, batch related reads
+   and edits, and stop immediately once the goal and required tests pass.
+8. When finished, return a concise (<120 words) summary of changes, metrics, and command
+   outcomes back to the parent agent so it can dispatch the next phase or run `agenv verify`
+   and `agenv finish`.
 """
 
 _CODEX_RUNNER_RO_INSTRUCTIONS = """# agenv-runner-ro (Read-Only Zero-Restart Bootloader Subagent)
@@ -142,8 +144,10 @@ OpenAI Codex CLI (`readonly: true` roles such as `reviewer`, `triage`, `localize
 4. **STRICT READ-ONLY CONTRACT**: NEVER propose mutating `target_repo` directly or touching
    host paths (`~/.codex`, `~/.claude`, `~/.gemini`, `~/.dsh`, `~/.config`), and NEVER
    request hidden or firewalled paths.
-5. When finished, report concise structured findings and citations back to the parent agent so
-   it can dispatch the next phase or run `agenv verify` and `agenv finish`.
+5. Respect the recipe-declared `Turn Budget` (`max_turns`) in `BOOT*.md` and return a concise
+   (<150 words) structured handoff listing exact `file:line` citations, root cause or verdict,
+   and a minimal action plan so the parent agent can dispatch the next phase or run
+   `agenv verify` and `agenv finish`.
 """
 
 _AGENV_AGENTS_MD_BLOCK = f"""{_AGENV_AGENTS_MD_BEGIN}

@@ -1644,6 +1644,7 @@ def test_prepare_one_shot_freeze_protect_and_hide(
     assert res.exit_code == 0, res.output
     doc = json.loads(res.output)
     assert doc["ok"] is True
+    assert doc["max_turns"] == 30
     assert doc["frozen_manifest_path"]
     assert doc["protected_file_count"] >= 1
     ws = Path(doc["workspace_dir"])
@@ -1651,6 +1652,55 @@ def test_prepare_one_shot_freeze_protect_and_hide(
     boot = Path(doc["boot_doc_path"]).read_text(encoding="utf-8")
     assert "`tests`" in boot
     assert "`secret`" in boot
+    assert "Turn Budget (from recipe)" in boot
+    assert "`30`" in boot
+
+
+def test_prepare_surfaces_recipe_and_role_max_turns(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Role-level max_turns in recipe overrides harness.max_turns in JSON and BOOT*.md."""
+    agenv_home = tmp_path / "agenv-home"
+    monkeypatch.setenv("AGENV_HOME", str(agenv_home))
+    repo = tmp_path / "repo"
+    _init_git_repo(repo)
+
+    # Multi-role bundled recipe with distinct per-role turn budgets (triage=16, fixer=25)
+    res_ro = runner.invoke(
+        app,
+        ["prepare", "deep-code-review::triage", "--target", str(repo), "--json"],
+    )
+    assert res_ro.exit_code == 0, res_ro.output
+    doc_ro = json.loads(res_ro.output)
+    assert doc_ro["max_turns"] == 16
+    assert doc_ro["agent_names"] == ["agenv-runner-ro"]
+    boot_ro = Path(doc_ro["boot_doc_path"]).read_text(encoding="utf-8")
+    assert "Turn Budget (from recipe)**: <= `16` turns" in boot_ro
+    assert "Max Turns (from recipe)**: `16`" in boot_ro
+
+    res_rw = runner.invoke(
+        app,
+        [
+            "prepare",
+            "deep-code-review::fixer",
+            "--target",
+            str(repo),
+            "--run-id",
+            doc_ro["run_id"],
+            "--json",
+        ],
+    )
+    assert res_rw.exit_code == 0, res_rw.output
+    doc_rw = json.loads(res_rw.output)
+    assert doc_rw["max_turns"] == 25
+    assert doc_rw["agent_names"] == ["agenv-runner"]
+    boot_rw = Path(doc_rw["boot_doc_path"]).read_text(encoding="utf-8")
+    assert "Turn Budget (from recipe)**: <= `25` turns" in boot_rw
+    assert "Max Turns (from recipe)**: `25`" in boot_rw
+
+    fin = runner.invoke(app, ["finish", doc_ro["run_id"], "--cleanup", "--json"])
+    assert fin.exit_code == 0, fin.output
+
 
 
 

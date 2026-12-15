@@ -32,7 +32,7 @@
   <!-- RIGHT PANEL: Overhead Optimization Before vs After -->
   <rect x="598" y="86" width="530" height="408" rx="14" fill="#FFFFFF" stroke="#E2E8F0"/>
   <text x="616" y="112" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="14" font-weight="700" fill="#0F172A">Two-Ledger Overhead: Before vs After 4 agenv Optimizations</text>
-  <text x="616" y="129" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" fill="#64748B">One-shot prepare --freeze + slim BOOT.md + handoff + maxTurns (16/25)</text>
+  <text x="616" y="129" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" fill="#64748B">One-shot prepare --freeze + slim BOOT.md + handoff + recipe max_turns</text>
 
   <rect x="616" y="140" width="12" height="10" rx="2" fill="#CBD5E1"/>
   <text x="633" y="149" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10" fill="#475569">Before optimization (combined tokens)</text>
