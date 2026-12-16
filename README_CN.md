@@ -195,7 +195,7 @@ flowchart TB
 - **PyPI 发布流程与本地开发**：[CONTRIBUTING.md](CONTRIBUTING.md) · [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) · [CHANGELOG.md](CHANGELOG.md)
 
 ```bash
-# 本地零 API 成本开发自检（ruff 0 错误 + 568 项离线单测与集成测试）
+# 本地零 API 成本开发自检（ruff 0 错误 + 571 项离线单测与集成测试）
 uv sync --dev
 uv run ruff check .
 uv run pytest tests/unit tests/integration -q

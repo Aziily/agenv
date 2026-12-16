@@ -7,15 +7,19 @@ import json
 import os
 import pwd
 import re
-import uuid
 from abc import ABC, abstractmethod
-from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from agenv.errors import RecipeValidationError
-from agenv.paths import atomic_write_text, get_runs_dir, sanitize_json_value
+from agenv.paths import (
+    atomic_write_private_text,
+    atomic_write_text,
+    dedupe_preserve_order,
+    get_runs_dir,
+    sanitize_json_value,
+)
 from agenv.schema import (
     HarnessName,
     ModelTier,
@@ -76,24 +80,6 @@ def guard_not_home_target(target_root: Path) -> Path:
 def _atomic_write_json_raw(path: Path, payload: dict[str, Any]) -> None:
     """Write JSON atomically without mutating pre-existing user entries/secrets."""
     atomic_write_text(path, json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
-
-
-def atomic_write_private_text(path: Path, text: str) -> None:
-    """Atomically write UTF-8 text with mode 0600 from creation (no 0644 -> 0600 window)."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = path.parent / f".{path.name}.tmp-{os.getpid()}-{uuid.uuid4().hex[:8]}"
-    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
-    fd = os.open(tmp_path, flags, 0o600)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            os.fchmod(fh.fileno(), 0o600)
-            fh.write(text)
-        os.replace(tmp_path, path)
-    except Exception:
-        with contextlib.suppress(OSError):
-            if tmp_path.exists() or tmp_path.is_symlink():
-                tmp_path.unlink()
-        raise
 
 
 @dataclass
@@ -206,17 +192,6 @@ def resolve_model(
         f"Unknown model_profile {model_profile!r} for harness {harness!r} "
         f"(expected one of: {valid}, or a profile configured via `agenv profile add`)"
     )
-
-
-def dedupe_preserve_order(items: Iterable[str]) -> list[str]:
-    """Deduplicate non-empty strings while preserving first-seen order."""
-    seen: set[str] = set()
-    result: list[str] = []
-    for item in items:
-        if item and item not in seen:
-            seen.add(item)
-            result.append(item)
-    return result
 
 
 def effective_roles(recipe: Recipe, phase: int | None = None) -> list[tuple[RoleSpec, bool]]:

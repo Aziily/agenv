@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import os
-import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -15,9 +14,19 @@ from agenv.schema import FreezeManifest
 
 def compute_sha256(path: Path) -> str:
     """Compute the lowercase SHA-256 hex digest of a regular file (never following symlinks)."""
-    if path.is_symlink():
-        raise OSError(f"Refusing to hash symlink: {path}")
-    with path.open("rb") as fh:
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError as exc:
+        if path.is_symlink():
+            raise OSError(f"Refusing to hash symlink: {path}") from exc
+        raise
+    try:
+        fh = os.fdopen(fd, "rb")
+    except BaseException:
+        os.close(fd)
+        raise
+    with fh:
         return hashlib.file_digest(fh, "sha256").hexdigest()
 
 
@@ -32,6 +41,55 @@ def _lexical_rel_posix(workspace_dir: Path, target: Path) -> str | None:
     return rel.as_posix()
 
 
+def _scandir_collect(
+    dir_path: Path,
+    rel_prefix: str,
+    is_workspace_root: bool,
+    files_out: dict[str, Path],
+    symlinks_out: set[str],
+    visited_dirs: set[Path] | None,
+) -> None:
+    """Walk dir_path recursively via os.scandir tracking normalized relative POSIX paths."""
+    try:
+        with os.scandir(dir_path) as it:
+            entries = sorted(it, key=lambda e: e.name)
+    except OSError:
+        return
+    subdirs: list[tuple[Path, str]] = []
+    for entry in entries:
+        name = entry.name
+        if is_workspace_root and not rel_prefix and name == ".git":
+            continue
+        rel = f"{rel_prefix}/{name}" if rel_prefix else name
+        if entry.is_symlink():
+            symlinks_out.add(rel)
+            continue
+        if entry.is_dir(follow_symlinks=False):
+            if name == "__pycache__":
+                continue
+            d_path = Path(entry.path)
+            if visited_dirs is not None:
+                if d_path in visited_dirs:
+                    continue
+                visited_dirs.add(d_path)
+            subdirs.append((d_path, rel))
+        elif entry.is_file(follow_symlinks=False):
+            if rel in files_out or rel in symlinks_out:
+                continue
+            if name.endswith((".pyc", ".pyo")):
+                continue
+            files_out[rel] = Path(entry.path)
+    for sub_path, sub_rel in subdirs:
+        _scandir_collect(
+            sub_path,
+            sub_rel,
+            is_workspace_root,
+            files_out,
+            symlinks_out,
+            visited_dirs,
+        )
+
+
 def _add_path_entries(
     workspace_dir: Path,
     target: Path,
@@ -41,6 +99,7 @@ def _add_path_entries(
 ) -> None:
     norm = Path(os.path.normpath(str(target)))
     is_workspace_root = norm == workspace_dir
+    rel_prefix = ""
     if not is_workspace_root:
         rel = _lexical_rel_posix(workspace_dir, target)
         if rel is None:
@@ -57,6 +116,7 @@ def _add_path_entries(
                 return
             files_out[rel] = target
             return
+        rel_prefix = rel
     elif target.is_symlink():
         return
 
@@ -65,40 +125,14 @@ def _add_path_entries(
             if norm in visited_dirs:
                 return
             visited_dirs.add(norm)
-        for root, dirs, filenames in os.walk(norm, topdown=True, followlinks=False):
-            root_path = Path(root)
-            kept_dirs: list[str] = []
-            for d_name in sorted(dirs):
-                if is_workspace_root and root_path == workspace_dir and d_name == ".git":
-                    continue
-                d_path = root_path / d_name
-                if d_path.is_symlink():
-                    d_rel = _lexical_rel_posix(workspace_dir, d_path)
-                    if d_rel is not None:
-                        symlinks_out.add(d_rel)
-                elif d_name == "__pycache__" or (
-                    visited_dirs is not None and d_path in visited_dirs
-                ):
-                    continue
-                else:
-                    if visited_dirs is not None:
-                        visited_dirs.add(d_path)
-                    kept_dirs.append(d_name)
-            dirs[:] = kept_dirs
-
-            for f_name in sorted(filenames):
-                if is_workspace_root and root_path == workspace_dir and f_name == ".git":
-                    continue
-                child = root_path / f_name
-                c_rel = _lexical_rel_posix(workspace_dir, child)
-                if c_rel is None or c_rel in files_out or c_rel in symlinks_out:
-                    continue
-                if child.is_symlink():
-                    symlinks_out.add(c_rel)
-                elif child.is_file():
-                    if child.suffix in {".pyc", ".pyo"}:
-                        continue
-                    files_out[c_rel] = child
+        _scandir_collect(
+            norm,
+            rel_prefix,
+            is_workspace_root,
+            files_out,
+            symlinks_out,
+            visited_dirs,
+        )
 
 
 def _collect_protected_entries(
@@ -219,17 +253,31 @@ def verify_freeze_manifest(
 
     for rel_path in sorted(manifest.files):
         expected_hash = manifest.files[rel_path]
-        abs_path = ws / rel_path
-        if rel_path in current_symlinks or abs_path.is_symlink():
+        if rel_path in current_symlinks:
             tampered_files.append(rel_path)
             continue
-        if rel_path not in current_files and has_symlink_ancestor(ws, abs_path):
+        collected_path = current_files.get(rel_path)
+        if collected_path is not None:
+            try:
+                actual_hash = compute_sha256(collected_path)
+            except OSError:
+                tampered_files.append(rel_path)
+                continue
+            if actual_hash != expected_hash:
+                tampered_files.append(rel_path)
+            continue
+        abs_path = ws / rel_path
+        if abs_path.is_symlink() or has_symlink_ancestor(ws, abs_path):
             tampered_files.append(rel_path)
             continue
         if not abs_path.is_file():
             missing_files.append(rel_path)
             continue
-        actual_hash = compute_sha256(abs_path)
+        try:
+            actual_hash = compute_sha256(abs_path)
+        except OSError:
+            tampered_files.append(rel_path)
+            continue
         if actual_hash != expected_hash:
             tampered_files.append(rel_path)
 
@@ -270,24 +318,3 @@ def verify_freeze_manifest(
     unexpected_files.sort()
     ok = not (tampered_files or missing_files or unexpected_files)
     return ok, tampered_files, missing_files, unexpected_files
-
-
-def run_verify_command(
-    command: str,
-    workspace_dir: Path,
-    env: dict[str, str] | None = None,
-    timeout_s: float = 180.0,
-) -> subprocess.CompletedProcess[str]:
-    """Run an independent verification command in workspace_dir outside any subagent."""
-    ws = workspace_dir.expanduser().resolve()
-    run_env = os.environ.copy() if env is None else dict(env)
-    run_env.setdefault("PYTHONDONTWRITEBYTECODE", "1")
-    return subprocess.run(
-        ["/bin/sh", "-c", command],
-        cwd=str(ws),
-        env=run_env,
-        capture_output=True,
-        text=True,
-        timeout=timeout_s,
-        check=False,
-    )

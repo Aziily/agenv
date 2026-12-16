@@ -19,14 +19,17 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from agenv._toml import toml_key, toml_value
 from agenv.adapters.base import (
     atomic_write_private_text,
     build_mcp_server_entries,
     guard_not_home_target,
     resolve_model,
 )
-from agenv.adapters.codex import build_codex_exec_command, render_codex_multi_agent_config
+from agenv.adapters.codex import (
+    _render_codex_mcp_server_block,
+    build_codex_exec_command,
+    render_codex_multi_agent_config,
+)
 from agenv.adapters.dsh import build_dsh_headless_command, render_dsh_runner_overlay_yaml
 from agenv.bootloader import render_boot_md
 from agenv.bridges import GeminiToChatBridge, ResponsesToChatBridge
@@ -54,7 +57,7 @@ from agenv.profiles import (
     get_active_profile_name,
     resolve_custom_profile_spec,
 )
-from agenv.project import DEFAULT_MANIFEST_FILENAME, load_project_manifest
+from agenv.project import resolve_project_defaults as _resolve_project_defaults
 from agenv.quickstart import ALL_HARNESSES, detect_installed_harnesses
 from agenv.redaction import redact_secrets
 from agenv.runner import (
@@ -127,20 +130,6 @@ def _decode_timeout_stream(data: str | bytes | None) -> str:
     if isinstance(data, bytes):
         return data.decode("utf-8", errors="replace")
     return data
-
-
-def _resolve_project_defaults(target_root: Path) -> dict[str, Any]:
-    """Read optional `agenv.project.toml` defaults (fails closed if file exists and is invalid)."""
-    manifest_path = target_root / DEFAULT_MANIFEST_FILENAME
-    if not manifest_path.exists() and not manifest_path.is_symlink():
-        return {}
-    manifest = load_project_manifest(manifest_path)
-    return {
-        "manifest_path": str(manifest_path),
-        "harnesses": list(manifest.defaults.harnesses),
-        "model_profile": manifest.defaults.model_profile,
-        "sandbox": manifest.defaults.sandbox,
-    }
 
 
 def _resolve_installed_env_paths(
@@ -249,9 +238,18 @@ def _resolve_execution_stages(
                 "omit ::<role> / @<role> to run the full multi-stage Playbook DAG."
             )
         role = recipe.get_role(explicit_role_id)
+        role_ro = list(role.readonly_paths) if role is not None else []
+        role_hide = list(role.hidden_paths) if role is not None else []
         stages: list[dict[str, Any]] = []
         if not no_freeze:
-            stages.append({"kind": "freeze", "protect_paths": [], "mid_flow": False})
+            stages.append(
+                {
+                    "kind": "freeze",
+                    "protect_paths": role_ro,
+                    "hide_paths": role_hide,
+                    "mid_flow": False,
+                }
+            )
         stages.append(
             {
                 "kind": "role",
@@ -271,17 +269,30 @@ def _resolve_execution_stages(
         all_stages is None and len(recipe.roles) > 1 and bool(flow)
     )
     if not use_multi:
-        is_ro = bool(recipe.roles) and all(r.readonly for r in recipe.roles)
+        single_role = recipe.roles[0] if len(recipe.roles) == 1 else None
+        is_ro = (
+            single_role.readonly
+            if single_role is not None
+            else (bool(recipe.roles) and all(r.readonly for r in recipe.roles))
+        )
         stages = []
         if not no_freeze:
-            stages.append({"kind": "freeze", "protect_paths": [], "mid_flow": False})
+            stages.append(
+                {
+                    "kind": "freeze",
+                    "protect_paths": list(single_role.readonly_paths) if single_role else [],
+                    "hide_paths": list(single_role.hidden_paths) if single_role else [],
+                    "mid_flow": False,
+                }
+            )
         stages.append(
             {
                 "kind": "role",
-                "role_id": None,
+                "role_id": single_role.id if single_role is not None else None,
                 "readonly": is_ro,
-                "phase": 1,
-                "tier": recipe.harness.model_tier,
+                "phase": single_role.phase if single_role is not None else 1,
+                "tier": (single_role.model_tier if single_role and single_role.model_tier else None)
+                or recipe.harness.model_tier,
             }
         )
         if not no_verify:
@@ -313,11 +324,18 @@ def _resolve_execution_stages(
                     common_ro = [p for p in common_ro if p in wr_set]
             else:
                 common_ro = []
+            later_roles = [role_map[t] for t in tokens[idx + 1 :] if t in role_map]
+            later_hidden: list[str] = []
+            for lr in later_roles:
+                for hp in lr.hidden_paths:
+                    if hp not in later_hidden:
+                        later_hidden.append(hp)
             has_prior_role = any(s["kind"] == "role" for s in stages)
             stages.append(
                 {
                     "kind": "freeze",
                     "protect_paths": common_ro,
+                    "hide_paths": later_hidden,
                     "mid_flow": has_prior_role,
                 }
             )
@@ -371,19 +389,24 @@ def _resolve_execution_stages(
     return True, stages
 
 
-def _extract_stage_handoff(
-    harness: HarnessName,
-    stdout_text: str,
+def extract_harness_assistant_text(
+    harness: str,
+    raw_stdout: str,
     *,
-    max_chars: int = 1800,
-) -> str:
-    """Extract a concise redacted summary from a stage's stdout for downstream role handoff."""
-    text = stdout_text.strip()
+    join_codex_messages: bool = False,
+    scan_claude_lines: bool = True,
+    preserve_verdict_json: bool = False,
+) -> tuple[str, bool]:
+    """Unwrap assistant reply text from harness JSON/NDJSON stdout envelopes.
+
+    Returns ``(extracted_text, from_envelope)``.
+    """
+    text = (raw_stdout or "").strip()
     if not text:
-        return ""
-    extracted = ""
+        return "", False
+
     if harness in ("claude", "agy"):
-        candidates = [text, *reversed(text.splitlines())]
+        candidates = [text, *reversed(text.splitlines())] if scan_claude_lines else [text]
         for cand in candidates:
             s = cand.strip()
             if not s.startswith("{"):
@@ -391,10 +414,12 @@ def _extract_stage_handoff(
             with contextlib.suppress(json.JSONDecodeError):
                 doc = json.loads(s)
                 if isinstance(doc, dict):
-                    val = doc.get("result") or doc.get("response") or doc.get("text")
-                    if isinstance(val, str) and val.strip():
-                        extracted = val.strip()
-                        break
+                    if preserve_verdict_json and isinstance(doc.get("verdict"), bool):
+                        return s, False
+                    for key in ("result", "response", "text", "output"):
+                        val = doc.get(key)
+                        if isinstance(val, str) and val.strip():
+                            return val.strip(), True
     elif harness == "codex":
         msgs: list[str] = []
         for line in text.splitlines():
@@ -410,65 +435,8 @@ def _extract_stage_handoff(
                     if msg_text:
                         msgs.append(msg_text)
         if msgs:
-            extracted = "\n".join(msgs)
-            if len(extracted) > max_chars:
-                return "... (truncated)\n" + extracted[-max_chars:]
-            return extracted
+            return ("\n".join(msgs) if join_codex_messages else msgs[-1]), True
     elif harness == "dsh":
-        assistant_texts: list[str] = []
-        for line in text.splitlines():
-            with contextlib.suppress(json.JSONDecodeError):
-                ev = json.loads(line)
-                if not isinstance(ev, dict):
-                    continue
-                ev_type = ev.get("type")
-                if ev_type == "final":
-                    val = str(ev.get("text") or "").strip()
-                    if val:
-                        extracted = val
-                elif ev_type in ("assistant", "message", "text"):
-                    val = str(ev.get("text") or ev.get("content") or "").strip()
-                    if val:
-                        assistant_texts.append(val)
-        if not extracted and assistant_texts:
-            extracted = assistant_texts[-1]
-    if not extracted:
-        extracted = text
-    if len(extracted) > max_chars:
-        return extracted[:max_chars] + "\n... (truncated)"
-    return extracted
-
-
-def _extract_final_assistant_text(harness: HarnessName, raw_stdout: str) -> str:
-    """Extract ONLY the final assistant message without joining earlier turns or truncating."""
-    text = (raw_stdout or "").strip()
-    if not text:
-        return ""
-    if harness in ("claude", "agy"):
-        with contextlib.suppress(json.JSONDecodeError):
-            parsed = json.loads(text)
-            if isinstance(parsed, dict):
-                for key in ("result", "response", "text", "output"):
-                    val = parsed.get(key)
-                    if isinstance(val, str) and val.strip():
-                        return val.strip()
-        return text
-    if harness == "codex":
-        last_msg = ""
-        for line in text.splitlines():
-            with contextlib.suppress(json.JSONDecodeError):
-                ev = json.loads(line)
-                if (
-                    isinstance(ev, dict)
-                    and ev.get("type") == "item.completed"
-                    and isinstance(ev.get("item"), dict)
-                    and ev["item"].get("type") == "agent_message"
-                ):
-                    msg_text = str(ev["item"].get("text") or "").strip()
-                    if msg_text:
-                        last_msg = msg_text
-        return last_msg or text
-    if harness == "dsh":
         final_msg = ""
         last_assistant = ""
         for line in text.splitlines():
@@ -485,8 +453,43 @@ def _extract_final_assistant_text(harness: HarnessName, raw_stdout: str) -> str:
                     val = str(ev.get("text") or ev.get("content") or "").strip()
                     if val:
                         last_assistant = val
-        return final_msg or last_assistant or text
-    return text
+        if final_msg or last_assistant:
+            return (final_msg or last_assistant), True
+
+    return text, False
+
+
+def _extract_stage_handoff(
+    harness: HarnessName,
+    stdout_text: str,
+    *,
+    max_chars: int = 1800,
+) -> str:
+    """Extract a concise redacted summary from a stage's stdout for downstream role handoff."""
+    extracted, from_env = extract_harness_assistant_text(
+        harness,
+        stdout_text,
+        join_codex_messages=True,
+        scan_claude_lines=True,
+    )
+    if not extracted:
+        return ""
+    if len(extracted) > max_chars:
+        if harness == "codex" and from_env:
+            return "... (truncated)\n" + extracted[-max_chars:]
+        return extracted[:max_chars] + "\n... (truncated)"
+    return extracted
+
+
+def _extract_final_assistant_text(harness: HarnessName, raw_stdout: str) -> str:
+    """Extract ONLY the final assistant message without joining earlier turns or truncating."""
+    extracted, _ = extract_harness_assistant_text(
+        harness,
+        raw_stdout,
+        join_codex_messages=False,
+        scan_claude_lines=False,
+    )
+    return extracted
 
 
 def _merge_no_proxy(*existing_values: str) -> str:
@@ -694,6 +697,8 @@ def _build_harness_invocation(
                 "Edit,Write,NotebookEdit,Bash" if disallow_shell else "Edit,Write,NotebookEdit"
             )
             argv.extend(["--disallowedTools", disallowed])
+        elif disallow_shell:
+            argv.extend(["--disallowedTools", "Bash"])
         if mcp_config_path is not None and mcp_config_path.is_file():
             argv.extend(["--mcp-config", str(mcp_config_path)])
     elif harness == "codex":
@@ -1274,19 +1279,27 @@ def _run_freeze_checkpoint(
     agent_name: str,
     workspace_dir: Path,
     protect_paths: list[str],
+    hide_paths: list[str] | None = None,
     mid_flow: bool = False,
     agenv_home: Path,
 ) -> dict[str, Any]:
     """Execute deterministic freeze checkpoint and return stage summary."""
     t0 = time.monotonic()
     ws_resolved = workspace_dir.resolve()
+    extra_hide = list(dict.fromkeys(hide_paths or ()))
     if (
         agent_name == "researchboost"
         and (ws_resolved / "bench").is_dir()
         and (ws_resolved / "numerics").is_dir()
         and (ws_resolved / "task").is_dir()
     ):
-        rba_manifest = freeze_rba_phase1(state_run_id, agenv_home=agenv_home)
+        rba_hide = tuple(dict.fromkeys(["formulation", "prep", *extra_hide]))
+        rba_manifest = freeze_rba_phase1(
+            state_run_id,
+            agenv_home=agenv_home,
+            hide_dirs=rba_hide,
+            extra_protect=protect_paths,
+        )
         rba_count = (
             int(rba_manifest.get("protected_file_count", len(rba_manifest.get("files", {}))))
             if isinstance(rba_manifest, dict)
@@ -1330,6 +1343,7 @@ def _run_freeze_checkpoint(
         state_run_id,
         agenv_home=agenv_home,
         extra_protect=existing_extra,
+        extra_hide=extra_hide,
     )
     return {
         "kind": "freeze",
@@ -1774,7 +1788,7 @@ def execute_agent_run(
                     active_bridge_url = active_bridge.base_url
 
             # Wire run-scoped [[mcp]] configs strictly inside run_dir / harness_home
-            # (only for upstream recipes that expose external MCP capability servers).
+            # (only exposed to role stages that explicitly allow "mcp").
             run_mcp_config_path: Path | None = None
             run_mcp_servers: dict[str, dict[str, Any]] = {}
             codex_mcp_toml_block = ""
@@ -1792,36 +1806,24 @@ def execute_agent_run(
                     )
                     run_mcp_config_path = run_dir / "mcp.json"
                     atomic_write_private_text(run_mcp_config_path, mcp_json_text)
-                    if selected_harness == "agy":
-                        agy_mcp_path = harness_home / ".gemini" / "antigravity" / "mcp_config.json"
-                        atomic_write_private_text(agy_mcp_path, mcp_json_text)
-                    elif selected_harness == "codex":
-                        toml_lines: list[str] = []
-                        for srv_name, srv_cfg in sorted(run_mcp_servers.items()):
-                            toml_lines.append(f"[mcp_servers.{toml_key(srv_name)}]")
-                            if "command" in srv_cfg:
-                                toml_lines.append(f"command = {toml_value(srv_cfg['command'])}")
-                                toml_lines.append(f"args = {toml_value(srv_cfg.get('args', []))}")
-                            elif "url" in srv_cfg:
-                                toml_lines.append(f"url = {toml_value(srv_cfg['url'])}")
-                            if srv_cfg.get("env"):
-                                toml_lines.append(f"[mcp_servers.{toml_key(srv_name)}.env]")
-                                for ek, ev in sorted(srv_cfg["env"].items()):
-                                    toml_lines.append(f"{toml_key(ek)} = {toml_value(ev)}")
-                            toml_lines.append("")
-                        codex_mcp_toml_block = "\n".join(toml_lines)
+                    if selected_harness == "codex":
+                        codex_mcp_toml_block = "\n".join(
+                            _render_codex_mcp_server_block(
+                                srv_name,
+                                srv_cfg,
+                                cwd=state.workspace_dir,
+                                env_vars=list(run_recipe.runtime.env_passthrough),
+                            )
+                            for srv_name, srv_cfg in sorted(run_mcp_servers.items())
+                        )
 
-            trusted_codex_cfg = (
+            base_trusted_codex_cfg = (
                 render_codex_multi_agent_config(
                     trusted_paths=[resolved_target, Path(state.workspace_dir)],
                 )
                 if selected_harness == "codex"
                 else ""
             )
-            if codex_mcp_toml_block:
-                trusted_codex_cfg = (
-                    f"{trusted_codex_cfg.rstrip()}\n\n{codex_mcp_toml_block}".lstrip()
-                )
 
             prior_handoffs: list[str] = []
             for stage in plan["stages"]:
@@ -1832,6 +1834,7 @@ def execute_agent_run(
                         agent_name=state.agent_name,
                         workspace_dir=Path(state.workspace_dir),
                         protect_paths=list(stage.get("protect_paths") or []),
+                        hide_paths=list(stage.get("hide_paths") or []),
                         mid_flow=bool(stage.get("mid_flow")),
                         agenv_home=resolved_home,
                     )
@@ -1898,8 +1901,19 @@ def execute_agent_run(
                     if bridge_kind == "gemini":
                         active_bridge.override_model = stage_upstream_model
 
+                st_role_obj = run_recipe.get_role(st_role_id) if st_role_id else None
+                stage_allows_mcp = bool(run_mcp_servers) and (
+                    st_role_obj is None or "mcp" in st_role_obj.allowed_tools
+                )
+                stage_mcp_servers = run_mcp_servers if stage_allows_mcp else {}
+
                 if selected_harness == "codex":
                     codex_cfg_path = harness_home / ".codex" / "config.toml"
+                    stage_codex_cfg = (
+                        f"{base_trusted_codex_cfg.rstrip()}\n\n{codex_mcp_toml_block}".lstrip()
+                        if (stage_allows_mcp and codex_mcp_toml_block)
+                        else base_trusted_codex_cfg
+                    )
                     if active_bridge_url is not None:
                         bridge_cfg = render_codex_bridge_config_toml(
                             active_bridge_url,
@@ -1908,21 +1922,34 @@ def execute_agent_run(
                         )
                         atomic_write_private_text(
                             codex_cfg_path,
-                            bridge_cfg + "\n" + trusted_codex_cfg,
+                            bridge_cfg + "\n" + stage_codex_cfg,
                         )
                     else:
-                        atomic_write_private_text(codex_cfg_path, trusted_codex_cfg)
+                        atomic_write_private_text(codex_cfg_path, stage_codex_cfg)
                 elif selected_harness == "dsh":
                     dsh_overlay_yaml = render_dsh_runner_overlay_yaml(
                         model_profile=resolved_profile,
                         tier=st_tier,
                         default_preset="agenv-runner-ro" if st_readonly else "agenv-runner",
                         agenv_home=resolved_home,
-                        mcp_servers=run_mcp_servers or None,
+                        mcp_servers=stage_mcp_servers or None,
                         workspace_dir=state.workspace_dir,
                         env_passthrough=list(run_recipe.runtime.env_passthrough),
                     )
                     atomic_write_private_text(run_dir / "dsh-runner.yml", dsh_overlay_yaml)
+                elif selected_harness == "agy" and run_mcp_servers:
+                    agy_mcp_path = harness_home / ".gemini" / "antigravity" / "mcp_config.json"
+                    if stage_allows_mcp:
+                        atomic_write_private_text(
+                            agy_mcp_path,
+                            json.dumps(
+                                {"mcpServers": stage_mcp_servers}, indent=2, ensure_ascii=False
+                            )
+                            + "\n",
+                        )
+                    elif agy_mcp_path.exists():
+                        with contextlib.suppress(OSError):
+                            agy_mcp_path.unlink()
 
                 handoff_block = "\n\n".join(prior_handoffs[-2:])
                 prompt = _build_orchestrator_prompt(
@@ -1933,16 +1960,13 @@ def execute_agent_run(
                     task=task,
                     handoff=handoff_block,
                 )
-                st_role_obj = run_recipe.get_role(st_role_id) if st_role_id else None
                 st_max_turns = (
                     st_role_obj.max_turns
                     if (st_role_obj is not None and st_role_obj.max_turns is not None)
                     else run_recipe.harness.max_turns
                 )
                 st_disallow_shell = disallow_shell or (
-                    st_readonly
-                    and st_role_obj is not None
-                    and "shell_exec" not in st_role_obj.allowed_tools
+                    st_role_obj is not None and "shell_exec" not in st_role_obj.allowed_tools
                 )
                 argv, env_overrides, _, _ = _build_harness_invocation(
                     harness=selected_harness,
@@ -1959,7 +1983,11 @@ def execute_agent_run(
                     bridge_base_url=active_bridge_url,
                     auto_bridge_kind=bridge_kind,
                     bridge_auth_token=bridge_auth_token,
-                    mcp_config_path=run_mcp_config_path if selected_harness == "claude" else None,
+                    mcp_config_path=(
+                        run_mcp_config_path
+                        if (selected_harness == "claude" and stage_allows_mcp)
+                        else None
+                    ),
                     disallow_shell=st_disallow_shell,
                 )
                 child_env, extra_secrets = _build_isolated_child_env(

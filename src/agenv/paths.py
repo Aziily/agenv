@@ -136,6 +136,40 @@ def atomic_write_text(path: Path, text: str) -> None:
         raise
 
 
+def atomic_write_private_text(path: Path, text: str) -> None:
+    """Atomically write UTF-8 text with mode 0600 from creation (no 0644 -> 0600 window)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    tmp_path: Path | None = None
+    fd = -1
+    for _ in range(8):
+        cand = path.parent / f".{path.name}.tmp-{os.getpid()}-{uuid.uuid4().hex[:16]}"
+        try:
+            fd = os.open(cand, flags, 0o600)
+            tmp_path = cand
+            break
+        except FileExistsError:
+            continue
+    if tmp_path is None or fd < 0:
+        raise OSError(f"Failed to create unique private temp file for {path}")
+    try:
+        try:
+            fh = os.fdopen(fd, "w", encoding="utf-8")
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.close(fd)
+            raise
+        with fh:
+            os.fchmod(fh.fileno(), 0o600)
+            fh.write(text)
+        os.replace(tmp_path, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            if tmp_path.exists() or tmp_path.is_symlink():
+                tmp_path.unlink()
+        raise
+
+
 def is_same_or_parent(parent: Path, child: Path) -> bool:
     """Return True if child equals parent or is strictly inside parent."""
     try:

@@ -139,6 +139,8 @@ def create_run(
     model_profile: str = "default",
     mode: Literal["static", "bootloader"] = "static",
     phase: int = 1,
+    skip_initial_freeze: bool = False,
+    defer_hidden_seal: bool = False,
 ) -> RunState:
     """Create a new isolated run, prepare its workspace and initial freeze manifest."""
     ensure_agenv_layout(agenv_home)
@@ -160,7 +162,7 @@ def create_run(
             mode=recipe.isolation.workspace_mode,
             run_id=resolved_run_id,
         )
-        if recipe.isolation.hidden_paths:
+        if recipe.isolation.hidden_paths and not defer_hidden_seal:
             _, sealed = seal_workspace_for_hidden_paths(
                 workspace_dir,
                 recipe.isolation.hidden_paths,
@@ -171,7 +173,9 @@ def create_run(
                 worktree_branch = None
 
         frozen_manifest_path: str | None = None
-        if recipe.fidelity.hash_protected_globs or recipe.isolation.readonly_paths:
+        if not skip_initial_freeze and (
+            recipe.fidelity.hash_protected_globs or recipe.isolation.readonly_paths
+        ):
             manifest = build_freeze_manifest(
                 workspace_dir,
                 globs=recipe.fidelity.hash_protected_globs,
@@ -237,6 +241,7 @@ def _build_exec_env(
     *,
     env_passthrough: Sequence[str] = (),
     isolate_caches: bool = False,
+    recipe: Recipe | None = None,
 ) -> dict[str, str]:
     """Build a minimal allowlisted subprocess environment enforcing runtime.env_passthrough."""
     allowed_passthrough = {key.strip() for key in env_passthrough if key and key.strip()}
@@ -266,7 +271,7 @@ def _build_exec_env(
 
     from agenv.env_manager import resolve_env_dir_for_run_state
 
-    env_dir = resolve_env_dir_for_run_state(state, agenv_home)
+    env_dir = resolve_env_dir_for_run_state(state, agenv_home, recipe=recipe)
     shims_dir = env_dir / "shims"
     if env_dir.is_dir() and shims_dir.is_dir():
         current_path = env.get("PATH", "")
@@ -423,6 +428,7 @@ def exec_in_run(
         extra_env=extra_env,
         env_passthrough=recipe.runtime.env_passthrough,
         isolate_caches=True,
+        recipe=recipe,
     )
 
     started = time.monotonic()
@@ -633,6 +639,7 @@ def verify_run(
         agenv_home,
         env_passthrough=(),
         isolate_caches=True,
+        recipe=recipe,
     )
     # Redirect __pycache__ lookups to an empty run-local dir so forged .pyc files
     # inside protected directories can never bypass SHA-256 verification.
@@ -795,16 +802,18 @@ def _terminate_pid(pid: int, grace_s: float = 2.0) -> bool:
 
 def _prune_empty_harness_parents(file_path: Path, target_repo: Path) -> None:
     """Prune empty parent harness directories inside target_repo (never host global dirs)."""
+    import pwd
+
     resolved_target = target_repo.expanduser().resolve()
-    home = Path.home().resolve()
-    forbidden_roots = {
-        home / ".claude",
-        home / ".gemini",
-        home / ".codex",
-        home / ".dsh",
-        home / ".config",
-        resolved_target,
-    }
+    homes: list[Path] = [Path.home().resolve()]
+    with contextlib.suppress(KeyError, OSError):
+        pw_home = Path(pwd.getpwuid(os.getuid()).pw_dir).expanduser().resolve()
+        if pw_home not in homes:
+            homes.append(pw_home)
+    forbidden_roots: set[Path] = {resolved_target}
+    for h in homes:
+        for dot in (".claude", ".gemini", ".codex", ".dsh", ".agents", ".config"):
+            forbidden_roots.add(h / dot)
 
     current = file_path.parent
     while True:
@@ -862,6 +871,7 @@ def finish_run(
             agenv_home,
             env_passthrough=recipe.runtime.env_passthrough,
             isolate_caches=True,
+            recipe=recipe,
         )
         ws_path = Path(state.workspace_dir)
         target_path = Path(state.target_repo)

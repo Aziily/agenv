@@ -789,12 +789,18 @@ def render_codex_multi_agent_config(
     if multi_agent_v2:
         lines.extend(["", "[features]", "multi_agent_v2 = true"])
 
+    seen_trusted: set[str] = set()
     for raw_path in trusted_paths or []:
-        abs_path = Path(raw_path).resolve()
+        if isinstance(raw_path, str) and not raw_path.strip():
+            continue
+        abs_str = str(Path(raw_path).expanduser().resolve())
+        if abs_str in seen_trusted:
+            continue
+        seen_trusted.add(abs_str)
         lines.extend(
             [
                 "",
-                f"[projects.{toml_basic_string(str(abs_path))}]",
+                f"[projects.{toml_basic_string(abs_str)}]",
                 'trust_level = "trusted"',
             ]
         )

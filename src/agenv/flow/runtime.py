@@ -58,7 +58,7 @@ from agenv.flow.schema import (
     resolve_flow_ref,
 )
 from agenv.lineage import RegistryEntry, list_registry
-from agenv.orchestrator import execute_agent_run
+from agenv.orchestrator import execute_agent_run, extract_harness_assistant_text
 from agenv.paths import (
     ensure_agenv_layout,
     get_agenv_home,
@@ -70,7 +70,7 @@ from agenv.paths import (
     write_redacted_text,
 )
 from agenv.profiles import get_active_profile_name
-from agenv.project import DEFAULT_MANIFEST_FILENAME, load_project_manifest
+from agenv.project import resolve_project_defaults as _resolve_project_defaults
 from agenv.quickstart import ALL_HARNESSES, detect_installed_harnesses
 from agenv.redaction import redact_secrets
 from agenv.runner import finish_run, load_run_state
@@ -283,7 +283,9 @@ def compute_git_diff_metrics(workspace_dir: Path, base_commit: str) -> dict[str,
 def _workspace_fingerprint(workspace_dir: Path) -> str:
     head = _git_rev_parse(workspace_dir, "HEAD")
     status = _git_in_ws(workspace_dir, ["status", "--porcelain"], check=False).stdout
-    diff_stat = _git_in_ws(workspace_dir, ["diff", "--stat"], check=False).stdout
+    diff_stat = (
+        _git_in_ws(workspace_dir, ["diff", "--stat"], check=False).stdout if status.strip() else ""
+    )
     return f"{head}|{status}|{diff_stat}"
 
 
@@ -367,19 +369,6 @@ def _load_flow_input(
         registry=registry,
     )
     return doc, resolved_path, nested_paths
-
-
-def _resolve_project_defaults(target_root: Path) -> dict[str, Any]:
-    manifest_path = target_root / DEFAULT_MANIFEST_FILENAME
-    if not manifest_path.exists() and not manifest_path.is_symlink():
-        return {}
-    manifest = load_project_manifest(manifest_path)
-    return {
-        "manifest_path": str(manifest_path),
-        "harnesses": list(manifest.defaults.harnesses),
-        "model_profile": manifest.defaults.model_profile,
-        "sandbox": manifest.defaults.sandbox,
-    }
 
 
 def _resolve_runtime_settings(
@@ -971,57 +960,13 @@ def _extract_judge_reply_text(harness: str, raw_stdout: str) -> tuple[str, bool]
     Returns ``(reply_text, from_envelope)`` so callers never fall back to scanning raw
     NDJSON/envelope frames when an assistant reply was already unwrapped.
     """
-    text = raw_stdout.strip()
-    if not text:
-        return "", False
-    if harness in ("claude", "agy"):
-        for cand in (text, *reversed(text.splitlines())):
-            s = cand.strip()
-            if not s.startswith("{"):
-                continue
-            with contextlib.suppress(json.JSONDecodeError):
-                doc = json.loads(s)
-                if isinstance(doc, dict):
-                    if isinstance(doc.get("verdict"), bool):
-                        return s, False
-                    val = doc.get("result") or doc.get("response") or doc.get("text")
-                    if isinstance(val, str) and val.strip():
-                        return val.strip(), True
-    elif harness == "codex":
-        msgs: list[str] = []
-        for line in text.splitlines():
-            with contextlib.suppress(json.JSONDecodeError):
-                ev = json.loads(line)
-                if (
-                    isinstance(ev, dict)
-                    and ev.get("type") == "item.completed"
-                    and isinstance(ev.get("item"), dict)
-                    and ev["item"].get("type") == "agent_message"
-                ):
-                    msg_text = str(ev["item"].get("text") or "").strip()
-                    if msg_text:
-                        msgs.append(msg_text)
-        if msgs:
-            return msgs[-1], True
-    elif harness == "dsh":
-        assistant_texts: list[str] = []
-        for line in text.splitlines():
-            with contextlib.suppress(json.JSONDecodeError):
-                ev = json.loads(line)
-                if not isinstance(ev, dict):
-                    continue
-                ev_type = ev.get("type")
-                if ev_type == "final":
-                    val = str(ev.get("text") or "").strip()
-                    if val:
-                        return val, True
-                elif ev_type in ("assistant", "message", "text"):
-                    val = str(ev.get("text") or ev.get("content") or "").strip()
-                    if val:
-                        assistant_texts.append(val)
-        if assistant_texts:
-            return assistant_texts[-1], True
-    return text, False
+    return extract_harness_assistant_text(
+        harness,
+        raw_stdout,
+        join_codex_messages=False,
+        scan_claude_lines=True,
+        preserve_verdict_json=True,
+    )
 
 
 def _strip_single_markdown_fence(text: str) -> str:
@@ -1937,6 +1882,7 @@ def _fire_hooks(
     current_iter: int,
     step_id: str | None,
     in_hook: bool,
+    precomputed_metrics: dict[str, int] | None = None,
 ) -> tuple[list[dict[str, Any]], bool]:
     """Evaluate and execute any hooks matching `trigger` inside the shared worktree."""
     if in_hook or not hooks:
@@ -1946,7 +1892,11 @@ def _fire_hooks(
     if not matching:
         return [], True
 
-    metrics = compute_git_diff_metrics(state.workspace_dir, metric_base_commit)
+    metrics = (
+        precomputed_metrics
+        if precomputed_metrics is not None
+        else compute_git_diff_metrics(state.workspace_dir, metric_base_commit)
+    )
     fired: list[dict[str, Any]] = []
     all_ok = True
 
@@ -2021,6 +1971,7 @@ def _maybe_fire_diff_changed_hooks(
     current_iter: int,
     step_id: str | None,
     in_hook: bool,
+    precomputed_metrics: dict[str, int] | None = None,
 ) -> tuple[list[dict[str, Any]], bool]:
     if in_hook or not any(h.on == "on_diff_changed" for h in hooks):
         return [], True
@@ -2054,7 +2005,48 @@ def _maybe_fire_diff_changed_hooks(
         current_iter=current_iter,
         step_id=step_id,
         in_hook=in_hook,
+        precomputed_metrics=precomputed_metrics,
     )
+
+
+def _fire_post_hooks(
+    hooks: list[HookSpec],
+    *,
+    trigger: HookTrigger,
+    state: _FlowExecState,
+    metric_base_commit: str,
+    current_flow_dir: Path | None,
+    depth: int,
+    current_iter: int,
+    step_id: str | None,
+    in_hook: bool,
+    precomputed_metrics: dict[str, int] | None = None,
+) -> tuple[list[dict[str, Any]], bool]:
+    """Fire primary post-step/post-iter hooks followed by on_diff_changed hooks."""
+    primary_hooks, primary_ok = _fire_hooks(
+        hooks,
+        trigger=trigger,
+        state=state,
+        metric_base_commit=metric_base_commit,
+        current_flow_dir=current_flow_dir,
+        depth=depth,
+        current_iter=current_iter,
+        step_id=step_id,
+        in_hook=in_hook,
+        precomputed_metrics=precomputed_metrics,
+    )
+    diff_hooks, diff_ok = _maybe_fire_diff_changed_hooks(
+        hooks,
+        state=state,
+        metric_base_commit=metric_base_commit,
+        current_flow_dir=current_flow_dir,
+        depth=depth,
+        current_iter=current_iter,
+        step_id=step_id,
+        in_hook=in_hook,
+        precomputed_metrics=precomputed_metrics if not primary_hooks else None,
+    )
+    return [*primary_hooks, *diff_hooks], (primary_ok and diff_ok)
 
 
 def _execute_flow_steps(
@@ -2131,7 +2123,7 @@ def _execute_flow_steps(
                     exit_reason = "step_failed"
                     break
 
-                iter_hooks, hooks_ok = _fire_hooks(
+                combined_hooks, post_hooks_ok = _fire_post_hooks(
                     hooks,
                     trigger="after_loop_iter",
                     state=state,
@@ -2141,19 +2133,9 @@ def _execute_flow_steps(
                     current_iter=iter_num,
                     step_id=step.id,
                     in_hook=in_hook,
+                    precomputed_metrics=iter_metrics,
                 )
-                diff_hooks, diff_hooks_ok = _maybe_fire_diff_changed_hooks(
-                    hooks,
-                    state=state,
-                    metric_base_commit=loop_base_commit,
-                    current_flow_dir=current_flow_dir,
-                    depth=depth,
-                    current_iter=iter_num,
-                    step_id=step.id,
-                    in_hook=in_hook,
-                )
-                combined_hooks = [*iter_hooks, *diff_hooks]
-                if not hooks_ok or not diff_hooks_ok:
+                if not post_hooks_ok:
                     iterations_trace.append(
                         {
                             "iter": iter_num,
@@ -2233,7 +2215,7 @@ def _execute_flow_steps(
                 if not res.get("ok"):
                     chain_ok = False
                     break
-                _, step_hooks_ok = _fire_hooks(
+                _, post_hooks_ok = _fire_post_hooks(
                     hooks,
                     trigger="after_step",
                     state=state,
@@ -2244,17 +2226,7 @@ def _execute_flow_steps(
                     step_id=sub_id,
                     in_hook=in_hook,
                 )
-                _, diff_hooks_ok = _maybe_fire_diff_changed_hooks(
-                    hooks,
-                    state=state,
-                    metric_base_commit=metric_base_commit,
-                    current_flow_dir=current_flow_dir,
-                    depth=depth,
-                    current_iter=current_iter,
-                    step_id=sub_id,
-                    in_hook=in_hook,
-                )
-                if not step_hooks_ok or not diff_hooks_ok:
+                if not post_hooks_ok:
                     chain_ok = False
                     break
 
@@ -2290,7 +2262,7 @@ def _execute_flow_steps(
             state.halt_reason = f"step {step.id} ({step.ref.canonical}) failed"
             break
 
-        _, step_hooks_ok = _fire_hooks(
+        _, post_hooks_ok = _fire_post_hooks(
             hooks,
             trigger="after_step",
             state=state,
@@ -2301,17 +2273,7 @@ def _execute_flow_steps(
             step_id=step.id,
             in_hook=in_hook,
         )
-        _, diff_hooks_ok = _maybe_fire_diff_changed_hooks(
-            hooks,
-            state=state,
-            metric_base_commit=metric_base_commit,
-            current_flow_dir=current_flow_dir,
-            depth=depth,
-            current_iter=current_iter,
-            step_id=step.id,
-            in_hook=in_hook,
-        )
-        if not step_hooks_ok or not diff_hooks_ok:
+        if not post_hooks_ok:
             all_ok = False
             state.halted = True
             state.halt_reason = f"hook failed after {step.id}"

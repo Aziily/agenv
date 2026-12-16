@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
-import logging
 import os
 import re
+import threading
 from collections.abc import Iterable
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    import logging
 
 SECRET_ENV_VARS: tuple[str, ...] = (
     "DEEPSEEK_API_KEY",
@@ -146,38 +150,64 @@ def redact_secrets(text: str, extra_secrets: Iterable[str] = ()) -> str:
     return redact_text_with_secrets(text, tuple(candidates))
 
 
-class SecretRedactingFilter(logging.Filter):
-    """Logging filter that strips secrets from log records before emission."""
+_FILTER_LOCK = threading.Lock()
 
-    @staticmethod
-    def _redact_arg(arg: object) -> object:
-        if isinstance(arg, str):
-            return redact_secrets(arg)
-        if isinstance(arg, (int, float, bool)) or arg is None:
-            return arg
-        rendered = str(arg)
-        redacted = redact_secrets(rendered)
-        return redacted if redacted != rendered else arg
 
-    def filter(self, record: logging.LogRecord) -> bool:
-        if isinstance(record.msg, str):
-            record.msg = redact_secrets(record.msg)
-        if record.args:
-            if isinstance(record.args, dict):
-                record.args = {
-                    redact_secrets(str(k)): self._redact_arg(v) for k, v in record.args.items()
-                }
-            elif isinstance(record.args, tuple):
-                record.args = tuple(self._redact_arg(a) for a in record.args)
-            else:
-                record.args = self._redact_arg(record.args)
-        if (
-            isinstance(record.exc_info, tuple)
-            and len(record.exc_info) == 3
-            and record.exc_info[0] is not None
-            and record.exc_text is None
-        ):
-            record.exc_text = logging.Formatter().formatException(record.exc_info)
-        if isinstance(record.exc_text, str):
-            record.exc_text = redact_secrets(record.exc_text)
-        return True
+def _build_secret_redacting_filter() -> type[Any]:
+    import logging
+
+    class SecretRedactingFilter(logging.Filter):
+        """Logging filter that strips secrets from log records before emission."""
+
+        @staticmethod
+        def _redact_arg(arg: object) -> object:
+            if isinstance(arg, str):
+                return redact_secrets(arg)
+            if isinstance(arg, (int, float, bool)) or arg is None:
+                return arg
+            rendered = str(arg)
+            redacted = redact_secrets(rendered)
+            return redacted if redacted != rendered else arg
+
+        def filter(self, record: logging.LogRecord) -> bool:
+            if isinstance(record.msg, str):
+                record.msg = redact_secrets(record.msg)
+            if record.args:
+                if isinstance(record.args, dict):
+                    record.args = {
+                        redact_secrets(str(k)): self._redact_arg(v)
+                        for k, v in record.args.items()
+                    }
+                elif isinstance(record.args, tuple):
+                    record.args = tuple(self._redact_arg(a) for a in record.args)
+                else:
+                    record.args = self._redact_arg(record.args)
+            if (
+                isinstance(record.exc_info, tuple)
+                and len(record.exc_info) == 3
+                and record.exc_info[0] is not None
+                and record.exc_text is None
+            ):
+                record.exc_text = logging.Formatter().formatException(record.exc_info)
+            if isinstance(record.exc_text, str):
+                record.exc_text = redact_secrets(record.exc_text)
+            return True
+
+    SecretRedactingFilter.__qualname__ = "SecretRedactingFilter"
+    return SecretRedactingFilter
+
+
+def __getattr__(name: str) -> Any:
+    """Lazy-load logging and SecretRedactingFilter so CLI startup avoids eager logging import."""
+    if name == "SecretRedactingFilter":
+        with _FILTER_LOCK:
+            cached = globals().get("SecretRedactingFilter")
+            if cached is None:
+                cached = _build_secret_redacting_filter()
+                globals()["SecretRedactingFilter"] = cached
+            return cached
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__() -> list[str]:
+    return sorted({*globals().keys(), "SecretRedactingFilter"})

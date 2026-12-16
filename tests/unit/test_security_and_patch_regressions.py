@@ -322,3 +322,97 @@ def test_mid_run_seal_preserves_staged_phase1_edits(tmp_path: Path) -> None:
     assert "staged_mod.py" in patch
     assert "SECRET_STAGED_CANARY" not in patch
 
+
+def test_codex_multi_agent_config_dedupes_canonical_trusted_paths(tmp_path: Path) -> None:
+    """Live-test regression: duplicate or symlink-aliased trusted_paths must not break TOML."""
+    import tomllib
+
+    from agenv.adapters.codex import render_codex_multi_agent_config
+
+    real_dir = tmp_path / "real_repo"
+    real_dir.mkdir()
+    link_dir = tmp_path / "link_repo"
+    link_dir.symlink_to(real_dir)
+
+    rendered = render_codex_multi_agent_config(
+        trusted_paths=[real_dir, link_dir, real_dir.resolve()],
+    )
+    parsed = tomllib.loads(rendered)
+    projects = parsed["projects"]
+    assert list(projects.keys()) == [str(real_dir.resolve())]
+    assert projects[str(real_dir.resolve())]["trust_level"] == "trusted"
+
+
+def test_bridge_ssl_context_and_prepare_single_freeze(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Bridge SSL helper handles http/https cleanly; prepare --freeze avoids double freeze walk."""
+    import ssl
+
+    from agenv.bridges._common import _build_upstream_ssl_context
+    from agenv.fidelity import build_freeze_manifest as real_build_freeze
+
+    assert _build_upstream_ssl_context("http://127.0.0.1:8000/v1") is None
+    assert isinstance(_build_upstream_ssl_context("https://api.deepseek.com/v1"), ssl.SSLContext)
+
+    agenv_home = tmp_path / "agenv-home"
+    repo = tmp_path / "repo"
+    _init_git_repo(repo)
+    monkeypatch.setenv("AGENV_HOME", str(agenv_home))
+
+    calls = 0
+
+    def counting_freeze(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        return real_build_freeze(*args, **kwargs)
+
+    monkeypatch.setattr("agenv.runner.build_freeze_manifest", counting_freeze)
+    res = runner.invoke(
+        app,
+        [
+            "prepare",
+            "build::local::debugger::main",
+            "--target",
+            str(repo),
+            "--freeze",
+            "--protect",
+            "tests",
+            "--json",
+        ],
+    )
+    assert res.exit_code == 0, res.output
+    assert calls == 1
+
+
+def test_prepare_freeze_failure_rolls_back_new_run_cleanly(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """CR P0 regression: failed one-shot freeze must not leave an unsealed run on disk."""
+    agenv_home = tmp_path / "agenv-home"
+    repo = tmp_path / "repo"
+    _init_git_repo(repo)
+    monkeypatch.setenv("AGENV_HOME", str(agenv_home))
+
+    res = runner.invoke(
+        app,
+        [
+            "prepare",
+            "build::local::debugger::main",
+            "--target",
+            str(repo),
+            "--freeze",
+            "--hide",
+            "../escape",
+            "--json",
+        ],
+    )
+    assert res.exit_code != 0
+    runs_dir = agenv_home / "runs"
+    remaining = list(runs_dir.iterdir()) if runs_dir.exists() else []
+    assert remaining == []
+
+
+

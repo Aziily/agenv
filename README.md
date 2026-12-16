@@ -13,7 +13,7 @@
   <img src="docs/assets/agenv-hero-flow.svg" alt="agenv animated architecture: isolated agent environments, native subagents, ephemeral worktree, host SHA-256 gate, and fail-closed apply" width="100%" />
 </p>
 
-> **Interactive Docs & 54s Launch Demo:** Explore the video walkthrough, animated lifecycle simulator, and all 11 curated recipes + `serena` Env Tool Pack at **[https://aziily.github.io/agenv/](https://aziily.github.io/agenv/)** (or locally via `python3 -m http.server 8000 --directory site`).
+> **Interactive Docs & 36s Launch Demo:** Explore the video walkthrough, animated lifecycle simulator, and all 11 curated recipes + `serena` Env Tool Pack at **[https://aziily.github.io/agenv/](https://aziily.github.io/agenv/)** (or locally via `python3 -m http.server 8000 --directory site`).
 
 ---
 
@@ -247,7 +247,7 @@ We organize all community issues and PRs into four strict tracks (see [CONTRIBUT
 - **PyPI Releases & Development**: [CONTRIBUTING.md](CONTRIBUTING.md) · [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) · [CHANGELOG.md](CHANGELOG.md)
 
 ```bash
-# Offline developer verification (0 LLM API cost — ruff clean + 568 offline tests)
+# Offline developer verification (0 LLM API cost — ruff clean + 571 offline tests)
 uv sync --dev
 uv run ruff check .
 uv run pytest tests/unit tests/integration -q

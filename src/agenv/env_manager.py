@@ -384,16 +384,26 @@ def env_name_for_recipe(recipe: Recipe) -> str:
     return _validate_env_name(recipe.agent.name)
 
 
-def resolve_env_dir_for_run_state(state: Any, agenv_home: Path | None = None) -> Path:
+def resolve_env_dir_for_run_state(
+    state: Any,
+    agenv_home: Path | None = None,
+    *,
+    recipe: Recipe | None = None,
+) -> Path:
     """Resolve the installed env dir for a RunState (derivative-aware with parent fallback)."""
     envs_dir = get_envs_dir(agenv_home)
+    if recipe is not None:
+        derived_dir = envs_dir / env_name_for_recipe(recipe)
+        if derived_dir.is_dir():
+            return derived_dir
+        return envs_dir / state.agent_name
     recipe_path_str = getattr(state, "recipe_path", "") or ""
     if recipe_path_str:
         rpath = Path(recipe_path_str)
         if rpath.is_file():
             try:
-                recipe, _ = load_recipe(rpath)
-                derived_name = env_name_for_recipe(recipe)
+                loaded_recipe, _ = load_recipe(rpath)
+                derived_name = env_name_for_recipe(loaded_recipe)
                 derived_dir = envs_dir / derived_name
                 if derived_dir.is_dir():
                     return derived_dir

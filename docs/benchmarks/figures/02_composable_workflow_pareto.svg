@@ -1,46 +1,80 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 540" width="1160" height="540">
-  <defs>
-    <linearGradient id="bg2" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#FFFFFF"/>
-      <stop offset="100%" stop-color="#F8FAFC"/>
-    </linearGradient>
-    <marker id="arrEm2" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-      <path d="M 0 1 L 9 5 L 0 9 z" fill="#059669"/>
-    </marker>
-  </defs>
-  <rect width="1160" height="540" rx="18" fill="url(#bg2)" stroke="#E2E8F0" stroke-width="1.5"/>
-
-  <text x="36" y="42" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="19.5" font-weight="700" fill="#0F172A">02 / Composable Subagent Workflow: 2D Pareto Frontier (Suite 5A · N = 5)</text>
-  <text x="36" y="64" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12.5" fill="#475569">Chaining researchboost → coder → verifier on 1 shared worktree jumps every task into the upper-right Pareto corner with 0 dirty files</text>
-
-  <!-- LEFT SCATTER PANEL -->
-  <rect x="32" y="86" width="684" height="426" rx="14" fill="#FFFFFF" stroke="#E2E8F0"/>
-  <text x="52" y="112" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13.5" font-weight="700" fill="#0F172A">Trajectory From Single-Agent Speed-Only → Composed FLOW.md Pipeline</text>
-
-  <!-- Legend inside scatter header -->
-  <circle cx="52" cy="126" r="4.5" fill="#64748B"/>
-  <text x="62" y="130" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#475569">Speed-Only (researchboost)</text>
-  <circle cx="222" cy="126" r="5" fill="#059669"/>
-  <text x="232" y="130" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" font-weight="600" fill="#065F46">agenv flow run (0/5 dirty · 5/5 PASS)</text>
-  <polygon points="462,121 467,126 462,131 457,126" fill="#FFF1F2" stroke="#E11D48" stroke-width="1.8"/>
-  <text x="473" y="130" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#9F1239">Direct Combined (5/5 dirty)</text>
-
-  <line x1="96.0" y1="136.0" x2="96.0" y2="446.0" stroke="#E2E8F0" stroke-dasharray="3,4"/><text x="96.0" y="464.0" text-anchor="middle" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="10.5" fill="#64748B">10×</text><line x1="282.2" y1="136.0" x2="282.2" y2="446.0" stroke="#E2E8F0" stroke-dasharray="3,4"/><text x="282.2" y="464.0" text-anchor="middle" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="10.5" fill="#64748B">100×</text><line x1="468.5" y1="136.0" x2="468.5" y2="446.0" stroke="#E2E8F0" stroke-dasharray="3,4"/><text x="468.5" y="464.0" text-anchor="middle" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="10.5" fill="#64748B">1,000×</text><line x1="654.8" y1="136.0" x2="654.8" y2="446.0" stroke="#E2E8F0" stroke-dasharray="3,4"/><text x="654.8" y="464.0" text-anchor="middle" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="10.5" fill="#64748B">10,000×</text><line x1="96.0" y1="446.0" x2="692.0" y2="446.0" stroke="#E2E8F0" stroke-dasharray="3,4"/><text x="88.0" y="450.0" text-anchor="end" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="10.5" fill="#64748B">-0%</text><line x1="96.0" y1="384.0" x2="692.0" y2="384.0" stroke="#E2E8F0" stroke-dasharray="3,4"/><text x="88.0" y="388.0" text-anchor="end" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="10.5" fill="#64748B">-20%</text><line x1="96.0" y1="322.0" x2="692.0" y2="322.0" stroke="#E2E8F0" stroke-dasharray="3,4"/><text x="88.0" y="326.0" text-anchor="end" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="10.5" fill="#64748B">-40%</text><line x1="96.0" y1="260.0" x2="692.0" y2="260.0" stroke="#E2E8F0" stroke-dasharray="3,4"/><text x="88.0" y="264.0" text-anchor="end" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="10.5" fill="#64748B">-60%</text><line x1="96.0" y1="198.0" x2="692.0" y2="198.0" stroke="#E2E8F0" stroke-dasharray="3,4"/><text x="88.0" y="202.0" text-anchor="end" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="10.5" fill="#64748B">-80%</text><line x1="96.0" y1="136.0" x2="692.0" y2="136.0" stroke="#E2E8F0" stroke-dasharray="3,4"/><text x="88.0" y="140.0" text-anchor="end" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="10.5" fill="#64748B">-100%</text>
-  <rect x="412.4" y="136.0" width="279.6" height="93.0" rx="8" fill="#10B981" fill-opacity="0.09" stroke="#6EE7B7" stroke-dasharray="5,4"/><text x="682.0" y="154.0" text-anchor="end" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" font-weight="700" fill="#065F46">Pareto Sweet Spot (≥500× &amp; ≥70% cut)</text>
-  <line x1="312.9" y1="434.6" x2="450.7" y2="210.3" stroke="#10B981" stroke-width="2" stroke-opacity="0.68" marker-end="url(#arrEm2)"/><polygon points="559.7,232.1 565.2,237.6 559.7,243.1 554.2,237.6" fill="#FFF1F2" stroke="#E11D48" stroke-width="1.8"/><circle cx="312.9" cy="434.6" r="5.2" fill="#64748B" stroke="#FFFFFF" stroke-width="1.8"/><text x="312.9" y="451.6" text-anchor="middle" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="10" font-weight="600" fill="#475569">T1</text><circle cx="455.9" cy="201.8" r="6.5" fill="#059669" stroke="#FFFFFF" stroke-width="2"/><text x="467.9" y="217.8" text-anchor="start" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="10.5" font-weight="700" fill="#065F46" stroke="#FFFFFF" stroke-width="3" paint-order="stroke">T1</text><line x1="584.7" y1="444.5" x2="636.4" y2="215.0" stroke="#10B981" stroke-width="2" stroke-opacity="0.68" marker-end="url(#arrEm2)"/><polygon points="585.1,185.3 590.6,190.8 585.1,196.3 579.6,190.8" fill="#FFF1F2" stroke="#E11D48" stroke-width="1.8"/><circle cx="584.7" cy="444.5" r="5.2" fill="#64748B" stroke="#FFFFFF" stroke-width="1.8"/><text x="596.7" y="448.5" text-anchor="start" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="10" font-weight="600" fill="#475569">T2</text><circle cx="638.6" cy="205.2" r="6.5" fill="#059669" stroke="#FFFFFF" stroke-width="2"/><text x="650.6" y="209.2" text-anchor="start" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="10.5" font-weight="700" fill="#065F46" stroke="#FFFFFF" stroke-width="3" paint-order="stroke">T2</text><line x1="569.4" y1="403.1" x2="624.2" y2="194.6" stroke="#10B981" stroke-width="2" stroke-opacity="0.68" marker-end="url(#arrEm2)"/><polygon points="556.2,171.4 561.7,176.9 556.2,182.4 550.7,176.9" fill="#FFF1F2" stroke="#E11D48" stroke-width="1.8"/><circle cx="569.4" cy="403.1" r="5.2" fill="#64748B" stroke="#FFFFFF" stroke-width="1.8"/><text x="557.4" y="407.1" text-anchor="end" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="10" font-weight="600" fill="#475569">T3</text><circle cx="626.7" cy="184.9" r="6.5" fill="#059669" stroke="#FFFFFF" stroke-width="2"/><text x="626.7" y="172.9" text-anchor="middle" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="10.5" font-weight="700" fill="#065F46" stroke="#FFFFFF" stroke-width="3" paint-order="stroke">T3</text><line x1="197.8" y1="437.2" x2="537.8" y2="197.0" stroke="#10B981" stroke-width="2" stroke-opacity="0.68" marker-end="url(#arrEm2)"/><polygon points="572.1,178.0 577.6,183.5 572.1,189.0 566.6,183.5" fill="#FFF1F2" stroke="#E11D48" stroke-width="1.8"/><circle cx="197.8" cy="437.2" r="5.2" fill="#64748B" stroke="#FFFFFF" stroke-width="1.8"/><text x="197.8" y="454.2" text-anchor="middle" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="10" font-weight="600" fill="#475569">T4</text><circle cx="546.0" cy="191.2" r="6.5" fill="#059669" stroke="#FFFFFF" stroke-width="2"/><text x="546.0" y="179.2" text-anchor="middle" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="10.5" font-weight="700" fill="#065F46" stroke="#FFFFFF" stroke-width="3" paint-order="stroke">T4</text><line x1="377.9" y1="430.2" x2="486.1" y2="200.9" stroke="#10B981" stroke-width="2" stroke-opacity="0.68" marker-end="url(#arrEm2)"/><polygon points="507.5,178.7 513.0,184.2 507.5,189.7 502.0,184.2" fill="#FFF1F2" stroke="#E11D48" stroke-width="1.8"/><circle cx="377.9" cy="430.2" r="5.2" fill="#64748B" stroke="#FFFFFF" stroke-width="1.8"/><text x="377.9" y="447.2" text-anchor="middle" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="10" font-weight="600" fill="#475569">T5</text><circle cx="490.4" cy="191.9" r="6.5" fill="#059669" stroke="#FFFFFF" stroke-width="2"/><text x="490.4" y="179.9" text-anchor="middle" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="10.5" font-weight="700" fill="#065F46" stroke="#FFFFFF" stroke-width="3" paint-order="stroke">T5</text>
-
-  <text x="394" y="488" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" font-weight="600" fill="#334155">Runtime Speedup vs Baseline (log₁₀ scale, higher is better →)</text>
-  <text x="48" y="294" text-anchor="middle" transform="rotate(-90 48 294)" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" font-weight="600" fill="#334155">Code Token Reduction % (higher is leaner →)</text>
-
-  <!-- RIGHT PER-TASK BREAKDOWN PANEL -->
-  <rect x="730" y="86" width="398" height="426" rx="14" fill="#FFFFFF" stroke="#E2E8F0"/>
-  <text x="748" y="112" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13.5" font-weight="700" fill="#0F172A">Per-Task Token Cut &amp; Speedup Breakdown</text>
-  <text x="748" y="129" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" fill="#64748B">Bars show code token reduction (gray = Speed-Only, green = FLOW.md)</text>
-
-  <text x="748" y="152" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" font-weight="700" fill="#0F172A">T1 Rolling</text><text x="1108" y="152" text-anchor="end" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="10.5" font-weight="700" fill="#059669">856× · -78.8%</text><rect x="748" y="159" width="140" height="8" rx="4" fill="#F1F5F9"/><rect x="748" y="159" width="5.2" height="8" rx="4" fill="#94A3B8"/><text x="896" y="167" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="9.5" fill="#64748B">Speed-only 146× (-3.7%)</text><rect x="748" y="172" width="140" height="8" rx="4" fill="#ECFDF5"/><rect x="748" y="172" width="110.3" height="8" rx="4" fill="#10B981"/><text x="896" y="180" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="9.5" fill="#047857">Direct 3,088× (-67.2%, dirty)</text><text x="748" y="206" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" font-weight="700" fill="#0F172A">T2 Pairwise L2</text><text x="1108" y="206" text-anchor="end" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="10.5" font-weight="700" fill="#059669">8,186× · -77.7%</text><rect x="748" y="213" width="140" height="8" rx="4" fill="#F1F5F9"/><rect x="748" y="213" width="4.0" height="8" rx="4" fill="#94A3B8"/><text x="896" y="221" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="9.5" fill="#64748B">Speed-only 4,205× (-0.5%)</text><rect x="748" y="226" width="140" height="8" rx="4" fill="#ECFDF5"/><rect x="748" y="226" width="108.8" height="8" rx="4" fill="#10B981"/><text x="896" y="234" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="9.5" fill="#047857">Direct 4,227× (-82.3%, dirty)</text><text x="748" y="260" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" font-weight="700" fill="#0F172A">T3 FeatNorm</text><text x="1108" y="260" text-anchor="end" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="10.5" font-weight="700" fill="#059669">7,072× · -84.2%</text><rect x="748" y="267" width="140" height="8" rx="4" fill="#F1F5F9"/><rect x="748" y="267" width="19.4" height="8" rx="4" fill="#94A3B8"/><text x="896" y="275" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="9.5" fill="#64748B">Speed-only 3,482× (-13.8%)</text><rect x="748" y="280" width="140" height="8" rx="4" fill="#ECFDF5"/><rect x="748" y="280" width="117.9" height="8" rx="4" fill="#10B981"/><text x="896" y="288" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="9.5" fill="#047857">Direct 2,956× (-86.8%, dirty)</text><text x="748" y="314" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" font-weight="700" fill="#0F172A">T4 Conv1D</text><text x="1108" y="314" text-anchor="end" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="10.5" font-weight="700" fill="#059669">2,608× · -82.2%</text><rect x="748" y="321" width="140" height="8" rx="4" fill="#F1F5F9"/><rect x="748" y="321" width="4.0" height="8" rx="4" fill="#94A3B8"/><text x="896" y="329" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="9.5" fill="#64748B">Speed-only 35× (-2.8%)</text><rect x="748" y="334" width="140" height="8" rx="4" fill="#ECFDF5"/><rect x="748" y="334" width="115.1" height="8" rx="4" fill="#10B981"/><text x="896" y="342" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="9.5" fill="#047857">Direct 3,598× (-84.7%, dirty)</text><text x="748" y="368" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" font-weight="700" fill="#0F172A">T5 VaR</text><text x="1108" y="368" text-anchor="end" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="10.5" font-weight="700" fill="#059669">1,311× · -82.0%</text><rect x="748" y="375" width="140" height="8" rx="4" fill="#F1F5F9"/><rect x="748" y="375" width="7.1" height="8" rx="4" fill="#94A3B8"/><text x="896" y="383" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="9.5" fill="#64748B">Speed-only 326× (-5.1%)</text><rect x="748" y="388" width="140" height="8" rx="4" fill="#ECFDF5"/><rect x="748" y="388" width="114.8" height="8" rx="4" fill="#10B981"/><text x="896" y="396" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="9.5" fill="#047857">Direct 1,619× (-84.5%, dirty)</text>
-
-  <rect x="748" y="424" width="362" height="72" rx="10" fill="#065F46"/>
-  <text x="764" y="446" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="700" fill="#FFFFFF">Median Gain (N = 5 · 1 Shared Worktree)</text>
-  <text x="764" y="466" font-family="'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="11.5" font-weight="700" fill="#6EE7B7">2,608× speedup · -82.0% tokens · 0/5 dirty</text>
-  <text x="764" y="484" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#A7F3D0">vs Speed-Only 326× / -3.7% (+78.3pp cleaner, 8× faster)</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 480" width="1160" height="480" role="img" aria-label="Composable Workflow Pareto Frontier">
+  <title>Composable Workflow Pareto Frontier</title>
+  <style>
+    .sans { font-family: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Display", "Segoe UI", sans-serif; }
+    .mono { font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace; }
+    .title { font-family: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Display", "Segoe UI", sans-serif; font-size: 22px; font-weight: 700; fill: #111318; letter-spacing: -0.02em; }
+    .eyebrow { font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace; font-size: 11px; font-weight: 600; fill: #6B7280; letter-spacing: 0.08em; text-transform: uppercase; }
+    .sec { font-family: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Display", "Segoe UI", sans-serif; font-size: 14px; font-weight: 600; fill: #111318; }
+    .lbl { font-family: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Display", "Segoe UI", sans-serif; font-size: 12.5px; font-weight: 500; fill: #111318; }
+    .muted { font-family: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Display", "Segoe UI", sans-serif; font-size: 11.5px; fill: #6B7280; }
+    .num { font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace; font-size: 13px; font-weight: 600; fill: #111318; }
+    .hero-num { font-family: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Display", "Segoe UI", sans-serif; font-size: 40px; font-weight: 700; letter-spacing: -0.03em; }
+    .pill { font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace; font-size: 11px; font-weight: 600; }
+    
+  </style>
+  <rect width="1160" height="480" rx="18" fill="#FAFAF9"/>
+  <rect x="0.5" y="0.5" width="1159" height="479" rx="17.5" fill="none" stroke="#E7E5E0"/>
+<text x="44" y="44" class="eyebrow">02 · COMPOSABLE FLOW.MD</text>
+<text x="44" y="72" class="title">Chain Optimize + Nanolize in One Isolated Worktree.</text>
+<circle cx="716" cy="48" r="5.5" fill="none" stroke="#94A3B8" stroke-width="2"/>
+<text x="728" y="52" class="lbl">Speed Only</text>
+<rect x="822" y="42.5" width="11" height="11" rx="2.5" fill="#E11D48" opacity="0.8"/>
+<text x="840" y="52" class="lbl">Direct (dirty)</text>
+<circle cx="964" cy="48" r="6" fill="#2563EB"/>
+<text x="976" y="52" class="lbl" font-weight="600">agenv FLOW.md</text>
+<rect x="44" y="98" width="760" height="344" rx="14" fill="#FFFFFF" stroke="#E7E5E0"/>
+<rect x="541.4" y="136" width="222.6" height="113.0" rx="8" fill="#EFF6FF" opacity="0.65"/>
+<text x="752" y="156" text-anchor="end" class="mono" font-size="10.5" font-weight="600" fill="#2563EB">PARETO ZONE</text>
+<line x1="128.0" y1="136" x2="128.0" y2="386" stroke="#EFECE6" stroke-width="1"/>
+<text x="128.0" y="406" text-anchor="middle" class="mono" font-size="11" fill="#6B7280">-0%</text>
+<line x1="287.0" y1="136" x2="287.0" y2="386" stroke="#EFECE6" stroke-width="1"/>
+<text x="287.0" y="406" text-anchor="middle" class="mono" font-size="11" fill="#6B7280">-25%</text>
+<line x1="446.0" y1="136" x2="446.0" y2="386" stroke="#EFECE6" stroke-width="1"/>
+<text x="446.0" y="406" text-anchor="middle" class="mono" font-size="11" fill="#6B7280">-50%</text>
+<line x1="605.0" y1="136" x2="605.0" y2="386" stroke="#EFECE6" stroke-width="1"/>
+<text x="605.0" y="406" text-anchor="middle" class="mono" font-size="11" fill="#6B7280">-75%</text>
+<line x1="764.0" y1="136" x2="764.0" y2="386" stroke="#EFECE6" stroke-width="1"/>
+<text x="764.0" y="406" text-anchor="middle" class="mono" font-size="11" fill="#6B7280">-100%</text>
+<text x="446.0" y="428" text-anchor="middle" class="muted">Token Reduction →</text>
+<line x1="128" y1="386.0" x2="764" y2="386.0" stroke="#EFECE6" stroke-width="1"/>
+<text x="116" y="390.0" text-anchor="end" class="mono" font-size="11" fill="#6B7280">10×</text>
+<line x1="128" y1="305.4" x2="764" y2="305.4" stroke="#EFECE6" stroke-width="1"/>
+<text x="116" y="309.4" text-anchor="end" class="mono" font-size="11" fill="#6B7280">100×</text>
+<line x1="128" y1="224.7" x2="764" y2="224.7" stroke="#EFECE6" stroke-width="1"/>
+<text x="116" y="228.7" text-anchor="end" class="mono" font-size="11" fill="#6B7280">1k×</text>
+<line x1="128" y1="144.1" x2="764" y2="144.1" stroke="#EFECE6" stroke-width="1"/>
+<text x="116" y="148.1" text-anchor="end" class="mono" font-size="11" fill="#6B7280">10k×</text>
+<line x1="216.0" y1="181.0" x2="663.6" y2="156.2" stroke="#BFDBFE" stroke-width="1.5" stroke-dasharray="4 4"/>
+<line x1="131.1" y1="174.4" x2="622.0" y2="151.1" stroke="#BFDBFE" stroke-width="1.5" stroke-dasharray="4 4"/>
+<line x1="151.5" y1="292.1" x2="629.0" y2="230.2" stroke="#BFDBFE" stroke-width="1.5" stroke-dasharray="4 4"/>
+<line x1="160.4" y1="263.9" x2="649.3" y2="215.2" stroke="#BFDBFE" stroke-width="1.5" stroke-dasharray="4 4"/>
+<line x1="146.0" y1="341.9" x2="650.7" y2="191.1" stroke="#BFDBFE" stroke-width="1.5" stroke-dasharray="4 4"/>
+<circle cx="151.5" cy="292.1" r="6" fill="#FFFFFF" stroke="#94A3B8" stroke-width="2.2"/>
+<circle cx="131.1" cy="174.4" r="6" fill="#FFFFFF" stroke="#94A3B8" stroke-width="2.2"/>
+<circle cx="216.0" cy="181.0" r="6" fill="#FFFFFF" stroke="#94A3B8" stroke-width="2.2"/>
+<circle cx="146.0" cy="341.9" r="6" fill="#FFFFFF" stroke="#94A3B8" stroke-width="2.2"/>
+<circle cx="160.4" cy="263.9" r="6" fill="#FFFFFF" stroke="#94A3B8" stroke-width="2.2"/>
+<rect x="550.1" y="179.7" width="11" height="11" rx="2.5" fill="#E11D48" opacity="0.82"/>
+<rect x="646.1" y="168.7" width="11" height="11" rx="2.5" fill="#E11D48" opacity="0.82"/>
+<rect x="674.6" y="181.3" width="11" height="11" rx="2.5" fill="#E11D48" opacity="0.82"/>
+<rect x="661.0" y="174.4" width="11" height="11" rx="2.5" fill="#E11D48" opacity="0.82"/>
+<rect x="659.7" y="202.3" width="11" height="11" rx="2.5" fill="#E11D48" opacity="0.82"/>
+<circle cx="663.6" cy="156.2" r="7.5" fill="#2563EB" stroke="#FFFFFF" stroke-width="2"/>
+<circle cx="622.0" cy="151.1" r="7.5" fill="#2563EB" stroke="#FFFFFF" stroke-width="2"/>
+<circle cx="629.0" cy="230.2" r="7.5" fill="#2563EB" stroke="#FFFFFF" stroke-width="2"/>
+<circle cx="649.3" cy="215.2" r="7.5" fill="#2563EB" stroke="#FFFFFF" stroke-width="2"/>
+<circle cx="650.7" cy="191.1" r="7.5" fill="#2563EB" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="828" y="98" width="288" height="104" rx="14" fill="#FFFFFF" stroke="#E7E5E0"/>
+<text x="854" y="126" class="eyebrow">MEDIAN SPEEDUP</text>
+<text x="854" y="172" class="hero-num" fill="#2563EB">2,608×</text>
+<text x="1092" y="172" text-anchor="end" class="mono" font-size="11.5" fill="#6B7280">peak 8,186×</text>
+<rect x="828" y="218" width="288" height="104" rx="14" fill="#FFFFFF" stroke="#E7E5E0"/>
+<text x="854" y="246" class="eyebrow">MEDIAN TOKENS</text>
+<text x="854" y="292" class="hero-num" fill="#111318">-82%</text>
+<text x="1092" y="292" text-anchor="end" class="mono" font-size="11.5" fill="#6B7280">vs -4% speed-only</text>
+<rect x="828" y="338" width="288" height="104" rx="14" fill="#FFFFFF" stroke="#E7E5E0"/>
+<text x="854" y="366" class="eyebrow">DIRTY FILES</text>
+<text x="854" y="412" class="hero-num" fill="#059669">0</text>
+<text x="1092" y="412" text-anchor="end" class="mono" font-size="11.5" fill="#6B7280">5/5 verified PASS</text>
 </svg>

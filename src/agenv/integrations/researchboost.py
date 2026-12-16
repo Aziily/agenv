@@ -275,13 +275,14 @@ def freeze_rba_phase1(
     *,
     agenv_home: Path | None = None,
     hide_dirs: Sequence[str] = ("formulation", "prep"),
+    extra_protect: Sequence[str] = (),
 ) -> dict[str, Any]:
     """Freeze Phase 1 outputs and lock down the workspace for Phase 2 Optimizer.
 
-    Writes both ``judge.sha256`` (upstream ``sha256sum`` format) and
-    ``rba_judge_manifest.json`` under the run directory, invokes ``freeze_run``
-    to ro-bind ``bench/``, ``numerics/``, ``task/``, ``targets/`` and hide
-    ``hide_dirs``, and transitions ``state.active_phase`` to ``2``.
+    Seals/strips hidden directories FIRST via ``freeze_run``, then writes both
+    ``judge.sha256`` (upstream ``sha256sum`` format) and ``rba_judge_manifest.json``
+    under the run directory so hidden files are never hashed and later deleted,
+    and transitions ``state.active_phase`` to ``2``.
     """
     validated_id = validate_run_id(run_id)
     state = load_run_state(validated_id, agenv_home=agenv_home)
@@ -291,6 +292,14 @@ def freeze_rba_phase1(
     ws = Path(state.workspace_dir).expanduser().resolve()
     run_dir = run_dir_for(validated_id, agenv_home)
     run_dir.mkdir(parents=True, exist_ok=True)
+
+    protect_dirs = list(dict.fromkeys([*RBA_RO_DIRS, *extra_protect]))
+    freeze_run(
+        validated_id,
+        agenv_home=agenv_home,
+        extra_protect=protect_dirs,
+        extra_hide=list(hide_dirs),
+    )
 
     judge_files = compute_rba_judge_manifest(ws)
 
@@ -305,13 +314,6 @@ def freeze_rba_phase1(
         "files": judge_files,
     }
     write_redacted_json(manifest_json_path, manifest_payload)
-
-    freeze_run(
-        validated_id,
-        agenv_home=agenv_home,
-        extra_protect=list(RBA_RO_DIRS),
-        extra_hide=list(hide_dirs),
-    )
 
     state = load_run_state(validated_id, agenv_home=agenv_home)
     state.active_phase = 2

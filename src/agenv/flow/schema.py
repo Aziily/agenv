@@ -521,6 +521,10 @@ def resolve_flow_ref(
     if parsed.primitive == "tool" or parsed.is_nested_flow:
         return parsed
 
+    # Fast path: full 4-part coordinate already parsed and non-strict mode needs no registry scan.
+    if not strict and parsed.coord is not None:
+        return parsed
+
     entries = (
         registry
         if registry is not None

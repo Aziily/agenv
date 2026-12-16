@@ -25,6 +25,7 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from agenv._toml import toml_basic_string
 from agenv.adapters.base import dedupe_preserve_order, guard_not_home_target
 from agenv.bootloader import init_harness
 from agenv.env_manager import ENV_NAME_RE, create_env, env_name_for_recipe, inspect_env, list_envs
@@ -218,14 +219,28 @@ def _hash_recipe_tree(recipe_dir: Path) -> str:
 
 
 def _toml_str(value: str) -> str:
-    return json.dumps(value, ensure_ascii=False)
+    return toml_basic_string(value)
 
 
 def _toml_str_list(items: list[str]) -> str:
     if not items:
         return "[]"
-    inner = ",\n".join(f"  {_toml_str(item)}" for item in items)
+    inner = ",\n".join(f"  {toml_basic_string(item)}" for item in items)
     return f"[\n{inner},\n]"
+
+
+def resolve_project_defaults(target_root: Path) -> dict[str, Any]:
+    """Read optional `agenv.project.toml` defaults (fails closed if file exists and is invalid)."""
+    manifest_path = target_root / DEFAULT_MANIFEST_FILENAME
+    if not manifest_path.exists() and not manifest_path.is_symlink():
+        return {}
+    manifest = load_project_manifest(manifest_path)
+    return {
+        "manifest_path": str(manifest_path),
+        "harnesses": list(manifest.defaults.harnesses),
+        "model_profile": manifest.defaults.model_profile,
+        "sandbox": manifest.defaults.sandbox,
+    }
 
 
 def render_project_manifest_toml(manifest: ProjectManifest) -> str:

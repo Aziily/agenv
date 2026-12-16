@@ -27,7 +27,6 @@ from __future__ import annotations
 import http.client
 import json
 import re
-import time
 import urllib.parse
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -1255,19 +1254,4 @@ def run_gemini_bridge(
         override_model=override_model,
         timeout_sec=timeout_sec,
     )
-    bridge.start()
-    try:
-        if on_ready is not None:
-            on_ready(bridge.base_url)
-        else:
-            print(
-                f"agenv gemini bridge listening on {bridge.base_url} "
-                f"-> {redact_secrets(bridge.upstream_chat_url)}",
-                flush=True,
-            )
-        while True:
-            time.sleep(0.5)
-    except KeyboardInterrupt:
-        pass
-    finally:
-        bridge.stop()
+    bridge.serve_forever_blocking(label="gemini", on_ready=on_ready)

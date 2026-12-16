@@ -1114,6 +1114,9 @@ def _mount_impl(
 
         selected_role = recipe.get_role(role_id) if role_id is not None else None
         effective_phase = selected_role.phase if selected_role is not None else (phase or 1)
+        role_ro_paths = list(selected_role.readonly_paths) if selected_role is not None else []
+        role_hidden_paths = list(selected_role.hidden_paths) if selected_role is not None else []
+        will_run_freeze = bool(freeze or protect or hide or role_hidden_paths)
 
         existing_state = _existing_run_state(validated_run_id)
         if existing_state is not None:
@@ -1153,50 +1156,60 @@ def _mount_impl(
                 model_profile=effective_profile,
                 mode=mode,
                 phase=effective_phase,
+                skip_initial_freeze=will_run_freeze,
+                defer_hidden_seal=will_run_freeze,
             )
-
-        # Merge role-scoped readonly_paths / hidden_paths so BOOT-<role>.md and on-disk
-        # isolation/freeze manifests stay strictly consistent.
-        role_ro_paths = list(selected_role.readonly_paths) if selected_role is not None else []
-        role_hidden_paths = list(selected_role.hidden_paths) if selected_role is not None else []
 
         # Optional one-shot freeze + hidden_paths sealing BEFORE rendering BOOT.md so the
         # main agent saves a full LLM round-trip and BOOT.md reflects exact frozen paths.
         extra_protect = dedupe_preserve_order([*(protect or ()), *role_ro_paths])
         extra_hide = dedupe_preserve_order([*(hide or ()), *role_hidden_paths])
         protected_file_count: int | None = None
-        if freeze or protect or hide or role_hidden_paths:
-            is_rba_layout = (
-                (
-                    recipe.agent.name == "researchboost"
-                    or recipe.lineage.parent.endswith("::researchboost::main")
-                    or recipe.lineage.parent == "researchboost"
+        if will_run_freeze:
+            try:
+                is_rba_layout = (
+                    (
+                        recipe.agent.name == "researchboost"
+                        or recipe.lineage.parent.endswith("::researchboost::main")
+                        or recipe.lineage.parent == "researchboost"
+                    )
+                    and (Path(state.workspace_dir) / "bench" / "bench.py").is_file()
                 )
-                and (Path(state.workspace_dir) / "bench" / "bench.py").is_file()
-            )
-            if is_rba_layout and (freeze or protect or hide):
-                rba_hide_dirs = tuple(dedupe_preserve_order(["formulation", "prep", *extra_hide]))
-                rba_freeze = freeze_rba_phase1(
-                    state.run_id,
-                    hide_dirs=rba_hide_dirs,
-                )
-                protected_file_count = int(rba_freeze.get("protected_file_count", 0))
-                if extra_protect:
-                    extra_manifest = freeze_run(
+                if is_rba_layout and (freeze or protect or hide):
+                    rba_hide_dirs = tuple(
+                        dedupe_preserve_order(["formulation", "prep", *extra_hide])
+                    )
+                    rba_freeze = freeze_rba_phase1(
+                        state.run_id,
+                        hide_dirs=rba_hide_dirs,
+                        extra_protect=extra_protect,
+                    )
+                    protected_file_count = int(rba_freeze.get("protected_file_count", 0))
+                    state = load_run_state(state.run_id)
+                else:
+                    manifest = freeze_run(
                         state.run_id,
                         extra_protect=extra_protect,
-                        extra_hide=rba_hide_dirs,
+                        extra_hide=extra_hide,
                     )
-                    protected_file_count = max(protected_file_count, len(extra_manifest.files))
-                state = load_run_state(state.run_id)
-            else:
-                manifest = freeze_run(
-                    state.run_id,
-                    extra_protect=extra_protect,
-                    extra_hide=extra_hide,
-                )
-                state = load_run_state(state.run_id)
-                protected_file_count = len(manifest.files)
+                    state = load_run_state(state.run_id)
+                    protected_file_count = len(manifest.files)
+            except BaseException:
+                if existing_state is None:
+                    from agenv.workspace import _rmtree_force, cleanup_workspace
+
+                    with contextlib.suppress(Exception):
+                        cleanup_workspace(
+                            target_repo=target_root,
+                            workspace_dir=Path(state.workspace_dir),
+                            mode=state.workspace_mode,
+                            worktree_branch=state.worktree_branch,
+                        )
+                    run_dir = run_dir_for(state.run_id)
+                    if run_dir.exists():
+                        with contextlib.suppress(Exception):
+                            _rmtree_force(run_dir)
+                raise
         elif state.frozen_manifest_path:
             manifest_file = Path(state.frozen_manifest_path)
             if manifest_file.is_file():
@@ -1994,13 +2007,14 @@ def registry_cmd(
     if tier_clean is not None:
         entries = [e for e in entries if e.tier == tier_clean]
 
-    payload = {
-        "ok": True,
-        "count": len(entries),
-        "recipes": [e.model_dump(mode="json") for e in entries],
-    }
     if json_output:
-        _emit_json(payload)
+        _emit_json(
+            {
+                "ok": True,
+                "count": len(entries),
+                "recipes": [e.model_dump(mode="json") for e in entries],
+            }
+        )
     else:
         if not entries:
             typer.echo("No recipes found.")
@@ -2157,16 +2171,17 @@ def sync_check_cmd(
     in_sync_count = sum(1 for e in entries if e.status == "in_sync")
     all_synced = drifted_count == 0 and orphaned_count == 0
 
-    payload = {
-        "ok": all_synced,
-        "count": len(entries),
-        "drifted_count": drifted_count,
-        "orphaned_count": orphaned_count,
-        "in_sync_count": in_sync_count,
-        "entries": [e.model_dump(mode="json") for e in entries],
-    }
     if json_output:
-        _emit_json(payload)
+        _emit_json(
+            {
+                "ok": all_synced,
+                "count": len(entries),
+                "drifted_count": drifted_count,
+                "orphaned_count": orphaned_count,
+                "in_sync_count": in_sync_count,
+                "entries": [e.model_dump(mode="json") for e in entries],
+            }
+        )
     else:
         if not entries:
             typer.echo("No derivatives found.")

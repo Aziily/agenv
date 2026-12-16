@@ -25,7 +25,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import uuid
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -33,6 +32,7 @@ from typing import Any
 from agenv.adapters.base import dedupe_preserve_order, resolve_run_dir
 from agenv.errors import AgenvError, RunStateError
 from agenv.paths import (
+    atomic_write_private_text,
     atomic_write_text,
     run_dir_for,
     validate_run_id,
@@ -291,24 +291,8 @@ def _detect_site_packages(test_env_dir: Path) -> Path:
 
 def _write_secret_json_0600(path: Path, payload: Mapping[str, Any]) -> None:
     """Atomically write secret JSON with 0600 permissions and without logging values."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = path.parent / f".{path.name}.tmp-{os.getpid()}-{uuid.uuid4().hex[:8]}"
-    encoded = (json.dumps(dict(payload), indent=2, sort_keys=True) + "\n").encode("utf-8")
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
-    if hasattr(os, "O_NOFOLLOW"):
-        flags |= os.O_NOFOLLOW
-    fd = os.open(tmp_path, flags, 0o600)
-    try:
-        os.fchmod(fd, 0o600)
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(encoded)
-        os.replace(tmp_path, path)
-        os.chmod(path, 0o600)
-    except Exception:
-        with contextlib.suppress(OSError):
-            if tmp_path.exists() or tmp_path.is_symlink():
-                tmp_path.unlink()
-        raise
+    text = json.dumps(dict(payload), indent=2, sort_keys=True) + "\n"
+    atomic_write_private_text(path, text)
 
 
 def _choose_shebang(python_bin: Path | None, env_dir: Path) -> str:

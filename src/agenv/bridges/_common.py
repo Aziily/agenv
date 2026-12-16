@@ -12,18 +12,21 @@ import hmac
 import http.client
 import json
 import logging
+import os
 import socket
+import ssl
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
 from collections import OrderedDict
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Self
 
-from agenv.redaction import SecretRedactingFilter
+from agenv.redaction import SecretRedactingFilter, redact_secrets
 
 LOOPBACK_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "localhost", "::1"})
 MAX_REASONING_CACHE_SIZE: int = 512
@@ -267,6 +270,26 @@ def send_json_response(
     handler.wfile.flush()
 
 
+def _build_upstream_ssl_context(url: str) -> ssl.SSLContext | None:
+    """Build a verified SSLContext for HTTPS URLs preserving SSL_CERT_DIR/capath."""
+    if not url.lower().startswith("https://"):
+        return None
+    for env_key in ("SSL_CERT_FILE", "REQUESTS_CA_BUNDLE"):
+        cafile = os.environ.get(env_key, "").strip()
+        if cafile and os.path.isfile(cafile):
+            return ssl.create_default_context(cafile=cafile)
+    ctx = ssl.create_default_context()
+    try:
+        if ctx.cert_store_stats().get("x509_ca", 0) == 0:
+            import certifi  # type: ignore[import-not-found]
+
+            # Augment existing context instead of replacing so SSL_CERT_DIR / capath remain active.
+            ctx.load_verify_locations(cafile=certifi.where())
+    except Exception:
+        pass
+    return ctx
+
+
 def open_upstream_chat_request(
     url: str,
     chat_payload: dict[str, Any],
@@ -296,6 +319,9 @@ def open_upstream_chat_request(
     )
 
     try:
+        ssl_ctx = _build_upstream_ssl_context(url)
+        if ssl_ctx is not None:
+            return urllib.request.urlopen(upstream_req, timeout=timeout_sec, context=ssl_ctx)
         return urllib.request.urlopen(upstream_req, timeout=timeout_sec)
     except urllib.error.HTTPError as exc:
         with exc:
@@ -466,6 +492,30 @@ class BaseLoopbackBridge:
             server.server_close()
         if thread is not None and thread.is_alive():
             thread.join(timeout=5.0)
+
+    def serve_forever_blocking(
+        self,
+        *,
+        label: str,
+        on_ready: Callable[[str], None] | None = None,
+    ) -> None:
+        """Start the loopback bridge and block until KeyboardInterrupt, always stopping cleanly."""
+        self.start()
+        try:
+            if on_ready is not None:
+                on_ready(self.base_url)
+            else:
+                print(
+                    f"agenv {label} bridge listening on {self.base_url} "
+                    f"-> {redact_secrets(self.upstream_chat_url)}",
+                    flush=True,
+                )
+            while True:
+                time.sleep(0.5)
+        except KeyboardInterrupt:
+            pass
+        finally:
+            self.stop()
 
     def __enter__(self) -> Self:
         return self.start()

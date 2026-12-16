@@ -101,13 +101,13 @@
             <div class="stat-label">Host Dotfile Edits</div>
           </div>
           <div class="stat-card">
-            <div class="stat-num" data-count="568">568</div>
+            <div class="stat-num" data-count="571">571</div>
             <div class="stat-label">Offline Verification Tests</div>
           </div>
         </div>
 
         <div style="display:flex; flex-wrap:wrap; gap:10px; margin-top:20px;">
-          <a class="ctrl-btn primary" href="#launch-demo" style="text-decoration:none;">▶ 54s Launch Demo</a>
+          <a class="ctrl-btn primary" href="#launch-demo" style="text-decoration:none;">▶ 36s Launch Demo</a>
           <a class="ctrl-btn" href="#quickstart" style="text-decoration:none;">⚡ Quickstart</a>
           <a class="ctrl-btn" href="#workflow-studio" style="text-decoration:none;">🧩 12 Packages</a>
           <a class="ctrl-btn" href="#benchmarks" style="text-decoration:none;">📊 113-Run Benchmarks</a>
@@ -116,7 +116,7 @@
         <!-- Animated Product Walkthrough Video & Live Vector Hero -->
         <div id="launch-demo" style="margin-top:26px; border-radius:16px; border:1px solid var(--border); background:var(--panel); overflow:hidden; box-shadow:0 18px 46px rgba(0,0,0,0.32);">
           <div style="display:flex; justify-content:space-between; align-items:center; padding:12px 18px; border-bottom:1px solid var(--border); background:rgba(15,23,42,0.55);">
-            <span class="mono" style="font-size:12.5px; font-weight:700; color:var(--accent-2);">▶ AGENV LAUNCH WALKTHROUGH (1080P · 54S · WHY → ISOLATION → PARETO)</span>
+            <span class="mono" style="font-size:12.5px; font-weight:700; color:var(--accent-2);">▶ AGENV LAUNCH WALKTHROUGH (1080P · 36S · ISOLATED SUBAGENTS)</span>
             <a class="obs-open-link mono" href="./assets/agenv-launch-demo.mp4" target="_blank" rel="noopener">Download MP4 ↗</a>
           </div>
           <video controls playsinline preload="metadata" poster="./assets/agenv-launch-poster.png" style="display:block; width:100%; height:auto; background:#070B14;">
@@ -378,7 +378,7 @@ agenv uninstall nanolize</pre>
                 <img src="./assets/figures/01_zero_side_effect_parity.svg" alt="Paired dumbbell quality parity and O(1) main context scaling across 6 real OSS repos" loading="lazy" />
               </div>
               <div class="obs-panel-bar">
-                <p class="obs-panel-note"><strong>01 · 效果无损与 O(1) 缩放：</strong>横跨 6 个真实开源库（1.8k→128.5k tok）与 5 大套件，主会话峰值稳守 <strong>13.6k–16.6k（中位 -79.0%，packaging 降 88.6%）</strong>，<code>Agentless</code> <strong>10/10</strong>、<code>ResearchBoost</code> <strong>313.0×</strong>、<code>Nanolize</code> <strong>6/6</strong> 且 0 超时。</p>
+                <p class="obs-panel-note"><strong>01 · Parity &amp; Context</strong> — 25/25 pass rate across Agentless, ResearchBoost, and Nanolize OSS; main-session peak drops up to <strong>-89%</strong> (<code>121.9k → 13.9k</code>).</p>
                 <a class="obs-open-link mono" href="./assets/figures/01_zero_side_effect_parity.svg" target="_blank" rel="noopener">Open SVG ↗</a>
               </div>
             </article>
@@ -388,7 +388,7 @@ agenv uninstall nanolize</pre>
                 <img src="./assets/figures/02_composable_workflow_pareto.svg" alt="2D Pareto trajectory plot for Suite 5A composable FLOW.md workflow" loading="lazy" />
               </div>
               <div class="obs-panel-bar">
-                <p class="obs-panel-note"><strong>02 · 组合 Subagent Workflow 帕累托跃迁：</strong>通过 <code>FLOW.md</code> 在同一 Worktree 串联 <code>researchboost → coder → verifier</code>，5 个任务全部从底部单加速区（<code>326× / -3.7%</code>）跃迁进右上角最优区（<strong>2,608× 中位加速 + -82.0% 代码精简</strong>，5/5 PASS，0/5 脏文件）。</p>
+                <p class="obs-panel-note"><strong>02 · Composable FLOW.md</strong> — <code>2,608×</code> median speedup (peak <code>8,186×</code>) with <code>-82%</code> tokens and <strong>0</strong> dirty files in one worktree.</p>
                 <a class="obs-open-link mono" href="./assets/figures/02_composable_workflow_pareto.svg" target="_blank" rel="noopener">Open SVG ↗</a>
               </div>
             </article>
@@ -398,7 +398,7 @@ agenv uninstall nanolize</pre>
                 <img src="./assets/figures/03_cleanliness_and_security.svg" alt="Pre-apply workspace pollution bars and 5x2 adversarial defense heatmap" loading="lazy" />
               </div>
               <div class="obs-panel-bar">
-                <p class="obs-panel-note"><strong>03 · 0 污染与 5/5 对抗防御矩阵：</strong>Direct 原地改脏 <code>85+</code> 文件且带入 <code>51</code> 常驻 MCP 工具，<code>agenv</code> 全程 <strong>0 脏文件 / 0 全局写入</strong>；宿主机 SHA-256 防篡改 + <code>hidden_paths</code> Git 历史封存达成 <strong>5/5（100%）拦截</strong>。</p>
+                <p class="obs-panel-note"><strong>03 · Isolation &amp; Security</strong> — <code>87 → 0</code> pre-apply dirty files across 68 runs; <strong>5/5</strong> adversarial probes blocked by host SHA-256 &amp; hidden-path sealing.</p>
                 <a class="obs-open-link mono" href="./assets/figures/03_cleanliness_and_security.svg" target="_blank" rel="noopener">Open SVG ↗</a>
               </div>
             </article>
@@ -408,7 +408,7 @@ agenv uninstall nanolize</pre>
                 <img src="./assets/figures/04_cross_harness_and_overhead.svg" alt="Cross-harness F1 bar chart and before vs after overhead optimization" loading="lazy" />
               </div>
               <div class="obs-panel-bar">
-                <p class="obs-panel-note"><strong>04 · 跨端解锁与 4 项降本提速实测：</strong>Claude 专属 <code>trailofbits/skills</code> 跨端至 DSH/Codex 三端全达 <strong>F1 = 1.00</strong>；一步 <code>prepare --freeze</code> + 瘦身 <code>BOOT.md</code> + recipe 级 <code>max_turns</code> 预算把大仓子代理 Token 最高砍掉 <strong>-82.6%</strong>，<code>Agentless</code> 中位耗时降 <strong>-44.3%</strong>（<code>156s → 87s</code>）。</p>
+                <p class="obs-panel-note"><strong>04 · Cross-Harness &amp; Speed</strong> — <strong>100% F1</strong> across Claude, Codex, and dsh (+ Antigravity live-verified); <code>-44%</code> median latency after optimization.</p>
                 <a class="obs-open-link mono" href="./assets/figures/04_cross_harness_and_overhead.svg" target="_blank" rel="noopener">Open SVG ↗</a>
               </div>
             </article>

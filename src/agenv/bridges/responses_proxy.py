@@ -1245,35 +1245,6 @@ class ResponsesToChatBridge(BaseLoopbackBridge):
     _thread_name = "agenv-responses-bridge"
     _base_url_suffix = "/v1"
 
-    def __init__(
-        self,
-        upstream_base_url: str,
-        api_key: str | None = None,
-        *,
-        host: str = "127.0.0.1",
-        port: int = 0,
-        default_model: str = "deepseek-chat",
-        model_map: dict[str, str] | None = None,
-        override_model: str | None = None,
-        timeout_sec: float = 120.0,
-        include_stream_usage: bool = True,
-        max_request_body_bytes: int | None = None,
-        expected_auth_token: str | None = None,
-    ) -> None:
-        super().__init__(
-            upstream_base_url=upstream_base_url,
-            api_key=api_key,
-            host=host,
-            port=port,
-            default_model=default_model,
-            model_map=model_map,
-            override_model=override_model,
-            timeout_sec=timeout_sec,
-            include_stream_usage=include_stream_usage,
-            max_request_body_bytes=max_request_body_bytes,
-            expected_auth_token=expected_auth_token,
-        )
-
 
 def render_codex_bridge_config_toml(
     base_url: str,
@@ -1319,19 +1290,4 @@ def run_responses_bridge(
         override_model=override_model,
         timeout_sec=timeout_sec,
     )
-    bridge.start()
-    try:
-        if on_ready is not None:
-            on_ready(bridge.base_url)
-        else:
-            print(
-                f"agenv responses bridge listening on {bridge.base_url} "
-                f"-> {redact_secrets(bridge.upstream_chat_url)}",
-                flush=True,
-            )
-        while True:
-            time.sleep(0.5)
-    except KeyboardInterrupt:
-        pass
-    finally:
-        bridge.stop()
+    bridge.serve_forever_blocking(label="responses", on_ready=on_ready)

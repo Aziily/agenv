@@ -13,6 +13,7 @@ from collections.abc import Sequence
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from agenv._toml import toml_basic_string
 from agenv.errors import AgenvError, MissingDependencyError, RecipeValidationError
 from agenv.paths import has_symlink_ancestor, write_redacted_text
 from agenv.recipe_store import install_recipe
@@ -41,14 +42,14 @@ def _has_control_chars(value: str) -> bool:
 
 
 def _toml_str(value: str) -> str:
-    """Serialize a TOML basic string using JSON escaping (immune to TOML injection & DEL)."""
-    return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
+    """Serialize a TOML basic string using shared _toml escaping."""
+    return toml_basic_string(value)
 
 
 def _toml_str_list(values: Sequence[str]) -> str:
     if not values:
         return "[]"
-    return "[" + ", ".join(_toml_str(v) for v in values) + "]"
+    return "[" + ", ".join(toml_basic_string(v) for v in values) + "]"
 
 
 def _validate_slug(value: str, *, field_name: str) -> str:

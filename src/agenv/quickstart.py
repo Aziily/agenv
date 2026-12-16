@@ -6,14 +6,13 @@ import os
 import shutil
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from agenv.adapters.base import guard_not_home_target
-from agenv.bootloader import init_harness
 from agenv.errors import RecipeValidationError
-from agenv.lineage import list_registry
 from agenv.paths import get_agenv_home
-from agenv.schema import HarnessName
+
+if TYPE_CHECKING:
+    from agenv.schema import HarnessName
 
 ALL_HARNESSES: tuple[HarnessName, ...] = ("claude", "agy", "codex", "dsh")
 
@@ -246,6 +245,10 @@ def run_quickstart(
     all_harnesses: bool = False,
 ) -> dict[str, Any]:
     """Initialize project-local agenv harness entrypoints and return 1-prompt onboarding info."""
+    from agenv.adapters.base import guard_not_home_target
+    from agenv.bootloader import init_harness
+    from agenv.lineage import list_registry
+
     root = guard_not_home_target(Path(target_root))
     root.mkdir(parents=True, exist_ok=True)
 
