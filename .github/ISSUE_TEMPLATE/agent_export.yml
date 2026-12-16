@@ -9,7 +9,17 @@ body:
         Use this form to propose or onboard a high-leverage open-source agent (`recipes/<name>/`) or env-scoped tool pack (`tools/<name>/`).
         Ready to open an `export(<name>): ...` PR directly? Start with:
         `agenv recipe new <name> --kind <plan|build|optimize|verify> --from-repo github:<owner>/<repo> --install --json`
-        and review [`CONTRIBUTING.md`](../../CONTRIBUTING.md).
+        and review [`CONTRIBUTING.md`](https://github.com/Aziily/agenv/blob/main/CONTRIBUTING.md) and [`docs/ARCHITECTURE.md`](https://github.com/Aziily/agenv/blob/main/docs/ARCHITECTURE.md).
+
+        **Required declarative package anatomy (`recipes/<name>/`):**
+        ```text
+        recipes/<name>/
+        ├── agenv.toml       # Declarative Schema v1.1 (.venv, shims, [[mcp]], isolation, roles, fidelity)
+        ├── upstream.lock    # Exact 40-char Git SHA matching [agent].upstream_ref
+        ├── install.sh       # Zero-pollution 1-command installer (`bash install.sh` == `agenv install`)
+        ├── workflow.md      # Role topology & orchestration playbook
+        └── prompts/         # Role prompt cards
+        ```
 
   - type: input
     id: upstream_repo

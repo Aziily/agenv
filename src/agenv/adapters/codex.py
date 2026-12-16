@@ -26,6 +26,8 @@ from typing import Any
 
 from agenv._toml import toml_basic_string, toml_key, toml_value
 from agenv.adapters.base import (
+    AGENV_AGENTS_MD_BEGIN,
+    AGENV_AGENTS_MD_END,
     HarnessAdapter,
     MountArtifacts,
     atomic_write_private_text,
@@ -40,6 +42,7 @@ from agenv.adapters.base import (
     resolve_run_dir,
     skill_slug,
 )
+from agenv.adapters.base import upsert_agents_md_block as _upsert_agents_md_block
 from agenv.errors import RecipeValidationError
 from agenv.paths import atomic_write_text, write_redacted_json, write_redacted_text
 from agenv.schema import Capability, HarnessName, ModelTier, Recipe, RoleSpec, RunState
@@ -64,8 +67,8 @@ _TOML_TABLE_HEADER_RE = re.compile(r"^\s*\[([^\[\]]+)\]\s*(?:#.*)?$")
 _TOML_ARRAY_TABLE_HEADER_RE = re.compile(r"^\s*\[\[.*\]\]\s*(?:#.*)?$")
 _FRONTMATTER_RE = re.compile(r"^---\s*\n(.*?)\n---\s*(?:\n|$)", re.DOTALL)
 
-_AGENV_AGENTS_MD_BEGIN = "<!-- BEGIN agenv -->"
-_AGENV_AGENTS_MD_END = "<!-- END agenv -->"
+_AGENV_AGENTS_MD_BEGIN = AGENV_AGENTS_MD_BEGIN
+_AGENV_AGENTS_MD_END = AGENV_AGENTS_MD_END
 
 _CODEX_THIN_SKILL_TEMPLATE = """---
 name: agenv
@@ -150,8 +153,7 @@ OpenAI Codex CLI (`readonly: true` roles such as `reviewer`, `triage`, `localize
    `agenv verify` and `agenv finish`.
 """
 
-_AGENV_AGENTS_MD_BLOCK = f"""{_AGENV_AGENTS_MD_BEGIN}
-## agenv Isolated Agent Dispatch
+_CODEX_AGENTS_MD_BODY = """## agenv Isolated Agent Dispatch (Codex)
 
 This workspace supports `agenv` isolated specialized agents. To invoke a specialized agent or
 role without polluting global configs or the main branch:
@@ -160,15 +162,17 @@ role without polluting global configs or the main branch:
    and `BOOT*.md`.
 2. Delegate roles to the matching bootloader subagent:
    - Writable roles (`agenv-runner`, `shell_tool = true`, e.g. `fixer`, `optimizer`,
-     `improver`): pass `boot_doc_path` (`BOOT*.md`) cleanly.
+     `coder`): pass `boot_doc_path` (`BOOT*.md`) cleanly.
    - Read-only roles (`agenv-runner-ro`, `shell_tool = false` in Codex, e.g. `reviewer`,
      `triage`, `localizer`, `auditor`): because Codex has no standalone `read_file` tool
      without shell, the coordinator MUST read `BOOT-<role>.md` and target file excerpts
      itself and inline them into the `spawn_agent` message so `agenv-runner-ro` audits
      purely from the inlined context.
-3. Run `agenv verify <run_id> --json` followed by `agenv finish <run_id> --cleanup --json`.
-{_AGENV_AGENTS_MD_END}
-"""
+3. Run `agenv verify <run_id> --json` followed by `agenv finish <run_id> --cleanup --json`."""
+
+_AGENV_AGENTS_MD_BLOCK = (
+    f"{_AGENV_AGENTS_MD_BEGIN}\n{_CODEX_AGENTS_MD_BODY}\n{_AGENV_AGENTS_MD_END}\n"
+)
 
 
 _CODEX_TIER_EFFORT: dict[ModelTier, str] = {
@@ -674,25 +678,8 @@ def restore_codex_mcp_config(manifest_or_path: dict[str, Any] | Path) -> bool:
 
 
 def upsert_agents_md_block(target_root: Path) -> Path:
-    """Create or non-destructively update the delimited agenv block in ``AGENTS.md``."""
-    agents_md = target_root / "AGENTS.md"
-    if not agents_md.exists():
-        content = f"# Project Agent Instructions\n\n{_AGENV_AGENTS_MD_BLOCK}"
-        atomic_write_text(agents_md, content)
-        return agents_md
-
-    existing = agents_md.read_text(encoding="utf-8")
-    block_re = re.compile(
-        rf"{re.escape(_AGENV_AGENTS_MD_BEGIN)}.*?{re.escape(_AGENV_AGENTS_MD_END)}\n?",
-        re.DOTALL,
-    )
-    if block_re.search(existing):
-        updated = block_re.sub(_AGENV_AGENTS_MD_BLOCK, existing, count=1)
-    else:
-        sep = "\n\n" if existing.strip() else ""
-        updated = existing.rstrip() + sep + _AGENV_AGENTS_MD_BLOCK
-    atomic_write_text(agents_md, updated)
-    return agents_md
+    """Create or non-destructively update the delimited Codex agenv section in ``AGENTS.md``."""
+    return _upsert_agents_md_block(target_root, _CODEX_AGENTS_MD_BODY, section="codex")
 
 
 def render_codex_bootloader_files(

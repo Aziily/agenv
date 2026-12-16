@@ -440,3 +440,90 @@ def test_store_remote_prefixes_include_git_scheme_and_remove_env_handles_readonl
     assert removed["removed"] is True
     assert not env_dir.exists()
 
+
+def test_resolve_recipe_env_paths_derivative_and_parent_fallback(tmp_path: Path) -> None:
+    """resolve_recipe_env_paths checks derivative env first, then falls back to parent env."""
+    from agenv.env_manager import resolve_recipe_env_paths
+    from agenv.schema import AgentMeta, LineageSpec, Recipe
+
+    agenv_home = tmp_path / "agenv-home"
+    deriv_recipe = Recipe(
+        schema_version="1.1",
+        agent=AgentMeta(name="my-agent", description="Derivative recipe"),
+        lineage=LineageSpec(kind="build", source="local", branch="custom"),
+    )
+
+    # Neither parent nor derivative installed -> (None, None)
+    assert resolve_recipe_env_paths(deriv_recipe, agenv_home=agenv_home) == (None, None)
+
+    # Only parent env installed -> falls back to parent env shims
+    parent_toml = _write_recipe(
+        tmp_path / "parent" / "agenv.toml",
+        name="my-agent",
+        system_bins=["git"],
+    )
+    parent_meta = create_env(parent_toml, agenv_home=agenv_home)
+    store_p, shims_p = resolve_recipe_env_paths(deriv_recipe, agenv_home=agenv_home)
+    assert store_p is None
+    assert shims_p == Path(parent_meta.shims_dir)
+
+    # Derivative env installed -> prefers derivative env over parent
+    deriv_toml = tmp_path / "deriv" / "agenv.toml"
+    deriv_toml.parent.mkdir(parents=True, exist_ok=True)
+    deriv_toml.write_text(
+        """\
+schema_version = "1.1"
+
+[agent]
+name = "my-agent"
+description = "Derivative env"
+
+[lineage]
+kind = "build"
+source = "local"
+branch = "custom"
+
+[runtime]
+system_bins = ["git"]
+""",
+        encoding="utf-8",
+    )
+    deriv_meta = create_env(deriv_toml, agenv_home=agenv_home)
+    store_d, shims_d = resolve_recipe_env_paths(deriv_recipe, agenv_home=agenv_home)
+    assert store_d is None
+    assert shims_d == Path(deriv_meta.shims_dir)
+    assert shims_d != shims_p
+
+
+def test_resolve_installed_env_paths_rejects_traversal_and_symlink_env_json(
+    tmp_path: Path,
+) -> None:
+    """Security P1 regression: invalid/traversing env names never read outside $AGENV_HOME/envs."""
+    import json
+
+    from agenv.env_manager import resolve_installed_env_paths
+
+    agenv_home = tmp_path / "agenv-home"
+    (agenv_home / "envs").mkdir(parents=True)
+
+    # Plant an attacker-controlled env.json outside $AGENV_HOME/envs/
+    evil_dir = agenv_home / "evil"
+    evil_dir.mkdir(parents=True)
+    evil_meta = evil_dir / "env.json"
+    evil_meta.write_text(
+        json.dumps({"store_dir": "/tmp/pwn-store", "shims_dir": "/tmp/pwn-shims"}),
+        encoding="utf-8",
+    )
+
+    assert resolve_installed_env_paths("../evil", agenv_home=agenv_home) == (None, None)
+    assert resolve_installed_env_paths(str(evil_dir), agenv_home=agenv_home) == (None, None)
+    assert resolve_installed_env_paths("foo/../../evil", agenv_home=agenv_home) == (None, None)
+
+    # Symlinked env.json inside a valid env name must also be rejected fail-closed.
+    sym_env = agenv_home / "envs" / "sym-env"
+    sym_env.mkdir(parents=True)
+    (sym_env / "env.json").symlink_to(evil_meta)
+    assert resolve_installed_env_paths("sym-env", agenv_home=agenv_home) == (None, None)
+
+
+

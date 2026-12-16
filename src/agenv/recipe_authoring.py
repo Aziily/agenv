@@ -491,6 +491,11 @@ def validate_recipe_dir(
             errors.append(err)
 
     for role in recipe.roles:
+        if role.readonly and "file_write" in role.allowed_tools:
+            errors.append(
+                f"roles[{role.id}] declares readonly = true but includes 'file_write' "
+                "in allowed_tools"
+            )
         err = _validate_local_asset_strict(
             role.prompt_source,
             recipe_root=recipe_dir,
@@ -506,6 +511,15 @@ def validate_recipe_dir(
             )
             if skill_err:
                 errors.append(skill_err)
+
+    valid_flow_tokens = set(recipe.role_ids()) | {"freeze", "verify"}
+    for idx, token in enumerate(recipe.workflow.recommended_flow):
+        if token not in valid_flow_tokens:
+            allowed_fmt = ", ".join(sorted(valid_flow_tokens))
+            errors.append(
+                f"workflow.recommended_flow[{idx}] contains invalid token {token!r} "
+                f"(expected a declared role id or 'freeze'/'verify'; valid: {allowed_fmt})"
+            )
 
     if not recipe.roles:
         warnings.append(

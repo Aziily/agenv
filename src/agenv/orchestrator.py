@@ -9,6 +9,7 @@ compatibility checks, and fail-closed SHA-256 verification.
 from __future__ import annotations
 
 import contextlib
+import importlib
 import ipaddress
 import json
 import os
@@ -32,24 +33,13 @@ from agenv.adapters.codex import (
 )
 from agenv.adapters.dsh import build_dsh_headless_command, render_dsh_runner_overlay_yaml
 from agenv.bootloader import render_boot_md
-from agenv.bridges import GeminiToChatBridge, ResponsesToChatBridge
-from agenv.bridges.responses_proxy import render_codex_bridge_config_toml
-from agenv.env_manager import create_env, env_name_for_recipe, inspect_env
+from agenv.env_manager import create_env, env_name_for_recipe, resolve_recipe_env_paths
 from agenv.errors import AgenvError, RecipeValidationError
 from agenv.exec_env import VALID_SANDBOX_MODES, resolve_effective_sandbox
-from agenv.integrations.nanolize import (
-    cleanup_nanolize_run,
-    provision_nanolize_cli_run,
-    verify_nanolize_run,
-)
-from agenv.integrations.openevolve import run_openevolve_engine
-from agenv.integrations.researchboost import freeze_rba_phase1, verify_rba_accept_gate
 from agenv.paths import (
     current_host_platform,
     get_agenv_home,
     get_envs_dir,
-    has_symlink_ancestor,
-    is_same_or_parent,
     run_dir_for,
 )
 from agenv.profiles import (
@@ -63,14 +53,37 @@ from agenv.redaction import redact_secrets
 from agenv.runner import (
     append_audit_log,
     create_run,
+    dispatch_freeze_run,
+    dispatch_verify_run,
     finish_run,
     freeze_run,
     inspect_run,
     load_run_state,
+    maybe_cleanup_run_assets,
+    maybe_provision_run_assets,
     save_run_state,
-    verify_run,
 )
 from agenv.schema import HarnessName, ModelTier, Recipe, SandboxMode, load_recipe, parse_agent_coord
+
+
+def _lazy_callable(module_name: str, attr_name: str) -> Any:
+    """Defer heavy bridge/integration imports until first call while preserving monkeypatch."""
+
+    def _wrapper(*args: Any, **kwargs: Any) -> Any:
+        target = getattr(importlib.import_module(module_name), attr_name)
+        globals()[attr_name] = target
+        return target(*args, **kwargs)
+
+    _wrapper.__name__ = attr_name
+    return _wrapper
+
+
+GeminiToChatBridge = _lazy_callable("agenv.bridges", "GeminiToChatBridge")
+ResponsesToChatBridge = _lazy_callable("agenv.bridges", "ResponsesToChatBridge")
+render_codex_bridge_config_toml = _lazy_callable(
+    "agenv.bridges.responses_proxy", "render_codex_bridge_config_toml"
+)
+run_openevolve_engine = _lazy_callable("agenv.integrations.openevolve", "run_openevolve_engine")
 
 # Strict non-secret OS environment allowlist forwarded into harness subprocesses.
 _SAFE_BASE_ENV_KEYS: tuple[str, ...] = (
@@ -130,23 +143,6 @@ def _decode_timeout_stream(data: str | bytes | None) -> str:
     if isinstance(data, bytes):
         return data.decode("utf-8", errors="replace")
     return data
-
-
-def _resolve_installed_env_paths(
-    agent_name: str,
-    *,
-    agenv_home: Path | None = None,
-) -> tuple[Path | None, Path | None]:
-    env_meta_file = get_envs_dir(agenv_home) / agent_name / "env.json"
-    if not env_meta_file.is_file():
-        return None, None
-    try:
-        meta = inspect_env(agent_name, agenv_home=agenv_home)
-    except AgenvError:
-        return None, None
-    store_dir = Path(meta.store_dir) if meta.store_dir else None
-    shims_dir = Path(meta.shims_dir) if meta.shims_dir else None
-    return store_dir, shims_dir
 
 
 def _build_orchestrator_prompt(
@@ -1004,15 +1000,7 @@ def plan_agent_run(
     effective_sandbox, sandbox_reason = resolve_effective_sandbox(requested_sandbox)
 
     target_env_name = env_name_for_recipe(recipe)
-    store_dir, shims_dir = _resolve_installed_env_paths(
-        target_env_name,
-        agenv_home=resolved_home,
-    )
-    if store_dir is None and shims_dir is None and target_env_name != recipe.agent.name:
-        store_dir, shims_dir = _resolve_installed_env_paths(
-            recipe.agent.name,
-            agenv_home=resolved_home,
-        )
+    store_dir, shims_dir = resolve_recipe_env_paths(recipe, agenv_home=resolved_home)
     needs_env = bool(recipe.agent.upstream_repo or recipe.runtime.install_steps)
     env_installed = (
         (get_envs_dir(resolved_home) / target_env_name / "env.json").is_file()
@@ -1276,8 +1264,8 @@ def plan_agent_run(
 def _run_freeze_checkpoint(
     state_run_id: str,
     *,
-    agent_name: str,
-    workspace_dir: Path,
+    agent_name: str,  # noqa: ARG001
+    workspace_dir: Path,  # noqa: ARG001
     protect_paths: list[str],
     hide_paths: list[str] | None = None,
     mid_flow: bool = False,
@@ -1285,73 +1273,25 @@ def _run_freeze_checkpoint(
 ) -> dict[str, Any]:
     """Execute deterministic freeze checkpoint and return stage summary."""
     t0 = time.monotonic()
-    ws_resolved = workspace_dir.resolve()
-    extra_hide = list(dict.fromkeys(hide_paths or ()))
-    if (
-        agent_name == "researchboost"
-        and (ws_resolved / "bench").is_dir()
-        and (ws_resolved / "numerics").is_dir()
-        and (ws_resolved / "task").is_dir()
-    ):
-        rba_hide = tuple(dict.fromkeys(["formulation", "prep", *extra_hide]))
-        rba_manifest = freeze_rba_phase1(
-            state_run_id,
-            agenv_home=agenv_home,
-            hide_dirs=rba_hide,
-            extra_protect=protect_paths,
-        )
-        rba_count = (
-            int(rba_manifest.get("protected_file_count", len(rba_manifest.get("files", {}))))
-            if isinstance(rba_manifest, dict)
-            else len(getattr(rba_manifest, "files", {}))
-        )
-        return {
-            "kind": "freeze",
-            "ok": True,
-            "extra_protect": ["bench", "numerics", "task"],
-            "protected_file_count": rba_count,
-            "duration_s": round(time.monotonic() - t0, 3),
-        }
-
-    existing_extra: list[str] = []
-    for raw_rel in protect_paths:
-        rel_path = Path(raw_rel)
-        if rel_path.is_absolute():
-            raise AgenvError(f"Freeze protect path must be relative: {raw_rel!r}")
-        cand = ws_resolved / rel_path
-        if cand.is_symlink() or has_symlink_ancestor(ws_resolved, cand):
-            raise AgenvError(f"Refusing to freeze symlinked path: {raw_rel!r}")
-        resolved_cand = cand.resolve()
-        if not is_same_or_parent(ws_resolved, resolved_cand):
-            raise AgenvError(f"Freeze protect path escapes workspace: {raw_rel!r}")
-        if resolved_cand.exists():
-            existing_extra.append(resolved_cand.relative_to(ws_resolved).as_posix())
-
-    if mid_flow and protect_paths and not existing_extra:
-        return {
-            "kind": "freeze",
-            "ok": False,
-            "extra_protect": [],
-            "error": (
-                "Mid-flow freeze expected prior-stage artifacts "
-                f"{protect_paths}, but none existed in workspace."
-            ),
-            "duration_s": round(time.monotonic() - t0, 3),
-        }
-
-    manifest = freeze_run(
+    res = dispatch_freeze_run(
         state_run_id,
+        protect=protect_paths,
+        hide=hide_paths or (),
+        existing_only_protect=True,
+        mid_flow=mid_flow,
         agenv_home=agenv_home,
-        extra_protect=existing_extra,
-        extra_hide=extra_hide,
     )
-    return {
+    record: dict[str, Any] = {
         "kind": "freeze",
-        "ok": True,
-        "extra_protect": existing_extra,
-        "protected_file_count": len(manifest.files),
+        "ok": bool(res["ok"]),
+        "extra_protect": list(res["extra_protect"]),
         "duration_s": round(time.monotonic() - t0, 3),
     }
+    if res["ok"]:
+        record["protected_file_count"] = int(res["protected_file_count"])
+    elif "error" in res:
+        record["error"] = res["error"]
+    return record
 
 
 def _run_verify_checkpoint(
@@ -1361,42 +1301,12 @@ def _run_verify_checkpoint(
     agenv_home: Path,
 ) -> dict[str, Any]:
     """Execute deterministic verification gate matching recipe type."""
-    if state.agent_name == "researchboost":
-        ws = Path(state.workspace_dir)
-        has_rba_layout = (
-            (ws / "bench").is_dir() and (ws / "numerics").is_dir() and (ws / "task").is_dir()
-        )
-        has_generic_frozen_files = False
-        if state.frozen_manifest_path and Path(state.frozen_manifest_path).is_file():
-            try:
-                fm_doc = json.loads(Path(state.frozen_manifest_path).read_text(encoding="utf-8"))
-                has_generic_frozen_files = bool(fm_doc.get("files"))
-            except (OSError, json.JSONDecodeError):
-                has_generic_frozen_files = False
-        if (
-            state.metadata.get("rba_judge_manifest_path")
-            or has_rba_layout
-            or not has_generic_frozen_files
-        ):
-            if not state.metadata.get("rba_judge_manifest_path"):
-                return {
-                    "run_id": state.run_id,
-                    "ok": False,
-                    "status": "FAIL_ERROR",
-                    "detail": (
-                        "ResearchBoost run has not been frozen "
-                        "(missing rba_judge_manifest_path); refusing unverified pass."
-                    ),
-                }
-            return verify_rba_accept_gate(state.run_id, agenv_home=agenv_home)
-    if state.agent_name == "nanolize":
-        return verify_nanolize_run(state.run_id, state, agenv_home=agenv_home)
-    ver_result = verify_run(
+    return dispatch_verify_run(
         state.run_id,
+        state=state,
         sandbox_override=requested_sandbox,
         agenv_home=agenv_home,
     )
-    return ver_result.model_dump(mode="json")
 
 
 def _execute_native_engine_run(
@@ -1455,6 +1365,8 @@ def _execute_native_engine_run(
         harness=["claude"],
         run_id=run_id,
         agenv_home=resolved_home,
+        skip_initial_freeze=True,
+        defer_hidden_seal=True,
     )
     stage_results: list[dict[str, Any]] = []
     engine_result: dict[str, Any] = {}
@@ -1462,6 +1374,7 @@ def _execute_native_engine_run(
     audit_summary: dict[str, Any] | None = None
     cleanup_summary: dict[str, Any] | None = None
     overall_ok = True
+    initial_freeze_completed = False
     last_rc = 0
     last_stdout = ""
     last_stderr = ""
@@ -1469,6 +1382,7 @@ def _execute_native_engine_run(
     try:
         t_fr = time.monotonic()
         manifest = freeze_run(state.run_id, agenv_home=resolved_home)
+        initial_freeze_completed = True
         stage_results.append(
             {
                 "kind": "freeze",
@@ -1525,10 +1439,11 @@ def _execute_native_engine_run(
 
         audit_summary = inspect_run(state.run_id, agenv_home=resolved_home)
     finally:
+        should_cleanup = (not keep_workspace) or (not initial_freeze_completed)
         try:
             cleanup_summary = finish_run(
                 state.run_id,
-                cleanup=not keep_workspace,
+                cleanup=should_cleanup,
                 agenv_home=resolved_home,
             )
         except AgenvError as exc:
@@ -1685,17 +1600,10 @@ def execute_agent_run(
             recipes_dir=recipes_dir,
         )
 
-    store_dir, shims_dir = _resolve_installed_env_paths(
-        target_env_name,
-        agenv_home=resolved_home,
-    )
-    if store_dir is None and shims_dir is None and target_env_name != recipe.agent.name:
-        store_dir, shims_dir = _resolve_installed_env_paths(
-            recipe.agent.name,
-            agenv_home=resolved_home,
-        )
+    store_dir, shims_dir = resolve_recipe_env_paths(recipe, agenv_home=resolved_home)
     first_role_stage = next((s for s in plan["stages"] if s["kind"] == "role"), None)
     initial_phase = int(first_role_stage["phase"]) if first_role_stage else 1
+    first_stage_is_freeze = bool(plan["stages"]) and plan["stages"][0].get("kind") == "freeze"
 
     # Apply requested sandbox override on an in-memory recipe copy so create_run records it.
     run_recipe = recipe
@@ -1713,6 +1621,8 @@ def execute_agent_run(
         mode="bootloader",
         phase=initial_phase,
         agenv_home=resolved_home,
+        skip_initial_freeze=first_stage_is_freeze,
+        defer_hidden_seal=first_stage_is_freeze,
     )
 
     cleanup_summary: dict[str, Any] | None = None
@@ -1723,20 +1633,10 @@ def execute_agent_run(
     stdout_text = ""
     stderr_text = ""
     all_stages_ok = True
+    initial_freeze_completed = not first_stage_is_freeze
 
     try:
-        if (
-            recipe.agent.name == "nanolize"
-            and "provisioned_assets" not in state.metadata
-            and (get_envs_dir(resolved_home) / "nanolize" / "env.json").is_file()
-        ):
-            env_meta = inspect_env("nanolize", agenv_home=resolved_home)
-            state.metadata["provisioned_assets"] = provision_nanolize_cli_run(
-                state,
-                env_meta,
-                model_profile=state.model_profile,
-            )
-            save_run_state(state, agenv_home=resolved_home)
+        maybe_provision_run_assets(state, agenv_home=resolved_home, persist=True)
 
         run_dir = run_dir_for(state.run_id, agenv_home=resolved_home).resolve()
         harness_home = run_dir / "harness-home"
@@ -1843,6 +1743,8 @@ def execute_agent_run(
                     if not freeze_rec.get("ok"):
                         all_stages_ok = False
                         break
+                    if not initial_freeze_completed:
+                        initial_freeze_completed = True
                     continue
 
                 if kind == "verify":
@@ -2088,17 +1990,13 @@ def execute_agent_run(
 
         audit_summary = inspect_run(state.run_id, agenv_home=resolved_home)
     finally:
-        if (
-            not keep_workspace
-            and state.agent_name == "nanolize"
-            and (get_envs_dir(resolved_home) / "nanolize" / "env.json").is_file()
-        ):
-            with contextlib.suppress(AgenvError):
-                cleanup_nanolize_run(inspect_env("nanolize", agenv_home=resolved_home), state)
+        should_cleanup = (not keep_workspace) or (not initial_freeze_completed)
+        if should_cleanup:
+            maybe_cleanup_run_assets(state, agenv_home=resolved_home)
         try:
             cleanup_summary = finish_run(
                 state.run_id,
-                cleanup=not keep_workspace,
+                cleanup=should_cleanup,
                 agenv_home=resolved_home,
             )
         except AgenvError as exc:

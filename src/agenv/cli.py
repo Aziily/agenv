@@ -19,11 +19,9 @@ from agenv.paths import (
     atomic_write_text,
     dedupe_preserve_order,
     get_agenv_home,
-    get_envs_dir,
     run_dir_for,
     sanitize_json_value,
     validate_run_id,
-    write_redacted_json,
     write_redacted_text,
 )
 from agenv.redaction import redact_secrets
@@ -68,6 +66,7 @@ inspect_env = _lazy_callable("agenv.env_manager", "inspect_env")
 install_package = _lazy_callable("agenv.env_manager", "install_package")
 list_envs = _lazy_callable("agenv.env_manager", "list_envs")
 remove_env = _lazy_callable("agenv.env_manager", "remove_env")
+resolve_recipe_env_paths = _lazy_callable("agenv.env_manager", "resolve_recipe_env_paths")
 compile_flow_for_harness = _lazy_callable("agenv.flow.compiler", "compile_flow_for_harness")
 compile_flow_html = _lazy_callable("agenv.flow.html_compiler", "compile_flow_html")
 decompile_flow_html = _lazy_callable("agenv.flow.html_compiler", "decompile_flow_html")
@@ -75,15 +74,6 @@ detect_flow_cycles = _lazy_callable("agenv.flow.parser", "detect_flow_cycles")
 format_flow_md = _lazy_callable("agenv.flow.parser", "format_flow_md")
 load_flow_md = _lazy_callable("agenv.flow.parser", "load_flow_md")
 execute_flow = _lazy_callable("agenv.flow.runtime", "execute_flow")
-cleanup_nanolize_run = _lazy_callable("agenv.integrations.nanolize", "cleanup_nanolize_run")
-provision_nanolize_cli_run = _lazy_callable(
-    "agenv.integrations.nanolize", "provision_nanolize_cli_run"
-)
-verify_nanolize_run = _lazy_callable("agenv.integrations.nanolize", "verify_nanolize_run")
-freeze_rba_phase1 = _lazy_callable("agenv.integrations.researchboost", "freeze_rba_phase1")
-verify_rba_accept_gate = _lazy_callable(
-    "agenv.integrations.researchboost", "verify_rba_accept_gate"
-)
 check_derivative_drift = _lazy_callable("agenv.lineage", "check_derivative_drift")
 derive_recipe = _lazy_callable("agenv.lineage", "derive_recipe")
 get_lineage_tree = _lazy_callable("agenv.lineage", "get_lineage_tree")
@@ -110,16 +100,17 @@ validate_recipe_dir = _lazy_callable("agenv.recipe_authoring", "validate_recipe_
 install_recipe = _lazy_callable("agenv.recipe_store", "install_recipe")
 list_installed_recipes = _lazy_callable("agenv.recipe_store", "list_installed_recipes")
 remove_installed_recipe = _lazy_callable("agenv.recipe_store", "remove_installed_recipe")
-append_audit_log = _lazy_callable("agenv.runner", "append_audit_log")
 apply_run_patch = _lazy_callable("agenv.runner", "apply_run_patch")
 create_run = _lazy_callable("agenv.runner", "create_run")
+dispatch_freeze_run = _lazy_callable("agenv.runner", "dispatch_freeze_run")
+dispatch_verify_run = _lazy_callable("agenv.runner", "dispatch_verify_run")
 exec_in_run = _lazy_callable("agenv.runner", "exec_in_run")
 finish_run = _lazy_callable("agenv.runner", "finish_run")
-freeze_run = _lazy_callable("agenv.runner", "freeze_run")
 inspect_run = _lazy_callable("agenv.runner", "inspect_run")
 load_run_state = _lazy_callable("agenv.runner", "load_run_state")
+maybe_cleanup_run_assets = _lazy_callable("agenv.runner", "maybe_cleanup_run_assets")
+maybe_provision_run_assets = _lazy_callable("agenv.runner", "maybe_provision_run_assets")
 save_run_state = _lazy_callable("agenv.runner", "save_run_state")
-verify_run = _lazy_callable("agenv.runner", "verify_run")
 probe_isolation_runtime = _lazy_callable("agenv.exec_env", "probe_isolation_runtime")
 load_recipe = _lazy_callable("agenv.schema", "load_recipe")
 parse_agent_coord = _lazy_callable("agenv.schema", "parse_agent_coord")
@@ -214,19 +205,30 @@ def _parse_harnesses(raw: str) -> list[HarnessName]:
     return valid
 
 
-def _resolve_env_paths(agent_name: str) -> tuple[Path | None, Path | None]:
-    """Return (store_dir, shims_dir) if the agent environment is already installed."""
-    env_dir = get_envs_dir() / agent_name
-    env_meta_file = env_dir / "env.json"
-    if not env_meta_file.is_file():
-        return None, None
+def _validate_sandbox_opt(sandbox: str | None) -> str | None:
+    """Validate optional CLI ``--sandbox`` parameter against ``VALID_SANDBOX_MODES``."""
+    if sandbox is None:
+        return None
+    sandbox_clean = sandbox.strip()
+    if sandbox_clean not in VALID_SANDBOX_MODES:
+        allowed = ", ".join(sorted(VALID_SANDBOX_MODES))
+        raise typer.BadParameter(
+            f"Unsupported sandbox {sandbox!r}; expected one of: {allowed}.",
+            param_hint="'--sandbox'",
+        )
+    return sandbox_clean
+
+
+def _run_bridge_cli(runner_fn: Any, *, api_key_env: str, **kwargs: Any) -> None:
+    """Shared CLI launcher wrapper for loopback compatibility bridges."""
+    fallback_key = os.environ.get(api_key_env, "").strip() or None
     try:
-        meta = inspect_env(agent_name)
-    except AgenvError:
-        return None, None
-    store_dir = Path(meta.store_dir) if meta.store_dir else None
-    shims_dir = Path(meta.shims_dir) if meta.shims_dir else None
-    return store_dir, shims_dir
+        runner_fn(api_key=fallback_key, **kwargs)
+    except ValueError as exc:
+        typer.echo(f"[ERROR] {redact_secrets(str(exc))}", err=True)
+        raise typer.Exit(code=2) from exc
+    except AgenvError as exc:
+        _handle_error(exc, json_output=False)
 
 
 def _probe_binary(name: str) -> dict[str, object]:
@@ -1105,12 +1107,7 @@ def _mount_impl(
         validated_run_id = validate_run_id(run_id) if run_id else None
         pkg_ref, role_id, _ = parse_agent_coord(recipe_ref)
         recipe, recipe_path = load_recipe(pkg_ref)
-        from agenv.env_manager import env_name_for_recipe
-
-        target_env_name = env_name_for_recipe(recipe)
-        store_dir, shims_dir = _resolve_env_paths(target_env_name)
-        if store_dir is None and shims_dir is None and target_env_name != recipe.agent.name:
-            store_dir, shims_dir = _resolve_env_paths(recipe.agent.name)
+        store_dir, shims_dir = resolve_recipe_env_paths(recipe)
 
         selected_role = recipe.get_role(role_id) if role_id is not None else None
         effective_phase = selected_role.phase if selected_role is not None else (phase or 1)
@@ -1167,33 +1164,15 @@ def _mount_impl(
         protected_file_count: int | None = None
         if will_run_freeze:
             try:
-                is_rba_layout = (
-                    (
-                        recipe.agent.name == "researchboost"
-                        or recipe.lineage.parent.endswith("::researchboost::main")
-                        or recipe.lineage.parent == "researchboost"
-                    )
-                    and (Path(state.workspace_dir) / "bench" / "bench.py").is_file()
+                freeze_res = dispatch_freeze_run(
+                    state.run_id,
+                    protect=extra_protect,
+                    hide=extra_hide,
+                    recipe=recipe,
+                    allow_rba_freeze=bool(freeze or protect or hide),
                 )
-                if is_rba_layout and (freeze or protect or hide):
-                    rba_hide_dirs = tuple(
-                        dedupe_preserve_order(["formulation", "prep", *extra_hide])
-                    )
-                    rba_freeze = freeze_rba_phase1(
-                        state.run_id,
-                        hide_dirs=rba_hide_dirs,
-                        extra_protect=extra_protect,
-                    )
-                    protected_file_count = int(rba_freeze.get("protected_file_count", 0))
-                    state = load_run_state(state.run_id)
-                else:
-                    manifest = freeze_run(
-                        state.run_id,
-                        extra_protect=extra_protect,
-                        extra_hide=extra_hide,
-                    )
-                    state = load_run_state(state.run_id)
-                    protected_file_count = len(manifest.files)
+                state = load_run_state(state.run_id)
+                protected_file_count = int(freeze_res["protected_file_count"])
             except BaseException:
                 if existing_state is None:
                     from agenv.workspace import _rmtree_force, cleanup_workspace
@@ -1219,17 +1198,7 @@ def _mount_impl(
                         protected_file_count = len(mdata["files"])
 
         # Auto-provision nanolize CLI/runner assets once per run when env is installed.
-        if (
-            recipe.agent.name == "nanolize"
-            and "provisioned_assets" not in state.metadata
-            and (get_envs_dir() / "nanolize" / "env.json").is_file()
-        ):
-            env_meta = inspect_env("nanolize")
-            state.metadata["provisioned_assets"] = provision_nanolize_cli_run(
-                state,
-                env_meta,
-                model_profile=state.model_profile,
-            )
+        maybe_provision_run_assets(state)
 
         generated_files: list[str] = list(state.generated_files)
         mcp_configs: list[str] = list(state.mcp_configs)
@@ -1450,15 +1419,7 @@ def exec_cmd(
     json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON output."),
 ) -> None:
     """Run a command inside the run's isolated workspace & sandbox with audit logging."""
-    sandbox_clean: str | None = None
-    if sandbox is not None:
-        sandbox_clean = sandbox.strip()
-        if sandbox_clean not in VALID_SANDBOX_MODES:
-            allowed = ", ".join(VALID_SANDBOX_MODES)
-            raise typer.BadParameter(
-                f"Unsupported sandbox {sandbox!r}; expected one of: {allowed}.",
-                param_hint="'--sandbox'",
-            )
+    sandbox_clean = _validate_sandbox_opt(sandbox)
 
     cmd = list(ctx.args)
     if cmd and cmd[0] == "--":
@@ -1568,77 +1529,29 @@ def freeze_cmd(
     """Freeze protected files (SHA-256 manifest) and update readonly/hidden boundaries."""
     try:
         validated_id = validate_run_id(run_id)
-        state = load_run_state(validated_id)
-        ws = Path(state.workspace_dir)
-        use_rba_freeze = (
-            state.agent_name == "researchboost"
-            and (ws / "bench").is_dir()
-            and (ws / "numerics").is_dir()
-            and (ws / "task").is_dir()
+        freeze_res = dispatch_freeze_run(
+            validated_id,
+            protect=protect or (),
+            hide=hide or (),
         )
-        if use_rba_freeze:
-            hide_dirs = dedupe_preserve_order(["formulation", "prep", *(hide or [])])
-            rba_summary = freeze_rba_phase1(validated_id, hide_dirs=hide_dirs)
-            if protect:
-                freeze_run(validated_id, extra_protect=list(protect), extra_hide=hide_dirs)
-                rba_summary["extra_protected"] = list(protect)
-            if json_output:
-                _emit_json({"ok": True, **rba_summary})
-            else:
-                typer.echo(
-                    f"Froze ResearchBoost judge ({rba_summary['protected_file_count']} files) "
-                    f"for run {validated_id}"
-                )
-            return
-
-        manifest = freeze_run(validated_id, extra_protect=protect or [], extra_hide=hide or [])
     except AgenvError as exc:
         _handle_error(exc, json_output=json_output)
         return
+    if freeze_res["mode"] == "rba":
+        if json_output:
+            _emit_json({"ok": True, **freeze_res["payload"]})
+        else:
+            typer.echo(
+                f"Froze ResearchBoost judge ({freeze_res['protected_file_count']} files) "
+                f"for run {validated_id}"
+            )
+        return
     if json_output:
-        _emit_json({"ok": True, "run_id": validated_id, **manifest.model_dump(mode="json")})
+        _emit_json({"ok": True, "run_id": validated_id, **freeze_res["payload"]})
     else:
-        typer.echo(f"Froze {len(manifest.files)} protected file(s) for run {validated_id}")
-
-
-def _emit_verify_failure(
-    *,
-    state: Any,
-    run_dir: Path,
-    run_id: str,
-    status: Literal["FAIL_VERIFY_CMD", "FAIL_ERROR"],
-    detail: str,
-    event: str,
-    json_output: bool,
-) -> None:
-    payload: dict[str, Any] = {
-        "run_id": run_id,
-        "ok": False,
-        "status": status,
-        "detail": detail,
-    }
-    from agenv.schema import RunStatus
-
-    report_path = run_dir / "report.json"
-    write_redacted_json(report_path, payload)
-    state.status = RunStatus.FAILED
-    state.report_path = str(report_path)
-    save_run_state(state)
-    append_audit_log(
-        state,
-        {
-            "event": event,
-            "run_id": run_id,
-            "ok": False,
-            "status": status,
-            "detail": detail,
-        },
-    )
-    if json_output:
-        _emit_json(payload)
-    else:
-        typer.echo(f"Verify {run_id} ({state.agent_name}): {status} — {detail}", err=True)
-    raise typer.Exit(code=1)
+        typer.echo(
+            f"Froze {freeze_res['protected_file_count']} protected file(s) for run {validated_id}"
+        )
 
 
 @app.command("verify", rich_help_panel=_PANEL_PRIMITIVES)
@@ -1655,112 +1568,42 @@ def verify_cmd(
     json_output: bool = typer.Option(False, "--json", help="Emit machine-readable JSON output."),
 ) -> None:
     """Run independent SHA-256 anti-tamper checks and deterministic recipe verification."""
-    sandbox_clean: str | None = None
-    if sandbox is not None:
-        sandbox_clean = sandbox.strip()
-        if sandbox_clean not in VALID_SANDBOX_MODES:
-            allowed = ", ".join(sorted(VALID_SANDBOX_MODES))
-            raise typer.BadParameter(
-                f"Unsupported sandbox {sandbox!r}; expected one of: {allowed}.",
-                param_hint="'--sandbox'",
-            )
+    sandbox_clean = _validate_sandbox_opt(sandbox)
     try:
         validated_id = validate_run_id(run_id)
         state = load_run_state(validated_id)
-        run_dir = run_dir_for(validated_id).resolve()
-
-        # 1. ResearchBoost deterministic 4-gate Accept Gate dispatch (fail-closed if unfrozen)
-        if state.agent_name == "researchboost":
-            from agenv.schema import RunStatus
-
-            if state.status == RunStatus.CLEANED:
-                raise RunStateError(f"Cannot verify cleaned run {validated_id!r}")
-            ws = Path(state.workspace_dir)
-            has_rba_layout = (
-                (ws / "bench").is_dir() and (ws / "numerics").is_dir() and (ws / "task").is_dir()
-            )
-            has_generic_frozen_files = False
-            if state.frozen_manifest_path:
-                fm_path = Path(state.frozen_manifest_path)
-                if fm_path.is_file():
-                    try:
-                        fm_doc = json.loads(fm_path.read_text(encoding="utf-8"))
-                        has_generic_frozen_files = bool(fm_doc.get("files"))
-                    except (OSError, json.JSONDecodeError):
-                        has_generic_frozen_files = False
-            if (
-                state.metadata.get("rba_judge_manifest_path")
-                or has_rba_layout
-                or not has_generic_frozen_files
-            ):
-                if not state.metadata.get("rba_judge_manifest_path"):
-                    _emit_verify_failure(
-                        state=state,
-                        run_dir=run_dir,
-                        run_id=validated_id,
-                        status="FAIL_ERROR",
-                        detail=(
-                            "ResearchBoost run has not been frozen "
-                            "(missing rba_judge_manifest_path); "
-                            "run 'agenv freeze <run_id>' before verify."
-                        ),
-                        event="rba_verify_unfrozen",
-                        json_output=json_output,
-                    )
-                rba_verdict = verify_rba_accept_gate(
-                    validated_id,
-                    min_speedup=min_speedup,
-                    sandbox_override=sandbox_clean,
-                )
-                if json_output:
-                    _emit_json(rba_verdict)
-                else:
-                    typer.echo(
-                        f"Verify {validated_id} (researchboost): {rba_verdict['status']} "
-                        f"(ok={rba_verdict['ok']})"
-                    )
-                if not rba_verdict["ok"]:
-                    raise typer.Exit(code=5 if rba_verdict["status"] == "FAIL_TAMPERED" else 1)
-                return
-
-        # 2. Nanolize deterministic job verification dispatch (fail-closed, run_dir-contained)
-        if state.agent_name == "nanolize":
-            nano_payload = verify_nanolize_run(validated_id, state)
-            if json_output:
-                _emit_json(nano_payload)
-            elif not nano_payload["ok"] and "detail" in nano_payload:
-                typer.echo(
-                    f"Verify {validated_id} (nanolize): "
-                    f"{nano_payload['status']} — {nano_payload['detail']}",
-                    err=True,
-                )
-            else:
-                typer.echo(
-                    f"Verify {validated_id} (nanolize): {nano_payload['status']} "
-                    f"(ok={nano_payload['ok']})"
-                )
-            if not nano_payload["ok"]:
-                raise typer.Exit(code=1)
-            return
-
-        result = verify_run(validated_id, sandbox_override=sandbox_clean)
+        verdict = dispatch_verify_run(
+            validated_id,
+            state=state,
+            min_speedup=min_speedup,
+            sandbox_override=sandbox_clean,
+        )
     except AgenvError as exc:
         _handle_error(exc, json_output=json_output)
         return
 
     if json_output:
-        _emit_json(result.model_dump(mode="json"))
+        _emit_json(verdict)
     else:
-        typer.echo(f"Verify {validated_id}: {result.status} (ok={result.ok})")
-        if result.tampered_files:
-            typer.echo(f"  Tampered: {', '.join(result.tampered_files)}", err=True)
-        if result.unexpected_files:
-            typer.echo(f"  Unexpected: {', '.join(result.unexpected_files)}", err=True)
-        if result.missing_files:
-            typer.echo(f"  Missing: {', '.join(result.missing_files)}", err=True)
+        status = verdict.get("status", "UNKNOWN")
+        ok = bool(verdict.get("ok"))
+        detail = verdict.get("detail")
+        if not ok and detail:
+            typer.echo(f"Verify {validated_id} ({state.agent_name}): {status} — {detail}", err=True)
+        else:
+            typer.echo(f"Verify {validated_id}: {status} (ok={ok})")
+        tampered = verdict.get("tampered_files") or []
+        unexpected = verdict.get("unexpected_files") or []
+        missing = verdict.get("missing_files") or []
+        if tampered:
+            typer.echo(f"  Tampered: {', '.join(tampered)}", err=True)
+        if unexpected:
+            typer.echo(f"  Unexpected: {', '.join(unexpected)}", err=True)
+        if missing:
+            typer.echo(f"  Missing: {', '.join(missing)}", err=True)
 
-    if not result.ok:
-        raise typer.Exit(code=5 if result.status == "FAIL_TAMPERED" else 1)
+    if not verdict.get("ok"):
+        raise typer.Exit(code=5 if verdict.get("status") == "FAIL_TAMPERED" else 1)
 
 
 @app.command("finish", rich_help_panel=_PANEL_PRIMITIVES)
@@ -1776,12 +1619,7 @@ def finish_cmd(
         validated_id = validate_run_id(run_id)
         if cleanup:
             state = load_run_state(validated_id)
-            if (
-                state.agent_name == "nanolize"
-                and (get_envs_dir() / "nanolize" / "env.json").is_file()
-            ):
-                with contextlib.suppress(AgenvError):
-                    cleanup_nanolize_run(inspect_env("nanolize"), state)
+            maybe_cleanup_run_assets(state)
 
         summary = finish_run(validated_id, cleanup=cleanup)
     except AgenvError as exc:
@@ -2256,20 +2094,14 @@ def bridge_responses_cmd(
     ),
 ) -> None:
     """Start local OpenAI Responses API -> Chat Completions loopback bridge (for Codex CLI)."""
-    fallback_key = os.environ.get(api_key_env, "").strip() or None
-    try:
-        run_responses_bridge(
-            upstream_base_url=upstream_base_url,
-            api_key=fallback_key,
-            host=host,
-            port=port,
-            default_model=model,
-        )
-    except ValueError as exc:
-        typer.echo(f"[ERROR] {redact_secrets(str(exc))}", err=True)
-        raise typer.Exit(code=2) from exc
-    except AgenvError as exc:
-        _handle_error(exc, json_output=False)
+    _run_bridge_cli(
+        run_responses_bridge,
+        api_key_env=api_key_env,
+        upstream_base_url=upstream_base_url,
+        host=host,
+        port=port,
+        default_model=model,
+    )
 
 
 @bridge_app.command("gemini")
@@ -2301,21 +2133,15 @@ def bridge_gemini_cmd(
     ),
 ) -> None:
     """Start local Gemini REST -> Chat Completions loopback bridge (for Antigravity CLI)."""
-    fallback_key = os.environ.get(api_key_env, "").strip() or None
-    try:
-        run_gemini_bridge(
-            upstream_base_url=upstream_base_url,
-            api_key=fallback_key,
-            host=host,
-            port=port,
-            default_model=model,
-            override_model=model,
-        )
-    except ValueError as exc:
-        typer.echo(f"[ERROR] {redact_secrets(str(exc))}", err=True)
-        raise typer.Exit(code=2) from exc
-    except AgenvError as exc:
-        _handle_error(exc, json_output=False)
+    _run_bridge_cli(
+        run_gemini_bridge,
+        api_key_env=api_key_env,
+        upstream_base_url=upstream_base_url,
+        host=host,
+        port=port,
+        default_model=model,
+        override_model=model,
+    )
 
 
 @app.command("quickstart", rich_help_panel=_PANEL_CORE)

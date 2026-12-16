@@ -545,3 +545,49 @@ def test_bootloader_entry_skill_includes_authoring_workflow_and_stays_compact(
         assert "agenv flow render" in text
         assert "agenv flow run" in text
         assert len(text.split()) < 200
+
+
+def test_validate_recipe_dir_rejects_readonly_file_write_and_invalid_flow_tokens(
+    tmp_path: Path,
+) -> None:
+    """Community recipe validator fails closed on readonly+file_write and unknown flow tokens."""
+    out_dir = tmp_path / "bad-guards"
+    scaffold_recipe(
+        "bad-guards",
+        kind="verify",
+        readonly=True,
+        out_dir=out_dir,
+        agenv_home=tmp_path / "agenv-home",
+    )
+    toml_path = out_dir / "agenv.toml"
+    original = toml_path.read_text(encoding="utf-8")
+
+    # 1. readonly = true + "file_write" in allowed_tools must fail validation.
+    mutated_ro = original.replace(
+        'allowed_tools = ["file_read", "shell_exec", "search"]',
+        'allowed_tools = ["file_read", "file_write", "search"]',
+    )
+    toml_path.write_text(mutated_ro, encoding="utf-8")
+    res_ro = validate_recipe_dir(out_dir)
+    assert res_ro["ok"] is False
+    assert any("readonly = true" in err and "file_write" in err for err in res_ro["errors"])
+
+    # 2. Unknown token in [workflow].recommended_flow must fail validation.
+    mutated_flow = original.replace(
+        'recommended_flow = ["bad-guards"]',
+        'recommended_flow = ["freeze", "ghost_role", "verify"]',
+    )
+    toml_path.write_text(mutated_flow, encoding="utf-8")
+    res_flow = validate_recipe_dir(out_dir)
+    assert res_flow["ok"] is False
+    assert any("recommended_flow" in err and "ghost_role" in err for err in res_flow["errors"])
+
+    # 3. Valid freeze / declared role / verify tokens pass cleanly.
+    valid_flow = original.replace(
+        'recommended_flow = ["bad-guards"]',
+        'recommended_flow = ["freeze", "bad-guards", "verify"]',
+    )
+    toml_path.write_text(valid_flow, encoding="utf-8")
+    res_ok = validate_recipe_dir(out_dir)
+    assert res_ok["ok"] is True, res_ok["errors"]
+

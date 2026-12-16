@@ -34,8 +34,8 @@ from agenv.adapters.base import (
     guard_not_home_target,
     render_yaml_frontmatter,
     resolve_run_dir,
+    upsert_agents_md_block,
 )
-from agenv.adapters.codex import upsert_agents_md_block
 from agenv.errors import RecipeValidationError
 from agenv.paths import write_redacted_text
 from agenv.schema import Capability, HarnessName, ModelTier, Recipe, RunState
@@ -133,6 +133,23 @@ and `auditor`).
    have verified evidence. Return a concise (<150 words) structured handoff listing exact
    `file:line` citations, root cause or verdict, and a minimal action plan for the next phase.
 """
+
+
+_DSH_AGENTS_MD_BODY = """## agenv Isolated Agent Dispatch (DeepSeek Harness)
+
+This workspace supports `agenv` isolated specialized agents via DeepSeek Harness (`dsh`).
+To invoke a specialized agent or role without polluting global configs or the main branch:
+
+1. Run `agenv prepare <pkg>::<role> --target . --json` to create an isolated worktree
+   and `BOOT*.md`.
+2. Delegate roles through the `subagent` tool using `.dsh/agenv-runner.yml` presets,
+   passing `boot_doc_path` (`BOOT*.md`):
+   - Writable roles (`agenv-runner`, e.g. `fixer`, `optimizer`, `coder`): workspace
+     read/write/search and `bash` tools inside the isolated worktree.
+   - Read-only roles (`agenv-runner-ro`, e.g. `reviewer`, `triage`, `localizer`, `auditor`):
+     read and search tools only (`@deepseek-ai/dsh-tool-fs` write/edit disabled, no bash
+     tool); reads `BOOT-<role>.md` directly and audits strictly read-only.
+3. Run `agenv verify <run_id> --json` followed by `agenv finish <run_id> --cleanup --json`."""
 
 
 class CordisJsExpr:
@@ -575,7 +592,7 @@ def render_dsh_bootloader_files(
         write_redacted_text(overlay_path, overlay_yaml)
         written.append(overlay_path)
 
-    written.append(upsert_agents_md_block(root))
+    written.append(upsert_agents_md_block(root, _DSH_AGENTS_MD_BODY, section="dsh"))
     return written
 
 

@@ -629,6 +629,74 @@ def build_system_prompt_body(
     return "\n".join(lines).rstrip() + "\n"
 
 
+AGENV_AGENTS_MD_BEGIN = "<!-- BEGIN agenv -->"
+AGENV_AGENTS_MD_END = "<!-- END agenv -->"
+
+
+def _agents_md_section_markers(section: str) -> tuple[str, str]:
+    clean = section.strip().lower()
+    return f"<!-- BEGIN agenv:{clean} -->", f"<!-- END agenv:{clean} -->"
+
+
+def upsert_agents_md_block(
+    target_root: Path,
+    block: str,
+    *,
+    section: str | None = None,
+) -> Path:
+    """Create or non-destructively update a delimited agenv section in ``AGENTS.md``.
+
+    When ``section`` is given (e.g. ``"codex"`` or ``"dsh"``), wraps the body in
+    ``<!-- BEGIN agenv:<section> -->...<!-- END agenv:<section> -->`` inside a single
+    outer ``<!-- BEGIN agenv -->...<!-- END agenv -->`` container so multi-harness
+    initialization preserves every harness's contract without clobbering.
+    """
+    outer_re = re.compile(
+        rf"{re.escape(AGENV_AGENTS_MD_BEGIN)}\n?(.*?){re.escape(AGENV_AGENTS_MD_END)}\n?",
+        re.DOTALL,
+    )
+
+    if section is None:
+        outer_block = block if block.endswith("\n") else f"{block}\n"
+    else:
+        sec_begin, sec_end = _agents_md_section_markers(section)
+        sec_block = f"{sec_begin}\n{block.strip()}\n{sec_end}"
+        outer_block = f"{AGENV_AGENTS_MD_BEGIN}\n{sec_block}\n{AGENV_AGENTS_MD_END}\n"
+
+    agents_md = target_root / "AGENTS.md"
+    if not agents_md.exists():
+        content = f"# Project Agent Instructions\n\n{outer_block}"
+        atomic_write_text(agents_md, content)
+        return agents_md
+
+    existing = agents_md.read_text(encoding="utf-8")
+    match = outer_re.search(existing)
+    if match is None:
+        sep = "\n\n" if existing.strip() else ""
+        updated = existing.rstrip() + sep + outer_block
+    elif section is None:
+        updated = outer_re.sub(lambda _: outer_block, existing, count=1)
+    else:
+        inner = match.group(1).strip()
+        sec_begin, sec_end = _agents_md_section_markers(section)
+        sec_block = f"{sec_begin}\n{block.strip()}\n{sec_end}"
+        sec_re = re.compile(
+            rf"{re.escape(sec_begin)}.*?{re.escape(sec_end)}",
+            re.DOTALL,
+        )
+        if sec_re.search(inner):
+            new_inner = sec_re.sub(lambda _: sec_block, inner, count=1)
+        elif "<!-- BEGIN agenv:" in inner:
+            new_inner = f"{inner}\n\n{sec_block}"
+        else:
+            new_inner = sec_block
+        replacement = f"{AGENV_AGENTS_MD_BEGIN}\n{new_inner}\n{AGENV_AGENTS_MD_END}\n"
+        updated = outer_re.sub(lambda _: replacement, existing, count=1)
+
+    atomic_write_text(agents_md, updated)
+    return agents_md
+
+
 class HarnessAdapter(ABC):
     """Abstract base class for compiling recipes into harness-native subagents."""
 

@@ -466,13 +466,46 @@ def test_codex_bootloader_files_and_idempotent_agents_md(tmp_path: Path) -> None
     assert "shell_tool = false" in md_after_first
     assert "spawn_agent" in md_after_first
     assert "inline" in md_after_first.lower()
+    assert "improver" not in md_after_first
+    assert "<!-- BEGIN agenv:codex -->" in md_after_first
+    assert "DeepSeek Harness" not in md_after_first
 
-    # Idempotent second run (and cross-harness compatibility with dsh bootloader).
+    # Idempotent second run and multi-harness coexistence (codex -> dsh preserves BOTH).
     render_codex_bootloader_files(tmp_path, model_profile="default")
     render_dsh_bootloader_files(tmp_path, model_profile="default")
     md_after_repeat = agents_md.read_text(encoding="utf-8")
     assert "Keep this intact." in md_after_repeat
     assert md_after_repeat.count("<!-- BEGIN agenv -->") == 1
+    assert md_after_repeat.count("<!-- BEGIN agenv:codex -->") == 1
+    assert md_after_repeat.count("<!-- BEGIN agenv:dsh -->") == 1
+    assert "spawn_agent" in md_after_repeat
+    assert "shell_tool = false" in md_after_repeat
+    assert "DeepSeek Harness" in md_after_repeat
+    assert ".dsh/agenv-runner.yml" in md_after_repeat
+    assert "improver" not in md_after_repeat
+
+    # Reverse order (dsh -> codex) in a fresh directory also preserves BOTH sections cleanly.
+    rev_dir = tmp_path / "reverse-order"
+    rev_dir.mkdir()
+    render_dsh_bootloader_files(rev_dir, model_profile="default")
+    dsh_only = (rev_dir / "AGENTS.md").read_text(encoding="utf-8")
+    assert dsh_only.count("<!-- BEGIN agenv -->") == 1
+    assert dsh_only.count("<!-- BEGIN agenv:dsh -->") == 1
+    assert "<!-- BEGIN agenv:codex -->" not in dsh_only
+    assert "spawn_agent" not in dsh_only
+    assert "shell_tool = false" not in dsh_only
+
+    render_codex_bootloader_files(rev_dir, model_profile="default")
+    render_dsh_bootloader_files(rev_dir, model_profile="default")
+    rev_both = (rev_dir / "AGENTS.md").read_text(encoding="utf-8")
+    assert rev_both.count("<!-- BEGIN agenv -->") == 1
+    assert rev_both.count("<!-- BEGIN agenv:dsh -->") == 1
+    assert rev_both.count("<!-- BEGIN agenv:codex -->") == 1
+    assert "DeepSeek Harness" in rev_both
+    assert ".dsh/agenv-runner.yml" in rev_both
+    assert "spawn_agent" in rev_both
+    assert "shell_tool = false" in rev_both
+    assert "improver" not in rev_both
 
 
 # ---------------------------------------------------------------------------
@@ -681,6 +714,17 @@ def test_dsh_bootloader_files_and_dump_config_validation(tmp_path: Path) -> None
     assert skill_path.is_file()
     assert overlay_path.is_file()
     assert agents_md.is_file()
+
+    dsh_agents_text = agents_md.read_text(encoding="utf-8")
+    assert dsh_agents_text.count("<!-- BEGIN agenv -->") == 1
+    assert "DeepSeek Harness" in dsh_agents_text
+    assert ".dsh/agenv-runner.yml" in dsh_agents_text
+    assert "agenv-runner-ro" in dsh_agents_text
+    assert "@deepseek-ai/dsh-tool-fs" in dsh_agents_text
+    assert "spawn_agent" not in dsh_agents_text
+    assert "shell_tool = false" not in dsh_agents_text
+    assert "shell_tool = true" not in dsh_agents_text
+    assert "improver" not in dsh_agents_text
 
     parsed = _parse_yaml_with_node24(overlay_path.read_text(encoding="utf-8"))
     assert isinstance(parsed, list)

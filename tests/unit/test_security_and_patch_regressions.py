@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import py_compile
 import subprocess
 import sys
@@ -413,6 +414,335 @@ def test_prepare_freeze_failure_rolls_back_new_run_cleanly(
     runs_dir = agenv_home / "runs"
     remaining = list(runs_dir.iterdir()) if runs_dir.exists() else []
     assert remaining == []
+
+
+def test_unified_rba_layout_and_unfrozen_verify_state_persistence_parity(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Unified freeze/verify routing fixes RBA layout drift & persists unfrozen failure state."""
+    import json
+
+    from agenv.errors import RunStateError
+    from agenv.orchestrator import _run_verify_checkpoint
+    from agenv.runner import dispatch_verify_run, finish_run, load_run_state
+    from agenv.schema import RunStatus
+
+    agenv_home = tmp_path / "agenv-home"
+    monkeypatch.setenv("AGENV_HOME", str(agenv_home))
+
+    # 1. Generic repo with bench/bench.py ONLY (no numerics/ or task/):
+    #    prepare --freeze must NOT misclassify it as upstream RBA layout.
+    generic_repo = tmp_path / "generic-bench-repo"
+    _init_git_repo(generic_repo)
+    (generic_repo / "bench").mkdir()
+    (generic_repo / "bench" / "bench.py").write_text("print('ok')\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=generic_repo, check=True)
+    subprocess.run(
+        ["git", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "add bench"],
+        cwd=generic_repo,
+        check=True,
+    )
+
+    local_rba_dir = tmp_path / "local-rba-recipe"
+    local_rba_dir.mkdir()
+    local_rba_toml = local_rba_dir / "agenv.toml"
+    local_rba_toml.write_text(
+        """\
+schema_version = "1.1"
+
+[agent]
+name = "researchboost"
+description = "Local inline researchboost recipe for layout routing test"
+
+[isolation]
+workspace_mode = "git-worktree"
+sandbox = "native"
+
+[[roles]]
+id = "optimizer"
+phase = 2
+prompt_source = "inline://Optimize target."
+allowed_tools = ["file_read", "file_write", "shell_exec", "search"]
+""",
+        encoding="utf-8",
+    )
+
+    prep = runner.invoke(
+        app,
+        [
+            "prepare",
+            f"{local_rba_toml}::optimizer",
+            "--target",
+            str(generic_repo),
+            "--freeze",
+            "--protect",
+            "bench",
+            "--json",
+        ],
+    )
+    assert prep.exit_code == 0, prep.output
+    prep_doc = json.loads(prep.output)
+    st_gen = load_run_state(prep_doc["run_id"], agenv_home=agenv_home)
+    assert "rba_judge_manifest_path" not in st_gen.metadata
+    ver_gen = _run_verify_checkpoint(st_gen, requested_sandbox="native", agenv_home=agenv_home)
+    assert ver_gen["ok"] is True
+    assert ver_gen["status"] == "PASS"
+
+    # 2. True RBA repo (bench/ + numerics/ + task/) left unfrozen:
+    #    orchestrator _run_verify_checkpoint MUST persist report.json, FAILED state, and audit log.
+    rba_repo = tmp_path / "rba-layout-repo"
+    _init_git_repo(rba_repo)
+    for sub in ("bench", "numerics", "task"):
+        (rba_repo / sub).mkdir()
+        (rba_repo / sub / "stub.py").write_text("X = 1\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=rba_repo, check=True)
+    subprocess.run(
+        ["git", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "add rba layout"],
+        cwd=rba_repo,
+        check=True,
+    )
+    rba_recipe, rba_rpath = load_recipe("researchboost")
+    rba_state = create_run(rba_recipe, rba_rpath, rba_repo, agenv_home=agenv_home, phase=2)
+    ver_unfrozen = _run_verify_checkpoint(
+        rba_state,
+        requested_sandbox="native",
+        agenv_home=agenv_home,
+    )
+    assert ver_unfrozen["ok"] is False
+    assert ver_unfrozen["status"] == "FAIL_ERROR"
+    reloaded = load_run_state(rba_state.run_id, agenv_home=agenv_home)
+    assert reloaded.status == RunStatus.FAILED
+    assert reloaded.report_path and Path(reloaded.report_path).is_file()
+    audit_lines = Path(reloaded.audit_log_path).read_text(encoding="utf-8")
+    assert "rba_verify_unfrozen" in audit_lines
+
+    # 3. Cleaned run is rejected uniformly via dispatch_verify_run
+    finish_run(rba_state.run_id, cleanup=True, agenv_home=agenv_home)
+    with pytest.raises(RunStateError, match="Cannot verify cleaned run"):
+        dispatch_verify_run(rba_state.run_id, agenv_home=agenv_home)
+
+    # 4. RBA `agenv freeze --protect extra_dir` hashes once (no duplicate freeze_run call)
+    from agenv.fidelity import build_freeze_manifest as real_build_freeze
+
+    (rba_repo / "extra_dir").mkdir()
+    (rba_repo / "extra_dir" / "gold.txt").write_text("GOLD\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=rba_repo, check=True)
+    subprocess.run(
+        ["git", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "add extra_dir"],
+        cwd=rba_repo,
+        check=True,
+    )
+    rba_state2 = create_run(rba_recipe, rba_rpath, rba_repo, agenv_home=agenv_home, phase=1)
+    rba_freeze_calls = 0
+
+    def counting_rba_freeze(*args, **kwargs):
+        nonlocal rba_freeze_calls
+        rba_freeze_calls += 1
+        return real_build_freeze(*args, **kwargs)
+
+    monkeypatch.setattr("agenv.runner.build_freeze_manifest", counting_rba_freeze)
+    frz = runner.invoke(
+        app,
+        ["freeze", rba_state2.run_id, "--protect", "extra_dir", "--json"],
+    )
+    assert frz.exit_code == 0, frz.output
+    frz_doc = json.loads(frz.output)
+    assert frz_doc["ok"] is True
+    assert frz_doc["extra_protected"] == ["extra_dir"]
+    assert rba_freeze_calls == 1
+    finish_run(rba_state2.run_id, cleanup=True, agenv_home=agenv_home)
+
+    # 5. Custom-named ResearchBoost derivative (`agent.name != "researchboost"` with
+    #    `lineage.parent = "optimize::dagroup-pku::researchboost::main"`) must route
+    #    symmetrically through both freeze_rba_phase1 AND verify_rba_accept_gate.
+    monkeypatch.setattr("agenv.runner.build_freeze_manifest", real_build_freeze)
+    deriv_dir = tmp_path / "custom-rba-deriv"
+    deriv_dir.mkdir()
+    deriv_toml = deriv_dir / "agenv.toml"
+    deriv_toml.write_text(
+        """\
+schema_version = "1.1"
+
+[agent]
+name = "custom-rba-deriv"
+description = "Custom-named ResearchBoost derivative"
+
+[lineage]
+kind = "optimize"
+source = "local"
+branch = "custom"
+parent = "optimize::dagroup-pku::researchboost::main"
+
+[isolation]
+workspace_mode = "git-worktree"
+sandbox = "native"
+
+[[roles]]
+id = "optimizer"
+phase = 2
+prompt_source = "inline://Optimize target."
+allowed_tools = ["file_read", "file_write", "shell_exec", "search"]
+""",
+        encoding="utf-8",
+    )
+
+    prep_deriv = runner.invoke(
+        app,
+        [
+            "prepare",
+            f"{deriv_toml}::optimizer",
+            "--target",
+            str(rba_repo),
+            "--freeze",
+            "--json",
+        ],
+    )
+    assert prep_deriv.exit_code == 0, prep_deriv.output
+    deriv_doc = json.loads(prep_deriv.output)
+    deriv_state = load_run_state(deriv_doc["run_id"], agenv_home=agenv_home)
+    assert deriv_state.metadata.get("rba_judge_manifest_path")
+
+    # Tamper a protected RBA judge file and confirm dispatch_verify_run routes to RBA gate.
+    (Path(deriv_state.workspace_dir) / "bench" / "stub.py").write_text(
+        "X = 999\n",
+        encoding="utf-8",
+    )
+    ver_deriv = dispatch_verify_run(deriv_state.run_id, agenv_home=agenv_home)
+    assert ver_deriv["ok"] is False
+    assert ver_deriv["status"] == "FAIL_TAMPERED"
+    assert ver_deriv.get("stage") == "pre_check"
+    assert "bench/stub.py" in ver_deriv["tampered_files"]
+    finish_run(deriv_state.run_id, cleanup=True, agenv_home=agenv_home)
+
+    # Unfrozen custom-named RBA derivative must also fail closed (not fall back to generic pass).
+    deriv_recipe, deriv_rpath = load_recipe(deriv_toml)
+    unfrozen_deriv = create_run(deriv_recipe, deriv_rpath, rba_repo, agenv_home=agenv_home, phase=2)
+    ver_unfrozen_deriv = dispatch_verify_run(unfrozen_deriv.run_id, agenv_home=agenv_home)
+    assert ver_unfrozen_deriv["ok"] is False
+    assert ver_unfrozen_deriv["status"] == "FAIL_ERROR"
+    assert "rba_judge_manifest_path" in ver_unfrozen_deriv.get("detail", "")
+    finish_run(unfrozen_deriv.run_id, cleanup=True, agenv_home=agenv_home)
+
+
+def test_orchestrator_single_initial_freeze_and_unsealed_rollback_on_freeze_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RBA perf win: stage-0 freeze skips duplicate create_run freeze & rolls back if it fails."""
+    import stat
+
+    from agenv.fidelity import build_freeze_manifest as real_build_freeze
+    from agenv.orchestrator import execute_agent_run
+
+    agenv_home = tmp_path / "agenv-home"
+    monkeypatch.setenv("AGENV_HOME", str(agenv_home))
+    repo = tmp_path / "repo"
+    _init_git_repo(repo)
+    (repo / "tests").mkdir(exist_ok=True)
+    (repo / "tests" / "test_ok.py").write_text(
+        "def test_ok():\n    assert True\n",
+        encoding="utf-8",
+    )
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(
+        ["git", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "add test"],
+        cwd=repo,
+        check=True,
+    )
+
+    fake_bin = tmp_path / "fake-bin"
+    fake_bin.mkdir()
+    fake_claude = fake_bin / "claude"
+    fake_claude.write_text('#!/bin/sh\necho \'{"result": "done"}\'\n', encoding="utf-8")
+    fake_claude.chmod(fake_claude.stat().st_mode | stat.S_IXUSR)
+    monkeypatch.setenv("PATH", f"{fake_bin}:{os.environ.get('PATH', '')}")
+
+    calls = 0
+
+    def counting_freeze(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        return real_build_freeze(*args, **kwargs)
+
+    monkeypatch.setattr("agenv.runner.build_freeze_manifest", counting_freeze)
+
+    res = execute_agent_run(
+        "build::local::debugger::main",
+        target_root=repo,
+        task="no-op",
+        harness="claude",
+        model_profile="default",
+        sandbox="none",
+        no_verify=True,
+        agenv_home=agenv_home,
+    )
+    assert res["ok"] is True
+    assert calls == 1
+
+    # Rollback safety: if stage-0 freeze raises even with keep_workspace=True, workspace is cleaned.
+    def failing_freeze(*args, **kwargs):
+        raise RuntimeError("simulated freeze failure")
+
+    monkeypatch.setattr("agenv.runner.build_freeze_manifest", failing_freeze)
+    with pytest.raises(RuntimeError, match="simulated freeze failure"):
+        execute_agent_run(
+            "build::local::debugger::main",
+            target_root=repo,
+            task="no-op",
+            harness="claude",
+            model_profile="default",
+            sandbox="none",
+            no_verify=True,
+            keep_workspace=True,
+            run_id="run-freeze-fail-rollback",
+            agenv_home=agenv_home,
+        )
+    assert not (agenv_home / "runs" / "run-freeze-fail-rollback" / "workspace").exists()
+
+
+def test_deferred_imports_in_lineage_and_orchestrator(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Importing agenv.lineage or agenv.orchestrator must not eagerly load heavy subsystems."""
+    import json
+
+    probe = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import json, sys; "
+                "import agenv.lineage; "
+                "lineage_loaded = {m: (m in sys.modules) for m in ("
+                "'agenv.adapters.base', 'agenv.adapters.codex', 'agenv.adapters.dsh'"
+                ")}; "
+                "import agenv.orchestrator; "
+                "orch_loaded = {m: (m in sys.modules) for m in ("
+                "'agenv.bridges', 'agenv.bridges.responses_proxy', 'agenv.bridges.gemini_proxy', "
+                "'agenv.integrations.nanolize', 'agenv.integrations.openevolve', "
+                "'agenv.integrations.researchboost'"
+                ")}; "
+                "print(json.dumps({'lineage': lineage_loaded, 'orch': orch_loaded}))"
+            ),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    report = json.loads(probe.stdout)
+    assert all(loaded is False for loaded in report["lineage"].values()), report["lineage"]
+    assert all(loaded is False for loaded in report["orch"].values()), report["orch"]
+
+    # Lazy proxies in agenv.orchestrator remain directly monkeypatchable.
+    sentinel = object()
+    monkeypatch.setattr("agenv.orchestrator.run_openevolve_engine", lambda *a, **kw: sentinel)
+    monkeypatch.setattr("agenv.orchestrator.ResponsesToChatBridge", lambda *a, **kw: sentinel)
+    import agenv.orchestrator as orch_mod
+
+    assert orch_mod.run_openevolve_engine() is sentinel
+    assert orch_mod.ResponsesToChatBridge() is sentinel
+
 
 
 

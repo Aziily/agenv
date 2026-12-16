@@ -1702,6 +1702,62 @@ def test_prepare_surfaces_recipe_and_role_max_turns(
     assert fin.exit_code == 0, fin.output
 
 
+def test_bridge_gemini_cli_dispatch_and_sandbox_opt_validation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Unified _run_bridge_cli and _validate_sandbox_opt preserve CLI error & dispatch contracts."""
+    captured: dict[str, object] = {}
+
+    def _fake_gemini(**kwargs: object) -> None:
+        captured.update(kwargs)
+
+    monkeypatch.setattr("agenv.cli.run_gemini_bridge", _fake_gemini)
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-gemini-bridge-test-key")
+
+    res = runner.invoke(
+        app,
+        [
+            "bridge",
+            "gemini",
+            "--upstream-base-url",
+            "https://api.deepseek.com/v1",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            "19001",
+            "--model",
+            "deepseek-flash",
+        ],
+    )
+    assert res.exit_code == 0, res.output
+    assert captured == {
+        "upstream_base_url": "https://api.deepseek.com/v1",
+        "api_key": "sk-gemini-bridge-test-key",
+        "host": "127.0.0.1",
+        "port": 19001,
+        "default_model": "deepseek-flash",
+        "override_model": "deepseek-flash",
+    }
+
+    def _reject_host(**kwargs: object) -> None:
+        raise ValueError("GeminiToChatBridge only binds to loopback hosts")
+
+    monkeypatch.setattr("agenv.cli.run_gemini_bridge", _reject_host)
+    r_bad_host = runner.invoke(app, ["bridge", "gemini", "--host", "0.0.0.0"])
+    assert r_bad_host.exit_code == 2
+    assert "loopback" in r_bad_host.output
+
+    # Both exec and verify reject invalid --sandbox via shared _validate_sandbox_opt (exit 2)
+    r_exec_bad = runner.invoke(app, ["exec", "run-abc", "--sandbox", "bwrap", "--", "true"])
+    assert r_exec_bad.exit_code == 2
+    assert "Unsupported sandbox" in r_exec_bad.output
+
+    r_ver_bad = runner.invoke(app, ["verify", "run-abc", "--sandbox", "bwrap"])
+    assert r_ver_bad.exit_code == 2
+    assert "Unsupported sandbox" in r_ver_bad.output
+
+
+
 
 
 

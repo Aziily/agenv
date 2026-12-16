@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import shutil
 from pathlib import Path
@@ -11,13 +10,11 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from agenv._toml import toml_value
-from agenv.adapters.base import resolve_prompt_source
 from agenv.errors import RecipeValidationError
 from agenv.paths import (
     atomic_write_text,
     current_host_platform,
     get_agenv_home,
-    get_envs_dir,
     installed_recipes_dir,
 )
 from agenv.schema import (
@@ -1141,26 +1138,6 @@ def get_lineage_tree(
     )
 
 
-def _resolve_installed_store_dir(
-    agent_name: str,
-    *,
-    agenv_home: Path | None = None,
-) -> Path | None:
-    """Return installed upstream store_dir for agent_name if env.json exists (read-only)."""
-    env_meta_file = get_envs_dir(agenv_home) / agent_name / "env.json"
-    if not env_meta_file.is_file():
-        return None
-    try:
-        raw = json.loads(env_meta_file.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return None
-    store_raw = raw.get("store_dir") if isinstance(raw, dict) else None
-    if not isinstance(store_raw, str) or not store_raw.strip():
-        return None
-    store_path = Path(store_raw).expanduser().resolve()
-    return store_path if store_path.is_dir() else None
-
-
 def _resolve_workflow_guide(
     guide_source: str,
     *,
@@ -1196,11 +1173,15 @@ def _resolve_workflow_guide(
                 f"[Upstream guide `{cleaned}` was not found in installed store "
                 f"`{base}` (expected `{rel}`).]"
             )
+        from agenv.adapters.base import resolve_prompt_source
+
         return resolve_prompt_source(
             cleaned,
             recipe_dir=recipe_dir,
             store_dir=base,
         ).strip()
+    from agenv.adapters.base import resolve_prompt_source
+
     return resolve_prompt_source(
         cleaned,
         recipe_dir=recipe_dir,
@@ -1331,12 +1312,14 @@ def load_workflow_playbook(
     if role_id is not None:
         recipe.get_role(role_id)
 
-    from agenv.env_manager import env_name_for_recipe
+    from agenv.env_manager import resolve_recipe_env_paths
 
-    env_name = env_name_for_recipe(recipe)
-    store_dir = _resolve_installed_store_dir(env_name, agenv_home=agenv_home)
-    if store_dir is None and env_name != recipe.agent.name:
-        store_dir = _resolve_installed_store_dir(recipe.agent.name, agenv_home=agenv_home)
+    raw_store_dir, _ = resolve_recipe_env_paths(recipe, agenv_home=agenv_home)
+    store_dir = (
+        raw_store_dir.expanduser().resolve()
+        if raw_store_dir is not None and raw_store_dir.expanduser().is_dir()
+        else None
+    )
     guide_source = recipe.workflow.guide.strip()
     guide_text = _resolve_workflow_guide(
         guide_source,

@@ -13,6 +13,8 @@
   --accent: #6366f1;
   --accent-2: #06b6d4;
   --accent-glow: rgba(99, 102, 241, 0.25);
+  --link: #38bdf8;
+  --link-hover: #7dd3fc;
   --emerald: #10b981;
   --amber: #f59e0b;
   --rose: #f43f5e;
@@ -42,6 +44,8 @@
   --accent: #4f46e5;
   --accent-2: #0891b2;
   --accent-glow: rgba(79, 70, 229, 0.14);
+  --link: #0369a1;
+  --link-hover: #4338ca;
   --svg-node-bg: #ffffff;
   --svg-node-stroke: rgba(15, 23, 42, 0.18);
   --svg-bar-bg: rgba(217, 119, 6, 0.1);
@@ -61,6 +65,19 @@ body {
 }
 code, pre, .mono {
   font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+.content a:not(.ctrl-btn):not(.icon-btn):not(.obs-open-link),
+.content a:not(.ctrl-btn):not(.icon-btn):not(.obs-open-link):visited {
+  color: var(--link);
+  text-decoration: none;
+  font-weight: 500;
+  transition: color 0.16s ease, text-decoration-color 0.16s ease;
+}
+.content a:not(.ctrl-btn):not(.icon-btn):not(.obs-open-link):hover,
+.content a:not(.ctrl-btn):not(.icon-btn):not(.obs-open-link):focus-visible {
+  color: var(--link-hover);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 /* Top Navbar (SGLang / Mintlify style) */

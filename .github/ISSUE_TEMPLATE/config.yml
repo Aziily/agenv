@@ -6,3 +6,6 @@ contact_links:
   - name: Interactive Docs & Architecture Observatory
     url: https://aziily.github.io/agenv/
     about: Browse animated architecture diagrams, curated workflows, and 113-run benchmark results.
+  - name: Architecture Guide & Community Roadmap
+    url: https://github.com/Aziily/agenv/blob/main/docs/ROADMAP.md
+    about: Check planned agent integrations (SWE-agent, Aider, OpenHands), harness adapters, and 0.2.x milestones before opening an issue.

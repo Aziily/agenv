@@ -8,6 +8,7 @@ body:
       value: |
         Propose a new capability for `agenv`. Keep proposals aligned with our core principles:
         **zero global dotfile pollution**, **native Harness subagent first**, and **deterministic host verification**.
+        Check [`docs/ROADMAP.md`](https://github.com/Aziily/agenv/blob/main/docs/ROADMAP.md) and [`docs/ARCHITECTURE.md`](https://github.com/Aziily/agenv/blob/main/docs/ARCHITECTURE.md) first.
         Looking to onboard a new upstream open-source agent instead? Use the **Agent Export (`export`)** template.
 
   - type: dropdown

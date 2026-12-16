@@ -33,6 +33,7 @@ from agenv.fidelity import build_freeze_manifest, verify_freeze_manifest
 from agenv.paths import (
     ensure_agenv_layout,
     get_cache_dir,
+    get_envs_dir,
     has_symlink_ancestor,
     is_same_or_parent,
     run_dir_for,
@@ -1389,5 +1390,278 @@ def apply_run_patch(
             "files_changed": files_changed,
         }
     )
+
+
+# ---------------------------------------------------------------------------
+# Unified lifecycle dispatch helpers (shared by CLI and orchestrator)
+# ---------------------------------------------------------------------------
+
+
+def is_rba_workspace_layout(workspace_dir: Path | str) -> bool:
+    """Return True iff workspace_dir matches the upstream ResearchBoost layout."""
+    ws = Path(workspace_dir).expanduser().resolve()
+    return (ws / "bench").is_dir() and (ws / "numerics").is_dir() and (ws / "task").is_dir()
+
+
+def is_researchboost_run(state: RunState, *, recipe: Recipe | None = None) -> bool:
+    """Return True iff the run belongs to researchboost or a researchboost derivative."""
+    if state.agent_name == "researchboost":
+        return True
+    if state.metadata.get("rba_judge_manifest_path"):
+        return True
+    effective_recipe = recipe
+    if effective_recipe is None and state.recipe_path:
+        rpath = Path(state.recipe_path)
+        if rpath.is_file():
+            with contextlib.suppress(AgenvError):
+                effective_recipe, _ = load_recipe(rpath)
+    if effective_recipe is not None:
+        parent = effective_recipe.lineage.parent
+        if parent == "researchboost" or parent.endswith("::researchboost::main"):
+            return True
+    return False
+
+
+def _record_verify_failure(
+    state: RunState,
+    *,
+    status: Literal["FAIL_VERIFY_CMD", "FAIL_ERROR"],
+    detail: str,
+    event: str,
+    agenv_home: Path | None = None,
+) -> dict[str, Any]:
+    run_dir = run_dir_for(state.run_id, agenv_home).resolve()
+    payload: dict[str, Any] = {
+        "run_id": state.run_id,
+        "ok": False,
+        "status": status,
+        "detail": detail,
+    }
+    report_path = run_dir / "report.json"
+    write_redacted_json(report_path, payload)
+    state.status = RunStatus.FAILED
+    state.report_path = str(report_path)
+    save_run_state(state, agenv_home=agenv_home)
+    append_audit_log(
+        state,
+        {
+            "event": event,
+            "run_id": state.run_id,
+            "ok": False,
+            "status": status,
+            "detail": detail,
+        },
+    )
+    return payload
+
+
+def dispatch_freeze_run(
+    run_id: str,
+    *,
+    protect: Sequence[str] = (),
+    hide: Sequence[str] = (),
+    recipe: Recipe | None = None,
+    allow_rba_freeze: bool = True,
+    existing_only_protect: bool = False,
+    mid_flow: bool = False,
+    agenv_home: Path | None = None,
+) -> dict[str, Any]:
+    """Route freeze checkpoint uniformly across CLI (`prepare --freeze`/`freeze`) & orchestrator."""
+    validated_id = validate_run_id(run_id)
+    state = load_run_state(validated_id, agenv_home=agenv_home)
+    ws_resolved = Path(state.workspace_dir).expanduser().resolve()
+    protect_list = _dedup_preserve(list(protect))
+    hide_list = _dedup_preserve(list(hide))
+
+    if (
+        allow_rba_freeze
+        and is_researchboost_run(state, recipe=recipe)
+        and is_rba_workspace_layout(ws_resolved)
+    ):
+        from agenv.integrations.researchboost import freeze_rba_phase1
+
+        rba_hide = tuple(_dedup_preserve(["formulation", "prep", *hide_list]))
+        rba_summary = dict(
+            freeze_rba_phase1(
+                validated_id,
+                agenv_home=agenv_home,
+                hide_dirs=rba_hide,
+                extra_protect=protect_list,
+            )
+        )
+        if protect_list:
+            rba_summary["extra_protected"] = list(protect_list)
+        rba_count = int(
+            rba_summary.get("protected_file_count", len(rba_summary.get("files", {})))
+        )
+        return {
+            "mode": "rba",
+            "ok": True,
+            "run_id": validated_id,
+            "extra_protect": ["bench", "numerics", "task"],
+            "protected_file_count": rba_count,
+            "payload": rba_summary,
+        }
+
+    effective_protect = list(protect_list)
+    if existing_only_protect:
+        existing_extra: list[str] = []
+        for raw_rel in protect_list:
+            rel_path = Path(raw_rel)
+            if rel_path.is_absolute():
+                raise AgenvError(f"Freeze protect path must be relative: {raw_rel!r}")
+            cand = ws_resolved / rel_path
+            if cand.is_symlink() or has_symlink_ancestor(ws_resolved, cand):
+                raise AgenvError(f"Refusing to freeze symlinked path: {raw_rel!r}")
+            resolved_cand = cand.resolve()
+            if not is_same_or_parent(ws_resolved, resolved_cand):
+                raise AgenvError(f"Freeze protect path escapes workspace: {raw_rel!r}")
+            if resolved_cand.exists():
+                existing_extra.append(resolved_cand.relative_to(ws_resolved).as_posix())
+        if mid_flow and protect_list and not existing_extra:
+            return {
+                "mode": "generic",
+                "ok": False,
+                "run_id": validated_id,
+                "extra_protect": [],
+                "protected_file_count": 0,
+                "error": (
+                    "Mid-flow freeze expected prior-stage artifacts "
+                    f"{protect_list}, but none existed in workspace."
+                ),
+                "payload": {},
+            }
+        effective_protect = existing_extra
+
+    manifest = freeze_run(
+        validated_id,
+        agenv_home=agenv_home,
+        extra_protect=effective_protect,
+        extra_hide=hide_list,
+    )
+    return {
+        "mode": "generic",
+        "ok": True,
+        "run_id": validated_id,
+        "extra_protect": effective_protect,
+        "protected_file_count": len(manifest.files),
+        "payload": manifest.model_dump(mode="json"),
+    }
+
+
+def dispatch_verify_run(
+    run_id: str,
+    *,
+    state: RunState | None = None,
+    min_speedup: float = 1.10,
+    sandbox_override: str | None = None,
+    agenv_home: Path | None = None,
+) -> dict[str, Any]:
+    """Route verification uniformly across CLI (`verify`) and orchestrator."""
+    validated_id = validate_run_id(run_id)
+    run_state = (
+        state if state is not None else load_run_state(validated_id, agenv_home=agenv_home)
+    )
+    if run_state.status == RunStatus.CLEANED:
+        raise RunStateError(f"Cannot verify cleaned run {validated_id!r}")
+
+    # 1. ResearchBoost deterministic 4-gate Accept Gate dispatch (fail-closed if unfrozen)
+    if is_researchboost_run(run_state):
+        has_rba_layout = is_rba_workspace_layout(run_state.workspace_dir)
+        has_generic_frozen_files = False
+        if run_state.frozen_manifest_path:
+            fm_path = Path(run_state.frozen_manifest_path)
+            if fm_path.is_file():
+                with contextlib.suppress(OSError, json.JSONDecodeError):
+                    fm_doc = json.loads(fm_path.read_text(encoding="utf-8"))
+                    has_generic_frozen_files = bool(
+                        isinstance(fm_doc, dict) and fm_doc.get("files")
+                    )
+        if (
+            run_state.metadata.get("rba_judge_manifest_path")
+            or has_rba_layout
+            or not has_generic_frozen_files
+        ):
+            if not run_state.metadata.get("rba_judge_manifest_path"):
+                return _record_verify_failure(
+                    run_state,
+                    status="FAIL_ERROR",
+                    detail=(
+                        "ResearchBoost run has not been frozen "
+                        "(missing rba_judge_manifest_path); "
+                        "run 'agenv freeze <run_id>' before verify."
+                    ),
+                    event="rba_verify_unfrozen",
+                    agenv_home=agenv_home,
+                )
+            from agenv.integrations.researchboost import verify_rba_accept_gate
+
+            return verify_rba_accept_gate(
+                validated_id,
+                min_speedup=min_speedup,
+                sandbox_override=sandbox_override,
+                agenv_home=agenv_home,
+            )
+
+    # 2. Nanolize deterministic job verification dispatch (fail-closed, run_dir-contained)
+    if run_state.agent_name == "nanolize":
+        from agenv.integrations.nanolize import verify_nanolize_run
+
+        return verify_nanolize_run(validated_id, run_state, agenv_home=agenv_home)
+
+    # 3. Generic SHA-256 anti-tamper + verify_command verification
+    result = verify_run(
+        validated_id,
+        sandbox_override=sandbox_override,
+        agenv_home=agenv_home,
+    )
+    return result.model_dump(mode="json")
+
+
+def maybe_provision_run_assets(
+    state: RunState,
+    *,
+    agenv_home: Path | None = None,
+    persist: bool = False,
+) -> dict[str, Any] | None:
+    """Auto-provision integration-specific run assets (e.g. nanolize CLI/runner configs) once."""
+    if (
+        state.agent_name != "nanolize"
+        or "provisioned_assets" in state.metadata
+        or not (get_envs_dir(agenv_home) / "nanolize" / "env.json").is_file()
+    ):
+        return state.metadata.get("provisioned_assets")
+    from agenv.env_manager import inspect_env
+    from agenv.integrations.nanolize import provision_nanolize_cli_run
+
+    env_meta = inspect_env("nanolize", agenv_home=agenv_home)
+    assets = provision_nanolize_cli_run(
+        state,
+        env_meta,
+        model_profile=state.model_profile,
+    )
+    state.metadata["provisioned_assets"] = assets
+    if persist:
+        save_run_state(state, agenv_home=agenv_home)
+    return assets
+
+
+def maybe_cleanup_run_assets(
+    state: RunState,
+    *,
+    agenv_home: Path | None = None,
+) -> None:
+    """Best-effort cleanup of integration-specific run assets (e.g. nanolize stop & runner-env)."""
+    if (
+        state.agent_name != "nanolize"
+        or not (get_envs_dir(agenv_home) / "nanolize" / "env.json").is_file()
+    ):
+        return
+    from agenv.env_manager import inspect_env
+    from agenv.integrations.nanolize import cleanup_nanolize_run
+
+    with contextlib.suppress(AgenvError):
+        cleanup_nanolize_run(inspect_env("nanolize", agenv_home=agenv_home), state)
+
 
 

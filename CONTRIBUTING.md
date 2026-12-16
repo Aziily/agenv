@@ -1,6 +1,6 @@
 # Contributing to `agenv`
 
-Thank you for your interest in contributing to `agenv`! Please read our [Code of Conduct](CODE_OF_CONDUCT.md) and [Security Policy](SECURITY.md) before opening an issue or pull request.
+Thank you for your interest in contributing to `agenv`! Please read our [Code of Conduct](CODE_OF_CONDUCT.md), [Architecture Guide](docs/ARCHITECTURE.md), [Community Roadmap](docs/ROADMAP.md), and [Security Policy](SECURITY.md) before opening an issue or pull request.
 
 ---
 
@@ -40,7 +40,15 @@ uv run ruff check .
 uv run pytest -m "not live_llm and not docker_cleanroom" -q
 ```
 
-For isolated harness testing (`claude`, `agy`, `codex`, `dsh`), local protocol bridges, and live E2E test guidelines (both Linux and macOS), see [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md).
+For isolated harness testing (`claude`, `agy`, `codex`, `dsh`), local protocol bridges, and live E2E test guidelines (both Linux and macOS), see [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md). For the full module layout, 5-stage run lifecycle, and 3-pillar `FLOW.md` engine, see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+
+### Code Standards & Architecture Guardrails
+
+- **Python 3.11+ & Minimal Core**: Keep core dependencies strictly limited to `pydantic` and `typer`; use `from __future__ import annotations`, full type annotations (`src/agenv/py.typed`), and Pydantic v2 `extra="forbid"` schemas.
+- **Ruff Formatting & Linting**: `uv run ruff check .` (`line-length = 100`, rules `E, F, I, UP, B, SIM`) must exit cleanly with 0 warnings.
+- **Zero Global Pollution**: Never read or write `~/.claude`, `~/.codex`, `~/.dsh`, `~/.gemini`, or `~/.config`. Always isolate `AGENV_HOME` and harness config dirs under `tmp_path` in tests.
+- **Secret Redaction**: Route persisted logs, JSON state, and diagnostics through `agenv.redaction.redact_secrets()` / `SecretRedactingFilter`. Never store raw API keys in `profiles.json` or test fixtures.
+- **Declarative-First Packaging**: Keep `recipes/<name>/` and `tools/<name>/` purely declarative; do not add per-repo glue code to `src/agenv/integrations/`.
 
 ---
 
@@ -49,6 +57,17 @@ For isolated harness testing (`claude`, `agy`, `codex`, `dsh`), local protocol b
 `agenv` recipes live under `recipes/<name>/` and package multi-step **Workflow Agents** (role topology, isolated `.venv`/shims/env-scoped `[[mcp]]` tools, isolation firewalls, Frozen Judge checks, and an orchestration playbook) using **pure declarative Schema v1.0 / v1.1 `agenv.toml`**.
 
 > **Architecture Boundary (Declarative-First):** New upstream recipes **must not** add per-repository Python glue to `src/agenv/integrations/`. Express isolated dependencies, `.pth` wiring, CLI shims, env-scoped `[[mcp]]` servers, read-only/hidden paths, and verification commands declaratively inside `agenv.toml`. Core environment isolation stays decoupled from optional modules (`bridges/`, `flow/html_compiler.py`).
+
+### Standard Package Anatomy (`recipes/<name>/` or `tools/<name>/`)
+
+```text
+recipes/<name>/               # or tools/<name>/ for reusable env-scoped MCP tool packs
+├── agenv.toml                # Declarative Schema v1.1 config (.venv, shims, [[mcp]], isolation, roles, fidelity)
+├── upstream.lock             # Exact 40-char Git commit SHA matching [agent].upstream_ref
+├── install.sh                # Zero-pollution 1-command installer (`bash install.sh` == `agenv install <name>`)
+├── workflow.md               # Role topology, handoff artifacts, and orchestration playbook
+└── prompts/                  # Role prompt cards (local://prompts/<role>.md or upstream://...)
+```
 
 ### Step 1: Scaffold with `agenv recipe new` (or `agenv wrap`)
 

@@ -384,6 +384,54 @@ def env_name_for_recipe(recipe: Recipe) -> str:
     return _validate_env_name(recipe.agent.name)
 
 
+def resolve_installed_env_paths(
+    env_name: str,
+    *,
+    agenv_home: Path | None = None,
+) -> tuple[Path | None, Path | None]:
+    """Return ``(store_dir, shims_dir)`` if ``env_name`` is installed under ``$AGENV_HOME/envs``."""
+    try:
+        clean_name = _validate_env_name(env_name)
+    except AgenvError:
+        return None, None
+    env_meta_file = get_envs_dir(agenv_home) / clean_name / "env.json"
+    if not env_meta_file.is_file() or env_meta_file.is_symlink():
+        return None, None
+    try:
+        meta = inspect_env(clean_name, agenv_home=agenv_home)
+        store_dir = Path(meta.store_dir) if meta.store_dir else None
+        shims_dir = Path(meta.shims_dir) if meta.shims_dir else None
+        return store_dir, shims_dir
+    except AgenvError:
+        try:
+            raw = json.loads(env_meta_file.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            return None, None
+        if not isinstance(raw, dict):
+            return None, None
+        store_raw = raw.get("store_dir")
+        shims_raw = raw.get("shims_dir")
+        store_dir = Path(store_raw) if isinstance(store_raw, str) and store_raw.strip() else None
+        shims_dir = Path(shims_raw) if isinstance(shims_raw, str) and shims_raw.strip() else None
+        return store_dir, shims_dir
+
+
+def resolve_recipe_env_paths(
+    recipe: Recipe,
+    *,
+    agenv_home: Path | None = None,
+) -> tuple[Path | None, Path | None]:
+    """Resolve ``(store_dir, shims_dir)`` for a recipe (derivative-aware with parent fallback)."""
+    target_env_name = env_name_for_recipe(recipe)
+    store_dir, shims_dir = resolve_installed_env_paths(target_env_name, agenv_home=agenv_home)
+    if store_dir is None and shims_dir is None and target_env_name != recipe.agent.name:
+        store_dir, shims_dir = resolve_installed_env_paths(
+            recipe.agent.name,
+            agenv_home=agenv_home,
+        )
+    return store_dir, shims_dir
+
+
 def resolve_env_dir_for_run_state(
     state: Any,
     agenv_home: Path | None = None,

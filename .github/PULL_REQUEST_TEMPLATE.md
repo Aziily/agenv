@@ -22,11 +22,14 @@ Use Conventional Commits for PR titles: `fix(<scope>): ...`, `feat(<scope>): ...
 
 ## Required Gate Checklist
 
+See [`CONTRIBUTING.md`](https://github.com/Aziily/agenv/blob/main/CONTRIBUTING.md) and [`docs/ARCHITECTURE.md`](https://github.com/Aziily/agenv/blob/main/docs/ARCHITECTURE.md) for full engineering standards.
+
 - [ ] `uv run ruff check .` passes with zero errors
 - [ ] `uv run pytest tests/unit tests/integration -q` passes 100%
 - [ ] **Zero secret leaks**: no API keys, bearer tokens, `.env.local` values, or unredacted transcripts in code, tests, logs, or docs
 - [ ] **Zero host dotfile pollution**: no writes to `~/.claude`, `~/.gemini`, `~/.codex`, `~/.dsh`, or `~/.config`; tests isolate `AGENV_HOME` under `tmp_path`
 - [ ] **Portable paths**: no machine-specific absolute home paths in code, scripts, rules, or docs
+- [ ] **Docs & wheel parity**: updated relevant docs (`README.md`, `docs/ARCHITECTURE.md`, `CHANGELOG.md`) and verified wheel packaging when adding bundled recipes/tools
 
 ## Additional Gate for `export:` (New Agent / Tool Pack) PRs
 
