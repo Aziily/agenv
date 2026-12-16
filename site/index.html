@@ -107,7 +107,7 @@
         </div>
 
         <div style="display:flex; flex-wrap:wrap; gap:10px; margin-top:20px;">
-          <a class="ctrl-btn primary" href="#launch-demo" style="text-decoration:none;">▶ 36s Launch Demo</a>
+          <a class="ctrl-btn primary" href="#launch-demo" style="text-decoration:none;">▶ 38s Launch Demo</a>
           <a class="ctrl-btn" href="#quickstart" style="text-decoration:none;">⚡ Quickstart</a>
           <a class="ctrl-btn" href="#workflow-studio" style="text-decoration:none;">🧩 12 Packages</a>
           <a class="ctrl-btn" href="#benchmarks" style="text-decoration:none;">📊 113-Run Benchmarks</a>
@@ -116,7 +116,7 @@
         <!-- Animated Product Walkthrough Video & Live Vector Hero -->
         <div id="launch-demo" style="margin-top:26px; border-radius:16px; border:1px solid var(--border); background:var(--panel); overflow:hidden; box-shadow:0 18px 46px rgba(0,0,0,0.32);">
           <div style="display:flex; justify-content:space-between; align-items:center; padding:12px 18px; border-bottom:1px solid var(--border); background:rgba(15,23,42,0.55);">
-            <span class="mono" style="font-size:12.5px; font-weight:700; color:var(--accent-2);">▶ AGENV LAUNCH WALKTHROUGH (1080P · 36S · ISOLATED SUBAGENTS)</span>
+            <span class="mono" style="font-size:12.5px; font-weight:700; color:var(--accent-2);">▶ AGENV LAUNCH WALKTHROUGH (1080P · 38S · PACKAGES → O(1) ISOLATION → RESULTS)</span>
             <a class="obs-open-link mono" href="./assets/agenv-launch-demo.mp4" target="_blank" rel="noopener">Download MP4 ↗</a>
           </div>
           <video controls playsinline preload="metadata" poster="./assets/agenv-launch-poster.png" style="display:block; width:100%; height:auto; background:#070B14;">
@@ -378,7 +378,7 @@ agenv uninstall nanolize</pre>
                 <img src="./assets/figures/01_zero_side_effect_parity.svg" alt="Paired dumbbell quality parity and O(1) main context scaling across 6 real OSS repos" loading="lazy" />
               </div>
               <div class="obs-panel-bar">
-                <p class="obs-panel-note"><strong>01 · Parity &amp; Context</strong> — 25/25 pass rate across Agentless, ResearchBoost, and Nanolize OSS; main-session peak drops up to <strong>-89%</strong> (<code>121.9k → 13.9k</code>).</p>
+                <p class="obs-panel-note"><strong>Argument 1 · Zero Side-Effect Parity</strong> — 4 real OSS agents (<code>Agentless</code> Bug Fix <code>10/10</code>, <code>ResearchBoost</code> Speedup <code>313×</code>, <code>Nanolize</code> Shrink <code>6/6</code>, <code>Trail of Bits</code> Audit <code>100% F1</code>) match or beat Direct with smaller main context and <strong>0</strong> dirty files.</p>
                 <a class="obs-open-link mono" href="./assets/figures/01_zero_side_effect_parity.svg" target="_blank" rel="noopener">Open SVG ↗</a>
               </div>
             </article>
@@ -388,7 +388,7 @@ agenv uninstall nanolize</pre>
                 <img src="./assets/figures/02_composable_workflow_pareto.svg" alt="2D Pareto trajectory plot for Suite 5A composable FLOW.md workflow" loading="lazy" />
               </div>
               <div class="obs-panel-bar">
-                <p class="obs-panel-note"><strong>02 · Composable FLOW.md</strong> — <code>2,608×</code> median speedup (peak <code>8,186×</code>) with <code>-82%</code> tokens and <strong>0</strong> dirty files in one worktree.</p>
+                <p class="obs-panel-note"><strong>Argument 2 · Composable FLOW.md (1+1&gt;2)</strong> — Chaining <code>ResearchBoost (Speedup) → Nanolize (Shrink) → SHA-256 Gate</code> in one worktree achieves <code>2,608×</code> speedup <em>and</em> <code>-82%</code> smaller code with <strong>0</strong> dirty files.</p>
                 <a class="obs-open-link mono" href="./assets/figures/02_composable_workflow_pareto.svg" target="_blank" rel="noopener">Open SVG ↗</a>
               </div>
             </article>
@@ -398,7 +398,7 @@ agenv uninstall nanolize</pre>
                 <img src="./assets/figures/03_cleanliness_and_security.svg" alt="Pre-apply workspace pollution bars and 5x2 adversarial defense heatmap" loading="lazy" />
               </div>
               <div class="obs-panel-bar">
-                <p class="obs-panel-note"><strong>03 · Isolation &amp; Security</strong> — <code>87 → 0</code> pre-apply dirty files across 68 runs; <strong>5/5</strong> adversarial probes blocked by host SHA-256 &amp; hidden-path sealing.</p>
+                <p class="obs-panel-note"><strong>Argument 3 · O(1) Isolation &amp; Security</strong> — Across 6 real Python repos (<code>1.8k→128.5k</code>), Direct shoots up to <code>121.9k (FAIL)</code> while <code>agenv</code> stays flat at <code>13.9k (PASS)</code>, leaves <strong>0</strong> dirty files (vs <code>87</code>), and blocks <strong>5/5</strong> attacks.</p>
                 <a class="obs-open-link mono" href="./assets/figures/03_cleanliness_and_security.svg" target="_blank" rel="noopener">Open SVG ↗</a>
               </div>
             </article>
@@ -408,7 +408,7 @@ agenv uninstall nanolize</pre>
                 <img src="./assets/figures/04_cross_harness_and_overhead.svg" alt="Cross-harness F1 bar chart and before vs after overhead optimization" loading="lazy" />
               </div>
               <div class="obs-panel-bar">
-                <p class="obs-panel-note"><strong>04 · Cross-Harness &amp; Speed</strong> — <strong>100% F1</strong> across Claude, Codex, and dsh (+ Antigravity live-verified); <code>-44%</code> median latency after optimization.</p>
+                <p class="obs-panel-note"><strong>Argument 4 · 4 Native Harnesses &amp; Low Overhead</strong> — Live-verified native subagents across Claude, Codex, dsh, and Antigravity (<code>100% F1</code> vs <code>92.3%</code> Claude-only), with <code>-44%</code> latency reduction (<code>156s → 87s</code>).</p>
                 <a class="obs-open-link mono" href="./assets/figures/04_cross_harness_and_overhead.svg" target="_blank" rel="noopener">Open SVG ↗</a>
               </div>
             </article>

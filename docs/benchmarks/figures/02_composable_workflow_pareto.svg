@@ -1,80 +1,104 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 480" width="1160" height="480" role="img" aria-label="Composable Workflow Pareto Frontier">
-  <title>Composable Workflow Pareto Frontier</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 560" width="1200" height="560" role="img" aria-label="Argument 2 — Composable Multi-Agent Workflow Pareto Frontier">
+  <title>Argument 2 — Composable Multi-Agent Workflow Pareto Frontier</title>
   <style>
     .sans { font-family: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Display", "Segoe UI", sans-serif; }
     .mono { font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace; }
-    .title { font-family: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Display", "Segoe UI", sans-serif; font-size: 22px; font-weight: 700; fill: #111318; letter-spacing: -0.02em; }
-    .eyebrow { font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace; font-size: 11px; font-weight: 600; fill: #6B7280; letter-spacing: 0.08em; text-transform: uppercase; }
-    .sec { font-family: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Display", "Segoe UI", sans-serif; font-size: 14px; font-weight: 600; fill: #111318; }
-    .lbl { font-family: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Display", "Segoe UI", sans-serif; font-size: 12.5px; font-weight: 500; fill: #111318; }
+    .title { font-family: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Display", "Segoe UI", sans-serif; font-size: 23px; font-weight: 700; fill: #111318; letter-spacing: -0.025em; }
+    .eyebrow { font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace; font-size: 11px; font-weight: 700; fill: #6B7280; letter-spacing: 0.08em; text-transform: uppercase; }
+    .sec { font-family: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Display", "Segoe UI", sans-serif; font-size: 15px; font-weight: 700; fill: #111318; letter-spacing: -0.01em; }
+    .lbl { font-family: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Display", "Segoe UI", sans-serif; font-size: 13px; font-weight: 500; fill: #111318; }
     .muted { font-family: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Display", "Segoe UI", sans-serif; font-size: 11.5px; fill: #6B7280; }
-    .num { font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace; font-size: 13px; font-weight: 600; fill: #111318; }
-    .hero-num { font-family: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Display", "Segoe UI", sans-serif; font-size: 40px; font-weight: 700; letter-spacing: -0.03em; }
+    .num { font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace; font-size: 13px; font-weight: 700; fill: #111318; }
+    .big { font-family: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Display", "Segoe UI", sans-serif; font-size: 36px; font-weight: 700; letter-spacing: -0.03em; }
     .pill { font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace; font-size: 11px; font-weight: 600; }
     
   </style>
-  <rect width="1160" height="480" rx="18" fill="#FAFAF9"/>
-  <rect x="0.5" y="0.5" width="1159" height="479" rx="17.5" fill="none" stroke="#E7E5E0"/>
-<text x="44" y="44" class="eyebrow">02 · COMPOSABLE FLOW.MD</text>
-<text x="44" y="72" class="title">Chain Optimize + Nanolize in One Isolated Worktree.</text>
-<circle cx="716" cy="48" r="5.5" fill="none" stroke="#94A3B8" stroke-width="2"/>
-<text x="728" y="52" class="lbl">Speed Only</text>
-<rect x="822" y="42.5" width="11" height="11" rx="2.5" fill="#E11D48" opacity="0.8"/>
-<text x="840" y="52" class="lbl">Direct (dirty)</text>
-<circle cx="964" cy="48" r="6" fill="#2563EB"/>
-<text x="976" y="52" class="lbl" font-weight="600">agenv FLOW.md</text>
-<rect x="44" y="98" width="760" height="344" rx="14" fill="#FFFFFF" stroke="#E7E5E0"/>
-<rect x="541.4" y="136" width="222.6" height="113.0" rx="8" fill="#EFF6FF" opacity="0.65"/>
-<text x="752" y="156" text-anchor="end" class="mono" font-size="10.5" font-weight="600" fill="#2563EB">PARETO ZONE</text>
-<line x1="128.0" y1="136" x2="128.0" y2="386" stroke="#EFECE6" stroke-width="1"/>
-<text x="128.0" y="406" text-anchor="middle" class="mono" font-size="11" fill="#6B7280">-0%</text>
-<line x1="287.0" y1="136" x2="287.0" y2="386" stroke="#EFECE6" stroke-width="1"/>
-<text x="287.0" y="406" text-anchor="middle" class="mono" font-size="11" fill="#6B7280">-25%</text>
-<line x1="446.0" y1="136" x2="446.0" y2="386" stroke="#EFECE6" stroke-width="1"/>
-<text x="446.0" y="406" text-anchor="middle" class="mono" font-size="11" fill="#6B7280">-50%</text>
-<line x1="605.0" y1="136" x2="605.0" y2="386" stroke="#EFECE6" stroke-width="1"/>
-<text x="605.0" y="406" text-anchor="middle" class="mono" font-size="11" fill="#6B7280">-75%</text>
-<line x1="764.0" y1="136" x2="764.0" y2="386" stroke="#EFECE6" stroke-width="1"/>
-<text x="764.0" y="406" text-anchor="middle" class="mono" font-size="11" fill="#6B7280">-100%</text>
-<text x="446.0" y="428" text-anchor="middle" class="muted">Token Reduction →</text>
-<line x1="128" y1="386.0" x2="764" y2="386.0" stroke="#EFECE6" stroke-width="1"/>
-<text x="116" y="390.0" text-anchor="end" class="mono" font-size="11" fill="#6B7280">10×</text>
-<line x1="128" y1="305.4" x2="764" y2="305.4" stroke="#EFECE6" stroke-width="1"/>
-<text x="116" y="309.4" text-anchor="end" class="mono" font-size="11" fill="#6B7280">100×</text>
-<line x1="128" y1="224.7" x2="764" y2="224.7" stroke="#EFECE6" stroke-width="1"/>
-<text x="116" y="228.7" text-anchor="end" class="mono" font-size="11" fill="#6B7280">1k×</text>
-<line x1="128" y1="144.1" x2="764" y2="144.1" stroke="#EFECE6" stroke-width="1"/>
-<text x="116" y="148.1" text-anchor="end" class="mono" font-size="11" fill="#6B7280">10k×</text>
-<line x1="216.0" y1="181.0" x2="663.6" y2="156.2" stroke="#BFDBFE" stroke-width="1.5" stroke-dasharray="4 4"/>
-<line x1="131.1" y1="174.4" x2="622.0" y2="151.1" stroke="#BFDBFE" stroke-width="1.5" stroke-dasharray="4 4"/>
-<line x1="151.5" y1="292.1" x2="629.0" y2="230.2" stroke="#BFDBFE" stroke-width="1.5" stroke-dasharray="4 4"/>
-<line x1="160.4" y1="263.9" x2="649.3" y2="215.2" stroke="#BFDBFE" stroke-width="1.5" stroke-dasharray="4 4"/>
-<line x1="146.0" y1="341.9" x2="650.7" y2="191.1" stroke="#BFDBFE" stroke-width="1.5" stroke-dasharray="4 4"/>
-<circle cx="151.5" cy="292.1" r="6" fill="#FFFFFF" stroke="#94A3B8" stroke-width="2.2"/>
-<circle cx="131.1" cy="174.4" r="6" fill="#FFFFFF" stroke="#94A3B8" stroke-width="2.2"/>
-<circle cx="216.0" cy="181.0" r="6" fill="#FFFFFF" stroke="#94A3B8" stroke-width="2.2"/>
-<circle cx="146.0" cy="341.9" r="6" fill="#FFFFFF" stroke="#94A3B8" stroke-width="2.2"/>
-<circle cx="160.4" cy="263.9" r="6" fill="#FFFFFF" stroke="#94A3B8" stroke-width="2.2"/>
-<rect x="550.1" y="179.7" width="11" height="11" rx="2.5" fill="#E11D48" opacity="0.82"/>
-<rect x="646.1" y="168.7" width="11" height="11" rx="2.5" fill="#E11D48" opacity="0.82"/>
-<rect x="674.6" y="181.3" width="11" height="11" rx="2.5" fill="#E11D48" opacity="0.82"/>
-<rect x="661.0" y="174.4" width="11" height="11" rx="2.5" fill="#E11D48" opacity="0.82"/>
-<rect x="659.7" y="202.3" width="11" height="11" rx="2.5" fill="#E11D48" opacity="0.82"/>
-<circle cx="663.6" cy="156.2" r="7.5" fill="#2563EB" stroke="#FFFFFF" stroke-width="2"/>
-<circle cx="622.0" cy="151.1" r="7.5" fill="#2563EB" stroke="#FFFFFF" stroke-width="2"/>
-<circle cx="629.0" cy="230.2" r="7.5" fill="#2563EB" stroke="#FFFFFF" stroke-width="2"/>
-<circle cx="649.3" cy="215.2" r="7.5" fill="#2563EB" stroke="#FFFFFF" stroke-width="2"/>
-<circle cx="650.7" cy="191.1" r="7.5" fill="#2563EB" stroke="#FFFFFF" stroke-width="2"/>
-<rect x="828" y="98" width="288" height="104" rx="14" fill="#FFFFFF" stroke="#E7E5E0"/>
-<text x="854" y="126" class="eyebrow">MEDIAN SPEEDUP</text>
-<text x="854" y="172" class="hero-num" fill="#2563EB">2,608×</text>
-<text x="1092" y="172" text-anchor="end" class="mono" font-size="11.5" fill="#6B7280">peak 8,186×</text>
-<rect x="828" y="218" width="288" height="104" rx="14" fill="#FFFFFF" stroke="#E7E5E0"/>
-<text x="854" y="246" class="eyebrow">MEDIAN TOKENS</text>
-<text x="854" y="292" class="hero-num" fill="#111318">-82%</text>
-<text x="1092" y="292" text-anchor="end" class="mono" font-size="11.5" fill="#6B7280">vs -4% speed-only</text>
-<rect x="828" y="338" width="288" height="104" rx="14" fill="#FFFFFF" stroke="#E7E5E0"/>
-<text x="854" y="366" class="eyebrow">DIRTY FILES</text>
-<text x="854" y="412" class="hero-num" fill="#059669">0</text>
-<text x="1092" y="412" text-anchor="end" class="mono" font-size="11.5" fill="#6B7280">5/5 verified PASS</text>
+  <rect width="1200" height="560" rx="18" fill="#FAFAF9"/>
+  <rect x="0.5" y="0.5" width="1199" height="559" rx="17.5" fill="none" stroke="#E6E4DD"/>
+<text x="44" y="42" class="eyebrow" fill="#2563EB">ARGUMENT 2 · COMPOSABLE FLOW.MD (1 + 1 &gt; 2)</text>
+<text x="44" y="72" class="title">Chain Two Independent Agents in One Worktree: 2,608× Faster AND -82% Smaller.</text>
+<rect x="44" y="92" width="1112" height="54" rx="12" fill="#FFFFFF" stroke="#E6E4DD"/>
+<text x="68" y="123" class="eyebrow">SHARED WORKTREE PIPELINE</text>
+<rect x="292" y="104" width="216" height="30" rx="15" fill="#EFF6FF"/>
+<text x="400.0" y="123" text-anchor="middle" class="pill" fill="#2563EB">1 · ResearchBoost · Speedup</text>
+<rect x="540" y="104" width="216" height="30" rx="15" fill="#EFF6FF"/>
+<text x="648.0" y="123" text-anchor="middle" class="pill" fill="#2563EB">2 · Nanolize / Coder · Shrink</text>
+<rect x="806" y="104" width="236" height="30" rx="15" fill="#ECFDF5"/>
+<text x="924.0" y="123" text-anchor="middle" class="pill" fill="#059669">3 · SHA-256 Gate · Verify &amp; Apply</text>
+<line x1="508" y1="119" x2="534" y2="119" stroke="#2563EB" stroke-width="2"/>
+<polygon points="532,115 540,119 532,123" fill="#2563EB"/>
+<line x1="756" y1="119" x2="800" y2="119" stroke="#059669" stroke-width="2"/>
+<polygon points="798,115 806,119 798,123" fill="#059669"/>
+<rect x="44" y="166" width="736" height="356" rx="14" fill="#FFFFFF" stroke="#E6E4DD"/>
+<rect x="528.4" y="204" width="215.6" height="124.2" rx="10" fill="#EFF6FF" opacity="0.72"/>
+<text x="732" y="222" text-anchor="end" class="eyebrow" fill="#2563EB">PARETO ZONE (FAST + COMPACT)</text>
+<line x1="128.0" y1="204" x2="128.0" y2="456" stroke="#EFECE6" stroke-width="1"/>
+<text x="128.0" y="476" text-anchor="middle" class="mono" font-size="11" fill="#6B7280">-0%</text>
+<line x1="282.0" y1="204" x2="282.0" y2="456" stroke="#EFECE6" stroke-width="1"/>
+<text x="282.0" y="476" text-anchor="middle" class="mono" font-size="11" fill="#6B7280">-25%</text>
+<line x1="436.0" y1="204" x2="436.0" y2="456" stroke="#EFECE6" stroke-width="1"/>
+<text x="436.0" y="476" text-anchor="middle" class="mono" font-size="11" fill="#6B7280">-50%</text>
+<line x1="590.0" y1="204" x2="590.0" y2="456" stroke="#EFECE6" stroke-width="1"/>
+<text x="590.0" y="476" text-anchor="middle" class="mono" font-size="11" fill="#6B7280">-75%</text>
+<line x1="744.0" y1="204" x2="744.0" y2="456" stroke="#EFECE6" stroke-width="1"/>
+<text x="744.0" y="476" text-anchor="middle" class="mono" font-size="11" fill="#6B7280">-100%</text>
+<text x="436.0" y="498" text-anchor="middle" class="lbl" font-size="12" fill="#6B7280">Code Size Reduction (more compact →)</text>
+<line x1="128" y1="456.0" x2="744" y2="456.0" stroke="#EFECE6" stroke-width="1"/>
+<text x="116" y="460.0" text-anchor="end" class="mono" font-size="11" fill="#6B7280">10×</text>
+<line x1="128" y1="380.8" x2="744" y2="380.8" stroke="#EFECE6" stroke-width="1"/>
+<text x="116" y="384.8" text-anchor="end" class="mono" font-size="11" fill="#6B7280">100×</text>
+<line x1="128" y1="305.6" x2="744" y2="305.6" stroke="#EFECE6" stroke-width="1"/>
+<text x="116" y="309.6" text-anchor="end" class="mono" font-size="11" fill="#6B7280">1k×</text>
+<line x1="128" y1="230.3" x2="744" y2="230.3" stroke="#EFECE6" stroke-width="1"/>
+<text x="116" y="234.3" text-anchor="end" class="mono" font-size="11" fill="#6B7280">10k×</text>
+<line x1="213.3" y1="264.8" x2="646.8" y2="241.6" stroke="#BFDBFE" stroke-width="1.6" stroke-dasharray="4 4"/>
+<line x1="131.0" y1="258.6" x2="606.5" y2="236.9" stroke="#BFDBFE" stroke-width="1.6" stroke-dasharray="4 4"/>
+<line x1="150.7" y1="368.4" x2="613.3" y2="310.6" stroke="#BFDBFE" stroke-width="1.6" stroke-dasharray="4 4"/>
+<line x1="159.4" y1="342.1" x2="632.9" y2="296.7" stroke="#BFDBFE" stroke-width="1.6" stroke-dasharray="4 4"/>
+<line x1="145.4" y1="414.9" x2="634.3" y2="274.2" stroke="#BFDBFE" stroke-width="1.6" stroke-dasharray="4 4"/>
+<circle cx="150.7" cy="368.4" r="6" fill="#FFFFFF" stroke="#94A3B8" stroke-width="2.2"/>
+<circle cx="131.0" cy="258.6" r="6" fill="#FFFFFF" stroke="#94A3B8" stroke-width="2.2"/>
+<circle cx="213.3" cy="264.8" r="6" fill="#FFFFFF" stroke="#94A3B8" stroke-width="2.2"/>
+<circle cx="145.4" cy="414.9" r="6" fill="#FFFFFF" stroke="#94A3B8" stroke-width="2.2"/>
+<circle cx="159.4" cy="342.1" r="6" fill="#FFFFFF" stroke="#94A3B8" stroke-width="2.2"/>
+<rect x="536.7" y="263.2" width="11" height="11" rx="2.5" fill="#E11D48" opacity="0.82"/>
+<rect x="629.6" y="253.0" width="11" height="11" rx="2.5" fill="#E11D48" opacity="0.82"/>
+<rect x="657.2" y="264.6" width="11" height="11" rx="2.5" fill="#E11D48" opacity="0.82"/>
+<rect x="644.1" y="258.2" width="11" height="11" rx="2.5" fill="#E11D48" opacity="0.82"/>
+<rect x="642.8" y="284.3" width="11" height="11" rx="2.5" fill="#E11D48" opacity="0.82"/>
+<circle cx="646.8" cy="241.6" r="7.5" fill="#2563EB" stroke="#FFFFFF" stroke-width="2"/>
+<circle cx="606.5" cy="236.9" r="7.5" fill="#2563EB" stroke="#FFFFFF" stroke-width="2"/>
+<circle cx="613.3" cy="310.6" r="7.5" fill="#2563EB" stroke="#FFFFFF" stroke-width="2"/>
+<circle cx="632.9" cy="296.7" r="7.5" fill="#2563EB" stroke="#FFFFFF" stroke-width="2"/>
+<circle cx="634.3" cy="274.2" r="7.5" fill="#2563EB" stroke="#FFFFFF" stroke-width="2"/>
+<rect x="148" y="408" width="170" height="32" rx="8" fill="#F1F5F9"/>
+<text x="233" y="428" text-anchor="middle" class="pill" fill="#475569">Single Agent: Fast only</text>
+<rect x="498" y="348" width="232" height="32" rx="8" fill="#EFF6FF" stroke="#BFDBFE"/>
+<text x="614" y="368" text-anchor="middle" class="pill" fill="#2563EB">FLOW.md: Fast + Shrink + 0 dirty</text>
+<rect x="804" y="166" width="352" height="356" rx="14" fill="#FFFFFF" stroke="#E6E4DD"/>
+<text x="828" y="198" class="sec">3-Way Outcome (5 Tasks)</text>
+<rect x="824" y="216" width="312" height="84" rx="12" fill="#FFFFFF" stroke="#E6E4DD" stroke-width="1"/>
+<text x="842" y="242" class="lbl" font-weight="700" fill="#111318">Single Agent (Speed)</text>
+<rect x="1050" y="228" width="72" height="22" rx="11" fill="#ECFDF5"/>
+<text x="1086" y="243" text-anchor="middle" class="pill" fill="#059669">0 dirty</text>
+<text x="842" y="278" class="mono" font-size="20" font-weight="700" fill="#94A3B8">326×</text>
+<text x="954" y="278" class="mono" font-size="13" fill="#6B7280">speed</text>
+<text x="1028" y="278" class="mono" font-size="20" font-weight="700" fill="#111318">-4%</text>
+<text x="1088" y="278" class="mono" font-size="12" fill="#6B7280">size</text>
+<rect x="824" y="314" width="312" height="84" rx="12" fill="#FFFFFF" stroke="#E6E4DD" stroke-width="1"/>
+<text x="842" y="340" class="lbl" font-weight="700" fill="#111318">Direct Prompt (Both)</text>
+<rect x="1050" y="326" width="72" height="22" rx="11" fill="#FFF1F2"/>
+<text x="1086" y="341" text-anchor="middle" class="pill" fill="#E11D48">5 dirty</text>
+<text x="842" y="376" class="mono" font-size="20" font-weight="700" fill="#E11D48">3,088×</text>
+<text x="954" y="376" class="mono" font-size="13" fill="#6B7280">speed</text>
+<text x="1028" y="376" class="mono" font-size="20" font-weight="700" fill="#111318">-84%</text>
+<text x="1088" y="376" class="mono" font-size="12" fill="#6B7280">size</text>
+<rect x="824" y="412" width="312" height="84" rx="12" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.8"/>
+<text x="842" y="438" class="lbl" font-weight="700" fill="#2563EB">agenv FLOW.md</text>
+<rect x="1050" y="424" width="72" height="22" rx="11" fill="#ECFDF5"/>
+<text x="1086" y="439" text-anchor="middle" class="pill" fill="#059669">0 dirty</text>
+<text x="842" y="474" class="mono" font-size="20" font-weight="700" fill="#2563EB">2,608×</text>
+<text x="954" y="474" class="mono" font-size="13" fill="#6B7280">speed</text>
+<text x="1028" y="474" class="mono" font-size="20" font-weight="700" fill="#111318">-82%</text>
+<text x="1088" y="474" class="mono" font-size="12" fill="#6B7280">size</text>
 </svg>
