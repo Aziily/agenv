@@ -1168,10 +1168,12 @@ def _mount_impl(
                     state.run_id,
                     protect=extra_protect,
                     hide=extra_hide,
+                    state=state,
                     recipe=recipe,
                     allow_rba_freeze=bool(freeze or protect or hide),
                 )
-                state = load_run_state(state.run_id)
+                if freeze_res["mode"] == "rba":
+                    state = load_run_state(state.run_id)
                 protected_file_count = int(freeze_res["protected_file_count"])
             except BaseException:
                 if existing_state is None:
@@ -2549,8 +2551,12 @@ def flow_validate_cmd(
 ) -> None:
     """Validate a FLOW.md document, provenance references, and nested workflow graph."""
     try:
-        visited = detect_flow_cycles(flow_file, recipes_dir=recipes_dir)
+        if flow_file.is_symlink():
+            raise RecipeValidationError(
+                f"Nested flow symlink is disallowed for security: {flow_file}"
+            )
         doc = load_flow_md(flow_file, resolve_recipes=True, recipes_dir=recipes_dir)
+        visited = detect_flow_cycles(flow_file, recipes_dir=recipes_dir, entry_doc=doc)
     except AgenvError as exc:
         _handle_error(exc, json_output=json_output)
         return
@@ -2641,8 +2647,19 @@ def flow_render_cmd(
 ) -> None:
     """Render a FLOW.md document to an interactive, self-contained offline HTML Studio."""
     try:
-        doc = load_flow_md(flow_file, resolve_recipes=True, recipes_dir=recipes_dir)
-        html_text = compile_flow_html(doc, title=title, recipes_dir=recipes_dir)
+        registry = list_registry(recipes_dir=recipes_dir)
+        doc = load_flow_md(
+            flow_file,
+            resolve_recipes=True,
+            recipes_dir=recipes_dir,
+            registry=registry,
+        )
+        html_text = compile_flow_html(
+            doc,
+            title=title,
+            recipes_dir=recipes_dir,
+            registry=registry,
+        )
         if output is not None:
             if output.is_symlink():
                 raise RecipeValidationError(f"Refusing to overwrite symlinked output: {output}")

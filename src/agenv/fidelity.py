@@ -171,6 +171,10 @@ def _collect_protected_entries(
         if direct.is_symlink() or direct.is_dir():
             _add_path_entries(ws, direct, collected_files, collected_symlinks, visited_dirs)
             continue
+        if not any(ch in trimmed for ch in "*?["):
+            if direct.is_file():
+                _add_path_entries(ws, direct, collected_files, collected_symlinks, visited_dirs)
+            continue
         for match in sorted(ws.glob(pattern)):
             _add_path_entries(ws, match, collected_files, collected_symlinks, visited_dirs)
 

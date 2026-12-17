@@ -1,68 +1,46 @@
-# `agenv` Community Roadmap
+# Roadmap
 
-This roadmap tracks planned milestones for `agenv` across **curated agent integrations**, **new coding harness adapters**, **MCP & package ecosystem tooling**, and **0.2.x runtime releases**.
+`agenv` is an environment manager and subagent runtime for specialist coding workflows (speedup, code shrinking, evolutionary search, security audit). We do not plan to wrap generic coding agents; the focus is on harness adapters, env-scoped MCP tooling, and runtime stability for `v0.2.x`.
 
-> **How to influence or claim an item:** Open or comment on a [Feature Request](../.github/ISSUE_TEMPLATE/feature_request.yml) (`feat`) or [Agent Export](../.github/ISSUE_TEMPLATE/agent_export.yml) (`export`) issue, and check [CONTRIBUTING.md](../CONTRIBUTING.md) before opening a PR.
-
----
-
-## Shipped in `v0.1.0` (Current Stable Baseline)
-
-- [x] **Declarative Schema v1.0 / v1.1 (`agenv.toml`)**: 40-char Git SHA pinning, 4-level canonical coordinates (`<kind>::<source>::<agent>::<branch>`), `lineage.tier` (`verified_live` / `install_tested` / `experimental`), and per-role `readonly` + `max_turns` budgets.
-- [x] **4 Live-Verified Native Harness Adapters**: Claude Code (`claude`), OpenAI Codex CLI (`codex`), DeepSeek Harness (`dsh`), and Antigravity CLI (`agy`) with zero host dotfile writes and built-in loopback protocol bridges (`responses`, `gemini`).
-- [x] **11 Curated `verified_live` Recipes + `serena` Env Tool Pack**: `brainstorm`, `coder`, `debugger`, `verifier`, `deep-code-review`, `agentless`, `researchboost`, `researchboost--asm-opt`, `nanolize`, `openevolve`, `trailofbits-skills`, and `tools/serena`.
-- [x] **Lightweight Native Isolation & Host SHA-256 Gate**: Ephemeral `git-worktree` / `ro-snapshot`, physical `hidden_paths` stripping + git-history sealing, host SHA-256 `freeze`/`verify` (`FAIL_TAMPERED`), fail-closed `agenv apply`, and automatic secret redaction.
-- [x] **3-Pillar `FLOW.md` Engine & Offline Draw.io Studio**: `[agent]`, `[workflow]`, and `[tool]` (`loop`, `hook`, `gate::*`) on one shared worktree with lossless HTML canvas round-trip compilation.
-- [x] **Conda-Style Team Reproducibility**: `agenv install`, `agenv project init`, `agenv sync --frozen` (`agenv.project.toml` + `agenv.lock.json`), non-secret `agenv profile`, and **159-run + 3-native-smoke** statistical benchmark verification ([`benchmark_results_20261216.json`](benchmarks/benchmark_results_20261216.json)).
+Open a [Feature Request](../.github/ISSUE_TEMPLATE/feature_request.yml) (`feat`) or [Agent Export](../.github/ISSUE_TEMPLATE/agent_export.yml) (`export`) issue if you want to pick up an item, and read [CONTRIBUTING.md](../CONTRIBUTING.md) before opening a PR.
 
 ---
 
-## `v0.2.x` — Ecosystem Expansion & Next-Wave Integrations
+## Shipped (`v0.1.0`)
 
-### 1. Community Agent Exports (`recipes/` — `export(<agent>):` Track)
-
-Declarative, SHA-pinned recipes under `recipes/<name>/` (zero per-repo Python glue in `src/agenv/integrations/`):
-
-- [ ] **SWE-agent (`SWE-agent/SWE-agent`)**: Multi-stage issue localization and patch generation inside an ephemeral `git-worktree` with host-frozen test suites (`tests/**`) and cross-harness subagent dispatch.
-- [ ] **Aider (`Aider-AI/aider`)**: Repo-map + surgical diff editing packaged as an isolated Conda-style env (`agenv install aider`) with zero global git/dotfile edits and SHA-256 test verification.
-- [ ] **OpenHands (`All-Hands-AI/OpenHands`)**: Isolated multi-role research/coding delegation bridged cleanly into `agenv`'s ephemeral worktree and `agenv verify` / `agenv apply` landing gate.
-- [ ] **Cline / Roo Code Workflow Packs**: Declarative multi-phase planning + review playbooks compiled across all supported harnesses.
-- [ ] **More Domain Derivative Branches (`agenv derive`)**: Community-maintained derivatives for CUDA/Triton kernel optimization, Rust unsafe auditing, and frontend accessibility verification.
-
-### 2. New Coding Harness Adapters (`src/agenv/adapters/` — `feat(adapters):` Track)
-
-Following [`docs/ADAPTER_GUIDE.md`](ADAPTER_GUIDE.md) with zero global dotfile pollution:
-
-- [ ] **Cursor Adapter (`cursor`)**: Project-local `.cursor/rules/` and subagent/MCP integration with verbatim config backup & restore.
-- [ ] **Windsurf Adapter (`windsurf`)**: Project-local `.windsurf/` workflow rules and scoped MCP mounting.
-- [ ] **OpenCode & Gemini CLI Adapters (`opencode`, `gemini-cli`)**: Native read-only/writable role compilation and isolated `HOME`/config scoping.
-
-### 3. MCP Registry & Tool Pack Ecosystem (`tools/` — `feat(mcp):` Track)
-
-- [ ] **Curated MCP Tool Pack Registry**: Expand `tools/` beyond `serena` (LSP semantic editing) with isolated, SHA-pinned tool packs for AST code search, container/DB inspection, and documentation indexing — always mounted strictly per run and cleaned up on `agenv finish`.
-- [ ] **Declarative MCP Capability Discovery (`agenv tools list/inspect`)**: Surface tool schemas, required binaries, platform tags (`linux`, `darwin`), and run-scoped resource budgets before installation.
-- [ ] **Remote Community Registry Index**: Opt-in read-only JSON index for discovering verified community `recipes/` and `tools/` packs via `agenv search` and `agenv install github:<owner>/<repo>` with SHA-256 manifest verification.
-
-### 4. PyPI `0.2.x` Runtime & Flow Enhancements
-
-- [ ] **PyPI `0.2.0` Release & Automated OIDC Publishing**: Stable `pip install agenv` / `uv tool install agenv` wheel & sdist releases with signed `SHA256SUMS.txt` provenance.
-- [ ] **Parallel Fan-Out Branches in `FLOW.md`**: Declarative parallel read-only stages (e.g., concurrent security audit + performance profiling on shared `ro-snapshot`) with deterministic merge checkpoints.
-- [ ] **Run Telemetry & Cost Ledger (`agenv inspect-run --metrics`)**: Standardized per-stage wall-clock, token, and turn-budget reporting across all harnesses for reproducible benchmarking.
-- [ ] **Container / MicroVM Isolation Profile (`--isolation container`)**: Optional opt-in container wrapper around `agenv run` for teams executing untrusted third-party repositories that require strict kernel syscall and network egress confinement.
+- [x] **Declarative Recipe Schema (`v1.0` / `v1.1`)**: `agenv.toml` with 40-char Git SHA pinning (`upstream.lock`), 4-level coordinates (`<kind>::<source>::<agent>::<branch>`), `lineage.tier`, and per-role `readonly` / `max_turns` budgets.
+- [x] **4 Native Harness Adapters**: Claude Code (`claude`), Codex CLI (`codex`), DeepSeek Harness (`dsh`), and Antigravity (`agy`), plus loopback protocol bridges (`responses`, `gemini`) and zero writes to global dotfiles.
+- [x] **11 Built-in Recipes + `serena` Env Tool Pack**: `brainstorm`, `coder`, `debugger`, `verifier`, `deep-code-review`, `agentless`, `researchboost`, `researchboost--asm-opt`, `nanolize`, `openevolve`, `trailofbits-skills`, and `tools/serena`.
+- [x] **Isolation & Verification Plane**: Ephemeral `git-worktree` / `ro-snapshot`, physical `hidden_paths` stripping with git-history sealing, host-side SHA-256 `freeze`/`verify` (`FAIL_TAMPERED`), fail-closed `agenv apply`, and secret redaction.
+- [x] **`FLOW.md` Composition & Offline Canvas**: `[agent]`, `[workflow]`, and `[tool]` (`loop`, `hook`, `gate::*`) on one shared worktree, with round-trip Draw.io HTML rendering (`agenv flow render` / `decompile`).
+- [x] **Project Lockfiles & Benchmarks**: `agenv install`, `agenv project init`, `agenv sync --frozen` (`agenv.project.toml` + `agenv.lock.json`), non-secret `agenv profile`, and 188 live benchmark runs + 3 native smokes ([`benchmark_results_20261217.json`](benchmarks/benchmark_results_20261217.json)).
 
 ---
 
-## Non-Goals (Keeping `agenv` Lean)
+## Planned (`v0.2.x`)
 
-To protect our minimal core (`pydantic` + `typer`, zero daemon), `agenv` intentionally avoids:
+### 1. New Harness Adapters (`src/agenv/adapters/`)
 
-- Building another monolithic LLM agent framework or replacing your coding harness's native reasoning loop.
-- Running a background daemon or mutating global user dotfiles (`~/.claude`, `~/.codex`, `~/.dsh`, `~/.gemini`, `~/.config`).
-- Accepting per-repository Python integration glue inside `src/agenv/integrations/` when declarative `agenv.toml` suffices.
+Following [docs/ADAPTER_GUIDE.md](ADAPTER_GUIDE.md) with project-local bootloaders and zero global dotfile edits:
+
+- [ ] **Cursor (`cursor`)**: Project-local `.cursor/rules/` and subagent/MCP wiring with verbatim `0600` config backup and restore on cleanup.
+- [ ] **OpenCode (`opencode`)**: Native read-only/writable role compilation and run-scoped config isolation.
+
+### 2. Registry & PyPI `0.2.x`
+
+- [ ] **Env-Scoped MCP Registry (`tools/`)**: Expand `tools/` beyond `serena` with isolated, SHA-pinned MCP tool packs (AST search, DB/container inspection, doc indexing) mounted strictly per run and restored on `agenv finish`, plus `agenv tools list/inspect` capability metadata.
+- [ ] **Parallel `FLOW.md` Branches**: Run independent read-only stages concurrently (e.g., security audit + performance profiling on a shared `ro-snapshot`) with deterministic merge checkpoints.
+- [ ] **Signed OIDC PyPI Releases (`0.2.x`)**: Stable `pip install agenv` / `uv tool install agenv` wheels and sdists published via GitHub Actions OIDC with `SHA256SUMS.txt`.
+- [ ] **Per-Stage Telemetry (`agenv inspect-run --metrics`)**: Standardized wall-clock, peak context, combined token, and turn-budget summaries across harnesses.
+- [ ] **Opt-In Container Profile (`--isolation container`)**: Optional container wrapper around `agenv run` for untrusted repos that require strict syscall and network egress confinement.
 
 ---
 
-## Contributing to the Roadmap
+## Non-Goals
 
-- Want to add a new agent like **SWE-agent**, **Aider**, or **OpenHands**? Start with `agenv recipe new <name> --kind <domain> --from-repo github:<owner>/<repo> --install --json` and open an [`[Export]`](../.github/ISSUE_TEMPLATE/agent_export.yml) issue.
-- Want to build the **Cursor** or **Windsurf** harness adapter? Read [`docs/ADAPTER_GUIDE.md`](ADAPTER_GUIDE.md) and [`docs/ARCHITECTURE.md`](ARCHITECTURE.md), then open a [`[Feat]`](../.github/ISSUE_TEMPLATE/feature_request.yml) issue.
+To keep the core small (`pydantic` + `typer`, no daemon):
+
+- **Wrapping generic coding agents**: `agenv` targets specialist capability workflows (such as speedup, shrinking, evolutionary search, and auditing), not wrapping general-purpose coding agents. No new agent exports are planned right now.
+- **Building another LLM loop**: Reasoning loops and tool execution stay inside your existing harness.
+- **Global state or background daemons**: `agenv` does not run a daemon and never edits `~/.claude`, `~/.codex`, `~/.dsh`, `~/.gemini`, or `~/.config`.
+- **Per-repo Python glue**: Community recipes under `recipes/` must stay declarative (`agenv.toml` + `upstream.lock` + `install.sh` + `prompts/`), not custom Python modules in `src/agenv/integrations/`.

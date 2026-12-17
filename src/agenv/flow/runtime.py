@@ -1300,40 +1300,50 @@ def _sync_child_workspace_into_shared(
     # If the child workspace was sealed via hidden_paths (detached single-commit repo),
     # shared_head does not exist in child_workspace; fall back to its isolated root commit.
     base_rev = shared_head
-    has_shared = subprocess.run(
-        [
-            git_bin,
-            "-C",
-            str(child_workspace),
-            "rev-parse",
-            "--verify",
-            "--quiet",
-            f"{shared_head}^{{commit}}",
-        ],
-        env=isolated_git_env(),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if has_shared.returncode != 0:
-        root_proc = subprocess.run(
-            [git_bin, "-C", str(child_workspace), "rev-list", "--max-parents=0", "HEAD"],
-            env=isolated_git_env(),
+    git_env = isolated_git_env()
+    try:
+        has_shared = subprocess.run(
+            [
+                git_bin,
+                "-C",
+                str(child_workspace),
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                f"{shared_head}^{{commit}}",
+            ],
+            env=git_env,
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
+            timeout=60.0,
             check=False,
         )
-        root_sha = (root_proc.stdout or "").strip().splitlines()
-        if root_sha:
-            base_rev = root_sha[0].strip()
+        if has_shared.returncode != 0:
+            root_proc = subprocess.run(
+                [git_bin, "-C", str(child_workspace), "rev-list", "--max-parents=0", "HEAD"],
+                env=git_env,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=60.0,
+                check=False,
+            )
+            root_sha = (root_proc.stdout or "").strip().splitlines()
+            if root_sha:
+                base_rev = root_sha[0].strip()
 
-    raw_tree = subprocess.run(
-        [git_bin, "-C", str(child_workspace), "diff", "--cached", "--raw", "-z", base_rev],
-        env=isolated_git_env(),
-        capture_output=True,
-        text=False,
-        check=False,
-    )
+        raw_tree = subprocess.run(
+            [git_bin, "-C", str(child_workspace), "diff", "--cached", "--raw", "-z", base_rev],
+            env=git_env,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=False,
+            timeout=120.0,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise AgenvError(f"git inspection timed out while syncing child workspace: {exc}") from exc
     if raw_tree.returncode != 0:
         raw_err = (raw_tree.stderr or raw_tree.stdout or b"").decode("utf-8", errors="replace")
         raise AgenvError(
@@ -1382,13 +1392,18 @@ def _sync_child_workspace_into_shared(
                         f"Refusing child workspace symlink escaping workspace: {rel_path_str}"
                     )
 
-    patch_proc = subprocess.run(
-        [git_bin, "-C", str(child_workspace), "diff", "--binary", "--cached", base_rev],
-        env=isolated_git_env(),
-        capture_output=True,
-        text=False,
-        check=False,
-    )
+    try:
+        patch_proc = subprocess.run(
+            [git_bin, "-C", str(child_workspace), "diff", "--binary", "--cached", base_rev],
+            env=git_env,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=False,
+            timeout=120.0,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise AgenvError(f"git diff timed out while syncing child workspace: {exc}") from exc
     if patch_proc.returncode != 0:
         raw_err = (patch_proc.stderr or patch_proc.stdout or b"").decode("utf-8", errors="replace")
         detail = redact_secrets(raw_err.strip())
@@ -1397,22 +1412,26 @@ def _sync_child_workspace_into_shared(
         )
     if not patch_proc.stdout:
         return
-    apply_proc = subprocess.run(
-        [
-            git_bin,
-            "-C",
-            str(shared_workspace),
-            "apply",
-            "--binary",
-            "--whitespace=nowarn",
-            "-",
-        ],
-        input=patch_proc.stdout,
-        env=isolated_git_env(),
-        capture_output=True,
-        text=False,
-        check=False,
-    )
+    try:
+        apply_proc = subprocess.run(
+            [
+                git_bin,
+                "-C",
+                str(shared_workspace),
+                "apply",
+                "--binary",
+                "--whitespace=nowarn",
+                "-",
+            ],
+            input=patch_proc.stdout,
+            env=git_env,
+            capture_output=True,
+            text=False,
+            timeout=120.0,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise AgenvError(f"git apply timed out while syncing child workspace: {exc}") from exc
     if apply_proc.returncode != 0:
         raw_err = (apply_proc.stderr or apply_proc.stdout or b"").decode("utf-8", errors="replace")
         detail = redact_secrets(raw_err.strip())

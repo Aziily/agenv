@@ -34,14 +34,19 @@ def _serialize_ir_json_safe(data: Any) -> str:
 def _build_recipe_catalog(
     recipes_dir: Path | None = None,
     agenv_home: Path | None = None,
+    *,
+    registry: list[Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Build deterministic read-only recipe catalog for interactive Studio pickers."""
-    try:
-        from agenv.lineage import list_registry
+    if registry is not None:
+        entries = registry
+    else:
+        try:
+            from agenv.lineage import list_registry
 
-        entries = list_registry(recipes_dir=recipes_dir, agenv_home=agenv_home)
-    except Exception:
-        return []
+            entries = list_registry(recipes_dir=recipes_dir, agenv_home=agenv_home)
+        except Exception:
+            return []
 
     catalog: list[dict[str, Any]] = []
     for entry in entries:
@@ -4261,6 +4266,7 @@ def compile_flow_html(
     catalog: list[dict[str, Any]] | None = None,
     recipes_dir: Path | None = None,
     agenv_home: Path | None = None,
+    registry: list[Any] | None = None,
 ) -> str:
     """Compile a FlowDocument IR into a 100% self-contained interactive HTML Studio document."""
     if not isinstance(doc, FlowDocument):
@@ -4274,7 +4280,11 @@ def compile_flow_html(
     ir_dict = sanitize_json_value(doc.to_ir_dict())
     ir_json_safe = _serialize_ir_json_safe(ir_dict)
     raw_catalog = (
-        _build_recipe_catalog(recipes_dir=recipes_dir, agenv_home=agenv_home)
+        _build_recipe_catalog(
+            recipes_dir=recipes_dir,
+            agenv_home=agenv_home,
+            registry=registry,
+        )
         if catalog is None
         else catalog
     )

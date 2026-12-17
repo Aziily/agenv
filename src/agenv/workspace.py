@@ -128,7 +128,7 @@ def prepare_workspace(
             if dir_path == resolved_target and target_git_is_file and ".git" in names:
                 # Never copy a worktree .git pointer file that points back to the original repo.
                 ignored.add(".git")
-            is_inside_git = ".git" in dir_path.parts
+            is_inside_git = ".git" in dir_path.relative_to(resolved_target).parts
             if is_inside_git:
                 for name in names:
                     if name.endswith(".lock") or name in {"worktrees", "FETCH_HEAD", "ORIG_HEAD"}:
@@ -265,34 +265,57 @@ def seal_workspace_for_hidden_paths(
         return stripped, False
 
     git_entry = resolved_ws / ".git"
-    was_worktree_pointer = git_entry.is_file() and not git_entry.is_symlink()
-    has_git_dir = git_entry.is_dir() and not git_entry.is_symlink()
-    if not was_worktree_pointer and not has_git_dir:
+    is_git_symlink = git_entry.is_symlink()
+    was_worktree_pointer = git_entry.is_file() and not is_git_symlink
+    has_git_dir = git_entry.is_dir() and not is_git_symlink
+    if not was_worktree_pointer and not has_git_dir and not is_git_symlink:
         return stripped, False
 
-    # Only need to re-seal if this is still attached as a worktree pointer OR if we just
-    # stripped files that may exist in the standalone repo's HEAD/history.
-    if not was_worktree_pointer and not stripped:
-        return stripped, False
+    excludes = [p.strip().strip("/") for p in hidden_paths if p and p.strip().strip("/")]
+
+    # If already sealed as a standalone single-commit agenv-isolated repo, nothing new was
+    # stripped, AND HEAD contains none of the hidden paths, skip redundant re-sealing.
+    # Otherwise re-seal so git history cannot leak hidden paths even when deleted from worktree.
+    if has_git_dir and not stripped:
+        branch_proc = _run_git(resolved_ws, ["rev-parse", "--abbrev-ref", "HEAD"], check=False)
+        count_proc = _run_git(resolved_ws, ["rev-list", "--count", "HEAD"], check=False)
+        if (
+            branch_proc.returncode == 0
+            and branch_proc.stdout.strip() == "agenv-isolated"
+            and count_proc.returncode == 0
+            and count_proc.stdout.strip() == "1"
+        ):
+            if not excludes:
+                return stripped, False
+            ls_proc = _run_git(
+                resolved_ws,
+                ["ls-tree", "-r", "--name-only", "HEAD", "--", *excludes],
+                check=False,
+            )
+            if ls_proc.returncode == 0 and not ls_proc.stdout.strip():
+                return stripped, False
 
     # Preserve any in-progress Phase-1 edits (tracked diffs + untracked files) as unstaged
     # working-tree changes on top of the new isolated baseline rather than baking them into HEAD.
-    excludes = [p.strip().strip("/") for p in hidden_paths if p and p.strip().strip("/")]
-    diff_args = ["diff", "--binary", "HEAD"]
-    if excludes:
-        diff_args.extend(["--", "."])
-        diff_args.extend(f":(exclude){ex}" for ex in excludes)
-    pre_seal_patch = _run_git(resolved_ws, diff_args, check=False).stdout
-    pre_seal_untracked = [
-        ln
-        for ln in _run_git(
-            resolved_ws,
-            ["ls-files", "-z", "--others", "--exclude-standard"],
-            check=False,
-        ).stdout.split("\0")
-        if ln
-        and not any(ln == ex or ln.startswith(ex + "/") for ex in excludes)
-    ]
+    # Never run git diff/reset against a symlinked .git pointer (unlink and re-init directly).
+    pre_seal_patch = ""
+    pre_seal_untracked: list[str] = []
+    if not is_git_symlink:
+        diff_args = ["diff", "--binary", "HEAD"]
+        if excludes:
+            diff_args.extend(["--", "."])
+            diff_args.extend(f":(exclude){ex}" for ex in excludes)
+        pre_seal_patch = _run_git(resolved_ws, diff_args, check=False).stdout
+        pre_seal_untracked = [
+            ln
+            for ln in _run_git(
+                resolved_ws,
+                ["ls-files", "-z", "--others", "--exclude-standard"],
+                check=False,
+            ).stdout.split("\0")
+            if ln
+            and not any(ln == ex or ln.startswith(ex + "/") for ex in excludes)
+        ]
 
     staged_backup_dir: Path | None = None
     saved_untracked: list[tuple[str, Path]] = []
@@ -324,7 +347,9 @@ def seal_workspace_for_hidden_paths(
             raise
 
     try:
-        if was_worktree_pointer:
+        if is_git_symlink:
+            git_entry.unlink()
+        elif was_worktree_pointer:
             git_entry.unlink()
             if target_repo is not None:
                 resolved_target = target_repo.expanduser().resolve()

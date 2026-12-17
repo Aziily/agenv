@@ -220,14 +220,21 @@ def _run_install_steps(
             cache_dir=cache_dir,
             store_dir=store_dir,
         )
-        proc = subprocess.run(
-            [shell_bin, *shell_flags, rendered],
-            cwd=env_dir,
-            env=step_env,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        try:
+            proc = subprocess.run(
+                [shell_bin, *shell_flags, rendered],
+                cwd=env_dir,
+                env=step_env,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=600.0,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise AgenvError(
+                f"Install step {idx} timed out after 600s ({redact_secrets(rendered)})"
+            ) from exc
         if proc.returncode != 0:
             stderr = redact_secrets(proc.stderr.strip())
             stdout = redact_secrets(proc.stdout.strip())
@@ -480,7 +487,7 @@ def _create_env_from_recipe(
     env_name = env_name_for_recipe(recipe)
     env_dir = envs_dir / env_name
 
-    if env_dir.exists() and not force:
+    if (env_dir.exists() or env_dir.is_symlink()) and not force:
         raise AgenvError(
             f"Environment {env_name!r} already exists at {env_dir}. "
             "Use force=True to rebuild."
@@ -491,9 +498,12 @@ def _create_env_from_recipe(
     # Preserve any existing working environment in a sibling backup until rebuild succeeds
     # (building directly at env_dir keeps venv script shebangs accurate while allowing rollback).
     backup_dir: Path | None = None
-    if env_dir.exists() and force:
-        backup_dir = envs_dir / f".{env_name}.bak-{uuid.uuid4().hex[:8]}"
-        env_dir.rename(backup_dir)
+    if (env_dir.exists() or env_dir.is_symlink()) and force:
+        if env_dir.is_symlink():
+            env_dir.unlink()
+        else:
+            backup_dir = envs_dir / f".{env_name}.bak-{uuid.uuid4().hex[:8]}"
+            env_dir.rename(backup_dir)
 
     shims_dir = env_dir / "shims"
     venv_dir = env_dir / ".venv"
@@ -580,8 +590,10 @@ def list_envs(agenv_home: Path | None = None) -> list[EnvMetadata]:
 
     envs: list[EnvMetadata] = []
     for entry in sorted(envs_dir.iterdir(), key=lambda p: p.name):
+        if entry.is_symlink() or not entry.is_dir():
+            continue
         meta_path = entry / "env.json"
-        if entry.is_dir() and meta_path.is_file():
+        if not meta_path.is_symlink() and meta_path.is_file():
             envs.append(_load_env_metadata(meta_path))
     return sorted(envs, key=lambda item: item.name)
 

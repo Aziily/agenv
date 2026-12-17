@@ -15,6 +15,7 @@ Preserves upstream's three-stage isolated workflow and anti-tamper Frozen Judge 
 
 from __future__ import annotations
 
+import contextlib
 import json
 import math
 import os
@@ -37,6 +38,7 @@ from agenv.paths import (
     has_symlink_ancestor,
     is_same_or_parent,
     run_dir_for,
+    validate_run_artifact_path,
     validate_run_id,
     write_redacted_json,
     write_redacted_text,
@@ -480,7 +482,13 @@ def _create_final_marker_safely(marker_path: Path, ws: Path) -> bool:
     if hasattr(os, "O_NOFOLLOW"):
         flags |= os.O_NOFOLLOW
     fd = os.open(marker_path, flags, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+    try:
+        fh = os.fdopen(fd, "w", encoding="utf-8")
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.close(fd)
+        raise
+    with fh:
         fh.write(f"{int(time.time())}\n")
     return created_task_dir
 
@@ -568,10 +576,18 @@ def verify_rba_accept_gate(
     manifest_path = (
         Path(raw_manifest_path) if raw_manifest_path else (run_dir / "rba_judge_manifest.json")
     )
-    if not manifest_path.is_file():
-        return _fail("FAIL_ERROR", "pre_check", [f"RBA judge manifest missing: {manifest_path}"])
     try:
-        expected_manifest = _load_expected_rba_manifest(manifest_path)
+        validated_manifest_path = validate_run_artifact_path(
+            manifest_path, run_dir, label="RBA judge manifest"
+        )
+    except RunStateError as exc:
+        return _fail("FAIL_ERROR", "pre_check", [str(exc)])
+    if not validated_manifest_path.is_file():
+        return _fail(
+            "FAIL_ERROR", "pre_check", [f"RBA judge manifest missing: {validated_manifest_path}"]
+        )
+    try:
+        expected_manifest = _load_expected_rba_manifest(validated_manifest_path)
     except (OSError, json.JSONDecodeError, AgenvError) as exc:
         return _fail("FAIL_ERROR", "pre_check", [f"Failed to load RBA judge manifest: {exc}"])
 
@@ -581,16 +597,22 @@ def verify_rba_accept_gate(
         if state.frozen_manifest_path
         else (run_dir / "freeze_manifest.json")
     )
-    if state.frozen_manifest_path and not freeze_manifest_path.is_file():
+    try:
+        validated_freeze_path = validate_run_artifact_path(
+            freeze_manifest_path, run_dir, label="freeze manifest"
+        )
+    except RunStateError as exc:
+        return _fail("FAIL_ERROR", "pre_check", [str(exc)])
+    if state.frozen_manifest_path and not validated_freeze_path.is_file():
         return _fail(
             "FAIL_ERROR",
             "pre_check",
-            [f"Freeze manifest missing: {freeze_manifest_path}"],
+            [f"Freeze manifest missing: {validated_freeze_path}"],
         )
-    if freeze_manifest_path.is_file():
+    if validated_freeze_path.is_file():
         try:
             freeze_manifest = FreezeManifest.model_validate(
-                json.loads(freeze_manifest_path.read_text(encoding="utf-8"))
+                json.loads(validated_freeze_path.read_text(encoding="utf-8"))
             )
         except (OSError, json.JSONDecodeError, ValidationError) as exc:
             return _fail(

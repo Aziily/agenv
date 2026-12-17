@@ -1,5 +1,5 @@
-// Exact, verified metadata & dual-layer workflow definitions for all 11 curated recipes + 1 Env Tool Pack.
-// Generated from recipes/*/agenv.toml, tools/*/agenv.toml, and docs/benchmarks/benchmark_results_20261216.json (159 live runs + 3 native smokes).
+// Metadata & dual-layer workflow definitions for 11 built-in recipes + 1 Env Tool Pack (serena).
+// Synced with recipes/*/agenv.toml, tools/*/agenv.toml, and docs/benchmarks/benchmark_results_20261217.json (188 live runs + 3 native smokes).
 
 window.AGENV_SITE_DATA = {
   version: "0.1.0",
@@ -8,8 +8,8 @@ window.AGENV_SITE_DATA = {
     verifiedRecipes: 11,
     mcpTools: 1,
     harnesses: 4,
-    offlineTests: 578,
-    liveBenchRuns: 159,
+    offlineTests: 592,
+    liveBenchRuns: 188,
   },
 
   harnesses: [
@@ -192,7 +192,7 @@ window.AGENV_SITE_DATA = {
         { id: "run", phase: 2, readonly: false, runner: "agenv-runner", skills: 0, ro: [], hidden: [], desc: "Stage 02-05：直调隔离 nanolize 执行 4 角色无交互精简任务" },
         { id: "verify", phase: 3, readonly: true, runner: "agenv-runner-ro", skills: 0, ro: [], hidden: [], desc: "Stage 06：只读审计产出、Token 降幅与分支隔离状态" },
       ],
-      benchmarkNote: "Suite 4 真实 10 个开源 Python 库（1.8k→128.5k tokens，覆盖 8/8 纯 Python NVlabs Table 1 仓）：Path A 原生子代理 10/10 全部通过、中位精简 -52.0%（赢 8/10；bidict -51.5%、tomli -41.8%、click -52.4%、packaging -77.7%）、主上下文恒定 13.0k–25.5k（中位 13.8k vs 60.8k，降 -77.3%，tqdm 降 -91.6%），且原仓库 0 脏文件（vs Direct 105）；51 工具 MCP 与 count-tokens 均在 macOS/Linux 隔离实测（4 角色 bwrap 为 Linux/Docker 专属）。",
+      benchmarkNote: "3-Way 实测（8/8 纯 Python Table-1 仓，deepseek-flash）：agenv 8/8 通过、中位压缩 -52.0%、主峰值 14.7k（较官方 51 工具插件 133.4k 降 -89.0%）、总 Token 1.43M（较官方插件 2.75M 降 -48.0%）、0 脏文件（官方 86 / Direct 96）；全 10 仓 10/10 通过（Direct 在 packaging 失败），主峰值 13.8k（vs Direct 60.8k），总 Token 1.24M vs Direct 0.56M。4 角色 bwrap 为 Linux/Docker 专属。",
     },
     {
       id: "researchboost",
@@ -214,9 +214,9 @@ window.AGENV_SITE_DATA = {
       hiddenPaths: ["formulation", "prep"],
       hashProtected: ["bench/**", "numerics/**", "task/**"],
       verifyCommand: "verify_rba_accept_gate (4-Gate A-B-A check --final + judge.sha256)",
-      headlineMetric: "Wins 6/6 tasks (24 runs) · 328.5× vs 193.3× (+69.9%) · 0 dirty",
-      summary: "北大 DAGroup 开源的高保真 AI 训练性能优化 Agent：通过 Phase 1 Formulator 构建基线裁判、SHA-256 冻结防作弊边界、Phase 2 Optimizer 依据 6 张优化方法论 Skill 卡迭代加速，最终经 4-Gate A-B-A 统计学验收。",
-      whyAgenv: "完美展示 agenv 的跨阶段防火墙价值：agenv 将上游 numerics/ 原样拷贝并 SHA-256 冻结裁判文件，在 Phase 2 物理剥离 formulation/prep（含 Git 历史封存防 git show 泄密），并在终检时由宿主机侧验证 0 字节篡改。",
+      headlineMetric: "6 tasks × 2 reps · 328.5x (stripped) vs 574.6x Official (in-place) vs 193.3x Direct · 0 dirty",
+      summary: "北大 DAGroup 开源的 AI 性能优化工作流：Phase 1 Formulator 构建基线裁判与 SHA-256 边界，Phase 2 Optimizer 依据 6 张 Skill 卡迭代加速，最终经 4-Gate A-B-A 验收。",
+      whyAgenv: "agenv 将上游 numerics/ 原样拷贝并 SHA-256 冻结裁判文件，在 Phase 2 物理剥离 formulation/prep 并封存 Git 历史防 git show 泄密，终检时在宿主机侧校验 0 字节篡改。",
       upstreamFlow: [
         {
           id: "u1",
@@ -281,7 +281,7 @@ window.AGENV_SITE_DATA = {
         { id: "formulator", phase: 1, readonly: false, runner: "agenv-runner", skills: 0, ro: [], hidden: [], desc: "Phase 1：构建评测器、集成上游 numerics/ 并认证基线轨迹" },
         { id: "optimizer", phase: 2, readonly: false, runner: "agenv-runner", skills: 6, ro: ["bench", "numerics", "task", "targets"], hidden: ["formulation", "prep"], desc: "Phase 2：加载 6 张上游 Skill 卡在只读裁判下迭代加速 candidate/" },
       ],
-      benchmarkNote: "Suite 2 扩展实测（6 个独立多模块任务、24 轮真机运行，含真 verify_rba_accept_gate）：agenv 6/6 全胜，跨任务中位加速 328.5×（Direct 193.3×，+69.9%），formulation/ 物理剥离 0 泄露，主会话峰值降 -27.3%，原仓库 0 脏文件（vs Direct 20）。",
+      benchmarkNote: "3-Way 实测（6 任务 × 2 轮，deepseek-flash）：Official 原地运行 574.6x（28 脏文件，未剥离 formulation/，总 Token 148k）；agenv 328.5x（物理剥离 formulation/ + SHA-256 门禁，主峰值 17.1k，总 Token 231k，0 脏文件）；Direct 193.3x（20 脏文件，总 Token 134k）。",
     },
     {
       id: "asm-opt",
@@ -453,7 +453,7 @@ window.AGENV_SITE_DATA = {
         { id: "evolver", phase: 1, readonly: false, runner: "agenv-runner", skills: 2, ro: ["evaluator.py", "bench", "evaluator"], hidden: [], desc: "Phase 1：在冻结评测器约束下运行 openevolve-run 或迭代算法演化" },
         { id: "evaluator_auditor", phase: 2, readonly: true, runner: "agenv-runner-ro", skills: 1, ro: ["evaluator.py", "bench", "evaluator"], hidden: [], desc: "Phase 2：只读审计候选程序适应度与评测器完整性" },
       ],
-      benchmarkNote: "macOS 真机原生 openevolve-run MAP-Elites 实测（2 轮，21.83s）：自动将 O(n) 循环演化为 O(1) 闭式解，得分 8.05 → 100.0（0.124s → 18µs），evaluator.py 受 SHA-256 锁定且 0 篡改、原仓源码 0 脏文件。",
+      benchmarkNote: "3-Way 实测（3 任务 × 3 轮，deepseek-flash）：Official CLI 中位 38.1 分（26k Token，6 脏文件，无 Fail-Closed 门禁）；agenv 原生引擎中位 50.5 分（0 主会话峰值 / 4.4k 引擎提示，31k Token，0 脏文件，oe_knn_pairwise 撞 4,096 输出上限时干净 Fail-Closed）；Direct 82.1 分但耗 516k Token（17x）。另 2 轮 macOS 原生冒烟演化 O(n)→O(1)（8.05→100.0，0 脏）。",
     },
     {
       id: "agentless",
@@ -805,40 +805,40 @@ window.AGENV_SITE_DATA = {
 
   benchmarks: [
     {
-      title: "Argument 1 · 10 真实开源库 O(1) 上下文隔离（1.8k → 128.5k tok）",
-      subtitle: "覆盖 8/8 纯 Python NVlabs Table 1 仓（含 tqdm / packaging / click / requests / bidict）",
-      metricLabel: "主会话峰值上下文（越低越干净 · O(1) 隔离）",
-      armA: { label: "Direct Reference Repo（9/10 通过 · 改脏 105 文件 · 破坏 packaging）", value: 60.8, display: "中位 60.8k tok（tqdm 飙至 184.6k · packaging 121.9k 且改挂单测）" },
-      armB: { label: "agenv 原生子代理（10/10 PASS · 赢 8/10 精简 · 0 脏文件）", value: 13.8, display: "稳守 O(1) 13.0k–25.5k（中位 13.8k · -77.3% · tqdm 降 -91.6%）" },
+      title: "Part 1 · Context Isolation & Honest Token Overhead (10 OSS Repos)",
+      subtitle: "8/8 pure-Python NVlabs Table-1 repos + 2 extra (1.8k -> 128.5k tokens, 70.7x gradient)",
+      metricLabel: "Main Peak Context (lower = cleaner; also -48.0% total tokens vs Official Plugin)",
+      armA: { label: "Official Plugin 133.4k med (239.1k max · 2.75M tot · 86 dirty) / Direct 60.8k med (184.6k max · broke packaging)", value: 133.4, display: "Official 133.4k peak (2.75M tot) · Direct 60.8k peak (0.56M tot)" },
+      armB: { label: "agenv Subagent (10/10 PASS · 0 dirty · 1.43M tot on 8 T1 = -48.0% vs Official)", value: 13.8, display: "Flat 13.8k med peak (-89.0% vs Official / -77.3% vs Direct)" },
+      maxVal: 145,
+      badge: "10/10 PASS · -48% tot vs Plugin",
+    },
+    {
+      title: "Part 2 · Upstream Consistency — 3-Way on deepseek-flash",
+      subtitle: "NVlabs/nanolize (8 T1) · ResearchBoost (6 tasks × 2) · OpenEvolve (3 tasks × 3 iters)",
+      metricLabel: "nanolize Median Compression (8/8 Table-1; Paper ref -47.1% med / -46.5% mean)",
+      armA: { label: "Official Plugin: -45.5% (2.75M tot · 86 dirty) · Direct: -45.7% (7/8 pass · 96 dirty)", value: 45.5, display: "-45.5% Official (8/8) · -45.7% Direct (7/8)" },
+      armB: { label: "agenv Subagent: -52.0% (1.43M tot · 0 dirty) · RBA 328.5x (stripped) · OpenEvolve 50.5 (31k vs 516k Direct)", value: 52.0, display: "-52.0% (8/8) · 0 dirty · 0 MCP bloat" },
+      maxVal: 60,
+      badge: "Fair 3-Way · 0 Dirty",
+    },
+    {
+      title: "Part 3 · Composable FLOW.md (Part C: ~24k-tok, 20-File Services)",
+      subtitle: "4 multi-constraint services (Security -> Speed -> Shrink) on 1 shared worktree",
+      metricLabel: "Median Speedup (4/4 all 3 goals met; honest trade-off: 402k vs 200k tot / 104.1s vs 35.6s)",
+      armA: { label: "Direct Combined (in-place · 32.5k peak · 200k tot · 67 dirty · 35.6s)", value: 54.1, display: "54.1x speedup · -82.7% shrink · 67 dirty" },
+      armB: { label: "agenv 3-Stage FLOW.md (18.7k peak -42.3% · 402k tot · 0 dirty · 104.1s)", value: 170.2, display: "170.2x speedup (3.15x faster, wins 3/4) · -83.6% · 0 dirty" },
       maxVal: 185,
-      badge: "10/10 PASS · 最高降 -91.6%",
+      badge: "3.15x Faster · 0 vs 67 Dirty",
     },
     {
-      title: "Argument 2 · 3 阶段 FLOW.md 超越 Direct 3.15×（~24k-tok 服务 · Part C）",
-      subtitle: "4 个 20 文件三约束服务（Security [2 漏洞] → Speed [≥15×] → Shrink [≤-40%]）",
-      metricLabel: "中位加速比（4/4 同时达成安全+性能+精简全部 3 项目标）",
-      armA: { label: "Direct Combined（1 句原地 Prompt · 改脏 67 文件 · 峰值 32.5k）", value: 54.1, display: "54.1× 中位加速 · -82.7% 精简 · 67 脏文件（35.6s）" },
-      armB: { label: "agenv 3 阶段 FLOW.md（0 脏文件 · 峰值 18.7k 降 -42.3%）", value: 170.2, display: "170.2× 中位加速（3.15× 更快，赢 3/4）· -83.6% 精简（104.1s）" },
-      maxVal: 190,
-      badge: "3.15× 更快 · 0 vs 67 脏",
-    },
-    {
-      title: "Argument 3 · ResearchBoost-Agent 6 独立任务全胜（24 轮 · Suite 2）",
-      subtitle: "SwiGLU / MHA / PageRank / Laplacian / STFT-CFAR / Ridge-GCV · 真 verify_rba_accept_gate",
-      metricLabel: "跨 6 任务中位加速比（12/12 正确 · formulation/ 物理剥离）",
-      armA: { label: "Direct Reference Repo（12/12 原地改脏 20 文件）", value: 193.3, display: "193.3× 跨任务中位（主会话峰值 23.5k tok）" },
-      armB: { label: "agenv 原生子代理（6/6 全胜 · 0 脏文件 · 0 篡改）", value: 328.5, display: "328.5× 跨任务中位（+69.9% · 峰值 17.1k 降 -27.3%）" },
-      maxVal: 360,
-      badge: "6/6 全胜 · +69.9% 加速",
-    },
-    {
-      title: "Argument 4 · 4 端原生子代理与安全门禁（trailofbits 8 CWE + OS Gates）",
-      subtitle: "Claude / Codex / DSH / Antigravity 全量实测 + Seatbelt 6/6 + SHA-256 5/5 拦截",
-      metricLabel: "Ground-Truth 检出 F1（0 全局插件污染 · 0 脏文件）",
-      armA: { label: "Direct Reference（仅限 Claude · 1 例误报）", value: 92, display: "F1 = 0.92 (P=0.86 · R=1.00) · 单端锁定" },
-      armB: { label: "agenv 跨端只读子代理（Claude / Codex / DSH 三端全满）", value: 100, display: "三端 F1 = 1.00 · 4/4 Harness PASS · 延迟优化 -44.3%" },
+      title: "Part 4 · Isolation, SHA-256 Gate & Harness Compilation",
+      subtitle: "4 harnesses (claude / codex / dsh / agy) · Seatbelt 6/6 · SHA-256 5/5 · Agentless -44.3% latency",
+      metricLabel: "trailofbits/skills 8-CWE Audit F1 (ro-snapshot · 0 global dotfile writes)",
+      armA: { label: "Direct Reference (Claude only · 1 false positive)", value: 92, display: "F1 = 0.92 · single harness" },
+      armB: { label: "agenv Isolated Subagents (Claude / Codex / DSH · 0 dotfiles · 0 dirty)", value: 100, display: "F1 = 1.00 across 3 harnesses · 5/5 tamper probes blocked" },
       maxVal: 100,
-      badge: "4/4 Harness · F1 = 1.00",
+      badge: "5/5 Gates · 0 Dotfiles",
     },
   ],
 };

@@ -3,12 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>agenv Docs — Conda for AI Agents · 4-Harness Isolated Runtime &amp; FLOW.md Engine</title>
-  <meta name="description" content="Interactive documentation for agenv: Conda-style isolated agent environments, 4-harness native subagent building, ephemeral git-worktree + SHA-256 verification, pure 3-pillar FLOW.md composition, 159-run benchmarks, and dual-layer animated workflows for 11 curated recipes + serena." />
+  <title>agenv — Isolated Environments &amp; Native Subagent Runtime for Specialist AI Workflows</title>
+  <meta name="description" content="agenv isolates specialist open-source coding workflows into Conda-style environments, ephemeral git-worktrees, host SHA-256 verification gates, and composable FLOW.md pipelines — evaluated across 188 live runs and 3 native smokes." />
   <link rel="stylesheet" href="./assets/styles.css" />
 </head>
 <body>
-  <!-- SGLang / Mintlify-style Top Navigation Bar -->
   <header class="topbar">
     <div class="topbar-left">
       <a class="brand" href="#overview">
@@ -17,18 +16,18 @@
       </a>
       <span class="version-pill mono">v0.1.0</span>
       <nav class="top-tabs" aria-label="Primary sections">
-        <button class="top-tab active" data-jump="#overview">Hero &amp; Video</button>
-        <button class="top-tab" data-jump="#news">News</button>
-        <button class="top-tab" data-jump="#workflow-studio">Packages (12)</button>
-        <button class="top-tab" data-jump="#benchmarks">Benchmarks</button>
-        <button class="top-tab" data-jump="#architecture">Architecture</button>
+        <button class="top-tab active" data-jump="#overview">Overview &amp; Demo</button>
+        <button class="top-tab" data-jump="#news">News &amp; Roadmap</button>
+        <button class="top-tab" data-jump="#benchmarks">188-Run Evidence</button>
+        <button class="top-tab" data-jump="#architecture">Isolation &amp; Flow</button>
         <button class="top-tab" data-jump="#quickstart">Quickstart</button>
-        <button class="top-tab" data-jump="#contributing">Community</button>
+        <button class="top-tab" data-jump="#contributing">Standards</button>
+        <button class="top-tab" data-jump="#workflow-studio">Packages (12)</button>
       </nav>
     </div>
     <div class="topbar-right">
-      <button class="search-trigger" id="openSearchBtn" title="Search docs and agents">
-        <span>搜索文档 / Agent…</span>
+      <button class="search-trigger" id="openSearchBtn" title="Search docs and packages">
+        <span>Search docs / packages…</span>
         <span class="kbd mono">⌘K</span>
       </button>
       <button class="icon-btn" id="themeToggleBtn" title="Toggle Dark/Light Theme">☀️ Light</button>
@@ -38,89 +37,89 @@
   </header>
 
   <div class="shell">
-    <!-- Left Collapsible Documentation Sidebar -->
+    <!-- Left Documentation Sidebar -->
     <aside class="sidebar" aria-label="Documentation navigation">
       <div class="nav-group">
-        <div class="nav-group-title">Overview &amp; News</div>
-        <a class="nav-item active" href="#overview">Hero &amp; 38s Launch Demo</a>
+        <div class="nav-group-title">Overview</div>
+        <a class="nav-item active" href="#overview">Architecture &amp; 38s Demo</a>
         <a class="nav-item" href="#news">News &amp; Roadmap</a>
       </div>
 
       <div class="nav-group">
-        <div class="nav-group-title">Packages (11 Curated + serena)</div>
+        <div class="nav-group-title">4-Part Evidence (188 Runs)</div>
+        <a class="nav-item" href="#benchmarks">Benchmarks Observatory</a>
+        <a class="nav-item" href="#three-way-table">3-Way Upstream Table</a>
+        <a class="nav-item" href="#architecture">Isolation Lifecycle</a>
+        <a class="nav-item" href="#flow-algebra">FLOW.md Simulator</a>
+        <a class="nav-item" href="#why-sandbox">Isolation Boundaries</a>
+      </div>
+
+      <div class="nav-group">
+        <div class="nav-group-title">Usage &amp; Governance</div>
+        <a class="nav-item" href="#quickstart">Install &amp; CLI</a>
+        <a class="nav-item" href="#cli-reference">Coordinates &amp; Lineage</a>
+        <a class="nav-item" href="#contributing">Standards &amp; Contributing</a>
+      </div>
+
+      <div class="nav-group">
+        <div class="nav-group-title">Built-in Catalog (11 + 1)</div>
         <a class="nav-item" href="#workflow-studio">Interactive Workflow Studio</a>
-        <a class="nav-item" href="#package-anatomy">Conda-Style Package Layout</a>
+        <a class="nav-item" href="#package-anatomy">Package Layout</a>
         <div id="sidebarAgentList"></div>
-      </div>
-
-      <div class="nav-group">
-        <div class="nav-group-title">Benchmarks &amp; Architecture</div>
-        <a class="nav-item" href="#benchmarks">4-Argument Benchmarks (159)</a>
-        <a class="nav-item" href="#architecture">Dynamic Lifecycle Flow</a>
-        <a class="nav-item" href="#flow-algebra">3-Pillar FLOW.md Simulator</a>
-        <a class="nav-item" href="#why-sandbox">Native Isolation &amp; SHA-256</a>
-        <a class="nav-item" href="#harnesses">4 Harness Adapters</a>
-      </div>
-
-      <div class="nav-group">
-        <div class="nav-group-title">Quickstart &amp; Community</div>
-        <a class="nav-item" href="#quickstart">Install &amp; Core CLI Verbs</a>
-        <a class="nav-item" href="#cli-reference">4-Level Coordinates</a>
-        <a class="nav-item" href="#contributing">Governance &amp; Contributing</a>
       </div>
     </aside>
 
-    <!-- Main Center Documentation Pane -->
+    <!-- Main Documentation Content -->
     <main class="content">
-      <!-- 1. Hero Visual & 38s Launch Video -->
+      <!-- 1. Title, 1-Sentence Pitch & 38s Demo -->
       <section class="doc-section" id="overview">
         <div class="eyebrow">
           <span class="pulse-dot"></span>
-          <span>Conda for AI Agents · 4 Native Harnesses · Ephemeral Worktree · Host SHA-256 Gate</span>
+          <span>Python 3.11+ · MIT · Linux | macOS · 188 Live Runs + 3 Native Smokes</span>
         </div>
         <h1>
-          Standardized, Non-Intrusive Agent Environments —
-          <span class="gradient">Install, Sandbox, Compose, Apply</span>
+          Conda-Style Isolation &amp; Subagent Runtime —
+          <span class="gradient">Install, Isolate, Compose, Verify</span>
         </h1>
         <p class="lead">
-          <strong>agenv</strong> 是面向 AI 编程主 Agent（<strong>Claude Code</strong> · <strong>Codex CLI</strong> · <strong>DeepSeek Harness</strong> · <strong>Antigravity</strong>）的<strong>非侵入隔离环境管理器（Agent 版 <code>conda</code>）+ 4 端原生子代理运行时 + 3 元语 <code>FLOW.md</code> 组合引擎</strong>。核心零守护进程，仅依赖 <code>pydantic</code> + <code>typer</code>。
+          <strong>agenv</strong> (<code>pydantic</code> + <code>typer</code>, no daemon, no custom LLM loop) installs specialist open-source coding workflows into private <code>$AGENV_HOME/envs/</code> environments, runs them as native subagents inside ephemeral worktrees, and checks protected files on the host via SHA-256 before <code>git apply</code>.
         </p>
 
         <div class="stats-grid" id="heroStats">
           <div class="stat-card">
-            <div class="stat-num" data-count="11">11</div>
-            <div class="stat-label">Curated Live Recipes</div>
+            <div class="stat-num" data-count="188">188</div>
+            <div class="stat-label">Live Benchmark Runs</div>
           </div>
           <div class="stat-card">
-            <div class="stat-num" data-count="1">1</div>
-            <div class="stat-label">LSP Env Tool Pack</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-num" data-count="4">4 / 4</div>
-            <div class="stat-label">Native Harnesses</div>
+            <div class="stat-num" data-count="0">0</div>
+            <div class="stat-label">Pre-Apply Dirty Files</div>
           </div>
           <div class="stat-card">
             <div class="stat-num" data-count="0">0</div>
             <div class="stat-label">Host Dotfile Edits</div>
           </div>
           <div class="stat-card">
-            <div class="stat-num" data-count="159">159</div>
-            <div class="stat-label">Live Paired Benchmarks</div>
+            <div class="stat-num" data-count="11">11</div>
+            <div class="stat-label">Built-in Recipes</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-num" data-count="1">1</div>
+            <div class="stat-label">Env MCP Pack (serena)</div>
           </div>
         </div>
 
         <div style="display:flex; flex-wrap:wrap; gap:10px; margin-top:20px;">
-          <a class="ctrl-btn primary" href="#launch-demo" style="text-decoration:none;">▶ 38s Launch Demo</a>
-          <a class="ctrl-btn" href="#workflow-studio" style="text-decoration:none;">🧩 12 Packages</a>
-          <a class="ctrl-btn" href="#benchmarks" style="text-decoration:none;">📊 4-Argument Benchmarks</a>
-          <a class="ctrl-btn" href="#architecture" style="text-decoration:none;">⚙️ Architecture &amp; Flow</a>
-          <a class="ctrl-btn" href="#quickstart" style="text-decoration:none;">⚡ Quickstart</a>
+          <a class="ctrl-btn primary" href="#launch-demo" style="text-decoration:none;">▶ 38s Walkthrough</a>
+          <a class="ctrl-btn" href="#benchmarks" style="text-decoration:none;">188-Run Evidence</a>
+          <a class="ctrl-btn" href="#architecture" style="text-decoration:none;">Isolation &amp; Flow</a>
+          <a class="ctrl-btn" href="#quickstart" style="text-decoration:none;">Quickstart</a>
+          <a class="ctrl-btn" href="#workflow-studio" style="text-decoration:none;">Built-in Catalog (12)</a>
         </div>
 
-        <!-- Animated Product Walkthrough Video -->
-        <div id="launch-demo" style="margin-top:26px; border-radius:16px; border:1px solid var(--border); background:var(--panel); overflow:hidden; box-shadow:0 18px 46px rgba(0,0,0,0.32);">
+        <!-- 38s Product Walkthrough Video -->
+        <div id="launch-demo" style="margin-top:24px; border-radius:16px; border:1px solid var(--border); background:var(--panel); overflow:hidden; box-shadow:0 18px 46px rgba(0,0,0,0.32);">
           <div style="display:flex; justify-content:space-between; align-items:center; padding:12px 18px; border-bottom:1px solid var(--border); background:rgba(15,23,42,0.55);">
-            <span class="mono" style="font-size:12.5px; font-weight:700; color:var(--accent-2);">▶ AGENV LAUNCH WALKTHROUGH (1080P · 38S · PACKAGES → O(1) ISOLATION → RESULTS)</span>
+            <span class="mono" style="font-size:12.5px; font-weight:700; color:var(--accent-2);">▶ AGENV WALKTHROUGH (1080P · 38S · ENV ISOLATION → 3-WAY BENCHMARKS → FLOW.MD)</span>
             <a class="obs-open-link mono" href="./assets/agenv-launch-demo.mp4" target="_blank" rel="noopener">Download MP4 ↗</a>
           </div>
           <video controls playsinline preload="metadata" poster="./assets/agenv-launch-poster.png" style="display:block; width:100%; height:auto; background:#070B14;">
@@ -128,258 +127,150 @@
           </video>
         </div>
 
-        <div class="mission-grid">
-          <div class="mission-card">
-            <div class="mission-card-kicker">01 · Zero Pollution</div>
-            <h3>零全局污染 · O(1) 主会话</h3>
-            <p>宿主机 <code>~/.claude</code> / <code>~/.codex</code> / <code>~/.dsh</code> / <code>~/.gemini</code> 永远零修改；10 仓实测主会话稳守 <code>13.0k–25.5k</code>（中位 <code>13.8k</code>，最高降 <code>-91.6%</code>）。</p>
-          </div>
-          <div class="mission-card">
-            <div class="mission-card-kicker">02 · Conda for Agents</div>
-            <h3>标准化 <code>env</code> 封装（含私有 MCP）</h3>
-            <p>一条 <code>agenv install nanolize</code> 或 <code>agenv install serena</code> 即在 <code>$AGENV_HOME/envs/</code> 建好独立 <code>.venv</code>、<code>shims</code>、40 位 SHA 上游源码与运行级 <code>[[mcp]]</code>。</p>
-          </div>
-          <div class="mission-card">
-            <div class="mission-card-kicker">03 · 4-Harness Native</div>
-            <h3>一份声明编译 4 端原生子代理</h3>
-            <p>100% 复用 Claude Code / Codex / DSH / Antigravity 原生子代理与原生沙盒，统一加装临时 Worktree、<code>hidden_paths</code> 物理剥离与 SHA-256 防篡改裁判。</p>
-          </div>
-          <div class="mission-card">
-            <div class="mission-card-kicker">04 · Pure 3-Pillar Flow</div>
-            <h3>共享隔离工作树多流组合</h3>
-            <p>用纯净的 <code>[agent]</code> · <code>[workflow]</code> · <code>[tool]</code>（<code>loop</code> / <code>hook</code> / <code>gate::*</code>）串联异构工作流，验收通过后经 <code>agenv apply</code> 安全合入。</p>
-          </div>
-        </div>
-
         <div class="boundary-callout">
-          <strong>诚实的边界（与单工具官方 Plugin 的关系）：</strong>
-          如果你只在单一 Harness 上单独跑某一个工具（如 <code>NVlabs/nanolize</code> 官方插件），官方插件本身非常顺手。
-          <code>agenv</code> 解决的是单个全局 plugin 无法解决的 4 件事：① 避免多插件把全局 dotfiles 与主会话塞满 50+ 工具 schema；② 把 <code>ResearchBoost</code> / <code>Agentless</code> / <code>OpenEvolve</code> / <code>trailofbits</code> 一键赋能 4 端原生子代理 + Worktree 隔离 + SHA-256 验签；③ 在同一条共享隔离 worktree 上把多个工作流拼成可回滚流水线；④ 项目级 <code>agenv.project.toml</code> + <code>agenv.lock.json</code> 团队复现。
+          <strong>Why this exists:</strong> Running heavy specialist repos (<code>NVlabs/nanolize</code>, <code>ResearchBoost-Agent</code>, <code>OpenEvolve</code>, <code>Agentless</code>, <code>trailofbits/skills</code>) directly in your main session inflates context up to <code>184.6k</code>–<code>239.1k</code> tokens, mutates files in-place (<code>374</code> dirty files across Official + Direct runs), and leaves tests unprotected. <code>agenv</code> isolates each tool into its own environment and worktree while keeping total-token and wall-clock trade-offs explicit.
         </div>
       </section>
 
-      <!-- 2. News & Milestones -->
+      <!-- 2. News & Slim Roadmap -->
       <section class="doc-section" id="news">
-        <h2>News &amp; Milestones · 最新进展与社区路线图</h2>
+        <h2>News &amp; Roadmap</h2>
         <p class="lead">
-          追踪 <code>agenv</code> 的核心版本里程碑与 <code>v0.2.x</code> 社区集成清单（完整路线图见 <a href="https://github.com/Aziily/agenv/blob/main/docs/ROADMAP.md" target="_blank" rel="noopener">docs/ROADMAP.md ↗</a>）。
+          Milestones and <code>v0.2.x</code> plan (full list in <a href="https://github.com/Aziily/agenv/blob/main/docs/ROADMAP.md" target="_blank" rel="noopener">docs/ROADMAP.md ↗</a>). <code>agenv</code> focuses on specialist capability workflows and has no plan to wrap generic coding agents.
         </p>
 
         <div class="mission-grid">
           <div class="mission-card">
-            <div class="mission-card-kicker mono">2026-12-16 · 159-Run Benchmarks &amp; Docs</div>
-            <h3>10 仓 O(1) · 3-Stage FLOW 3.15× · 6/6 RBA</h3>
-            <p>实测扩展至 <strong>159 轮 + 3 项真引擎验真</strong>（<a href="https://github.com/Aziily/agenv/blob/main/docs/benchmarks/benchmark_results_20261216.json" target="_blank" rel="noopener">20261216.json</a>）：10/10 开源仓全通（最高 <code>-91.6%</code>）、3 阶段 <code>FLOW.md</code> 超 Direct <code>3.15×</code>、ResearchBoost <code>6/6</code> 全胜（<code>328.5×</code>），并上线 <a href="https://github.com/Aziily/agenv/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noopener">ARCHITECTURE.md</a> 与 38s 演示。</p>
+            <div class="mission-card-kicker mono">2026-12-17 · 188 Live Runs</div>
+            <h3>Fair 3-Way Upstream Evaluation</h3>
+            <p>Added Official Repo vs <code>agenv</code> vs Direct on <code>deepseek-flash</code> (<a href="https://github.com/Aziily/agenv/blob/main/docs/benchmarks/benchmark_results_20261217.json" target="_blank" rel="noopener">20261217.json ↗</a>): <code>nanolize</code> <code>-89.0%</code> peak &amp; <code>-48.0%</code> total tokens vs official 51-tool plugin, <code>ResearchBoost</code> 6 tasks × 2 reps, and <code>OpenEvolve</code> 3 tasks × 3 iters.</p>
           </div>
           <div class="mission-card">
-            <div class="mission-card-kicker mono">2026-12-15 · Overhead Optimization</div>
-            <h3>一步冻结与 -44.3% 延迟优化</h3>
-            <p>推出一步 <code>prepare --freeze</code>、精简 <code>BOOT.md</code> 与配方级 <code>max_turns</code>：Suite 1 延迟压降 <code>-44.3%</code>（<code>156.2s → 87.0s</code>），大仓总 Token 最高降 <code>-82.6%</code>。</p>
+            <div class="mission-card-kicker mono">2026-12-15 · Overhead Cut</div>
+            <h3>One-Shot Freeze &amp; -44.3% Latency</h3>
+            <p>Bundled <code>agenv prepare --freeze</code>, 1,500-char <code>BOOT.md</code>, structured RO→RW handoff, and per-role <code>max_turns</code>: <code>Agentless</code> median latency dropped <code>156.2s → 87.0s</code> and large-repo combined tokens fell up to <code>-82.6%</code>.</p>
           </div>
           <div class="mission-card">
-            <div class="mission-card-kicker mono">2026-12-14 · 3-Pillar FLOW.md</div>
-            <h3>共享 Worktree 组合与离线画布</h3>
-            <p>推出 <code>[agent]</code> · <code>[workflow]</code> · <code>[tool]</code> 引擎与离线 Draw.io HTML 画布无损双向编译（<code>render ↔ decompile</code>）。</p>
+            <div class="mission-card-kicker mono">2026-12-14 · FLOW.md</div>
+            <h3>3-Pillar Shared-Worktree Engine</h3>
+            <p>Shipped <code>[agent]</code> · <code>[workflow]</code> · <code>[tool]</code> (<code>loop</code> / <code>hook</code> / <code>gate::*</code>) with offline Draw.io HTML round-trip rendering (<code>render ↔ decompile</code>).</p>
           </div>
           <div class="mission-card">
-            <div class="mission-card-kicker mono">2026-12-10 · v0.1.0 Release</div>
-            <h3>4 端实测与 11+1 精选包发布</h3>
-            <p>发布 <code>agenv install</code>、4 端原生子代理适配器、11/11 <code>verified_live</code> 配方 + <code>serena</code> 工具包及 <code>agenv.lock.json</code>。</p>
+            <div class="mission-card-kicker mono">2026-12-10 · v0.1.0</div>
+            <h3>Isolated Envs &amp; Lockfiles</h3>
+            <p>Initial release: <code>$AGENV_HOME/envs/</code>, 4 native harness adapters, 11 built-in recipes + <code>serena</code> MCP pack, and <code>agenv.project.toml</code> + <code>agenv.lock.json</code>.</p>
           </div>
         </div>
 
         <div class="boundary-callout">
-          <strong>Upcoming v0.2.x Checklist：</strong>
-          ☑ 已集成 <code>Agentless</code> / <code>ResearchBoost</code> / <code>Nanolize</code> / <code>OpenEvolve</code> / <code>trailofbits-skills</code> / <code>serena</code>（全锁 40 位 SHA） ·
-          ☐ <strong>新 Agent 导出</strong>：<code>SWE-agent</code>、<code>Aider</code>、<code>OpenHands</code> ·
-          ☐ <strong>新 Harness 适配器</strong>：<code>Cursor</code>、<code>Windsurf</code>、<code>OpenCode</code>、<code>Gemini CLI</code> ·
-          ☐ <strong>MCP 工具注册表 &amp; PyPI <code>0.2.x</code></strong>。
+          <strong>Roadmap (<code>v0.2.x</code>):</strong>
+          ☐ <strong>New Harness Adapters</strong>: <code>Cursor</code> and <code>OpenCode</code> ·
+          ☐ <strong>Registry &amp; PyPI <code>0.2.x</code></strong>: env-scoped MCP registry (<code>tools/</code>), parallel <code>FLOW.md</code> branches, and signed OIDC PyPI releases.
         </div>
       </section>
 
-      <!-- 3. Overview & Curated Packages (Dual-Layer Workflow Studio + Package Anatomy) -->
-      <section class="doc-section" id="workflow-studio">
-        <h2>Integrated Packages · 精选 11 Agent/Workflow + 1 Env 工具包双层逻辑演示</h2>
-        <p class="lead">
-          选择任意已接入的高价值原子代理 / 多阶段工作流 / Env 级工具包（覆盖 <code>plan</code> · <code>build</code> · <code>optimize</code> · <code>verify</code> 四大域 + <code>serena</code> LSP 工具包），查看：
-          <strong>Layer A（Upstream Flow）</strong>上游本身如何运行；
-          <strong>Layer B（agenv Integration Overlay）</strong>它如何以 <code>agenv.toml</code> + <code>upstream.lock</code> + <code>install.sh</code> 独立封装进隔离 <code>env</code>、编译 4 端原生子代理并支持 <code>FLOW.md</code> 串联。
-        </p>
-
-        <div class="filter-bar" id="agentFilterBar">
-          <button class="ctrl-btn active" data-filter="ALL">全部 (12)</button>
-          <button class="ctrl-btn" data-filter="plan">plan (1)</button>
-          <button class="ctrl-btn" data-filter="build">build (3)</button>
-          <button class="ctrl-btn" data-filter="optimize">optimize (4)</button>
-          <button class="ctrl-btn" data-filter="verify">verify (3)</button>
-          <button class="ctrl-btn" data-filter="Env Tool Pack">Env Tools (1)</button>
-        </div>
-
-        <div class="agent-grid" id="agentGrid"></div>
-
-        <!-- Dual-Layer Interactive Workflow Canvas -->
-        <div class="canvas-panel" id="workflowStudioPanel">
-          <div class="studio-header">
-            <div>
-              <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-                <h3 id="studioName" style="margin:0; font-size:20px;">NVlabs/nanolize</h3>
-                <span class="pill-yes mono" id="studioTier">verified_live</span>
-                <span class="pill-cyan mono" id="studioPackaging">Upstream CLI + Env-Scoped 51-Tool MCP</span>
-              </div>
-              <div class="mono" id="studioCoord" style="font-size:12.5px; color:var(--accent-2); margin-top:6px;"></div>
-              <p id="studioSummary" style="margin:8px 0 0; font-size:13.5px; color:var(--text-muted); max-width:740px;"></p>
-              <div class="studio-meta-pills" id="studioMetaPills"></div>
-            </div>
-            <div id="studioUpstreamLinkWrap"></div>
-          </div>
-
-          <div class="canvas-toolbar">
-            <div class="toolbar-group">
-              <button class="ctrl-btn primary" id="wfPlayBtn">▶ Play Dual-Layer Flow</button>
-              <button class="ctrl-btn" id="wfStepBtn">⏭ Next Stage</button>
-              <button class="ctrl-btn" id="wfResetBtn">↺ Reset</button>
-            </div>
-            <div class="toolbar-group" id="wfViewModeGroup">
-              <button class="ctrl-btn active" data-mode="dual">双层联动 (Upstream + agenv)</button>
-              <button class="ctrl-btn" data-mode="upstream">仅上游原生逻辑</button>
-              <button class="ctrl-btn" data-mode="agenv">仅 agenv 接入层</button>
-            </div>
-          </div>
-
-          <div class="svg-stage" id="wfSvgHost"></div>
-
-          <div class="stage-narration">
-            <div>
-              <div class="narration-title" id="wfStepTitle">Stage 1</div>
-              <p class="narration-desc" id="wfStepDesc"></p>
-            </div>
-            <span class="step-counter mono" id="wfStepCounter">1 / 4</span>
-          </div>
-
-          <div style="padding:14px 18px; border-top:1px solid var(--border); background:var(--bg-elevated);">
-            <div style="font-size:12.5px; font-weight:700; color:var(--text-strong); margin-bottom:4px;">接入设计要点（How agenv Adapts It）</div>
-            <p id="studioWhyAgenv" style="margin:0 0 8px; font-size:13.5px; color:var(--text);"></p>
-            <div style="font-size:12.5px; font-weight:700; color:var(--emerald); margin-bottom:4px;">实测验收数据（Parity &amp; Acceptance）</div>
-            <p id="studioBenchmark" style="margin:0; font-size:13px; color:var(--text-muted);"></p>
-          </div>
-
-          <!-- Roles & Firewall Matrix -->
-          <div class="role-grid" id="studioRolesGrid"></div>
-
-          <!-- Ready-to-run Commands -->
-          <div style="padding: 0 16px 16px;">
-            <div class="code-box">
-              <button class="copy-btn" data-copy-target="studioCmdCode">Copy</button>
-              <pre class="mono" id="studioCmdCode"></pre>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- 3b. Standardized Conda-Style Package Anatomy -->
-      <section class="doc-section" id="package-anatomy">
-        <h2>Standardized Package Layout · 类 Conda 的独立包结构</h2>
-        <p class="lead">
-          每个外部开源 Agent（<code>recipes/&lt;name&gt;/</code>）或 Env 级工具包（<code>tools/&lt;name&gt;/</code>）均独立自包含：一份声明式配置 <code>agenv.toml</code>、一份精确 40 位 SHA 锁定指针 <code>upstream.lock</code>、一个零污染一键安装脚本 <code>install.sh</code>，以及角色剧本 <code>workflow.md</code>。
-        </p>
-
-        <div class="pkg-anatomy-grid">
-          <div class="pkg-tree-card">
-            <pre class="mono">recipes/nanolize/              # tools/serena/, recipes/researchboost/ ...
-├── <span style="color:var(--accent-2);font-weight:700;">agenv.toml</span>                # 标准化声明式 Config (.venv, shims, [[mcp]], roles, sandbox)
-├── <span style="color:var(--amber);font-weight:700;">upstream.lock</span>             # 精确 40 位 Git SHA 上游 Submodule 指针 → $AGENV_HOME/store/
-├── <span style="color:var(--emerald);font-weight:700;">install.sh</span>                # 零污染一键安装脚本 (bash install.sh == agenv install)
-├── workflow.md               # 原工作流角色拓扑与编排剧本
-└── prompts/                  # 只读/可写角色指令卡</pre>
-          </div>
-          <div class="code-box" style="margin:0;">
-            <button class="copy-btn" data-copy-target="pkgInstallCode">Copy</button>
-            <pre class="mono" id="pkgInstallCode"># 像 conda install 一样一键安装任意隔离 Agent 或 Env 工具包
-agenv install nanolize --dry-run
-agenv install researchboost
-agenv install serena                # 自动识别 recipes/ 与 tools/
-agenv install github:org/my-agent   # 远程配方拉取 + 建环境一步完成
-
-# 或直接执行每个包目录内自带的一键脚本
-bash recipes/nanolize/install.sh --dry-run --json
-
-# 查看该隔离 env 的 .venv / shims / env-scoped mcp_servers
-agenv env inspect nanolize --json
-agenv uninstall nanolize</pre>
-          </div>
-        </div>
-      </section>
-
-      <!-- 4. 4-Argument Benchmarks Observatory (159 Live Runs + 3 Native Smokes) -->
+      <!-- 3. Core Design & 4-Part Evidence (EXACT ORDER: 01 Isolation -> 02 3-Way Upstream -> 03 FLOW.md -> 04 Orchestration) -->
       <section class="doc-section" id="benchmarks">
-        <h2>4-Argument Benchmarks · 159 轮实测 + 3 项真引擎验真</h2>
+        <h2>Core Design &amp; 4-Part Evidence (188 Live Runs + 3 Native Smokes)</h2>
         <p class="lead">
-          <code>agenv</code> 用 <strong>159 轮隔离实测（<code>99</code> agenv / <code>60</code> Direct，<code>0</code> vs <code>251</code> 脏文件）+ 3 项 macOS 上游真引擎验真</strong>（脱敏数据见 <a href="https://github.com/Aziily/agenv/blob/main/docs/benchmarks/benchmark_results_20261216.json" target="_blank" rel="noopener">benchmark_results_20261216.json ↗</a>）验证 4 个核心论点：<strong>(1) 10 仓 70.7× 规模梯度稳守 O(1)（<code>13.8k</code> vs <code>60.8k</code>，最高 <code>-91.6%</code>）</strong>；<strong>(2) 24k-tok 多模块服务上 3 阶段 <code>FLOW.md</code> 超越 Direct <code>3.15×</code>（<code>170.2×</code> vs <code>54.1×</code>）</strong>；<strong>(3) ResearchBoost <code>6/6</code> 全胜（<code>328.5×</code> vs <code>193.3×</code>）+ OpenEvolve 真引擎 <code>8.05 → 100.0</code></strong>；<strong>(4) 4/4 原生 Harness 与 OS/SHA-256 门禁全通</strong>。
+          All runs use <code>deepseek-flash</code> and report both <strong>main-session peak context</strong> and <strong>combined total tokens (main + subagents)</strong> honestly (<a href="https://github.com/Aziily/agenv/blob/main/docs/benchmarks/benchmark_results_20261217.json" target="_blank" rel="noopener">benchmark_results_20261217.json ↗</a> · <a href="https://github.com/Aziily/agenv/blob/main/docs/benchmarks/BENCHMARKS.md" target="_blank" rel="noopener">BENCHMARKS.md ↗</a>).
         </p>
 
         <div class="obs-shell" id="benchmarkObservatory">
           <div class="obs-toolbar">
             <div class="obs-tabs" role="tablist" aria-label="Benchmark views">
-              <button class="obs-tab active" data-obs-view="all">全部 (4)</button>
-              <button class="obs-tab" data-obs-view="parity">01 · O(1) 10 仓隔离</button>
-              <button class="obs-tab" data-obs-view="pareto">02 · FLOW.md 组合</button>
-              <button class="obs-tab" data-obs-view="clean">03 · 上游生态保真</button>
-              <button class="obs-tab" data-obs-view="overhead">04 · 4 端与安全门禁</button>
+              <button class="obs-tab active" data-obs-view="all">All (4)</button>
+              <button class="obs-tab" data-obs-view="isolation">01 · Context Isolation</button>
+              <button class="obs-tab" data-obs-view="threeway">02 · 3-Way Upstream</button>
+              <button class="obs-tab" data-obs-view="flow">03 · Composable FLOW.md</button>
+              <button class="obs-tab" data-obs-view="orchestration">04 · Isolation Mechanism</button>
             </div>
-            <span class="mono" style="font-size:11.5px; color:var(--text-muted);">159 Live Runs + 3 Smokes · 4 张数据图表 · 点击全屏查看</span>
+            <span class="mono" style="font-size:11.5px; color:var(--text-muted);">188 Live Runs + 3 Smokes · Click any figure to zoom</span>
           </div>
 
           <div class="obs-stage">
-            <article class="obs-panel" data-obs-panel="parity">
-              <div class="obs-svg-wrap" data-lightbox-src="./assets/figures/01_context_scaling.svg" data-lightbox-alt="Argument 1: O(1) Context Isolation Across 10 Real OSS Repos">
-                <img src="./assets/figures/01_context_scaling.svg" alt="O(1) main session peak context scaling across 10 real Python OSS repos (1.8k to 128.5k tokens)" loading="lazy" />
+            <article class="obs-panel" data-obs-panel="isolation">
+              <div class="obs-svg-wrap" data-lightbox-src="./assets/figures/01_context_isolation.svg" data-lightbox-alt="Part 1: Context Isolation and Honest Token Accounting">
+                <img src="./assets/figures/01_context_isolation.svg" alt="Part 1: Main peak context and combined total tokens across 10 Python OSS repos" loading="lazy" />
               </div>
               <div class="obs-panel-bar">
-                <p class="obs-panel-note"><strong>Argument 1 · O(1) Context Isolation (10 OSS Repos, 8/8 Pure-Python Table 1)</strong> — Direct spikes to <code>184.6k</code> (<code>tqdm</code>) &amp; <code>121.9k</code> (<code>packaging</code> FAIL) with <code>105</code> dirty files; <code>agenv</code> stays flat at <code>13.0k–25.5k</code> (med <code>13.8k</code> vs <code>60.8k</code>, <strong><code>-77.3%</code></strong>, peak <strong><code>-91.6%</code></strong>), passes <strong><code>10/10</code></strong>, shrinks <code>-52.0%</code> med (wins <code>8/10</code>), and leaves <strong><code>0</code></strong> dirty files.</p>
-                <a class="obs-open-link mono" href="./assets/figures/01_context_scaling.svg" target="_blank" rel="noopener">Open SVG ↗</a>
+                <p class="obs-panel-note"><strong>Part 1 · Context Isolation &amp; Honest Token Overhead</strong> — Across 10 OSS repos (<code>1.8k–128.5k</code> tok), Direct spikes to <code>184.6k</code> (<code>tqdm</code>) and breaks <code>packaging</code> (<code>9/10</code>, <code>105</code> dirty); the Official <code>nanolize</code> 51-tool plugin hits <code>133.4k</code> med / <code>239.1k</code> max and <code>2.75M</code> total tokens. <code>agenv</code> holds main peak flat at <strong><code>13.8k</code> med</strong> (<code>-77.3%</code> vs Direct / <code>-89.0%</code> vs Official), passes <strong><code>10/10</code></strong>, leaves <strong><code>0</code> dirty</strong>, and cuts combined total tokens <strong><code>-48.0%</code> vs Official Plugin</strong> (<code>1.43M</code> vs <code>2.75M</code>) while transparently costing more total tokens than bare Direct (<code>1.24M</code> vs <code>0.56M</code> on 10 repos; <code>231k</code> vs <code>148k</code> on RBA).</p>
+                <a class="obs-open-link mono" href="./assets/figures/01_context_isolation.svg" target="_blank" rel="noopener">Open SVG ↗</a>
               </div>
             </article>
 
-            <article class="obs-panel" data-obs-panel="pareto">
-              <div class="obs-svg-wrap" data-lightbox-src="./assets/figures/02_flow_composition.svg" data-lightbox-alt="Argument 2: Composable FLOW.md at Multi-Module Scale">
-                <img src="./assets/figures/02_flow_composition.svg" alt="Composable FLOW.md coupled goals (6 compact pkgs) and 3-stage Security -> Speed -> Shrink benchmark on 4 realistic 24k-token services" loading="lazy" />
+            <article class="obs-panel" data-obs-panel="threeway">
+              <div class="obs-svg-wrap" data-lightbox-src="./assets/figures/02_upstream_3way.svg" data-lightbox-alt="Part 2: Fair 3-Way Upstream Comparison on deepseek-flash">
+                <img src="./assets/figures/02_upstream_3way.svg" alt="Part 2: Official Upstream Repo vs agenv Subagent vs Direct Prompt across nanolize, ResearchBoost, and openevolve" loading="lazy" />
               </div>
               <div class="obs-panel-bar">
-                <p class="obs-panel-note"><strong>Argument 2 · Composable FLOW.md (1+1&gt;2 &amp; 3.15× Faster at Multi-Module Scale)</strong> — On 6 compact pkgs, <code>Speed Only</code> &amp; <code>Shrink Only</code> hit <code>0/6</code> joint vs <code>agenv FLOW</code> <strong><code>6/6</code></strong> (<code>112.7×</code>, <code>-58.6%</code>, <code>0</code> vs <code>42</code> dirty). On 4 realistic <code>~24k</code>-tok 20-file 3-constraint services (<code>Sec → Speed → Shrink</code>), <code>agenv</code> beats Direct <strong><code>170.2×</code> vs <code>54.1×</code> (<code>3.15×</code> faster, wins <code>3/4</code>)</strong>, <code>-83.6%</code> vs <code>-82.7%</code>, peak ctx <code>18.7k</code> vs <code>32.5k</code> (<code>-42.3%</code>), <strong><code>0</code> vs <code>67</code> dirty</strong> (wall-clock <code>104.1s</code> vs <code>35.6s</code>).</p>
-                <a class="obs-open-link mono" href="./assets/figures/02_flow_composition.svg" target="_blank" rel="noopener">Open SVG ↗</a>
+                <p class="obs-panel-note"><strong>Part 2 · Upstream Consistency (3-Way on <code>deepseek-flash</code>)</strong> — Isolating heavy upstream repos prevents 51-tool MCP schemas from compounding across turns: <code>nanolize</code> <code>-52.0%</code> (<code>1.43M</code> tot, <code>0</code> dirty) vs Official <code>-45.5%</code> (<code>2.75M</code>, <code>86</code> dirty) vs Direct <code>-45.7%</code> (<code>7/8</code>, <code>96</code> dirty); <code>ResearchBoost</code> <code>328.5x</code> (<code>formulation/</code> stripped, <code>0</code> dirty) vs Official <code>574.6x</code> (in-place, <code>28</code> dirty) vs Direct <code>193.3x</code> (<code>20</code> dirty); <code>OpenEvolve</code> <code>50.5</code> native (<code>31k</code> tot, <code>0</code> dirty, fail-closed on <code>oe_knn_pairwise</code>) vs Official CLI <code>38.1</code> (<code>26k</code>, <code>6</code> dirty) vs Direct <code>82.1</code> (<code>516k</code> = <code>17x</code> tokens, <code>3</code> dirty).</p>
+                <a class="obs-open-link mono" href="./assets/figures/02_upstream_3way.svg" target="_blank" rel="noopener">Open SVG ↗</a>
               </div>
             </article>
 
-            <article class="obs-panel" data-obs-panel="clean">
-              <div class="obs-svg-wrap" data-lightbox-src="./assets/figures/03_upstream_alignment.svg" data-lightbox-alt="Argument 3: Upstream Ecosystem Fidelity (Conda for Agents)">
-                <img src="./assets/figures/03_upstream_alignment.svg" alt="ResearchBoost-Agent 6-task wins (328.5x vs 193.3x) and native upstream engines (nanolize, OpenEvolve, Serena)" loading="lazy" />
+            <article class="obs-panel" data-obs-panel="flow">
+              <div class="obs-svg-wrap" data-lightbox-src="./assets/figures/03_flow_composition.svg" data-lightbox-alt="Part 3: Composable Multi-Stage FLOW.md Pipelines">
+                <img src="./assets/figures/03_flow_composition.svg" alt="Part 3: FLOW.md composition on 6 compact packages and 4 realistic 24k-token 3-constraint services" loading="lazy" />
               </div>
               <div class="obs-panel-bar">
-                <p class="obs-panel-note"><strong>Argument 3 · Upstream Ecosystem Fidelity (Conda for Agents)</strong> — <code>ResearchBoost-Agent</code> (6 distinct tasks, 24 runs, stripped <code>formulation/</code>): <strong><code>agenv</code> wins <code>6/6</code></strong>, med <strong><code>328.5×</code> vs <code>193.3×</code> (<code>+69.9%</code>)</strong>, <code>0</code> vs <code>20</code> dirty; <code>NVlabs/nanolize</code> <code>-52.0%</code> vs paper <code>-46.5%</code> (<code>51</code> MCP); <code>codelion/openevolve</code> live MAP-Elites <strong><code>8.05 → 100.0</code></strong> (<code>O(n)→O(1)</code>); <code>oraios/serena</code> <code>21</code> LSP MCP tools (<code>0</code> dotfiles).</p>
-                <a class="obs-open-link mono" href="./assets/figures/03_upstream_alignment.svg" target="_blank" rel="noopener">Open SVG ↗</a>
+                <p class="obs-panel-note"><strong>Part 3 · Composable Workflows (<code>FLOW.md</code>)</strong> — On 6 compact <code>~5k</code>-tok packages, single specialists fail coupled goals (<code>0/6</code>) while both Direct (<code>153.0x</code> / <code>-65.7%</code>, <code>74k</code> tot, <code>42</code> dirty) and <code>agenv FLOW</code> (<code>112.7x</code> / <code>-58.6%</code>, <code>358k</code> tot, <code>0</code> dirty) reach <code>6/6</code>. On 4 realistic <code>~24k</code>-tok, 20-file services (<code>Security → Speed → Shrink</code>), 3-stage <code>FLOW.md</code> beats Direct <strong><code>170.2x</code> vs <code>54.1x</code> (<code>3.15x</code> faster)</strong>, <code>-83.6%</code> vs <code>-82.7%</code>, peak <code>18.7k</code> vs <code>32.5k</code> (<code>-42.3%</code>), and <strong><code>0</code> vs <code>67</code> dirty</strong> (honest trade-off: <code>402k</code> vs <code>200k</code> total tokens, <code>104.1s</code> vs <code>35.6s</code>).</p>
+                <a class="obs-open-link mono" href="./assets/figures/03_flow_composition.svg" target="_blank" rel="noopener">Open SVG ↗</a>
               </div>
             </article>
 
-            <article class="obs-panel" data-obs-panel="overhead">
-              <div class="obs-svg-wrap" data-lightbox-src="./assets/figures/04_harness_portability.svg" data-lightbox-alt="Argument 4: 4 Native Harnesses and OS Security Gates">
-                <img src="./assets/figures/04_harness_portability.svg" alt="4 live-verified native harnesses (Claude, Codex, DeepSeek Harness, Antigravity) and OS + SHA-256 security gates" loading="lazy" />
+            <article class="obs-panel" data-obs-panel="orchestration">
+              <div class="obs-svg-wrap" data-lightbox-src="./assets/figures/04_isolation_and_orchestration.svg" data-lightbox-alt="Part 4: Environment Isolation and Subagent Orchestration">
+                <img src="./assets/figures/04_isolation_and_orchestration.svg" alt="Part 4: Layered isolation from $AGENV_HOME env store through ephemeral worktree, OS sandbox, SHA-256 gate, and git apply" loading="lazy" />
               </div>
               <div class="obs-panel-bar">
-                <p class="obs-panel-note"><strong>Argument 4 · 4 Native Harnesses &amp; OS Security Gates</strong> — Live-verified <strong><code>4/4</code></strong> harnesses (<code>Claude</code> <code>Agent</code>, <code>Codex</code> <code>spawn_agent</code>, <code>dsh</code> <code>subagent</code>, <code>Antigravity</code> <code>invoke_subagent</code>; <code>100% F1</code> across Claude/Codex/DSH, <code>0</code> dirty), backed by <code>macOS Seatbelt 6/6 denies</code>, <code>Docker Cleanroom 0 leaks</code>, <code>SHA-256 Gate 5/5 blocked</code>, and <code>-44.3%</code> latency cut (<code>156.2s → 87.0s</code>).</p>
-                <a class="obs-open-link mono" href="./assets/figures/04_harness_portability.svg" target="_blank" rel="noopener">Open SVG ↗</a>
+                <p class="obs-panel-note"><strong>Part 4 · Isolation &amp; Subagent Orchestration</strong> — <code>$AGENV_HOME/envs/</code> private <code>.venv</code> + 40-char <code>upstream.lock</code> + <code>0600</code> scoped MCP → ephemeral <code>git-worktree</code> + physical <code>hidden_paths</code> strip + git-history seal + OS sandbox (Seatbelt <code>6/6</code> denies / Linux <code>bwrap</code>) → fresh per-stage native subagent + host SHA-256 Gate (<code>5/5</code> probes blocked) → <code>checkpoint</code>/<code>rollback</code> → <code>git apply --check</code>.</p>
+                <a class="obs-open-link mono" href="./assets/figures/04_isolation_and_orchestration.svg" target="_blank" rel="noopener">Open SVG ↗</a>
               </div>
             </article>
           </div>
         </div>
 
+        <h3 id="three-way-table" style="margin-top:26px;">3-Way Upstream Comparison Table (<code>deepseek-flash</code>)</h3>
+        <table class="compare-table">
+          <thead>
+            <tr>
+              <th>Upstream Repo &amp; Scope</th>
+              <th>Official Upstream Repo</th>
+              <th><code>agenv</code> Subagent</th>
+              <th>Direct Prompt</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong><code>NVlabs/nanolize</code></strong><div style="font-size:11.5px; color:var(--text-muted);">8/8 Table-1 pure-Python repos (Paper: <code>-47.1%</code> med / <code>-46.5%</code> mean)</div></td>
+              <td><code>-45.5%</code> · <code>8/8</code> pass<br/>Peak <code>133.4k</code> (max <code>239.1k</code>)<br/>Total <code>2.75M</code> · <code>86</code> dirty · <code>51</code> MCP</td>
+              <td><strong><code>-52.0%</code></strong> · <strong><code>8/8</code> pass</strong><br/>Peak <strong><code>14.7k</code></strong> (max <code>25.5k</code>)<br/>Total <strong><code>1.43M</code></strong> (<code>-48.0%</code> vs Off) · <strong><code>0</code> dirty</strong> · <strong><code>0</code> MCP</strong></td>
+              <td><code>-45.7%</code> · <code>7/8</code> (broke <code>packaging</code>)<br/>Peak <code>80.2k</code> (max <code>184.6k</code>)<br/>Total <code>0.93M</code> · <code>96</code> dirty · <code>0</code> MCP</td>
+            </tr>
+            <tr>
+              <td><strong><code>ResearchBoost-Agent</code></strong><div style="font-size:11.5px; color:var(--text-muted);">6 tasks × 2 reps (<code>verify_rba_accept_gate</code>)</div></td>
+              <td><strong><code>574.6x</code></strong> (in-place)<br/>Peak <code>25.2k</code> · Total <code>148k</code><br/><code>28</code> dirty · <code>formulation/</code> not stripped</td>
+              <td><code>328.5x</code> (<code>formulation/</code> stripped)<br/>Peak <strong><code>17.1k</code></strong> · Total <code>231k</code><br/><strong><code>0</code> dirty</strong> · SHA-256 gate</td>
+              <td><code>193.3x</code> (in-place)<br/>Peak <code>23.5k</code> · Total <code>134k</code><br/><code>20</code> dirty · <code>formulation/</code> not stripped</td>
+            </tr>
+            <tr>
+              <td><strong><code>codelion/openevolve</code></strong><div style="font-size:11.5px; color:var(--text-muted);">3 tasks × 3 iters (<code>openevolve-run</code>)</div></td>
+              <td><code>38.1</code> med (<code>4.6x</code>) · no gate<br/>Peak <code>4.5k</code> · Total <code>26k</code><br/><code>6</code> dirty · <code>42.9s</code></td>
+              <td><strong><code>50.5</code></strong> med (<code>15.3x</code>) · fail-closed<br/>Peak <strong><code>0</code></strong> (<code>4.4k</code> engine) · Total <code>31k</code><br/><strong><code>0</code> dirty</strong> · <code>53.6s</code></td>
+              <td><strong><code>82.1</code></strong> med (<code>62.7x</code>)<br/>Peak <code>40.0k</code> · Total <strong><code>516k</code></strong> (<code>17x</code>)<br/><code>3</code> dirty · <code>145.9s</code></td>
+            </tr>
+          </tbody>
+        </table>
+
         <div class="bench-grid" id="benchmarksGrid" style="margin-top:22px;"></div>
       </section>
 
-      <!-- 5. Architecture & 3-Pillar Flow -->
+      <!-- 4. How Isolation & Subagent Orchestration Work -->
       <section class="doc-section" id="architecture">
-        <h2>Core Architecture · 动态控制平面与 5 阶段闭环生命周期</h2>
+        <h2>How Isolation &amp; Subagent Orchestration Work</h2>
         <p class="lead">
-          点击 <strong>Play Animation</strong> 或任意节点，观察从 <code>agenv install</code> 隔离建环境、原生子代理分派、临时 Worktree 与 <code>hidden_paths</code> 物理隔离、宿主机 SHA-256 冻结终检到 <code>agenv apply</code> 安全合入补丁的完整闭环（工程细节见 <a href="https://github.com/Aziily/agenv/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noopener">docs/ARCHITECTURE.md ↗</a>）。
+          <code>agenv</code> compiles the same declarative <code>agenv.toml</code> to native subagents across Claude Code (<code>Agent</code>), Codex CLI (<code>spawn_agent</code>), DeepSeek Harness (<code>subagent</code>), and Antigravity (<code>invoke_subagent</code>) without editing <code>~/.claude</code>, <code>~/.codex</code>, <code>~/.dsh</code>, or <code>~/.gemini</code>. Step through the 6-stage control plane below (full design in <a href="https://github.com/Aziily/agenv/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noopener">docs/ARCHITECTURE.md ↗</a>).
         </p>
 
         <div class="canvas-panel">
@@ -390,9 +281,9 @@ agenv uninstall nanolize</pre>
               <button class="ctrl-btn" id="archResetBtn">↺ Reset</button>
             </div>
             <div class="toolbar-group">
-              <span class="pill-cyan mono">100% Native Subagents</span>
-              <span class="pill-yes mono">Worktree + Native Sandbox</span>
-              <span class="pill-amber mono">SHA-256 + agenv apply</span>
+              <span class="pill-cyan mono">Native Subagents</span>
+              <span class="pill-yes mono">Worktree + OS Sandbox</span>
+              <span class="pill-amber mono">SHA-256 + git apply</span>
             </div>
           </div>
           <div class="svg-stage" id="archSvgHost"></div>
@@ -406,11 +297,11 @@ agenv uninstall nanolize</pre>
         </div>
       </section>
 
-      <!-- 5b. Interactive 3-Pillar FLOW.md Shared-Worktree Simulator -->
+      <!-- 4b. Interactive 3-Pillar FLOW.md Simulator -->
       <section class="doc-section" id="flow-algebra">
-        <h2>Pure 3-Pillar Flow Algebra · <code>[agent]</code> · <code>[workflow]</code> · <code>[tool]</code> 动态推演</h2>
+        <h2><code>FLOW.md</code> Shared-Worktree Simulator</h2>
         <p class="lead">
-          零历史语法负担的 3 大一级同格元语：<code>[agent]</code>（自包含隔离 <code>env</code> 与私有工具）、<code>[workflow]</code>（多阶段或递归嵌套 <code>.flow.md</code>）、<code>[tool]</code>（流程控制 <code>loop</code> / <code>hook</code> 与宿主机确定性门禁 <code>gate::freeze|verify|checkpoint|rollback</code>）。点击下方按钮体验共享隔离 Worktree 接力、自动触发大改动 Hook 与篡改回滚！
+          Three primitives on one shared ephemeral worktree: <code>[agent]</code>, <code>[workflow]</code>, and <code>[tool]</code> (<code>loop</code> / <code>hook</code> / <code>gate::freeze|verify|checkpoint|rollback</code>). Trigger the diff hook or simulate a 1-byte tamper rollback below.
         </p>
 
         <div class="canvas-panel">
@@ -442,75 +333,75 @@ agenv uninstall nanolize</pre>
         </div>
       </section>
 
-      <!-- 5c. Responsibility Separation: Native Harness Sandbox + Worktree + SHA-256 -->
+      <!-- 4c. Isolation Boundaries & Compact Harness Reference -->
       <section class="doc-section" id="why-sandbox">
-        <h2>Native Harness Sandbox + Worktree + SHA-256 · 轻量化分层隔离</h2>
+        <h2>Isolation Boundaries &amp; Host Verification</h2>
         <p>
-          <code>agenv</code> 采用<strong>极简职责解耦设计</strong>：<strong>推理循环、工具调用、子代理调度与进程沙盒 100% 复用各 Harness 原生能力</strong>（如 <code>codex --sandbox workspace-write|read-only</code>、<code>dsh --permission-mode</code>、<code>claude</code> 工具白名单、<code>agy --mode plan</code>）；而 <code>agenv</code> 聚焦提供宿主默认不具备的 4 项硬保障：<strong>① 临时 <code>git-worktree</code> / <code>ro-snapshot</code> 零原仓改脏</strong>、<strong>② <code>hidden_paths</code> 物理剥离 + Git 历史封存</strong>、<strong>③ 宿主机确定性 SHA-256 防篡改终检（1 字节即 <code>FAIL_TAMPERED</code>）</strong> 与 <strong>④ 零宿主机全局 dotfile 污染</strong>。
+          Reasoning loops and process sandboxes stay inside your harness (macOS Seatbelt / Linux <code>bwrap</code> / permission modes). <code>agenv</code> adds the four deterministic controls missing from direct prompts and global plugins: ephemeral <code>git-worktree</code> / <code>ro-snapshot</code>, physical <code>hidden_paths</code> stripping + git-history sealing, host SHA-256 verification (<code>os.O_NOFOLLOW</code>, exit code <code>5</code> on any 1-byte tamper), and zero global dotfile edits.
         </p>
 
         <table class="compare-table" id="sandboxCompareTable">
           <thead>
             <tr>
-              <th style="width: 30%">隔离 / 工作流能力</th>
-              <th style="width: 35%">仅直接 Prompt / 全局 Plugin</th>
-              <th style="width: 35%">Harness 原生子代理 + <code>agenv</code> 轻量隔离层</th>
+              <th style="width: 30%">Control</th>
+              <th style="width: 35%">Direct Prompt / Global Plugin</th>
+              <th style="width: 35%"><code>agenv</code> Isolation Layer</th>
             </tr>
           </thead>
           <tbody></tbody>
         </table>
+
+        <details id="harnesses" style="margin-top:18px; border:1px solid var(--border); border-radius:12px; padding:12px 16px; background:var(--panel);">
+          <summary style="cursor:pointer; font-weight:600; color:var(--text-strong);">Harness adapter technical reference (<code>claude</code> · <code>codex</code> · <code>dsh</code> · <code>agy</code>)</summary>
+          <p style="font-size:13px; color:var(--text-muted); margin:10px 0 12px;">
+            Each adapter writes only project-local entrypoints and points run-local config inside <code>runs/&lt;run_id&gt;/harness-home/</code>.
+          </p>
+          <div class="harness-grid" id="harnessGrid"></div>
+        </details>
       </section>
 
-      <!-- 5d. 4 Harness Adapters -->
-      <section class="doc-section" id="harnesses">
-        <h2>4 Native Harness Adapters · 零全局污染接入矩阵</h2>
-        <p class="lead">
-          所有适配器严格在项目目录内生成轻量 Bootloader 入口（<code>agenv-runner-ro</code> / <code>agenv-runner</code>），运行级 <code>[[mcp]]</code> 与按次随机回环桥 Token 严格限定在 <code>run_dir</code> / <code>harness-home</code>，绝不写入宿主机 <code>~/.claude</code>、<code>~/.codex</code>、<code>~/.dsh</code> 或 <code>~/.gemini</code>。
-        </p>
-        <div class="harness-grid" id="harnessGrid"></div>
-      </section>
-
-      <!-- 6. Quickstart & Core CLI Verbs -->
+      <!-- 5. Installation & Quickstart -->
       <section class="doc-section" id="quickstart">
-        <h2>Installation, Quickstart &amp; Core CLI Verbs</h2>
-        <p>使用 <code>pip install agenv</code> 或 <code>uv tool install agenv</code> 安装后，日常只需记住最核心的 6 个主路径动词（全命令支持 <code>--json</code>）：</p>
+        <h2>Installation &amp; Quickstart</h2>
+        <p>Install via <code>pip install agenv</code> or <code>uv tool install agenv</code>. All core commands support <code>--json</code>:</p>
 
         <div class="verb-grid">
           <div class="verb-card">
             <div class="verb-name mono">agenv install</div>
-            <div class="verb-desc">类 <code>conda install</code> 一键装好隔离 <code>.venv</code>、shims 与 env 级 <code>[[mcp]]</code>。</div>
+            <div class="verb-desc">Create isolated <code>.venv</code>, CLI shims, and env-scoped <code>[[mcp]]</code> under <code>$AGENV_HOME/envs/</code>.</div>
           </div>
           <div class="verb-card">
             <div class="verb-name mono">agenv quickstart</div>
-            <div class="verb-desc">零全局污染写入 4 端项目级薄 Bootloader 与 1-Prompt 引导。</div>
+            <div class="verb-desc">Write project-local harness bootloaders with zero global dotfile edits.</div>
           </div>
           <div class="verb-card">
             <div class="verb-name mono">agenv env</div>
-            <div class="verb-desc">列出、体检（含 <code>mcp_servers</code>）、激活、导出或卸载隔离环境。</div>
+            <div class="verb-desc">List, inspect (including <code>mcp_servers</code>), export, or remove isolated environments.</div>
           </div>
           <div class="verb-card">
             <div class="verb-name mono">agenv run</div>
-            <div class="verb-desc">一键编排多阶段 Playbook DAG 或驱动真上游引擎（<code>--engine native</code>）。</div>
+            <div class="verb-desc">Execute multi-stage recipes or native upstream engines (<code>--engine native</code>) in a worktree.</div>
           </div>
           <div class="verb-card">
             <div class="verb-name mono">agenv flow</div>
-            <div class="verb-desc">双向编译离线满屏 draw.io 画布，或在共享 Worktree 上运行多流组合。</div>
+            <div class="verb-desc">Run multi-stage <code>.flow.md</code> pipelines on one shared worktree or render offline HTML canvases.</div>
           </div>
           <div class="verb-card">
             <div class="verb-name mono">agenv apply</div>
-            <div class="verb-desc">Fail-Closed 验收合入：仅对 <code>verify PASS</code> 补丁支持预览与建分支合入。</div>
+            <div class="verb-desc">Fail-closed landing: runs <code>git apply --check --binary</code> only on <code>verify PASS</code> diffs.</div>
           </div>
         </div>
 
         <div class="code-box">
           <button class="copy-btn" data-copy-target="condaFlowCode">Copy</button>
-          <pre class="mono" id="condaFlowCode"># 1. 安装 agenv，并一键装好隔离 Agent / Env 工具包与 4 端项目级入口（零全局污染）
-pip install agenv                                    # 或: uv tool install agenv
+          <pre class="mono" id="condaFlowCode"># 1. Install agenv and initialize project-local bootloaders (zero global dotfile edits)
+pip install agenv                                    # or: uv tool install agenv
+agenv doctor --json
 agenv install nanolize --dry-run
 agenv install serena --dry-run
 agenv quickstart --target . --harness claude,agy,codex,dsh --json
 
-# 2. 配置无密钥模型路由（仅存环境变量名）并锁定团队级项目声明
+# 2. Configure non-secret model routing profile (stores env var name only) &amp; project lockfile
 agenv profile add live-flash --provider openai-compatible \
   --base-url https://api.deepseek.com --api-key-env DEEPSEEK_API_KEY \
   --fast deepseek-flash --balanced deepseek-flash --strong deepseek-flash
@@ -518,80 +409,188 @@ agenv profile use live-flash &amp;&amp; agenv profile check
 agenv project init --target . --harness claude,codex -w deep-code-review -w researchboost -t tools/serena
 agenv sync --target . --frozen --json
 
-# 3. 一键隔离运行 DAG / 真上游引擎 / 可组合 FLOW.md，并通过 agenv apply 安全合入
+# 3. Run in an ephemeral worktree and land the verified patch
 agenv run deep-code-review --target . --task "Audit auth flow"
 agenv flow render flows/dev-ship-loop.flow.md -o dev-ship-loop.html
-agenv flow run flows/dev-ship-loop.flow.md --target . --task "Implement &amp; verify feature"
+agenv flow run flows/dev-ship-loop.flow.md --target . --task "Implement and verify feature"
 agenv apply &lt;run_id&gt; --check
 agenv apply &lt;run_id&gt; --branch feat/verified-change</pre>
         </div>
 
-        <h3 id="cli-reference">4-Level Coordinate, Self-Authoring &amp; Derivative Lineage</h3>
+        <h3 id="cli-reference">4-Level Coordinates &amp; Lineage</h3>
         <div class="code-box">
           <button class="copy-btn" data-copy-target="lineageCode">Copy</button>
           <pre class="mono" id="lineageCode"># &lt;domain&gt;::&lt;source&gt;::&lt;name&gt;::&lt;branch&gt;[@&lt;role&gt;]
+agenv registry --json
 agenv recipe new my-agent --kind verify --from-repo github:owner/repo --install --json
 agenv derive optimize::dagroup-pku::researchboost::main --branch arm64-neon --overlay-notes "Apple Silicon NEON"
-agenv lineage --json &amp;&amp; agenv sync-check --strict --json
-agenv doctor --json</pre>
+agenv lineage --json &amp;&amp; agenv sync-check --strict --json</pre>
         </div>
       </section>
 
-      <!-- 7. Contributing, Open-Source Governance & Community -->
+      <!-- 6. Engineering Standards & Contributing -->
       <section class="doc-section" id="contributing">
-        <h2>Contributing, Governance (<code>bug</code> · <code>fix</code> · <code>feat</code> · <code>export</code>) &amp; Community</h2>
+        <h2>Engineering Standards &amp; Contributing (<code>bug</code> · <code>fix</code> · <code>feat</code> · <code>export</code>)</h2>
         <p class="lead">
-          所有 Issue 与 PR 按 4 条清晰轨道准入，确保生态持续轻量、可复现、零宿主机污染；通过 GitHub Actions OIDC Trusted Publishing 自动发布 PyPI <code>sdist</code> / <code>wheel</code>。
+          Issues and PRs follow four tracks so the runtime stays small (<code>pydantic</code> + <code>typer</code>), reproducible, and zero-dotfile-pollution. Offline verification runs with zero LLM API cost via <code>uv run ruff check . &amp;&amp; uv run pytest -m "not live_llm and not docker_cleanroom" -q</code>.
         </p>
 
         <div class="verb-grid">
           <div class="verb-card">
             <div class="verb-name mono">bug / fix</div>
-            <div class="verb-desc">提交脱敏 <code>agenv doctor --json</code> 与最小复现；<code>fix(&lt;scope&gt;):</code> PR 必须附带回归测试并通过 <code>ruff</code> + 离线 <code>pytest</code>。</div>
+            <div class="verb-desc">Attach redacted <code>agenv doctor --json</code> and minimal repro; <code>fix(&lt;scope&gt;):</code> PRs add a regression test and pass <code>ruff</code> + offline <code>pytest</code>.</div>
           </div>
           <div class="verb-card">
             <div class="verb-name mono">feat</div>
-            <div class="verb-desc">新 CLI、Flow 原语或 Harness 适配器（<code>feat(&lt;scope&gt;):</code>），必须坚守零全局 dotfile 污染与原生子代理优先原则。</div>
+            <div class="verb-desc">CLI, flow primitives, or harness adapters (<code>feat(&lt;scope&gt;):</code>) must preserve zero global dotfile edits and native subagent dispatch.</div>
           </div>
           <div class="verb-card">
-            <div class="verb-name mono">export（接入新 Agent）</div>
-            <div class="verb-desc">纯声明式包（<code>agenv.toml</code> + <code>upstream.lock</code> + <code>install.sh</code> + <code>workflow.md</code> + <code>prompts/</code>），锁死 40 位 SHA 与分角色 <code>max_turns</code>，禁止向 <code>integrations/</code> 塞单仓胶水代码。</div>
+            <div class="verb-name mono">export</div>
+            <div class="verb-desc">Declarative packages only (<code>agenv.toml</code>, 40-char <code>upstream.lock</code>, <code>install.sh</code>, <code>workflow.md</code>, <code>prompts/</code>) with per-role <code>max_turns</code>; no per-repo Python glue in <code>src/agenv/integrations/</code>.</div>
           </div>
           <div class="verb-card">
             <div class="verb-name mono">PyPI OIDC Release</div>
-            <div class="verb-desc">推送 <code>vX.Y.Z</code> Tag 后自动校验版本号一致、执行全量回归与隔离 wheel 冒烟测试，并免长效密钥发布至 PyPI 与 GitHub Releases。</div>
+            <div class="verb-desc">Tagging <code>vX.Y.Z</code> checks version parity, runs offline tests and out-of-repo wheel smokes, and publishes via GitHub Actions OIDC.</div>
           </div>
         </div>
 
         <p style="margin-top:14px;">
-          快速入口：
+          Docs:
           <a href="https://github.com/Aziily/agenv/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noopener">ARCHITECTURE.md ↗</a> ·
           <a href="https://github.com/Aziily/agenv/blob/main/docs/ROADMAP.md" target="_blank" rel="noopener">ROADMAP.md ↗</a> ·
-          <a href="https://github.com/Aziily/agenv/issues/new/choose" target="_blank" rel="noopener">Issue 模板（Bug / Feat / Export）↗</a> ·
+          <a href="https://github.com/Aziily/agenv/blob/main/docs/benchmarks/BENCHMARKS.md" target="_blank" rel="noopener">BENCHMARKS.md ↗</a> ·
+          <a href="https://github.com/Aziily/agenv/blob/main/docs/benchmarks/benchmark_results_20261217.json" target="_blank" rel="noopener">20261217.json ↗</a> ·
           <a href="https://github.com/Aziily/agenv/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener">CONTRIBUTING.md ↗</a> ·
-          <a href="https://github.com/Aziily/agenv/blob/main/CODE_OF_CONDUCT.md" target="_blank" rel="noopener">CODE_OF_CONDUCT.md ↗</a> ·
-          <a href="https://github.com/Aziily/agenv/blob/main/docs/benchmarks/BENCHMARKS.md#05--alignment-against-official-upstream-published-results" target="_blank" rel="noopener">官方论文对齐明细 ↗</a> ·
-          <a href="https://github.com/Aziily/agenv/blob/main/docs/benchmarks/benchmark_results_20261216.json" target="_blank" rel="noopener">159 轮原始数据 JSON ↗</a> ·
           <a href="https://github.com/Aziily/agenv/blob/main/SECURITY.md" target="_blank" rel="noopener">SECURITY.md ↗</a>
         </p>
       </section>
+
+      <!-- 7. Built-in Package Catalog & Dual-Layer Workflow Studio (AT THE BOTTOM) -->
+      <section class="doc-section" id="workflow-studio">
+        <h2>Built-in Package Catalog &amp; Workflow Studio (11 Recipes + <code>serena</code>)</h2>
+        <p class="lead">
+          Inspect how each built-in recipe (<code>plan</code> · <code>build</code> · <code>optimize</code> · <code>verify</code>) or env tool pack (<code>serena</code>) maps its upstream workflow (<strong>Layer A</strong>) onto <code>agenv</code>'s isolated environment, worktree, and verification gate (<strong>Layer B</strong>).
+        </p>
+
+        <div class="filter-bar" id="agentFilterBar">
+          <button class="ctrl-btn active" data-filter="ALL">All (12)</button>
+          <button class="ctrl-btn" data-filter="plan">plan (1)</button>
+          <button class="ctrl-btn" data-filter="build">build (3)</button>
+          <button class="ctrl-btn" data-filter="optimize">optimize (4)</button>
+          <button class="ctrl-btn" data-filter="verify">verify (3)</button>
+          <button class="ctrl-btn" data-filter="Env Tool Pack">Env Tools (1)</button>
+        </div>
+
+        <div class="agent-grid" id="agentGrid"></div>
+
+        <!-- Dual-Layer Interactive Workflow Canvas -->
+        <div class="canvas-panel" id="workflowStudioPanel">
+          <div class="studio-header">
+            <div>
+              <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                <h3 id="studioName" style="margin:0; font-size:20px;">NVlabs/nanolize</h3>
+                <span class="pill-yes mono" id="studioTier">verified_live</span>
+                <span class="pill-cyan mono" id="studioPackaging">Upstream CLI + 51-Tool MCP Runtime</span>
+              </div>
+              <div class="mono" id="studioCoord" style="font-size:12.5px; color:var(--accent-2); margin-top:6px;"></div>
+              <p id="studioSummary" style="margin:8px 0 0; font-size:13.5px; color:var(--text-muted); max-width:740px;"></p>
+              <div class="studio-meta-pills" id="studioMetaPills"></div>
+            </div>
+            <div id="studioUpstreamLinkWrap"></div>
+          </div>
+
+          <div class="canvas-toolbar">
+            <div class="toolbar-group">
+              <button class="ctrl-btn primary" id="wfPlayBtn">▶ Play Dual-Layer Flow</button>
+              <button class="ctrl-btn" id="wfStepBtn">⏭ Next Stage</button>
+              <button class="ctrl-btn" id="wfResetBtn">↺ Reset</button>
+            </div>
+            <div class="toolbar-group" id="wfViewModeGroup">
+              <button class="ctrl-btn active" data-mode="dual">Dual-Layer (Upstream + agenv)</button>
+              <button class="ctrl-btn" data-mode="upstream">Upstream Only</button>
+              <button class="ctrl-btn" data-mode="agenv">agenv Overlay Only</button>
+            </div>
+          </div>
+
+          <div class="svg-stage" id="wfSvgHost"></div>
+
+          <div class="stage-narration">
+            <div>
+              <div class="narration-title" id="wfStepTitle">Stage 1</div>
+              <p class="narration-desc" id="wfStepDesc"></p>
+            </div>
+            <span class="step-counter mono" id="wfStepCounter">1 / 4</span>
+          </div>
+
+          <div style="padding:14px 18px; border-top:1px solid var(--border); background:var(--bg-elevated);">
+            <div style="font-size:12.5px; font-weight:700; color:var(--text-strong); margin-bottom:4px;">How agenv Adapts It</div>
+            <p id="studioWhyAgenv" style="margin:0 0 8px; font-size:13.5px; color:var(--text);"></p>
+            <div style="font-size:12.5px; font-weight:700; color:var(--emerald); margin-bottom:4px;">Benchmark Notes</div>
+            <p id="studioBenchmark" style="margin:0; font-size:13px; color:var(--text-muted);"></p>
+          </div>
+
+          <!-- Roles & Firewall Matrix -->
+          <div class="role-grid" id="studioRolesGrid"></div>
+
+          <!-- Ready-to-run Commands -->
+          <div style="padding: 0 16px 16px;">
+            <div class="code-box">
+              <button class="copy-btn" data-copy-target="studioCmdCode">Copy</button>
+              <pre class="mono" id="studioCmdCode"></pre>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 7b. Declarative Package Layout -->
+      <section class="doc-section" id="package-anatomy">
+        <h2>Declarative Package Layout</h2>
+        <p class="lead">
+          Each recipe under <code>recipes/&lt;name&gt;/</code> or tool pack under <code>tools/&lt;name&gt;/</code> is self-contained: <code>agenv.toml</code>, a 40-char Git SHA pin in <code>upstream.lock</code>, an idempotent <code>install.sh</code>, <code>workflow.md</code>, and role prompts.
+        </p>
+
+        <div class="pkg-anatomy-grid">
+          <div class="pkg-tree-card">
+            <pre class="mono">recipes/nanolize/              # tools/serena/, recipes/researchboost/ ...
+├── <span style="color:var(--accent-2);font-weight:700;">agenv.toml</span>                # .venv, shims, [[mcp]], roles, sandbox, freeze globs
+├── <span style="color:var(--amber);font-weight:700;">upstream.lock</span>             # 40-char Git SHA pin → $AGENV_HOME/store/
+├── <span style="color:var(--emerald);font-weight:700;">install.sh</span>                # bash install.sh == agenv install &lt;pkg&gt;
+├── workflow.md               # Role topology &amp; handoff playbook
+└── prompts/                  # Read-only / writable role prompts</pre>
+          </div>
+          <div class="code-box" style="margin:0;">
+            <button class="copy-btn" data-copy-target="pkgInstallCode">Copy</button>
+            <pre class="mono" id="pkgInstallCode">agenv install nanolize --dry-run
+agenv install researchboost
+agenv install serena
+agenv install github:org/my-agent
+
+# Or run the package installer directly
+bash recipes/nanolize/install.sh --dry-run --json
+
+# Inspect or remove isolated env
+agenv env inspect nanolize --json
+agenv uninstall nanolize</pre>
+          </div>
+        </div>
+      </section>
     </main>
 
-    <!-- Right On-This-Page Sticky ToC -->
+    <!-- Right Sticky ToC -->
     <aside class="toc" aria-label="On this page">
       <div class="toc-title">On This Page</div>
-      <a href="#overview" class="active">Hero &amp; 38s Video</a>
-      <a href="#news">News &amp; Milestones</a>
-      <a href="#workflow-studio">Packages (12)</a>
-      <a href="#package-anatomy">Package Layout</a>
-      <a href="#benchmarks">4-Arg Benchmarks</a>
-      <a href="#architecture">Dynamic Lifecycle</a>
-      <a href="#flow-algebra">3-Pillar Flow Sim</a>
-      <a href="#why-sandbox">Native Isolation</a>
-      <a href="#harnesses">4 Harnesses</a>
+      <a href="#overview" class="active">Overview &amp; Demo</a>
+      <a href="#news">News &amp; Roadmap</a>
+      <a href="#benchmarks">188-Run Evidence</a>
+      <a href="#three-way-table">3-Way Upstream</a>
+      <a href="#architecture">Isolation Lifecycle</a>
+      <a href="#flow-algebra">FLOW.md Simulator</a>
+      <a href="#why-sandbox">Isolation Boundaries</a>
       <a href="#quickstart">Install &amp; CLI</a>
-      <a href="#cli-reference">4-Level Coordinates</a>
-      <a href="#contributing">Community &amp; PyPI</a>
+      <a href="#cli-reference">Coordinates</a>
+      <a href="#contributing">Standards &amp; CI</a>
+      <a href="#workflow-studio">Built-in Catalog</a>
+      <a href="#package-anatomy">Package Layout</a>
     </aside>
   </div>
 
@@ -603,7 +602,7 @@ agenv doctor --json</pre>
   <!-- Cmd+K Instant Search Modal -->
   <div class="modal-backdrop" id="searchModal" role="dialog" aria-modal="true" aria-label="Search documentation">
     <div class="search-modal">
-      <input class="search-input" id="searchInput" type="text" placeholder="搜索 Agent（nanolize、researchboost、serena）或概念（install、apply、worktree、flow）…" />
+      <input class="search-input" id="searchInput" type="text" placeholder="Search packages (nanolize, researchboost, serena) or concepts (install, apply, worktree, flow)…" />
       <div class="search-results" id="searchResults"></div>
     </div>
   </div>

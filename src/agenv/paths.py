@@ -193,6 +193,29 @@ def has_symlink_ancestor(base: Path, target: Path) -> bool:
     return False
 
 
+def validate_run_artifact_path(
+    path: Path,
+    run_dir: Path,
+    *,
+    label: str = "artifact",
+) -> Path:
+    """Resolve a run artifact path strictly inside ``run_dir`` without following symlinks."""
+    resolved_run_dir = run_dir.resolve()
+    if path.is_symlink():
+        raise RunStateError(f"Refusing symlinked {label}: {path}")
+    resolved = path.resolve()
+    if not is_same_or_parent(resolved_run_dir, resolved):
+        raise RunStateError(
+            f"Refusing {label} outside run directory {resolved_run_dir}: {resolved}"
+        )
+    check_target = path
+    with contextlib.suppress(ValueError):
+        check_target = resolved_run_dir / path.relative_to(run_dir)
+    if has_symlink_ancestor(resolved_run_dir, check_target):
+        raise RunStateError(f"Refusing symlinked {label}: {path}")
+    return resolved
+
+
 def write_redacted_json(path: Path, data: Any) -> None:
     """Atomically write JSON after applying secret redaction."""
     sanitized = sanitize_json_value(data)

@@ -665,7 +665,7 @@ def derive_recipe(
             prompt_overlay=prompt_overlay,
             base_recipe=base_recipe,
         )
-        overlay_path.write_text(overlay_text, encoding="utf-8")
+        atomic_write_text(overlay_path, overlay_text)
 
         inherited_roles: list[RoleSpec] = []
         if base_recipe.roles:
@@ -736,7 +736,7 @@ def derive_recipe(
             roles=inherited_roles,
         )
 
-        target_toml.write_text(render_recipe_toml(derivative_recipe), encoding="utf-8")
+        atomic_write_text(target_toml, render_recipe_toml(derivative_recipe))
         # Round-trip validation guarantees the generated TOML parses and passes Schema v1.1.
         loaded, loaded_path = load_recipe(target_toml)
     except Exception:

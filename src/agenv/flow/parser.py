@@ -884,6 +884,7 @@ def detect_flow_cycles(
     resolve_recipes: bool = False,
     agenv_home: Path | None = None,
     recipes_dir: Path | None = None,
+    entry_doc: FlowDocument | None = None,
 ) -> list[Path]:
     """Validate nested .flow.md references for cycles, max depth, symlinks, and path escapes.
 
@@ -922,13 +923,16 @@ def detect_flow_cycles(
             visited_set.add(current_path)
             visited.append(current_path)
 
-        doc = load_flow_md(
-            current_path,
-            resolve_recipes=resolve_recipes,
-            agenv_home=agenv_home,
-            recipes_dir=recipes_dir,
-            registry=shared_registry,
-        )
+        if depth == 0 and entry_doc is not None:
+            doc = entry_doc
+        else:
+            doc = load_flow_md(
+                current_path,
+                resolve_recipes=resolve_recipes,
+                agenv_home=agenv_home,
+                recipes_dir=recipes_dir,
+                registry=shared_registry,
+            )
         for ref in doc.all_refs():
             if not ref.is_nested_flow or ref.nested_flow_path is None:
                 continue

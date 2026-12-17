@@ -10,6 +10,7 @@ import subprocess
 import uuid
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
 from agenv.errors import AgenvError, MissingDependencyError, RecipeValidationError
 from agenv.paths import ensure_agenv_layout, get_cache_dir, get_store_dir
@@ -67,18 +68,25 @@ def run_git(
     *,
     cwd: Path | None = None,
     env: dict[str, str],
+    timeout: float | None = 300.0,
 ) -> subprocess.CompletedProcess[str]:
     git_bin = _resolve_git_bin(env.get("PATH", os.environ.get("PATH", "")))
     if not git_bin:
         raise MissingDependencyError("Missing required system binary: git")
-    return subprocess.run(
-        [git_bin, *args],
-        cwd=cwd,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        return subprocess.run(
+            [git_bin, *args],
+            cwd=cwd,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        subcmd = args[0] if args else "git"
+        raise AgenvError(f"git {subcmd} timed out after {timeout}s") from exc
 
 
 def verify_head_sha(
@@ -114,25 +122,56 @@ def _validate_upstream_ref(upstream_ref: str) -> str:
     return ref
 
 
-def _checkout_ref(
+def validate_ssh_git_remote(url: str, *, label: str = "upstream_repo") -> None:
+    """Reject option-injecting SSH userinfo or hostnames in ``ssh://`` or ``git@`` URLs."""
+    if url.startswith("ssh://"):
+        authority = url[len("ssh://") :].split("/", 1)[0]
+        if "@" in authority:
+            userinfo, host_port = authority.rsplit("@", 1)
+            if not userinfo or userinfo.startswith("-"):
+                raise RecipeValidationError(
+                    f"Invalid {label} {redact_secrets(url)!r}: unsafe SSH userinfo"
+                )
+        else:
+            host_port = authority
+        hostname = (
+            host_port.split("]", 1)[0] + "]"
+            if host_port.startswith("[")
+            else host_port.split(":", 1)[0]
+        )
+        if not hostname or hostname.startswith("-"):
+            raise RecipeValidationError(
+                f"Invalid {label} {redact_secrets(url)!r}: unsafe SSH hostname"
+            )
+    elif url.startswith("git@") and ":" in url:
+        hostname = url.split(":", 1)[0][len("git@") :]
+        if not hostname or hostname.startswith("-"):
+            raise RecipeValidationError(
+                f"Invalid {label} {redact_secrets(url)!r}: unsafe SSH hostname"
+            )
+
+
+def checkout_git_ref(
     repo_dir: Path,
     upstream_ref: str,
     source_label: str,
     *,
     env: dict[str, str],
+    git_runner: Any = None,
 ) -> None:
-    """Checkout exact upstream_ref (fetching explicitly if needed or for mutable refs)."""
+    """Checkout exact Git ref (fetching explicitly if needed or for mutable refs)."""
     ref = _validate_upstream_ref(upstream_ref)
     if not ref:
         return
+    runner = run_git if git_runner is None else git_runner
 
     # For mutable (non-SHA) refs, fetch from origin first so cached clones do not stay stale.
     if not is_sha40(ref):
-        fetch_mut = run_git(["fetch", "--depth=1", "origin", ref], cwd=repo_dir, env=env)
+        fetch_mut = runner(["fetch", "--depth=1", "origin", ref], cwd=repo_dir, env=env)
         if fetch_mut.returncode != 0:
-            fetch_mut = run_git(["fetch", "origin", ref], cwd=repo_dir, env=env)
+            fetch_mut = runner(["fetch", "origin", ref], cwd=repo_dir, env=env)
         if fetch_mut.returncode == 0:
-            checkout_mut = run_git(
+            checkout_mut = runner(
                 ["checkout", "--detach", "--force", "FETCH_HEAD"],
                 cwd=repo_dir,
                 env=env,
@@ -140,15 +179,15 @@ def _checkout_ref(
             if checkout_mut.returncode == 0:
                 return
 
-    checkout = run_git(["checkout", "--detach", "--force", ref], cwd=repo_dir, env=env)
+    checkout = runner(["checkout", "--detach", "--force", ref], cwd=repo_dir, env=env)
     if checkout.returncode == 0:
         return
 
-    fetch = run_git(["fetch", "--depth=1", "origin", ref], cwd=repo_dir, env=env)
+    fetch = runner(["fetch", "--depth=1", "origin", ref], cwd=repo_dir, env=env)
     if fetch.returncode != 0:
-        fetch = run_git(["fetch", "origin", ref], cwd=repo_dir, env=env)
+        fetch = runner(["fetch", "origin", ref], cwd=repo_dir, env=env)
     if fetch.returncode == 0:
-        checkout_fetched = run_git(
+        checkout_fetched = runner(
             ["checkout", "--detach", "--force", "FETCH_HEAD"],
             cwd=repo_dir,
             env=env,
@@ -180,31 +219,7 @@ def fetch_upstream(recipe: Recipe, agenv_home: Path | None = None) -> Path | Non
         raise RecipeValidationError(
             f"Invalid upstream_repo {redact_secrets(upstream_repo)!r}: unsafe git remote syntax"
         )
-    if upstream_repo.startswith("ssh://"):
-        authority = upstream_repo[len("ssh://") :].split("/", 1)[0]
-        if "@" in authority:
-            userinfo, host_port = authority.rsplit("@", 1)
-            if not userinfo or userinfo.startswith("-"):
-                raise RecipeValidationError(
-                    f"Invalid upstream_repo {redact_secrets(upstream_repo)!r}: unsafe SSH userinfo"
-                )
-        else:
-            host_port = authority
-        hostname = (
-            host_port.split("]", 1)[0] + "]"
-            if host_port.startswith("[")
-            else host_port.split(":", 1)[0]
-        )
-        if not hostname or hostname.startswith("-"):
-            raise RecipeValidationError(
-                f"Invalid upstream_repo {redact_secrets(upstream_repo)!r}: unsafe SSH hostname"
-            )
-    elif upstream_repo.startswith("git@") and ":" in upstream_repo:
-        hostname = upstream_repo.split(":", 1)[0][len("git@") :]
-        if not hostname or hostname.startswith("-"):
-            raise RecipeValidationError(
-                f"Invalid upstream_repo {redact_secrets(upstream_repo)!r}: unsafe SSH hostname"
-            )
+    validate_ssh_git_remote(upstream_repo, label="upstream_repo")
 
     upstream_ref = _validate_upstream_ref(recipe.agent.upstream_ref)
     ensure_agenv_layout(agenv_home)
@@ -230,7 +245,7 @@ def fetch_upstream(recipe: Recipe, agenv_home: Path | None = None) -> Path | Non
 
     # Refresh existing non-SHA cached checkout (branch/tag).
     if target_dir.is_dir() and (target_dir / ".git").exists():
-        _checkout_ref(target_dir, upstream_ref, clone_source, env=env)
+        checkout_git_ref(target_dir, upstream_ref, clone_source, env=env)
         verify_head_sha(target_dir, upstream_ref, env=env)
         return target_dir
 
@@ -249,7 +264,7 @@ def fetch_upstream(recipe: Recipe, agenv_home: Path | None = None) -> Path | Non
             )
 
         if upstream_ref:
-            _checkout_ref(staging_dir, upstream_ref, clone_source, env=env)
+            checkout_git_ref(staging_dir, upstream_ref, clone_source, env=env)
 
         verify_head_sha(staging_dir, upstream_ref, env=env)
 

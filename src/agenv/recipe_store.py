@@ -25,7 +25,13 @@ from agenv.paths import (
 )
 from agenv.redaction import redact_secrets
 from agenv.schema import Recipe, load_recipe
-from agenv.store import is_sha40, isolated_git_env, run_git, verify_head_sha
+from agenv.store import (
+    checkout_git_ref,
+    isolated_git_env,
+    run_git,
+    validate_ssh_git_remote,
+    verify_head_sha,
+)
 from agenv.workspace import _rmtree_force
 
 RECIPE_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
@@ -224,28 +230,9 @@ def parse_recipe_source(source: str) -> ParsedRecipeSource:
                 raise RecipeValidationError(
                     f"Invalid Git recipe source {redact_secrets(raw)!r}: whitespace not allowed"
                 )
-            if prefix == "ssh://":
-                authority = repo_part.split("/", 1)[0]
-                if "@" in authority:
-                    userinfo, host_port = authority.rsplit("@", 1)
-                    if not userinfo or userinfo.startswith("-"):
-                        raise RecipeValidationError(
-                            f"Invalid SSH Git recipe source {redact_secrets(raw)!r}: "
-                            "userinfo must not be empty or start with '-'"
-                        )
-                else:
-                    host_port = authority
-                hostname = (
-                    host_port.split("]", 1)[0] + "]"
-                    if host_port.startswith("[")
-                    else host_port.split(":", 1)[0]
-                )
-                if not hostname or hostname.startswith("-"):
-                    raise RecipeValidationError(
-                        f"Invalid SSH Git recipe source {redact_secrets(raw)!r}: "
-                        "hostname must not be empty or start with '-'"
-                    )
             url = f"{prefix}{repo_part}"
+            if prefix == "ssh://":
+                validate_ssh_git_remote(url, label="SSH Git recipe source")
             return ParsedRecipeSource(
                 kind="git",
                 raw_source=raw,
@@ -315,44 +302,7 @@ def _checkout_git_ref(
     env: dict[str, str],
 ) -> None:
     """Checkout a specific Git ref (commit SHA, tag, or branch) inside a temporary clone."""
-    if not ref:
-        return
-    if not is_sha40(ref):
-        fetch_mut = run_git(["fetch", "--depth=1", "origin", ref], cwd=repo_dir, env=env)
-        if fetch_mut.returncode != 0:
-            fetch_mut = run_git(["fetch", "origin", ref], cwd=repo_dir, env=env)
-        if fetch_mut.returncode == 0:
-            checkout_mut = run_git(
-                ["checkout", "--detach", "--force", "FETCH_HEAD"],
-                cwd=repo_dir,
-                env=env,
-            )
-            if checkout_mut.returncode == 0:
-                return
-
-    checkout = run_git(["checkout", "--detach", "--force", ref], cwd=repo_dir, env=env)
-    if checkout.returncode == 0:
-        return
-
-    fetch = run_git(["fetch", "--depth=1", "origin", ref], cwd=repo_dir, env=env)
-    if fetch.returncode != 0:
-        fetch = run_git(["fetch", "origin", ref], cwd=repo_dir, env=env)
-    if fetch.returncode == 0:
-        checkout_fetched = run_git(
-            ["checkout", "--detach", "--force", "FETCH_HEAD"],
-            cwd=repo_dir,
-            env=env,
-        )
-        if checkout_fetched.returncode == 0:
-            return
-        detail = redact_secrets((checkout_fetched.stderr or checkout_fetched.stdout).strip())
-    else:
-        detail = redact_secrets(
-            (checkout.stderr or fetch.stderr or checkout.stdout or fetch.stdout).strip()
-        )
-    raise RecipeValidationError(
-        f"Failed to checkout ref {ref!r} from {redact_secrets(source_label)}: {detail}"
-    )
+    checkout_git_ref(repo_dir, ref, source_label, env=env, git_runner=run_git)
 
 
 def _validate_asset_uri(uri: str, *, recipe_root: Path, field_name: str) -> None:

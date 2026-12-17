@@ -38,6 +38,7 @@ from agenv.paths import (
     is_same_or_parent,
     run_dir_for,
     sanitize_json_value,
+    validate_run_artifact_path,
     validate_run_id,
     write_redacted_json,
 )
@@ -118,15 +119,33 @@ def save_run_state(state: RunState, agenv_home: Path | None = None) -> Path:
 
 
 def append_audit_log(state: RunState, entry: dict[str, Any]) -> None:
-    """Append a secret-redacted JSONL record to the run's audit log."""
+    """Append a secret-redacted JSONL record to the run's audit log without following symlinks."""
     audit_path = Path(state.audit_log_path)
+    if audit_path.is_symlink():
+        raise RunStateError(f"Refusing symlinked audit log: {audit_path}")
     audit_path.parent.mkdir(parents=True, exist_ok=True)
     record = dict(entry)
     record.setdefault("timestamp", datetime.now(UTC).isoformat())
     sanitized = sanitize_json_value(record)
     line = json.dumps(sanitized, ensure_ascii=False, sort_keys=True) + "\n"
-    with audit_path.open("a", encoding="utf-8") as fh:
+    flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(audit_path, flags, 0o600)
+    try:
+        fh = os.fdopen(fd, "a", encoding="utf-8")
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.close(fd)
+        raise
+    with fh:
         fh.write(line)
+
+
+def _resolve_requested_sandbox(state: RunState, sandbox_override: str | None) -> str:
+    """Resolve effective requested sandbox mode from explicit override, env, or run state."""
+    if sandbox_override is not None:
+        return sandbox_override.strip()
+    env_sandbox = os.environ.get("AGENV_SANDBOX", "").strip()
+    return env_sandbox if env_sandbox in VALID_SANDBOX_MODES else state.sandbox
 
 
 def create_run(
@@ -411,11 +430,7 @@ def exec_in_run(
                 f"Role {role_id!r} not found in recipe {state.agent_name!r}"
             )
 
-    if sandbox_override is not None:
-        requested_sandbox = sandbox_override.strip()
-    else:
-        env_sandbox = os.environ.get("AGENV_SANDBOX", "").strip()
-        requested_sandbox = env_sandbox if env_sandbox in VALID_SANDBOX_MODES else state.sandbox
+    requested_sandbox = _resolve_requested_sandbox(state, sandbox_override)
 
     effective_sandbox, _ = resolve_effective_sandbox(requested_sandbox)
 
@@ -468,49 +483,51 @@ def freeze_run(
     agenv_home: Path | None = None,
     extra_protect: Sequence[str] = (),
     extra_hide: Sequence[str] = (),
+    state: RunState | None = None,
+    recipe: Recipe | None = None,
 ) -> FreezeManifest:
     """Update protected/hidden paths on a run and snapshot SHA-256 freeze_manifest.json."""
     validated_id = validate_run_id(run_id)
-    state = load_run_state(validated_id, agenv_home=agenv_home)
-    if state.status == RunStatus.CLEANED:
+    run_state = state if state is not None else load_run_state(validated_id, agenv_home=agenv_home)
+    if run_state.status == RunStatus.CLEANED:
         raise RunStateError(f"Cannot freeze cleaned run {validated_id!r}")
 
-    recipe, _ = load_recipe(state.recipe_path)
-    state.readonly_paths = _dedup_preserve([*state.readonly_paths, *extra_protect])
-    state.hidden_paths = _dedup_preserve([*state.hidden_paths, *extra_hide])
+    loaded_recipe = recipe if recipe is not None else load_recipe(run_state.recipe_path)[0]
+    run_state.readonly_paths = _dedup_preserve([*run_state.readonly_paths, *extra_protect])
+    run_state.hidden_paths = _dedup_preserve([*run_state.hidden_paths, *extra_hide])
 
-    workspace_dir = Path(state.workspace_dir)
-    if state.hidden_paths:
+    workspace_dir = Path(run_state.workspace_dir)
+    if run_state.hidden_paths:
         _, sealed = seal_workspace_for_hidden_paths(
             workspace_dir,
-            state.hidden_paths,
-            target_repo=Path(state.target_repo),
-            worktree_branch=state.worktree_branch,
+            run_state.hidden_paths,
+            target_repo=Path(run_state.target_repo),
+            worktree_branch=run_state.worktree_branch,
         )
         if sealed:
-            state.worktree_branch = None
-            state.metadata["history_sealed_hidden_paths"] = list(state.hidden_paths)
+            run_state.worktree_branch = None
+            run_state.metadata["history_sealed_hidden_paths"] = list(run_state.hidden_paths)
     manifest = build_freeze_manifest(
         workspace_dir,
-        globs=recipe.fidelity.hash_protected_globs,
-        protected_dirs=state.readonly_paths,
+        globs=loaded_recipe.fidelity.hash_protected_globs,
+        protected_dirs=run_state.readonly_paths,
     )
 
     run_dir = run_dir_for(validated_id, agenv_home)
     manifest_file = run_dir / "freeze_manifest.json"
     write_redacted_json(manifest_file, manifest.model_dump(mode="json"))
 
-    state.frozen_manifest_path = str(manifest_file)
-    save_run_state(state, agenv_home=agenv_home)
+    run_state.frozen_manifest_path = str(manifest_file)
+    save_run_state(run_state, agenv_home=agenv_home)
     append_audit_log(
-        state,
+        run_state,
         {
             "event": "freeze",
-            "run_id": state.run_id,
-            "frozen_manifest_path": state.frozen_manifest_path,
+            "run_id": run_state.run_id,
+            "frozen_manifest_path": run_state.frozen_manifest_path,
             "protected_file_count": len(manifest.files),
-            "readonly_paths": state.readonly_paths,
-            "hidden_paths": state.hidden_paths,
+            "readonly_paths": run_state.readonly_paths,
+            "hidden_paths": run_state.hidden_paths,
         },
     )
     return manifest
@@ -522,19 +539,21 @@ def verify_run(
     agenv_home: Path | None = None,
     pre_verify_hook: Callable[[RunState, Path], None] | None = None,
     sandbox_override: str | None = None,
+    state: RunState | None = None,
+    recipe: Recipe | None = None,
 ) -> VerifyResult:
     """Independently verify freeze manifest integrity and run recipe verify_command."""
     validated_id = validate_run_id(run_id)
-    state = load_run_state(validated_id, agenv_home=agenv_home)
-    if state.status == RunStatus.CLEANED:
+    run_state = state if state is not None else load_run_state(validated_id, agenv_home=agenv_home)
+    if run_state.status == RunStatus.CLEANED:
         raise RunStateError(f"Cannot verify cleaned run {validated_id!r}")
 
-    recipe, _ = load_recipe(state.recipe_path)
-    state.status = RunStatus.VERIFYING
-    save_run_state(state, agenv_home=agenv_home)
+    loaded_recipe = recipe if recipe is not None else load_recipe(run_state.recipe_path)[0]
+    run_state.status = RunStatus.VERIFYING
+    save_run_state(run_state, agenv_home=agenv_home)
 
     run_dir = run_dir_for(validated_id, agenv_home)
-    workspace_dir = Path(state.workspace_dir)
+    workspace_dir = Path(run_state.workspace_dir)
     report_path = run_dir / "report.json"
 
     def _finalize_verify(
@@ -543,22 +562,42 @@ def verify_run(
         audit_payload: dict[str, Any],
     ) -> VerifyResult:
         write_redacted_json(report_path, result.model_dump(mode="json"))
-        state.status = RunStatus.COMPLETED if result.ok else RunStatus.FAILED
-        state.report_path = str(report_path)
-        save_run_state(state, agenv_home=agenv_home)
-        append_audit_log(state, audit_payload)
+        run_state.status = RunStatus.COMPLETED if result.ok else RunStatus.FAILED
+        run_state.report_path = str(report_path)
+        save_run_state(run_state, agenv_home=agenv_home)
+        append_audit_log(run_state, audit_payload)
         return result
 
     # 1. Check SHA-256 freeze manifest FIRST before executing any verify command.
-    if state.frozen_manifest_path:
-        manifest_path = Path(state.frozen_manifest_path)
-        if not manifest_path.is_file():
+    if run_state.frozen_manifest_path:
+        manifest_path = Path(run_state.frozen_manifest_path)
+        try:
+            resolved_manifest = validate_run_artifact_path(
+                manifest_path, run_dir, label="freeze manifest"
+            )
+        except RunStateError as exc:
             result = VerifyResult(
                 run_id=validated_id,
                 ok=False,
                 status="FAIL_ERROR",
-                verify_command=recipe.fidelity.verify_command,
-                details={"error": f"Freeze manifest missing: {manifest_path}"},
+                verify_command=loaded_recipe.fidelity.verify_command,
+                details={"error": str(exc)},
+            )
+            return _finalize_verify(
+                result,
+                audit_payload={
+                    "event": "verify",
+                    "status": result.status,
+                    "details": result.details,
+                },
+            )
+        if not resolved_manifest.is_file():
+            result = VerifyResult(
+                run_id=validated_id,
+                ok=False,
+                status="FAIL_ERROR",
+                verify_command=loaded_recipe.fidelity.verify_command,
+                details={"error": f"Freeze manifest missing: {resolved_manifest}"},
             )
             return _finalize_verify(
                 result,
@@ -571,14 +610,14 @@ def verify_run(
 
         try:
             manifest = FreezeManifest.model_validate(
-                json.loads(manifest_path.read_text(encoding="utf-8"))
+                json.loads(resolved_manifest.read_text(encoding="utf-8"))
             )
         except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValidationError) as exc:
             result = VerifyResult(
                 run_id=validated_id,
                 ok=False,
                 status="FAIL_ERROR",
-                verify_command=recipe.fidelity.verify_command,
+                verify_command=loaded_recipe.fidelity.verify_command,
                 details={"error": f"Failed to load freeze manifest: {redact_secrets(str(exc))}"},
             )
             return _finalize_verify(
@@ -595,7 +634,7 @@ def verify_run(
             diff_path = capture_git_diff(
                 workspace_dir,
                 run_dir / "diff.patch",
-                exclude_paths=state.hidden_paths,
+                exclude_paths=run_state.hidden_paths,
             )
             result = VerifyResult(
                 run_id=validated_id,
@@ -604,7 +643,7 @@ def verify_run(
                 tampered_files=tampered,
                 missing_files=missing,
                 unexpected_files=unexpected,
-                verify_command=recipe.fidelity.verify_command,
+                verify_command=loaded_recipe.fidelity.verify_command,
                 diff_path=str(diff_path) if diff_path else None,
             )
             return _finalize_verify(
@@ -620,27 +659,21 @@ def verify_run(
 
     # 2. Optional pre-verify hook (e.g., creating final-evaluation marker outside sandbox).
     if pre_verify_hook is not None:
-        pre_verify_hook(state, workspace_dir)
+        pre_verify_hook(run_state, workspace_dir)
 
     # 3. Execute recipe verify_command independently outside any subagent.
     # Resolve sandbox fail-closed (supports explicit sandbox_override / AGENV_SANDBOX just like
     # exec_in_run) and NEVER forward ambient LLM API keys to untrusted verify commands.
-    if sandbox_override is not None:
-        requested_verify_sandbox = sandbox_override.strip()
-    else:
-        env_sandbox = os.environ.get("AGENV_SANDBOX", "").strip()
-        requested_verify_sandbox = (
-            env_sandbox if env_sandbox in VALID_SANDBOX_MODES else state.sandbox
-        )
+    requested_verify_sandbox = _resolve_requested_sandbox(run_state, sandbox_override)
     resolve_effective_sandbox(requested_verify_sandbox)
 
-    verify_cmd = recipe.fidelity.verify_command.strip()
+    verify_cmd = loaded_recipe.fidelity.verify_command.strip()
     verify_env = _build_exec_env(
-        state,
+        run_state,
         agenv_home,
         env_passthrough=(),
         isolate_caches=True,
-        recipe=recipe,
+        recipe=loaded_recipe,
     )
     # Redirect __pycache__ lookups to an empty run-local dir so forged .pyc files
     # inside protected directories can never bypass SHA-256 verification.
@@ -679,13 +712,13 @@ def verify_run(
     diff_path = capture_git_diff(
         workspace_dir,
         run_dir / "diff.patch",
-        exclude_paths=state.hidden_paths,
+        exclude_paths=run_state.hidden_paths,
     )
     result = VerifyResult(
         run_id=validated_id,
         ok=cmd_ok,
         status=status,
-        verify_command=recipe.fidelity.verify_command,
+        verify_command=loaded_recipe.fidelity.verify_command,
         verify_returncode=verify_returncode,
         verify_stdout=verify_stdout,
         verify_stderr=verify_stderr,
@@ -841,6 +874,26 @@ def _prune_empty_harness_parents(file_path: Path, target_repo: Path) -> None:
         current = resolved_current.parent
 
 
+def _load_mcp_restore_entry(entry: Any) -> tuple[dict[str, Any] | None, Path | None]:
+    """Load an MCP restore manifest dict and optional non-symlink file path."""
+    manifest_dict: dict[str, Any] | None = entry if isinstance(entry, dict) else None
+    raw_path = (
+        entry.get("manifest_path")
+        if isinstance(entry, dict)
+        else (entry if isinstance(entry, (str, Path)) else None)
+    )
+    manifest_path: Path | None = None
+    if isinstance(raw_path, Path) or (isinstance(raw_path, str) and raw_path.strip()):
+        candidate = Path(raw_path).expanduser()
+        if not candidate.is_symlink() and candidate.is_file():
+            manifest_path = candidate
+            with contextlib.suppress(OSError, json.JSONDecodeError):
+                loaded = json.loads(candidate.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    manifest_dict = loaded
+    return manifest_dict, manifest_path
+
+
 def finish_run(
     run_id: str,
     *,
@@ -898,28 +951,7 @@ def finish_run(
         restore_manifests = list(state.metadata.get("mcp_restore_manifests", []))
         already_restored = bool(state.metadata.get("mcp_restored"))
         for entry in restore_manifests:
-            manifest_dict: dict[str, Any] | None = None
-            manifest_path: Path | None = None
-            if isinstance(entry, dict):
-                manifest_dict = entry
-                raw_manifest_path = entry.get("manifest_path")
-                if isinstance(raw_manifest_path, str) and raw_manifest_path.strip():
-                    candidate = Path(raw_manifest_path).expanduser()
-                    if not candidate.is_symlink() and candidate.is_file():
-                        manifest_path = candidate
-                        with contextlib.suppress(OSError, json.JSONDecodeError):
-                            loaded = json.loads(candidate.read_text(encoding="utf-8"))
-                            if isinstance(loaded, dict):
-                                manifest_dict = loaded
-            elif isinstance(entry, (str, Path)):
-                candidate = Path(entry).expanduser()
-                if not candidate.is_symlink() and candidate.is_file():
-                    manifest_path = candidate
-                    with contextlib.suppress(OSError, json.JSONDecodeError):
-                        loaded = json.loads(candidate.read_text(encoding="utf-8"))
-                        if isinstance(loaded, dict):
-                            manifest_dict = loaded
-
+            manifest_dict, manifest_path = _load_mcp_restore_entry(entry)
             if manifest_dict is None and manifest_path is None:
                 continue
 
@@ -1040,28 +1072,32 @@ def inspect_run(
                     sandboxes_raw.append(sandbox_used.strip())
 
     protected_files_count = 0
-    manifest_candidates: list[Path] = []
-    if state.frozen_manifest_path:
-        manifest_candidates.append(Path(state.frozen_manifest_path))
-    else:
-        manifest_candidates.append(run_dir / "freeze_manifest.json")
-    for manifest_path in manifest_candidates:
-        if manifest_path.is_file():
-            with contextlib.suppress(OSError, json.JSONDecodeError):
-                manifest_data = json.loads(manifest_path.read_text(encoding="utf-8"))
-                if isinstance(manifest_data, dict):
-                    files_map = manifest_data.get("files")
-                    if isinstance(files_map, dict):
-                        protected_files_count = len(files_map)
-            break
+    manifest_path = (
+        Path(state.frozen_manifest_path)
+        if state.frozen_manifest_path
+        else (run_dir / "freeze_manifest.json")
+    )
+    with contextlib.suppress(RunStateError, OSError, json.JSONDecodeError):
+        resolved_manifest = validate_run_artifact_path(
+            manifest_path, run_dir, label="freeze manifest"
+        )
+        if resolved_manifest.is_file():
+            manifest_data = json.loads(resolved_manifest.read_text(encoding="utf-8"))
+            if isinstance(manifest_data, dict):
+                files_map = manifest_data.get("files")
+                if isinstance(files_map, dict):
+                    protected_files_count = len(files_map)
 
     verification: dict[str, Any] | None = None
     report_path = (
         Path(state.report_path) if state.report_path else (run_dir / "report.json")
     )
-    if report_path.is_file():
-        with contextlib.suppress(OSError, json.JSONDecodeError):
-            report_data = json.loads(report_path.read_text(encoding="utf-8"))
+    with contextlib.suppress(RunStateError, OSError, json.JSONDecodeError):
+        resolved_report = validate_run_artifact_path(
+            report_path, run_dir, label="verify report"
+        )
+        if resolved_report.is_file():
+            report_data = json.loads(resolved_report.read_text(encoding="utf-8"))
             if isinstance(report_data, dict):
                 tampered_list = report_data.get("tampered_files")
                 tampered_count = (
@@ -1130,7 +1166,12 @@ def apply_run_patch(
     recorded_target = ""
     diff_path = run_dir / "diff.patch"
 
-    if flow_report_path.is_file() and not flow_report_path.is_symlink():
+    if flow_report_path.is_symlink():
+        raise RunStateError(f"Refusing symlinked flow report: {flow_report_path}")
+    if state_path.is_symlink():
+        raise RunStateError(f"Refusing symlinked run state: {state_path}")
+
+    if flow_report_path.is_file():
         run_kind = "flow"
         try:
             flow_report = json.loads(flow_report_path.read_text(encoding="utf-8"))
@@ -1151,22 +1192,16 @@ def apply_run_patch(
         recorded_target = str(flow_report.get("target_root") or "")
         if isinstance(flow_report.get("diff_path"), str) and flow_report["diff_path"].strip():
             diff_path = Path(flow_report["diff_path"])
-    elif state_path.is_file() and not state_path.is_symlink():
+    elif state_path.is_file():
         run_kind = "run"
         state = load_run_state(validated_id, agenv_home=agenv_home)
         recorded_target = state.target_repo
         report_path = (
             Path(state.report_path) if state.report_path else (run_dir / "report.json")
         )
-        if report_path.is_symlink():
-            raise RunStateError(f"Refusing symlinked verify report: {report_path}")
-        resolved_report = report_path.resolve()
-        if not is_same_or_parent(run_dir, resolved_report):
-            raise RunStateError(
-                f"Refusing verify report outside run directory {run_dir}: {resolved_report}"
-            )
-        if has_symlink_ancestor(run_dir, report_path):
-            raise RunStateError(f"Refusing symlinked verify report: {report_path}")
+        resolved_report = validate_run_artifact_path(
+            report_path, run_dir, label="verify report"
+        )
         if not resolved_report.is_file():
             raise RunStateError(
                 f"Run {validated_id!r} has not been verified (missing report.json). "
@@ -1196,15 +1231,7 @@ def apply_run_patch(
             f"Run {validated_id!r} has neither flow_report.json nor state.json in {run_dir}"
         )
 
-    if diff_path.is_symlink():
-        raise RunStateError(f"Refusing symlinked diff.patch: {diff_path}")
-    resolved_diff = diff_path.resolve()
-    if not is_same_or_parent(run_dir, resolved_diff):
-        raise RunStateError(
-            f"Refusing diff.patch outside run directory {run_dir}: {resolved_diff}"
-        )
-    if has_symlink_ancestor(run_dir, diff_path):
-        raise RunStateError(f"Refusing symlinked diff.patch: {diff_path}")
+    resolved_diff = validate_run_artifact_path(diff_path, run_dir, label="diff.patch")
     if not resolved_diff.is_file():
         raise RunStateError(f"Patch file not found for run {validated_id!r}: {resolved_diff}")
 
@@ -1460,6 +1487,7 @@ def dispatch_freeze_run(
     *,
     protect: Sequence[str] = (),
     hide: Sequence[str] = (),
+    state: RunState | None = None,
     recipe: Recipe | None = None,
     allow_rba_freeze: bool = True,
     existing_only_protect: bool = False,
@@ -1468,14 +1496,21 @@ def dispatch_freeze_run(
 ) -> dict[str, Any]:
     """Route freeze checkpoint uniformly across CLI (`prepare --freeze`/`freeze`) & orchestrator."""
     validated_id = validate_run_id(run_id)
-    state = load_run_state(validated_id, agenv_home=agenv_home)
-    ws_resolved = Path(state.workspace_dir).expanduser().resolve()
+    run_state = state if state is not None else load_run_state(validated_id, agenv_home=agenv_home)
+    ws_resolved = Path(run_state.workspace_dir).expanduser().resolve()
     protect_list = _dedup_preserve(list(protect))
     hide_list = _dedup_preserve(list(hide))
 
+    loaded_recipe = recipe
+    if loaded_recipe is None and run_state.recipe_path:
+        rpath = Path(run_state.recipe_path)
+        if rpath.is_file():
+            with contextlib.suppress(AgenvError):
+                loaded_recipe, _ = load_recipe(rpath)
+
     if (
         allow_rba_freeze
-        and is_researchboost_run(state, recipe=recipe)
+        and is_researchboost_run(run_state, recipe=loaded_recipe)
         and is_rba_workspace_layout(ws_resolved)
     ):
         from agenv.integrations.researchboost import freeze_rba_phase1
@@ -1510,6 +1545,8 @@ def dispatch_freeze_run(
             rel_path = Path(raw_rel)
             if rel_path.is_absolute():
                 raise AgenvError(f"Freeze protect path must be relative: {raw_rel!r}")
+            if ".." in rel_path.parts:
+                raise AgenvError(f"Freeze protect path escapes workspace: {raw_rel!r}")
             cand = ws_resolved / rel_path
             if cand.is_symlink() or has_symlink_ancestor(ws_resolved, cand):
                 raise AgenvError(f"Refusing to freeze symlinked path: {raw_rel!r}")
@@ -1538,6 +1575,8 @@ def dispatch_freeze_run(
         agenv_home=agenv_home,
         extra_protect=effective_protect,
         extra_hide=hide_list,
+        state=run_state,
+        recipe=loaded_recipe,
     )
     return {
         "mode": "generic",
@@ -1553,6 +1592,7 @@ def dispatch_verify_run(
     run_id: str,
     *,
     state: RunState | None = None,
+    recipe: Recipe | None = None,
     min_speedup: float = 1.10,
     sandbox_override: str | None = None,
     agenv_home: Path | None = None,
@@ -1565,14 +1605,24 @@ def dispatch_verify_run(
     if run_state.status == RunStatus.CLEANED:
         raise RunStateError(f"Cannot verify cleaned run {validated_id!r}")
 
+    loaded_recipe = recipe
+    if loaded_recipe is None and run_state.recipe_path:
+        rpath = Path(run_state.recipe_path)
+        if rpath.is_file():
+            with contextlib.suppress(AgenvError):
+                loaded_recipe, _ = load_recipe(rpath)
+
     # 1. ResearchBoost deterministic 4-gate Accept Gate dispatch (fail-closed if unfrozen)
-    if is_researchboost_run(run_state):
+    if is_researchboost_run(run_state, recipe=loaded_recipe):
         has_rba_layout = is_rba_workspace_layout(run_state.workspace_dir)
         has_generic_frozen_files = False
         if run_state.frozen_manifest_path:
-            fm_path = Path(run_state.frozen_manifest_path)
-            if fm_path.is_file():
-                with contextlib.suppress(OSError, json.JSONDecodeError):
+            run_dir = run_dir_for(validated_id, agenv_home)
+            with contextlib.suppress(RunStateError, OSError, json.JSONDecodeError):
+                fm_path = validate_run_artifact_path(
+                    Path(run_state.frozen_manifest_path), run_dir, label="freeze manifest"
+                )
+                if fm_path.is_file():
                     fm_doc = json.loads(fm_path.read_text(encoding="utf-8"))
                     has_generic_frozen_files = bool(
                         isinstance(fm_doc, dict) and fm_doc.get("files")
@@ -1614,6 +1664,8 @@ def dispatch_verify_run(
         validated_id,
         sandbox_override=sandbox_override,
         agenv_home=agenv_home,
+        state=run_state,
+        recipe=loaded_recipe,
     )
     return result.model_dump(mode="json")
 

@@ -327,6 +327,8 @@ def merge_mcp_json_config(
     - Idempotently merges into an existing restore manifest on repeated mounts so the
       original pre-mount snapshot is never overwritten.
     """
+    if config_path.is_symlink() or config_path.parent.is_symlink():
+        raise RecipeValidationError(f"Refusing symlinked MCP JSON config: {config_path}")
     existed = config_path.exists()
     existing_doc: dict[str, Any] = {}
     if existed:
@@ -404,6 +406,8 @@ def restore_json_mcp_config(manifest_or_path: dict[str, Any] | Path) -> bool:
         manifest = manifest_or_path
 
     config_path = Path(manifest["config_path"])
+    if config_path.is_symlink() or config_path.parent.is_symlink():
+        return False
     existed = bool(manifest.get("existed", False))
     if not existed:
         if config_path.exists():
@@ -664,6 +668,8 @@ def upsert_agents_md_block(
         outer_block = f"{AGENV_AGENTS_MD_BEGIN}\n{sec_block}\n{AGENV_AGENTS_MD_END}\n"
 
     agents_md = target_root / "AGENTS.md"
+    if agents_md.is_symlink():
+        raise RecipeValidationError(f"Refusing symlinked AGENTS.md: {agents_md}")
     if not agents_md.exists():
         content = f"# Project Agent Instructions\n\n{outer_block}"
         atomic_write_text(agents_md, content)

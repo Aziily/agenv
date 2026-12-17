@@ -26,8 +26,6 @@ from typing import Any
 
 from agenv._toml import toml_basic_string, toml_key, toml_value
 from agenv.adapters.base import (
-    AGENV_AGENTS_MD_BEGIN,
-    AGENV_AGENTS_MD_END,
     HarnessAdapter,
     MountArtifacts,
     atomic_write_private_text,
@@ -66,9 +64,6 @@ _CODEX_MODEL_MAP: dict[str, dict[ModelTier, tuple[str, str]]] = {
 _TOML_TABLE_HEADER_RE = re.compile(r"^\s*\[([^\[\]]+)\]\s*(?:#.*)?$")
 _TOML_ARRAY_TABLE_HEADER_RE = re.compile(r"^\s*\[\[.*\]\]\s*(?:#.*)?$")
 _FRONTMATTER_RE = re.compile(r"^---\s*\n(.*?)\n---\s*(?:\n|$)", re.DOTALL)
-
-_AGENV_AGENTS_MD_BEGIN = AGENV_AGENTS_MD_BEGIN
-_AGENV_AGENTS_MD_END = AGENV_AGENTS_MD_END
 
 _CODEX_THIN_SKILL_TEMPLATE = """---
 name: agenv
@@ -169,10 +164,6 @@ role without polluting global configs or the main branch:
      itself and inline them into the `spawn_agent` message so `agenv-runner-ro` audits
      purely from the inlined context.
 3. Run `agenv verify <run_id> --json` followed by `agenv finish <run_id> --cleanup --json`."""
-
-_AGENV_AGENTS_MD_BLOCK = (
-    f"{_AGENV_AGENTS_MD_BEGIN}\n{_CODEX_AGENTS_MD_BODY}\n{_AGENV_AGENTS_MD_END}\n"
-)
 
 
 _CODEX_TIER_EFFORT: dict[ModelTier, str] = {
@@ -514,6 +505,8 @@ def merge_codex_mcp_config(
     Writes a restore manifest so ``restore_codex_mcp_config`` cleanly reverts only agenv changes.
     """
     config_path = target_root / ".codex" / "config.toml"
+    if config_path.parent.is_symlink() or config_path.is_symlink():
+        raise RecipeValidationError(f"Refusing symlinked Codex config: {config_path}")
     restore_manifest_path = run_dir / "codex_mcp_restore.json"
 
     existed = config_path.exists()
@@ -630,6 +623,8 @@ def restore_codex_mcp_config(manifest_or_path: dict[str, Any] | Path) -> bool:
         manifest = manifest_or_path
 
     config_path = Path(manifest["config_path"])
+    if config_path.parent.is_symlink() or config_path.is_symlink():
+        return False
     existed = bool(manifest.get("existed", False))
     if not existed:
         if config_path.exists():
