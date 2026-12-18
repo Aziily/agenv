@@ -16,7 +16,7 @@
 ## 架构总览与 38 秒演示
 
 <p align="center">
-  <img src="docs/assets/agenv-hero-flow.svg" alt="agenv 架构流程：Harness 接入隔离环境、临时 Worktree、OS 沙盒与 SHA-256 门禁、上游工作流及验签 Diff 回流" width="100%" />
+  <img src="docs/assets/agenv-overview.svg" alt="agenv 总览：Host Session（O(1) 上下文 · 0 MCP）-> Env + Sandbox（Worktree · Seatbelt/bwrap）-> Verified Patch（SHA-256 · 0 残留）" width="100%" />
 </p>
 
 <p align="center">
@@ -64,12 +64,12 @@
 
 在 10 个真实 Python 开源仓库（`1.8k -> 128.5k` tokens，`70.7x` 规模跨度，覆盖 8/8 纯 Python `NVlabs/nanolize` Table-1 仓库）上：
 
-- **主会话上下文保持平直**：Direct Prompt 在 `tqdm` 上飙升到 `184.6k`，在 `packaging` 上达到 `121.9k` 并改挂了测试（`9/10` 通过，原地留下 `14` 个损坏文件）；在主会话直接加载官方 `nanolize` 51 工具插件会把主峰值推到中位 `133.4k`（`click` 最高 `239.1k`）。`agenv` 把主峰值压平在 **`13.8k` 中位**（`13.0k–25.5k`，相比 Direct **`-77.3%`**、相比官方插件 **`-89.0%`**，`tqdm` 上达 `-91.6%`），**`10/10` 全通过**，**`0` 残留与失败编辑**（`0/10` 验签前原仓改动）。
+- **主会话上下文保持平直**：Direct Prompt 在 `tqdm` 上飙升到 `184.6k`，并在 `packaging` 上失败（`9/10` 通过）：在 `packaging`（`128.5k` tokens）上，`Direct` 在 `121.9k` 上下文跑满 22 轮后以 `rc=1` 退出，导致 `pytest` 卡死 60s（`0` 通过、原地留下 `14` 处损坏编辑），而 `agenv` 在 `13.8k` 上下文下仅用 `11.8s` 跑通全部 `5,495` 条测试（`0` 原仓改动）。在主会话直接加载官方 `nanolize` 51 工具插件会把主峰值推到中位 `133.4k`（`click` 最高 `239.1k`）。`agenv` 把主峰值压平在 **`13.8k` 中位**（`13.0k–25.5k`，相比 Direct **`-77.3%`**、相比官方插件 **`-89.0%`**，`tqdm` 上达 `-91.6%`），**`10/10` 全通过**，**`0` 残留与失败编辑**（`0/10` 验签前原仓改动）。
 - **诚实的总 Token 账本（主会话 + 子代理）**：把重型插件/技能包隔离到子代理后，总 Token 比官方插件更省——`nanolize` 8 个 Table-1 仓中位降 **`-48.0%`**（`1.43M` vs `2.75M`），`trailofbits/skills` 降 **`-37.3%`**（`197.5k` vs `314.9k`）。对比裸跑 Direct Prompt（无插件、原地修改），子代理因开启全新窗口重新读文件会有额外总 Token 开销：10 仓中位 `1.24M` vs `0.56M`（Direct 在 `packaging` 失败），`ResearchBoost-Agent` `123.7k` vs `55.5k`，`Agentless` `298.3k` vs `100.0k`。
 
 ### Part 2 · 上游一致性 — 公平三方对照（全部 6 个外部上游）
 
-![Part 2：全部 6 个外部上游 deepseek-flash 同模型三方对照](docs/benchmarks/figures/02_upstream_3way.svg)
+![Part 2：六维能力雷达与全部 6 个外部上游 deepseek-flash 同模型三方对照](docs/benchmarks/figures/02_upstream_radar.svg)
 
 我们在同一模型（`deepseek-flash`）下对全部 6 个集成的外部上游完成三方实测（官方上游 vs `agenv` 子代理 vs Direct Prompt，共 `93` 轮公平三方对照 = 每组 `31` 轮；数据来自 [`benchmark_results_20261218.json`](docs/benchmarks/benchmark_results_20261218.json) 的 `six_upstream_three_way_summary`）。`ResearchBoost-Agent` 与 `OpenEvolve` 均使用**10 次预热 + 100 次空闲 CPU 串行内核计时**，共享统一固定 `baseline_ms`：
 
@@ -110,7 +110,7 @@
 
 ### Part 4 · 隔离与子代理编排机制
 
-![Part 4：环境隔离与子代理编排机制](docs/benchmarks/figures/04_isolation_and_orchestration.svg)
+![Part 4：agenv 系统架构蓝图（Host Process、$AGENV_HOME、OS 沙盒、宿主机 SHA-256 门禁与 FLOW.md 状态机）](docs/benchmarks/figures/04_architecture_blueprint.svg)
 
 同一份声明式 `agenv.toml` 会按需编译为 Claude Code（`Agent`）、Codex CLI（`spawn_agent`）、DeepSeek Harness（`subagent`）和 Antigravity（`invoke_subagent`）的原生子代理，且不触碰 `~/.claude`、`~/.codex`、`~/.dsh` 或 `~/.gemini`，全部 4 端实测均实现 `0` 残留与失败编辑、`0` 验签前原仓改动与 `0` 全局 dotfile 写入（细节见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）。
 

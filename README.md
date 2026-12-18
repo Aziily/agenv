@@ -16,7 +16,7 @@ Conda-style isolated environments and native subagent execution for specialist A
 ## Architecture Overview & 38s Demo
 
 <p align="center">
-  <img src="docs/assets/agenv-hero-flow.svg" alt="agenv architecture flow: harnesses into isolated agent environments, ephemeral worktree, OS sandbox and SHA-256 gate, upstream workflows, and verified diff landing" width="100%" />
+  <img src="docs/assets/agenv-overview.svg" alt="agenv overview: Host Session (O(1) ctx, 0 MCP) -> Env + Sandbox (worktree, Seatbelt/bwrap) -> Verified Patch (SHA-256, 0 debris)" width="100%" />
 </p>
 
 <p align="center">
@@ -64,12 +64,12 @@ Running specialist upstream repos (`NVlabs/nanolize`, `ResearchBoost-Agent`, `Op
 
 Across 10 Python OSS repos (`1.8k -> 128.5k` tokens, `70.7x` gradient, covering 8/8 pure-Python `NVlabs/nanolize` Table-1 repos):
 
-- **Main-session context stays flat**: Direct Prompt climbs to `184.6k` on `tqdm` and `121.9k` on `packaging` (breaking tests, `9/10` pass, leaving `14` broken in-place edits). Loading the official `nanolize` 51-tool plugin in-session pushes main peak context to `133.4k` median (`239.1k` max on `click`). `agenv` holds main peak context flat at **`13.8k` median** (`13.0k–25.5k`, **`-77.3%`** vs Direct, **`-89.0%`** vs Official Plugin, up to `-91.6%` on `tqdm`), passes **`10/10`**, and leaves **`0` debris & failed edits** (`0/10` host mutated before verify).
+- **Main-session context stays flat**: Direct Prompt climbs to `184.6k` on `tqdm` and fails `packaging` (`9/10` pass). On `packaging` (`128.5k` tokens), `Direct` exited `rc=1` after 22 turns at `121.9k` context leaving `pytest` hanging 60s (`0` passed, `14` broken in-place edits), whereas `agenv` passed all `5,495` tests in `11.8s` at `13.8k` context (`0` host mutations). Loading the official `nanolize` 51-tool plugin in-session pushes main peak context to `133.4k` median (`239.1k` max on `click`). `agenv` holds main peak context flat at **`13.8k` median** (`13.0k–25.5k`, **`-77.3%`** vs Direct, **`-89.0%`** vs Official Plugin, up to `-91.6%` on `tqdm`), passes **`10/10`**, and leaves **`0` debris & failed edits** (`0/10` host mutated before verify).
 - **Honest combined token accounting (main + subagent, input + output)**: Isolating heavy plugin/skill tool suites into subagents cuts combined total tokens **`-48.0%`** vs Official `nanolize` (`1.43M` vs `2.75M` median on 8 Table-1 repos) and **`-37.3%`** vs Official `trailofbits/skills` (`197.5k` vs `314.9k`). Against bare Direct Prompt (no plugin, in-place edits), subagent delegation spends more combined total tokens because each subagent starts with a fresh window: `1.24M` vs `0.56M` across the 10 repos (where Direct failed `packaging`), `123.7k` vs `55.5k` on `ResearchBoost-Agent`, and `298.3k` vs `100.0k` on `Agentless`.
 
 ### Part 2 · Upstream Consistency — Fair 3-Way Comparison (All 6 Upstreams)
 
-![Part 2: Fair 3-Way Comparison across all 6 Upstreams on deepseek-flash](docs/benchmarks/figures/02_upstream_3way.svg)
+![Part 2: 6-Axis Capability Radar and 6-Upstream Fair 3-Way Parity on deepseek-flash](docs/benchmarks/figures/02_upstream_radar.svg)
 
 All 6 integrated external upstreams were evaluated head-to-head (Official Upstream vs `agenv` Subagent vs Direct Prompt, `93` fair 3-way runs = `31` per arm on `deepseek-flash`; `six_upstream_three_way_summary` in [`benchmark_results_20261218.json`](docs/benchmarks/benchmark_results_20261218.json)). Kernel speedups/scores for `ResearchBoost-Agent` and `OpenEvolve` use sequential **10-warmup + 100-rep idle-CPU timings** against one shared fixed `baseline_ms` per task:
 
@@ -110,7 +110,7 @@ Single specialists fail coupled goals (`0/6`). On tiny `~5k`-token packages, one
 
 ### Part 4 · How Isolation & Subagent Orchestration Work
 
-![Part 4: Environment Isolation and Subagent Orchestration](docs/benchmarks/figures/04_isolation_and_orchestration.svg)
+![Part 4: agenv Systems Blueprint — Host Process, $AGENV_HOME, OS Sandbox, Host SHA-256 Gate, and FLOW.md State Machine](docs/benchmarks/figures/04_architecture_blueprint.svg)
 
 `agenv` compiles the same declarative `agenv.toml` to native subagents across Claude Code (`Agent`), Codex CLI (`spawn_agent`), DeepSeek Harness (`subagent`), and Antigravity (`invoke_subagent`) without modifying `~/.claude`, `~/.codex`, `~/.dsh`, or `~/.gemini`. All four harnesses pass end-to-end live runs with `0` debris & failed edits, `0` pre-verify host mutations, and `0` host dotfile writes (for details, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)).
 

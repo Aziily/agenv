@@ -34,8 +34,8 @@ jobs:
       - name: Lint with ruff
         run: uv run ruff check .
 
-      - name: Run offline pytest suite
-        run: uv run pytest -m "not live_llm and not docker_cleanroom" -q
+      - name: Run offline pytest suite (unit + integration)
+        run: uv run pytest tests/unit tests/integration -q
 
       - name: Build sdist and wheel
         run: uv build
@@ -103,6 +103,6 @@ jobs:
       - name: Verify macOS doctor readiness
         run: uv run agenv doctor --json
 
-      - name: Run offline pytest suite on macOS
-        run: uv run pytest -m "not live_llm and not docker_cleanroom" -q
+      - name: Run offline pytest suite on macOS (unit + integration)
+        run: uv run pytest tests/unit tests/integration -q
 

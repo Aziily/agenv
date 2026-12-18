@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 380" width="1200" height="380" role="img" aria-label="agenv Overview — Host Session to Isolated Sandbox to Verified Patch">
+  <title>agenv Overview — Host Session to Isolated Sandbox to Verified Patch</title>
+  <style>
+    .sans { font-family: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Display", "Segoe UI", sans-serif; }
+    .mono { font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace; }
+    .title { font-family: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Display", "Segoe UI", sans-serif; font-size: 22px; font-weight: 700; fill: #0F172A; letter-spacing: -0.025em; }
+    .sec { font-family: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Display", "Segoe UI", sans-serif; font-size: 16px; font-weight: 700; fill: #0F172A; letter-spacing: -0.015em; }
+    .lbl { font-family: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Display", "Segoe UI", sans-serif; font-size: 13px; font-weight: 600; fill: #0F172A; }
+    .muted { font-family: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Display", "Segoe UI", sans-serif; font-size: 12px; font-weight: 500; fill: #64748B; }
+    .mono-sm { font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace; font-size: 11px; font-weight: 500; }
+    .mono-md { font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace; font-size: 12.5px; font-weight: 700; }
+    .hero-num { font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace; font-size: 32px; font-weight: 700; letter-spacing: -0.03em; }
+    .pill { font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace; font-size: 11px; font-weight: 700; }
+    .tag { font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace; font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+    
+  </style>
+  <rect width="1200" height="380" rx="18" fill="#FAFAF9"/>
+  <rect x="0.5" y="0.5" width="1199" height="379" rx="17.5" fill="none" stroke="#E6E4DD"/>
+<rect x="64" y="46" width="312" height="288" rx="22" fill="#FFFFFF" stroke="#E6E4DD" stroke-width="1.5"/>
+<rect x="152" y="86" width="136" height="96" rx="14" fill="#0F172A"/>
+<circle cx="172" cy="104" r="4.2" fill="#475569"/>
+<circle cx="186" cy="104" r="4.2" fill="#475569"/>
+<circle cx="200" cy="104" r="4.2" fill="#475569"/>
+<line x1="152" y1="118" x2="288" y2="118" stroke="#1E293B" stroke-width="1.5"/>
+<polyline points="178,138 194,150 178,162" fill="none" stroke="#10B981" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="206" y1="162" x2="236" y2="162" stroke="#F8FAFC" stroke-width="4" stroke-linecap="round"/>
+<circle cx="178" cy="202" r="5" fill="#ECFDF5" stroke="#059669" stroke-width="1.8"/>
+<circle cx="178" cy="202" r="2" fill="#059669"/>
+<circle cx="206" cy="202" r="5" fill="#ECFDF5" stroke="#059669" stroke-width="1.8"/>
+<circle cx="206" cy="202" r="2" fill="#059669"/>
+<circle cx="234" cy="202" r="5" fill="#ECFDF5" stroke="#059669" stroke-width="1.8"/>
+<circle cx="234" cy="202" r="2" fill="#059669"/>
+<circle cx="262" cy="202" r="5" fill="#ECFDF5" stroke="#059669" stroke-width="1.8"/>
+<circle cx="262" cy="202" r="2" fill="#059669"/>
+<text x="220" y="246" text-anchor="middle" class="title" font-size="22">Host Session</text>
+<rect x="132" y="264" width="176" height="32" rx="16" fill="#F1F5F9" stroke="#E6E4DD"/>
+<text x="220" y="284" text-anchor="middle" class="mono-md" font-size="12" fill="#334155">O(1) ctx · 0 MCP</text>
+<line x1="384.0" y1="190.0" x2="422.0" y2="190.0" stroke="#64748B" stroke-width="3.2" stroke-linecap="round"/><polygon points="420.0,183.0 434.0,190.0 420.0,197.0" fill="#64748B"/>
+<rect x="444" y="46" width="312" height="288" rx="22" fill="#ECFDF5" stroke="#059669" stroke-width="2.2" stroke-dasharray="8 6"/>
+<path d="M 600 84 L 656 104 L 656 148 C 656 184 630 204 600 216 C 570 204 544 184 544 148 L 544 104 Z" fill="#FFFFFF" stroke="#059669" stroke-width="3.2" stroke-linejoin="round"/>
+<polygon points="600,120 628,135 600,150 572,135" fill="#ECFDF5" stroke="#047857" stroke-width="2.2" stroke-linejoin="round"/>
+<polygon points="572,135 600,150 600,180 572,165" fill="#A7F3D0" stroke="#047857" stroke-width="2.2" stroke-linejoin="round"/>
+<polygon points="628,135 600,150 600,180 628,165" fill="#059669" stroke="#047857" stroke-width="2.2" stroke-linejoin="round"/>
+<text x="600" y="246" text-anchor="middle" class="title" font-size="22" fill="#047857">Env + Sandbox</text>
+<rect x="492" y="264" width="216" height="32" rx="16" fill="#FFFFFF" stroke="#A7F3D0"/>
+<text x="600" y="284" text-anchor="middle" class="mono-md" font-size="12" fill="#047857">worktree · Seatbelt/bwrap</text>
+<line x1="766.0" y1="190.0" x2="804.0" y2="190.0" stroke="#059669" stroke-width="3.2" stroke-linecap="round"/><polygon points="802.0,183.0 816.0,190.0 802.0,197.0" fill="#059669"/>
+<rect x="824" y="46" width="312" height="288" rx="22" fill="#FFFFFF" stroke="#059669" stroke-width="2.2"/>
+<rect x="930" y="82" width="92" height="114" rx="14" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="2.2"/>
+<rect x="946" y="104" width="44" height="7" rx="3.5" fill="#94A3B8"/>
+<rect x="946" y="122" width="58" height="8" rx="4" fill="#059669"/>
+<rect x="946" y="140" width="48" height="8" rx="4" fill="#10B981"/>
+<rect x="946" y="158" width="36" height="7" rx="3.5" fill="#FECDD3"/>
+<rect x="946" y="174" width="52" height="7" rx="3.5" fill="#94A3B8"/>
+<circle cx="1014" cy="174" r="28" fill="#059669" stroke="#FFFFFF" stroke-width="5"/>
+<polyline points="1002,174 1011,183 1027,165" fill="none" stroke="#FFFFFF" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="980" y="246" text-anchor="middle" class="title" font-size="22">Verified Patch</text>
+<rect x="888" y="264" width="184" height="32" rx="16" fill="#ECFDF5" stroke="#A7F3D0"/>
+<text x="980" y="284" text-anchor="middle" class="mono-md" font-size="12" fill="#047857">SHA-256 · 0 debris</text>
+</svg>

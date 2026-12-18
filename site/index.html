@@ -1,10 +1,11 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="dark">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>agenv — Isolated Environments &amp; Native Subagent Runtime for Specialist AI Workflows</title>
-  <meta name="description" content="agenv isolates specialist open-source coding workflows into Conda-style environments, ephemeral git-worktrees, host SHA-256 verification gates, and composable FLOW.md pipelines — evaluated across 257 live runs (93 fair 6-upstream 3-way runs) and 3 native smokes." />
+  <title>agenv — Isolated Environments for Coding Agents</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23059669'/%3E%3Ctext x='16' y='21' text-anchor='middle' fill='%23fff' font-family='sans-serif' font-size='15' font-weight='800'%3Eag%3C/text%3E%3C/svg%3E" />
+  <meta name="description" content="agenv — Isolated environments for coding agents. Install specialist open-source coding workflows into private $AGENV_HOME/envs/, run native subagents in ephemeral git-worktrees, and verify protected files on the host via SHA-256 — evaluated across 257 live runs (93 fair 6-upstream 3-way runs) and 3 native smokes." />
   <link rel="stylesheet" href="./assets/styles.css" />
 </head>
 <body>
@@ -48,9 +49,10 @@
       <div class="nav-group">
         <div class="nav-group-title">4-Part Evidence (257 Runs)</div>
         <a class="nav-item" href="#benchmarks">Benchmarks Observatory</a>
+        <a class="nav-item" href="#radar-explorer">Interactive 6-Axis Radar</a>
         <a class="nav-item" href="#three-way-table">6-Upstream 3-Way Table</a>
-        <a class="nav-item" href="#architecture">Isolation Lifecycle</a>
-        <a class="nav-item" href="#flow-algebra">FLOW.md Simulator</a>
+        <a class="nav-item" href="#architecture">Systems Blueprint</a>
+        <a class="nav-item" href="#flow-algebra">FLOW.md Stage Visualizer</a>
         <a class="nav-item" href="#why-sandbox">Isolation Boundaries</a>
       </div>
 
@@ -78,8 +80,8 @@
           <span>Python 3.11+ · MIT · Linux | macOS · 257 Live Runs (93 Fair 6-Upstream 3-Way) + 3 Native Smokes</span>
         </div>
         <h1>
-          Conda-Style Isolation &amp; Subagent Runtime —
-          <span class="gradient">Install, Isolate, Compose, Verify</span>
+          agenv —
+          <span class="gradient">Isolated Environments for Coding Agents</span>
         </h1>
         <p class="lead">
           <strong>agenv</strong> (<code>pydantic</code> + <code>typer</code>, no daemon, no custom LLM loop) installs specialist open-source coding workflows into private <code>$AGENV_HOME/envs/</code> environments, runs them as native subagents inside ephemeral worktrees, and checks protected files on the host via SHA-256 before <code>git apply</code>.
@@ -87,39 +89,63 @@
 
         <div class="stats-grid" id="heroStats">
           <div class="stat-card">
-            <div class="stat-num" data-count="257">257</div>
+            <div class="stat-num mono" data-count="257" data-decimals="0">257</div>
             <div class="stat-label">Live Benchmark Runs</div>
           </div>
           <div class="stat-card">
-            <div class="stat-num" data-count="93">93</div>
-            <div class="stat-label">Fair 6-Upstream 3-Way Runs</div>
+            <div class="stat-num mono" data-count="93" data-decimals="0">93</div>
+            <div class="stat-label">Fair 6-Upstream 3-Way</div>
           </div>
           <div class="stat-card">
-            <div class="stat-num" data-count="0">0</div>
-            <div class="stat-label">Debris &amp; Main MCP Bloat</div>
+            <div class="stat-num mono is-emerald" data-count="13.8" data-decimals="1" data-suffix="k">13.8k</div>
+            <div class="stat-label">Flat Main Peak Context</div>
           </div>
           <div class="stat-card">
-            <div class="stat-num" data-count="0">0</div>
-            <div class="stat-label">Host Dotfile Edits</div>
+            <div class="stat-num mono is-emerald" data-count="0" data-count-from="83" data-decimals="0">0</div>
+            <div class="stat-label">Debris, MCP Bloat &amp; Dotfiles</div>
           </div>
           <div class="stat-card">
-            <div class="stat-num" data-count="592">592</div>
-            <div class="stat-label">Offline Tests (11 Recipes + 1 MCP)</div>
+            <div class="stat-num mono is-emerald" data-count="3.15" data-decimals="2" data-suffix="×">3.15×</div>
+            <div class="stat-label">FLOW.md Multi-Stage Gain</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-num mono" data-count="183" data-decimals="0">183</div>
+            <div class="stat-label">Offline Tests (0 Skipped)</div>
           </div>
         </div>
 
-        <div style="display:flex; flex-wrap:wrap; gap:10px; margin-top:20px;">
+        <div style="display:flex; flex-wrap:wrap; gap:10px; margin-top:16px;">
           <a class="ctrl-btn primary" href="#launch-demo" style="text-decoration:none;">▶ 38s Walkthrough</a>
           <a class="ctrl-btn" href="#benchmarks" style="text-decoration:none;">257-Run Evidence</a>
-          <a class="ctrl-btn" href="#architecture" style="text-decoration:none;">Isolation &amp; Flow</a>
+          <a class="ctrl-btn" href="#radar-explorer" style="text-decoration:none;">6-Axis Radar</a>
+          <a class="ctrl-btn" href="#architecture" style="text-decoration:none;">Systems Blueprint</a>
           <a class="ctrl-btn" href="#quickstart" style="text-decoration:none;">Quickstart</a>
           <a class="ctrl-btn" href="#workflow-studio" style="text-decoration:none;">Built-in Catalog (12)</a>
         </div>
 
+        <!-- Interactive Animated Hero Mental Model (Host Session -> Env + Sandbox -> Verified Patch) -->
+        <div class="hero-mental-card" id="heroOverviewCard">
+          <div class="canvas-toolbar">
+            <div class="toolbar-group">
+              <span class="mono" style="font-size:11.5px; font-weight:700; color:var(--emerald-ink);">MENTAL MODEL · VERIFICATION TRACE</span>
+              <span class="pill-yes mono">agenv-overview</span>
+            </div>
+            <div class="toolbar-group">
+              <button class="ctrl-btn primary" id="heroReplayBtn" type="button">↺ Replay Trace</button>
+              <button class="ctrl-btn" id="heroStepBtn" type="button">⏭ Step (1→3)</button>
+            </div>
+          </div>
+          <div class="hero-mental-stage" id="heroOverviewSvgHost"></div>
+          <div class="hero-mental-foot">
+            <span id="heroOverviewCaption"><strong>Host Session → Env + Sandbox → Verified Patch</strong> — Main context stays flat at <code>13.8k</code> median while specialist tools run in isolated worktrees and land only after host SHA-256 verification.</span>
+            <span class="mono" style="font-size:11px; color:var(--text-muted);" id="heroOverviewCounter">3 / 3 · VERIFIED</span>
+          </div>
+        </div>
+
         <!-- 38s Product Walkthrough Video -->
-        <div id="launch-demo" style="margin-top:24px; border-radius:16px; border:1px solid var(--border); background:var(--panel); overflow:hidden; box-shadow:0 18px 46px rgba(0,0,0,0.32);">
-          <div style="display:flex; justify-content:space-between; align-items:center; padding:12px 18px; border-bottom:1px solid var(--border); background:rgba(15,23,42,0.55);">
-            <span class="mono" style="font-size:12.5px; font-weight:700; color:var(--accent-2);">▶ AGENV WALKTHROUGH (1080P · 38S · ENV ISOLATION → 3-WAY BENCHMARKS → FLOW.MD)</span>
+        <div id="launch-demo" class="video-card">
+          <div class="video-bar">
+            <span class="mono video-bar-title">▶ AGENV WALKTHROUGH (1080P · 38S · OVERVIEW → BLUEPRINT → RADAR → FLOW.MD)</span>
             <a class="obs-open-link mono" href="./assets/agenv-launch-demo.mp4" target="_blank" rel="noopener">Download MP4 ↗</a>
           </div>
           <video controls playsinline preload="metadata" poster="./assets/agenv-launch-poster.png" style="display:block; width:100%; height:auto; background:#070B14;">
@@ -128,7 +154,7 @@
         </div>
 
         <div class="boundary-callout">
-          <strong>Why this exists:</strong> Running heavy specialist repos (<code>NVlabs/nanolize</code>, <code>ResearchBoost-Agent</code>, <code>OpenEvolve</code>, <code>Agentless</code>, <code>trailofbits/skills</code>, <code>oraios/serena</code>) directly in your main session inflates context up to <code>184.6k</code>–<code>239.1k</code> tokens, injects <code>83</code> MCP/plugin entries into main sessions, leaves tool debris &amp; failed edits (<code>30</code> Official / <code>17</code> Direct across the 6-upstream matrix), and mutates <code>27/31</code> live host repos before verification. <code>agenv</code> isolates each tool into its own environment and worktree while keeping timeout, total-token, and wall-clock trade-offs explicit.
+          <strong>Why this exists:</strong> Running heavy specialist repos (<code>NVlabs/nanolize</code>, <code>ResearchBoost-Agent</code>, <code>OpenEvolve</code>, <code>Agentless</code>, <code>trailofbits/skills</code>, <code>oraios/serena</code>) directly in your main session inflates context up to <code>184.6k</code>–<code>239.1k</code> tokens, injects <code>83</code> MCP/plugin entries into main sessions, leaves tool debris &amp; failed edits (<code>30</code> Official / <code>17</code> Direct across the 6-upstream matrix), and mutates <code>27/31</code> live host repos before verification. On <code>packaging</code> (<code>128.5k</code> tokens), <code>Direct</code> exited <code>rc=1</code> after 22 turns at <code>121.9k</code> context leaving <code>pytest</code> hanging 60s (<code>0</code> passed), whereas <code>agenv</code> passed all <code>5,495</code> tests in <code>11.8s</code> at <code>13.8k</code> context with <code>0</code> host mutations.
         </div>
       </section>
 
@@ -180,55 +206,82 @@
           <div class="obs-toolbar">
             <div class="obs-tabs" role="tablist" aria-label="Benchmark views">
               <button class="obs-tab active" data-obs-view="all">All (4)</button>
-              <button class="obs-tab" data-obs-view="isolation">01 · Context Isolation</button>
-              <button class="obs-tab" data-obs-view="threeway">02 · 6-Upstream 3-Way</button>
-              <button class="obs-tab" data-obs-view="flow">03 · Composable FLOW.md</button>
-              <button class="obs-tab" data-obs-view="orchestration">04 · Isolation Mechanism</button>
+              <button class="obs-tab" data-obs-view="isolation">01 · Context Envelope</button>
+              <button class="obs-tab" data-obs-view="threeway">02 · 6-Axis Radar</button>
+              <button class="obs-tab" data-obs-view="flow">03 · FLOW.md Pareto</button>
+              <button class="obs-tab" data-obs-view="orchestration">04 · Systems Blueprint</button>
             </div>
             <span class="mono" style="font-size:11.5px; color:var(--text-muted);">257 Live Runs (93 Fair 3-Way) + 3 Smokes · Click any figure to zoom</span>
           </div>
 
           <div class="obs-stage">
             <article class="obs-panel" data-obs-panel="isolation">
-              <div class="obs-svg-wrap" data-lightbox-src="./assets/figures/01_context_isolation.svg" data-lightbox-alt="Part 1: Context Isolation and Honest Token Accounting">
-                <img src="./assets/figures/01_context_isolation.svg" alt="Part 1: Main peak context and combined total tokens across 10 Python OSS repos" loading="lazy" />
+              <div class="obs-svg-wrap" data-lightbox-src="./assets/figures/01_context_isolation.svg" data-lightbox-alt="Part 1: Context Envelope and Bloat-to-Zero Lollipops">
+                <img src="./assets/figures/01_context_isolation.svg" alt="Part 1: Log-x 10-repo context envelope and Bloat-to-0 lollipops (51 MCP, 21 LSP, 11 skills -> 0)" loading="lazy" />
               </div>
               <div class="obs-panel-bar">
-                <p class="obs-panel-note"><strong>Part 1 · Context Isolation &amp; Honest Token Overhead</strong> — Across 10 OSS repos (<code>1.8k–128.5k</code> tok), Direct spikes to <code>184.6k</code> (<code>tqdm</code>) and breaks <code>packaging</code> (<code>9/10</code>, <code>14</code> failed in-place edits); the Official <code>nanolize</code> 51-tool plugin hits <code>133.4k</code> med / <code>239.1k</code> max and <code>2.75M</code> total tokens. <code>agenv</code> holds main peak flat at <strong><code>13.8k</code> med</strong> (<code>-77.3%</code> vs Direct / <code>-89.0%</code> vs Official), passes <strong><code>10/10</code></strong>, leaves <strong><code>0</code> debris &amp; <code>0/10</code> pre-verify host mutations</strong>, and cuts combined total tokens <strong><code>-48.0%</code> vs Official Plugin</strong> (<code>1.43M</code> vs <code>2.75M</code>) while transparently costing more total tokens than bare Direct (<code>1.24M</code> vs <code>0.56M</code> on 10 repos; <code>123.7k</code> vs <code>55.5k</code> on RBA).</p>
+                <p class="obs-panel-note"><strong>Part 1 · Context Envelope &amp; Bloat→0 Isolation</strong> — Across 10 OSS repos (<code>1.8k–128.5k</code> tok), Direct spikes to <code>184.6k</code> (<code>tqdm</code>) and on <code>packaging</code> exited <code>rc=1</code> after 22 turns at <code>121.9k</code> context leaving <code>pytest</code> hanging 60s (<code>0</code> passed, <code>14</code> failed in-place edits), whereas <code>agenv</code> passed all <code>5,495</code> tests in <code>11.8s</code> at <code>13.8k</code> context. The Official <code>nanolize</code> 51-tool plugin hits <code>133.4k</code> med / <code>239.1k</code> max and <code>2.75M</code> total tokens. <code>agenv</code> holds main peak flat at <strong><code>13.8k</code> med</strong> (<code>-77.3%</code> vs Direct / <code>-89.0%</code> vs Official), zeroes main-session bloat (<code>51</code> MCP / <code>21</code> LSP / <code>11</code> skills → <code>0</code>), and cuts combined total tokens <strong><code>-48.0%</code> vs Official Plugin</strong> (<code>1.43M</code> vs <code>2.75M</code>) while transparently spending more total tokens than bare Direct (<code>1.24M</code> vs <code>0.56M</code>).</p>
                 <a class="obs-open-link mono" href="./assets/figures/01_context_isolation.svg" target="_blank" rel="noopener">Open SVG ↗</a>
               </div>
             </article>
 
             <article class="obs-panel" data-obs-panel="threeway">
-              <div class="obs-svg-wrap" data-lightbox-src="./assets/figures/02_upstream_3way.svg" data-lightbox-alt="Part 2: Fair 3-Way Comparison across All 6 Upstreams on deepseek-flash">
-                <img src="./assets/figures/02_upstream_3way.svg" alt="Part 2: Official Upstream Repo vs agenv Subagent vs Direct Prompt across all 6 integrated upstreams" loading="lazy" />
+              <div class="obs-svg-wrap" data-lightbox-src="./assets/figures/02_upstream_radar.svg" data-lightbox-alt="Part 2: 6-Axis Capability Radar and 6-Upstream Fair 3-Way Parity">
+                <img src="./assets/figures/02_upstream_radar.svg" alt="Part 2: 6-Axis Capability Radar and 6-Upstream Parity across nanolize, ResearchBoost, OpenEvolve, Agentless, trailofbits, and Serena" loading="lazy" />
               </div>
               <div class="obs-panel-bar">
-                <p class="obs-panel-note"><strong>Part 2 · Upstream Consistency (All 6 Upstreams · 93 Fair 3-Way Runs)</strong> — Across <code>nanolize</code>, <code>ResearchBoost</code> (100r idle-CPU), <code>OpenEvolve</code> (8 iters, <code>max_tokens=32768</code>, 100r), <code>Agentless</code> (6 bugs), <code>trailofbits/skills</code> (4 repos, 14 vulns), and <code>serena</code> (4 refactors, 21 LSP MCP), <code>agenv</code> keeps main peak flat (<code>0–20.4k</code>), cuts total tokens vs heavy plugins (<code>-48%</code> nanolize / <code>-37%</code> trailofbits), and delivers <strong><code>0</code> Debris &amp; Failed Edits</strong> (vs <code>30</code> Off / <code>17</code> Dir), <strong><code>0</code> Main MCP/Plugin Bloat</strong> (vs <code>83</code> Off), and <strong><code>0/31</code> Host Mutated Before Verify</strong> (vs <code>27/31</code> Off &amp; Dir), while honestly reporting timeouts on strict <code>150s</code>/<code>180s</code> caps.</p>
-                <a class="obs-open-link mono" href="./assets/figures/02_upstream_3way.svg" target="_blank" rel="noopener">Open SVG ↗</a>
+                <p class="obs-panel-note"><strong>Part 2 · 6-Axis Capability Radar &amp; 6-Upstream Parity (93 Fair 3-Way Runs)</strong> — Across <code>nanolize</code>, <code>ResearchBoost</code> (100r idle-CPU), <code>OpenEvolve</code> (8 iters, <code>max_tokens=32768</code>, 100r), <code>Agentless</code> (6 bugs), <code>trailofbits/skills</code> (4 repos, 14 vulns), and <code>serena</code> (4 refactors, 21 LSP MCP), <code>agenv</code> scores <code>[86, 93, 100, 100, 100, 100]</code> vs Official <code>[95, 57, 8, 0, 0, 38]</code> and Direct <code>[88, 67, 29, 100, 32, 100]</code>, delivering <strong><code>0</code> Debris &amp; Failed Edits</strong> (vs <code>30</code> Off / <code>17</code> Dir), <strong><code>0</code> Main MCP/Skill Bloat</strong> (vs <code>83</code> Off), and <strong><code>0/31</code> Host Mutated Before Verify</strong> (vs <code>27/31</code> Off &amp; Dir), while honestly penalizing strict <code>150s</code>/<code>180s</code> timeouts.</p>
+                <a class="obs-open-link mono" href="./assets/figures/02_upstream_radar.svg" target="_blank" rel="noopener">Open SVG ↗</a>
               </div>
             </article>
 
             <article class="obs-panel" data-obs-panel="flow">
-              <div class="obs-svg-wrap" data-lightbox-src="./assets/figures/03_flow_composition.svg" data-lightbox-alt="Part 3: Composable Multi-Stage FLOW.md Pipelines">
-                <img src="./assets/figures/03_flow_composition.svg" alt="Part 3: FLOW.md composition on 6 compact packages and 4 realistic 24k-token 3-constraint services" loading="lazy" />
+              <div class="obs-svg-wrap" data-lightbox-src="./assets/figures/03_flow_composition.svg" data-lightbox-alt="Part 3: Composable Multi-Stage FLOW.md Pareto Frontier">
+                <img src="./assets/figures/03_flow_composition.svg" alt="Part 3: FLOW.md Pareto Frontier scatter on 6 compact packages and 4 realistic 24k-token 3-constraint services" loading="lazy" />
               </div>
               <div class="obs-panel-bar">
-                <p class="obs-panel-note"><strong>Part 3 · Composable Workflows (<code>FLOW.md</code>)</strong> — On 6 compact <code>~5k</code>-tok packages, single specialists fail coupled goals (<code>0/6</code>) while both Direct (<code>153.0x</code> / <code>-65.7%</code>, <code>74k</code> tot, <code>42</code> pre-verify host edits) and <code>agenv FLOW</code> (<code>112.7x</code> / <code>-58.6%</code>, <code>358k</code> tot, <code>0</code> host mut) reach <code>6/6</code>. On 4 realistic <code>~24k</code>-tok, 20-file services (<code>Security → Speed → Shrink</code>), 3-stage <code>FLOW.md</code> beats Direct <strong><code>170.2x</code> vs <code>54.1x</code> (<code>3.15x</code> faster)</strong>, <code>-83.6%</code> vs <code>-82.7%</code>, peak <code>18.7k</code> vs <code>32.5k</code> (<code>-42.3%</code>), and <strong><code>0/4</code> vs <code>4/4</code> pre-verify host mutations (<code>67</code> edits)</strong> (honest trade-off: <code>402k</code> vs <code>200k</code> total tokens, <code>104.1s</code> vs <code>35.6s</code>).</p>
+                <p class="obs-panel-note"><strong>Part 3 · Composable Workflows (<code>FLOW.md</code> Pareto Frontier)</strong> — On 6 compact <code>~5k</code>-tok packages, single specialists fail coupled goals (<code>0/6</code>) while both Direct (<code>153.0x</code> / <code>-65.7%</code>, <code>74k</code> tot, <code>42</code> pre-verify host edits) and <code>agenv FLOW</code> (<code>112.7x</code> / <code>-58.6%</code>, <code>358k</code> tot, <code>0</code> host mut) reach <code>6/6</code>. On 4 realistic <code>~24k</code>-tok, 20-file services (<code>Security → Speed → Shrink</code>), 3-stage <code>FLOW.md</code> beats Direct <strong><code>170.2x</code> vs <code>54.1x</code> (<code>3.15x</code> faster)</strong>, <code>-83.6%</code> vs <code>-82.7%</code>, peak <code>18.7k</code> vs <code>32.5k</code> (<code>-42.3%</code>), and <strong><code>0/4</code> vs <code>4/4</code> pre-verify host mutations (<code>67</code> edits)</strong> (honest trade-off: <code>402k</code> vs <code>200k</code> total tokens, <code>104.1s</code> vs <code>35.6s</code>).</p>
                 <a class="obs-open-link mono" href="./assets/figures/03_flow_composition.svg" target="_blank" rel="noopener">Open SVG ↗</a>
               </div>
             </article>
 
             <article class="obs-panel" data-obs-panel="orchestration">
-              <div class="obs-svg-wrap" data-lightbox-src="./assets/figures/04_isolation_and_orchestration.svg" data-lightbox-alt="Part 4: Environment Isolation and Subagent Orchestration">
-                <img src="./assets/figures/04_isolation_and_orchestration.svg" alt="Part 4: Layered isolation from $AGENV_HOME env store through ephemeral worktree, OS sandbox, SHA-256 gate, and git apply" loading="lazy" />
+              <div class="obs-svg-wrap" data-lightbox-src="./assets/figures/04_architecture_blueprint.svg" data-lightbox-alt="Part 4: Detailed agenv Systems Blueprint">
+                <img src="./assets/figures/04_architecture_blueprint.svg" alt="Part 4: agenv Systems Blueprint showing Host Process, $AGENV_HOME, OS Sandbox, Host SHA-256 Gate, and FLOW.md State Machine" loading="lazy" />
               </div>
               <div class="obs-panel-bar">
-                <p class="obs-panel-note"><strong>Part 4 · Isolation &amp; Subagent Orchestration</strong> — <code>$AGENV_HOME/envs/</code> private <code>.venv</code> + 40-char <code>upstream.lock</code> + <code>0600</code> scoped MCP → ephemeral <code>git-worktree</code> + physical <code>hidden_paths</code> strip + git-history seal + OS sandbox (Seatbelt <code>6/6</code> denies / Linux <code>bwrap</code>) → fresh per-stage native subagent + host SHA-256 Gate (<code>5/5</code> probes blocked) → <code>checkpoint</code>/<code>rollback</code> → <code>git apply --check</code>.</p>
-                <a class="obs-open-link mono" href="./assets/figures/04_isolation_and_orchestration.svg" target="_blank" rel="noopener">Open SVG ↗</a>
+                <p class="obs-panel-note"><strong>Part 4 · Detailed Systems Blueprint</strong> — Nested trust boundaries: <code>Host Process</code> + <code>$AGENV_HOME/{envs,store,runs}</code> (40-char <code>upstream.lock</code> + <code>0600</code> scoped MCP) → <code>OS Sandbox</code> (<code>git worktree add --detach → seal_workspace()</code> + Seatbelt <code>6/6</code> denies / Linux <code>bwrap</code> + RO/RW subagents) → outside <code>Host SHA-256 O_NOFOLLOW Gate</code> (<code>PASS / TAMPERED exit 5</code>, <code>5/5</code> probes blocked) → <code>FLOW.md</code> <code>loop/hook/checkpoint/rollback</code>.</p>
+                <a class="obs-open-link mono" href="./assets/figures/04_architecture_blueprint.svg" target="_blank" rel="noopener">Open SVG ↗</a>
               </div>
             </article>
           </div>
+        </div>
+
+        <!-- Interactive Animated 6-Axis Capability Radar Toggle -->
+        <div class="radar-explorer" id="radar-explorer">
+          <div class="canvas-toolbar">
+            <div class="toolbar-group">
+              <span class="mono" style="font-size:11.5px; font-weight:700; color:var(--emerald-ink);">INTERACTIVE 6-AXIS RADAR</span>
+              <div class="radar-pills" id="radarArmPills" role="tablist" aria-label="Select benchmark arm">
+                <button class="radar-pill active" data-arm="all" type="button">Compare All</button>
+                <button class="radar-pill" data-arm="agenv" type="button"><span class="dot" style="background:#10b981;"></span>agenv</button>
+                <button class="radar-pill" data-arm="official" type="button"><span class="dot" style="background:#f59e0b;"></span>Official</button>
+                <button class="radar-pill" data-arm="direct" type="button"><span class="dot" style="background:#f43f5e;"></span>Direct</button>
+              </div>
+            </div>
+            <button class="ctrl-btn" id="radarReplayBtn" type="button">↺ Replay Draw</button>
+          </div>
+          <div class="radar-layout">
+            <div class="radar-svg-wrap" id="radarSvgHost"></div>
+            <div class="radar-side">
+              <p class="radar-summary" id="radarArmSummary"></p>
+              <div class="radar-upstream-list" id="radarUpstreamList"></div>
+            </div>
+          </div>
+          <details class="radar-formulas">
+            <summary>Explicit 0–100 Radar Normalization Formulas (computed from <code>benchmark_results_20261218.json</code>)</summary>
+            <div class="radar-formula-grid" id="radarFormulaGrid"></div>
+          </details>
         </div>
 
         <h3 id="three-way-table" style="margin-top:26px;">Fair 6-Upstream 3-Way Comparison Table (<code>deepseek-flash</code> · 93 Runs)</h3>
@@ -290,69 +343,74 @@
         <div class="bench-grid" id="benchmarksGrid" style="margin-top:22px;"></div>
       </section>
 
-      <!-- 4. How Isolation & Subagent Orchestration Work -->
+      <!-- 4. Interactive Systems Blueprint & Trust-Boundary Inspector -->
       <section class="doc-section" id="architecture">
-        <h2>How Isolation &amp; Subagent Orchestration Work</h2>
+        <h2>Systems Blueprint &amp; Trust-Boundary Inspector</h2>
         <p class="lead">
-          <code>agenv</code> compiles the same declarative <code>agenv.toml</code> to native subagents across Claude Code (<code>Agent</code>), Codex CLI (<code>spawn_agent</code>), DeepSeek Harness (<code>subagent</code>), and Antigravity (<code>invoke_subagent</code>) without editing <code>~/.claude</code>, <code>~/.codex</code>, <code>~/.dsh</code>, or <code>~/.gemini</code>. Step through the 6-stage control plane below (full design in <a href="https://github.com/Aziily/agenv/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noopener">docs/ARCHITECTURE.md ↗</a>).
+          <code>agenv</code> compiles one declarative <code>agenv.toml</code> to native subagents across Claude Code (<code>Agent</code>), Codex CLI (<code>spawn_agent</code>), DeepSeek Harness (<code>subagent</code>), and Antigravity (<code>invoke_subagent</code>) without editing <code>~/.claude</code>, <code>~/.codex</code>, <code>~/.dsh</code>, or <code>~/.gemini</code>. <strong>Hover, focus, or click any trust boundary</strong> below to dim unrelated layers and inspect its isolation contract (full design in <a href="https://github.com/Aziily/agenv/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noopener">docs/ARCHITECTURE.md ↗</a>).
         </p>
 
-        <div class="canvas-panel">
+        <div class="canvas-panel" id="blueprintPanel">
           <div class="canvas-toolbar">
-            <div class="toolbar-group">
-              <button class="ctrl-btn primary" id="archPlayBtn">▶ Play Animation</button>
-              <button class="ctrl-btn" id="archStepBtn">⏭ Next Step</button>
-              <button class="ctrl-btn" id="archResetBtn">↺ Reset</button>
+            <div class="toolbar-group" id="bpLayerPills" role="tablist" aria-label="Trust boundary filter">
+              <button class="ctrl-btn active" data-bp-layer="all" type="button">All Layers</button>
+              <button class="ctrl-btn" data-bp-layer="host" type="button">Host Process</button>
+              <button class="ctrl-btn" data-bp-layer="store" type="button">$AGENV_HOME</button>
+              <button class="ctrl-btn" data-bp-layer="sandbox" type="button">OS Sandbox</button>
+              <button class="ctrl-btn" data-bp-layer="gate" type="button">SHA-256 Gate</button>
+              <button class="ctrl-btn" data-bp-layer="flow" type="button">FLOW.md</button>
             </div>
             <div class="toolbar-group">
-              <span class="pill-cyan mono">Native Subagents</span>
-              <span class="pill-yes mono">Worktree + OS Sandbox</span>
-              <span class="pill-amber mono">SHA-256 + git apply</span>
+              <button class="ctrl-btn primary" id="archPlayBtn" type="button">▶ Walk Layers</button>
+              <button class="ctrl-btn" id="archStepBtn" type="button">⏭ Next</button>
+              <button class="ctrl-btn" id="archResetBtn" type="button">↺ Reset</button>
             </div>
           </div>
           <div class="svg-stage" id="archSvgHost"></div>
           <div class="stage-narration">
             <div>
-              <div class="narration-title" id="archStepTitle">Step 1</div>
-              <p class="narration-desc" id="archStepDesc"></p>
+              <div class="narration-title" id="archStepTitle">Systems Blueprint — All Trust Boundaries Active</div>
+              <p class="narration-desc" id="archStepDesc">Hover or focus Host Process, $AGENV_HOME, OS Sandbox, SHA-256 Gate, or FLOW.md to dim unrelated paths over 180ms and inspect the active isolation contract.</p>
             </div>
-            <span class="step-counter mono" id="archStepCounter">1 / 6</span>
+            <span class="step-counter mono" id="archStepCounter">5 BOUNDARIES</span>
           </div>
         </div>
       </section>
 
-      <!-- 4b. Interactive 3-Pillar FLOW.md Simulator -->
+      <!-- 4b. Interactive 3-Pillar FLOW.md Stage Visualizer -->
       <section class="doc-section" id="flow-algebra">
-        <h2><code>FLOW.md</code> Shared-Worktree Simulator</h2>
+        <h2><code>FLOW.md</code> Stage Visualizer &amp; Shared-Worktree Simulator</h2>
         <p class="lead">
-          Three primitives on one shared ephemeral worktree: <code>[agent]</code>, <code>[workflow]</code>, and <code>[tool]</code> (<code>loop</code> / <code>hook</code> / <code>gate::freeze|verify|checkpoint|rollback</code>). Trigger the diff hook or simulate a 1-byte tamper rollback below.
+          Three primitives on one shared ephemeral worktree: <code>[agent]</code>, <code>[workflow]</code>, and <code>[tool]</code> (<code>loop</code> / <code>hook</code> / <code>gate::freeze|verify|checkpoint|rollback</code>). Watch the sequential stage pulse (<code>Security → ckpt → Speed → ckpt → Shrink → SHA-256</code>) or trigger a 1-byte tamper rollback below.
         </p>
 
         <div class="canvas-panel">
           <div class="canvas-toolbar">
             <div class="toolbar-group">
-              <button class="ctrl-btn primary" id="flowSimPlayBtn">▶ Play Flow</button>
-              <button class="ctrl-btn" id="flowSimNextBtn">⏭ Next Event</button>
-              <button class="ctrl-btn" id="flowSimHookBtn">⚡ Trigger Diff ≥ 120 Hook</button>
-              <button class="ctrl-btn" id="flowSimRollbackBtn">↩ Simulate Tamper Rollback</button>
-              <button class="ctrl-btn" id="flowSimResetBtn">↺ Reset</button>
+              <button class="ctrl-btn primary" id="flowSimPlayBtn" type="button">▶ Play Stage Pulse</button>
+              <button class="ctrl-btn" id="flowSimNextBtn" type="button">⏭ Next Stage</button>
+              <button class="ctrl-btn" id="flowSimHookBtn" type="button">⚡ Diff ≥ 120 Hook</button>
+              <button class="ctrl-btn" id="flowSimRollbackBtn" type="button">↩ Trigger Tamper / Rollback</button>
+              <button class="ctrl-btn" id="flowSimResetBtn" type="button">↺ Reset</button>
             </div>
             <div class="toolbar-group">
-              <span class="pill-cyan mono" id="flowSimDiffPill">diff_lines: +0</span>
+              <span class="pill-cyan mono" id="flowSimDiffPill">speedup: 170.2× · shrink: -83.6%</span>
               <span class="pill-yes mono" id="flowSimStatusPill">READY</span>
             </div>
           </div>
+          <!-- Sequential Stage Pulse Strip -->
+          <div class="flow-pulse-strip" id="flowPulseStrip" role="group" aria-label="FLOW.md stage progression"></div>
           <div class="svg-stage" id="flowSimSvgHost"></div>
           <div class="flow-sim-bar">
             <div class="ckpt-strip" id="flowSimCkpts"></div>
-            <span class="mono" style="color:var(--text-muted);" id="flowSimWorktree">worktree: shared · target_repo untouched</span>
+            <span class="mono" style="color:var(--text-muted);" id="flowSimWorktree">worktree: shared · 0/4 pre-verify host mutations</span>
           </div>
           <div class="stage-narration">
             <div>
-              <div class="narration-title" id="flowSimTitle">Event 1</div>
+              <div class="narration-title" id="flowSimTitle">Stage 1</div>
               <p class="narration-desc" id="flowSimDesc"></p>
             </div>
-            <span class="step-counter mono" id="flowSimCounter">1 / 7</span>
+            <span class="step-counter mono" id="flowSimCounter">1 / 6</span>
           </div>
         </div>
       </section>
@@ -606,9 +664,10 @@ agenv uninstall nanolize</pre>
       <a href="#overview" class="active">Overview &amp; Demo</a>
       <a href="#news">News &amp; Roadmap</a>
       <a href="#benchmarks">257-Run Evidence</a>
+      <a href="#radar-explorer">6-Axis Radar</a>
       <a href="#three-way-table">6-Upstream 3-Way</a>
-      <a href="#architecture">Isolation Lifecycle</a>
-      <a href="#flow-algebra">FLOW.md Simulator</a>
+      <a href="#architecture">Systems Blueprint</a>
+      <a href="#flow-algebra">FLOW.md Visualizer</a>
       <a href="#why-sandbox">Isolation Boundaries</a>
       <a href="#quickstart">Install &amp; CLI</a>
       <a href="#cli-reference">Coordinates</a>

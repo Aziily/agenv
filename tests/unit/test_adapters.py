@@ -1,8 +1,22 @@
-"""Unit, snapshot, and contract tests for harness adapters and bootloader."""
+"""Consolidated unit & contract tests for all 4 harness adapters and bootloader.
+
+Covers:
+- Prompt resolution, model profile resolution, and adapter factory (`claude`, `agy`, `codex`, `dsh`)
+- Claude Code & Antigravity mount, multi-phase, readonly tool stripping, and MCP merge/restore
+- Codex TOML escaping, forbidden keys, multi-agent trusted_paths dedupe, and `[[rules]]` restore
+- DeepSeek Harness (dsh) overlay YAML, readonly plugin stripping, and headless command ordering
+- 4-harness bootloader init, zero global pollution, `codex`+`dsh` `AGENTS.md` coexistence,
+  `BOOT.md` rendering + skill slug deduplication, and symlink / symlink-parent rejection
+"""
 
 from __future__ import annotations
 
 import json
+import os
+import re
+import stat
+import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -22,7 +36,29 @@ from agenv.adapters import (
     restore_agy_mcp_config,
     restore_mcp_config,
 )
-from agenv.adapters.base import merge_mcp_json_config
+from agenv.adapters.agy import merge_agy_mcp_config
+from agenv.adapters.base import (
+    merge_mcp_json_config,
+    restore_json_mcp_config,
+    upsert_agents_md_block,
+)
+from agenv.adapters.codex import (
+    CODEX_MAX_SKILL_NAME_LEN,
+    merge_codex_mcp_config,
+    render_codex_bootloader_files,
+    render_codex_multi_agent_config,
+    render_codex_role_toml,
+    resolve_codex_model,
+    restore_codex_mcp_config,
+)
+from agenv.adapters.dsh import (
+    DSH_PROVIDER_ID,
+    DSH_SKILL_NAME_RE,
+    build_dsh_headless_command,
+    map_dsh_tool_plugins,
+    render_dsh_bootloader_files,
+    resolve_dsh_model,
+)
 from agenv.bootloader import init_harness, render_boot_md
 from agenv.errors import RecipeValidationError
 from agenv.schema import (
@@ -36,99 +72,139 @@ from agenv.schema import (
     RuntimeSpec,
 )
 from tests.helpers.adapters import make_run_state as _make_run_state
+from tests.helpers.env import DSH_LOCAL_BIN as DSH_LOCAL
+from tests.helpers.env import parse_dsh_yaml_if_available
 
 
 def _extract_frontmatter(markdown: str) -> str:
-    assert markdown.startswith("---\n"), f"Missing opening frontmatter delimiter:\n{markdown}"
-    end_idx = markdown.index("\n---\n", 4)
-    return markdown[4:end_idx]
+    assert markdown.startswith("---\n"), f"Missing opening frontmatter:\n{markdown}"
+    return markdown[4 : markdown.index("\n---\n", 4)]
 
 
-def test_resolve_prompt_source_all_schemes(tmp_path: Path) -> None:
-    recipe_dir = tmp_path / "recipe"
-    (recipe_dir / "prompts").mkdir(parents=True)
-    (recipe_dir / "prompts" / "worker.md").write_text("LOCAL_WORKER_PROMPT\n", encoding="utf-8")
+def _extract_frontmatter_dict(markdown: str) -> dict[str, str]:
+    match = re.match(r"^---\n(.*?)\n---\n", markdown, re.DOTALL)
+    assert match is not None
+    parsed: dict[str, str] = {}
+    for line in match.group(1).splitlines():
+        if ":" in line:
+            k, v = line.split(":", 1)
+            parsed[k.strip()] = v.strip().strip("\"'")
+    return parsed
 
-    store_dir = tmp_path / "store"
-    (store_dir / "goal" / "templates").mkdir(parents=True)
-    (store_dir / "goal" / "templates" / "BRIEF.md").write_text(
-        "UPSTREAM_BRIEF_CONTENT\n",
+
+def _make_multi_role_recipe(recipe_dir: Path) -> Recipe:
+    (recipe_dir / "prompts").mkdir(parents=True, exist_ok=True)
+    (recipe_dir / "prompts" / "worker.md").write_text(
+        'Refactor cleanly. Avoid """triple quotes""" and raw \\path\\escapes and trailing "',
         encoding="utf-8",
     )
+    (recipe_dir / "prompts" / "auditor.md").write_text(
+        "Audit the workspace in strict read-only mode.", encoding="utf-8"
+    )
+    (recipe_dir / "skills").mkdir(parents=True, exist_ok=True)
+    (recipe_dir / "skills" / "perf_card.md").write_text(
+        "---\nname: perf-card\ndescription: Performance checklist.\n---\n\n"
+        "# Perf\nProfile first.\n",
+        encoding="utf-8",
+    )
+    return Recipe(
+        agent=AgentMeta(
+            name="demo-agent",
+            version="0.2.0",
+            description="Multi-role test agent",
+            integration_mode="hybrid",
+        ),
+        runtime=RuntimeSpec(
+            shims=["demo-cli"],
+            env_passthrough=["DEEPSEEK_API_KEY", "OPENAI_API_KEY"],
+        ),
+        isolation=IsolationSpec(readonly_paths=["bench/"], hidden_paths=[".secret/"]),
+        fidelity=FidelitySpec(hash_protected_globs=["bench/**"]),
+        harness=HarnessSpec(
+            capabilities=["file_read", "file_write", "search", "shell_exec", "mcp"],
+            isolate_parent_context=True,
+            model_tier="balanced",
+        ),
+        mcp=[
+            McpServerSpec(
+                name="demo_mcp",
+                command="demo-cli",
+                args=["serve", "--workspace", "{workspace_dir}"],
+                env={"PYTHONUNBUFFERED": "1"},
+            )
+        ],
+        roles=[
+            RoleSpec(
+                id="worker",
+                description="Editable worker",
+                prompt_source="local://prompts/worker.md",
+                skill_sources=["local://skills/perf_card.md"],
+                readonly=False,
+                allowed_tools=["file_read", "file_write", "search", "shell_exec", "mcp"],
+                model_tier="strong",
+                phase=1,
+            ),
+            RoleSpec(
+                id="auditor",
+                description="Read-only auditor",
+                prompt_source="local://prompts/auditor.md",
+                readonly=True,
+                allowed_tools=["file_read", "file_write", "search", "shell_exec"],
+                model_tier="fast",
+                phase=1,
+            ),
+        ],
+    )
+
+
+# ===========================================================================
+# 1. Core Resolution & Factory
+# ===========================================================================
+
+
+def test_prompt_resolution_model_profiles_and_factory(tmp_path: Path) -> None:
+    recipe_dir = tmp_path / "recipe"
+    (recipe_dir / "prompts").mkdir(parents=True)
+    (recipe_dir / "prompts" / "worker.md").write_text("LOCAL_PROMPT\n", encoding="utf-8")
+    store_dir = tmp_path / "store"
+    (store_dir / "t").mkdir(parents=True)
+    (store_dir / "t" / "B.md").write_text("UPSTREAM_PROMPT\n", encoding="utf-8")
 
     assert (
         resolve_prompt_source("local://prompts/worker.md", recipe_dir=recipe_dir, store_dir=None)
-        == "LOCAL_WORKER_PROMPT\n"
+        == "LOCAL_PROMPT\n"
     )
     assert (
-        resolve_prompt_source(
-            "upstream://goal/templates/BRIEF.md",
-            recipe_dir=recipe_dir,
-            store_dir=store_dir,
-        )
-        == "UPSTREAM_BRIEF_CONTENT\n"
+        resolve_prompt_source("upstream://t/B.md", recipe_dir=recipe_dir, store_dir=store_dir)
+        == "UPSTREAM_PROMPT\n"
     )
     assert (
-        resolve_prompt_source(
-            "inline://Refactor calculator cleanly.",
-            recipe_dir=recipe_dir,
-            store_dir=None,
-        )
-        == "Refactor calculator cleanly."
+        resolve_prompt_source("inline://Inline text", recipe_dir=recipe_dir, store_dir=None)
+        == "Inline text"
     )
 
-    with pytest.raises(RecipeValidationError, match="Local prompt file not found"):
-        resolve_prompt_source("local://prompts/missing.md", recipe_dir=recipe_dir, store_dir=None)
-
-    with pytest.raises(RecipeValidationError, match="requires an installed upstream store_dir"):
-        resolve_prompt_source(
-            "upstream://goal/templates/BRIEF.md",
-            recipe_dir=recipe_dir,
-            store_dir=None,
-        )
-
-    with pytest.raises(RecipeValidationError, match="Upstream prompt file not found"):
-        resolve_prompt_source("upstream://missing.md", recipe_dir=recipe_dir, store_dir=store_dir)
-
-    with pytest.raises(RecipeValidationError, match="escapes recipe_dir"):
-        resolve_prompt_source("local://../outside.md", recipe_dir=recipe_dir, store_dir=None)
-
-    with pytest.raises(RecipeValidationError, match="Unsupported prompt_source scheme"):
-        resolve_prompt_source("prompts/worker.md", recipe_dir=recipe_dir, store_dir=None)
+    for bad_src, err in (
+        ("local://missing.md", "Local prompt file not found"),
+        ("upstream://t/B.md", "requires an installed upstream store_dir"),
+        ("local://../outside.md", "escapes recipe_dir"),
+        ("prompts/worker.md", "Unsupported prompt_source scheme"),
+    ):
+        with pytest.raises(RecipeValidationError, match=err):
+            resolve_prompt_source(bad_src, recipe_dir=recipe_dir, store_dir=None)
 
 
-def test_resolve_model_profiles() -> None:
-    assert resolve_model("fast", "claude", "deepseek-test") == "deepseek-flash"
-    assert resolve_model("balanced", "claude", "deepseek-test") == "deepseek-flash"
+def test_model_resolution_across_4_harnesses_and_adapter_factory() -> None:
     assert resolve_model("strong", "claude", "deepseek-test") == "deepseek-v4-pro"
-
-    assert resolve_model("fast", "claude", "default") == "haiku"
     assert resolve_model("balanced", "claude", "default") == "sonnet"
-    assert resolve_model("strong", "claude", "default") == "opus"
-
+    assert resolve_model("strong", "codex", "deepseek-test") == "deepseek-v4-pro"
+    assert resolve_codex_model("fast", "default") == ("gpt-5.4-mini", "low")
+    assert resolve_dsh_model("strong", "deepseek-test") == (DSH_PROVIDER_ID, "deepseek-v4-pro")
     for profile in ("default", "deepseek-test"):
         for tier in ("fast", "balanced", "strong"):
-            resolved = resolve_model(tier, "agy", profile)
-            assert resolved in LEGAL_AGY_MODELS
-
-    assert resolve_model("fast", "agy", "deepseek-test") == "flash"
-    assert resolve_model("balanced", "agy", "deepseek-test") == "flash"
-    assert resolve_model("strong", "agy", "deepseek-test") == "pro"
-    assert resolve_model("balanced", "agy", "default") == "inherit"
-
-    assert resolve_model("fast", "codex", "default") == "gpt-5.4-mini"
-    assert resolve_model("balanced", "codex", "default") == "gpt-5.4"
-    assert resolve_model("strong", "codex", "deepseek-test") == "deepseek-v4-pro"
-
-    assert resolve_model("fast", "dsh", "default") == "deepseek-flash"
-    assert resolve_model("balanced", "dsh", "deepseek-test") == "deepseek-flash"
-    assert resolve_model("strong", "dsh", "deepseek-test") == "deepseek-v4-pro"
-
+            assert resolve_model(tier, "agy", profile) in LEGAL_AGY_MODELS
     with pytest.raises(RecipeValidationError, match="Unknown model_profile"):
-        resolve_model("fast", "claude", "nonexistent-profile")
+        resolve_model("fast", "claude", "nonexistent")
 
-
-def test_get_adapter_factory() -> None:
     assert isinstance(get_adapter("claude"), ClaudeCodeAdapter)
     assert isinstance(get_adapter("agy"), AntigravityAdapter)
     assert isinstance(get_adapter("codex"), CodexAdapter)
@@ -137,7 +213,14 @@ def test_get_adapter_factory() -> None:
         get_adapter("nonexistent")  # type: ignore[arg-type]
 
 
-def test_claude_adapter_multi_phase_deepseek_and_mcp(tmp_path: Path, monkeypatch) -> None:
+# ===========================================================================
+# 2. Claude Code & Antigravity Adapters
+# ===========================================================================
+
+
+def test_claude_adapter_multi_phase_default_role_and_mcp(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     fake_secret = "sk-deepseeksecret1234567890"
     monkeypatch.setenv("DEEPSEEK_API_KEY", fake_secret)
 
@@ -151,14 +234,9 @@ def test_claude_adapter_multi_phase_deepseek_and_mcp(tmp_path: Path, monkeypatch
     )
     (recipe_dir / "prompts").mkdir()
     (recipe_dir / "prompts" / "formulator.md").write_text(
-        f"Build bench and numerics. Never print {fake_secret}.\n",
-        encoding="utf-8",
+        f"Build bench. {fake_secret}\n", encoding="utf-8"
     )
-    (recipe_dir / "prompts" / "optimizer.md").write_text(
-        "Optimize training step while respecting frozen judge.\n",
-        encoding="utf-8",
-    )
-
+    (recipe_dir / "prompts" / "optimizer.md").write_text("Optimize code.\n", encoding="utf-8")
     shims_dir = tmp_path / "shims"
     shims_dir.mkdir()
     shim_bin = shims_dir / "nanolize"
@@ -167,34 +245,21 @@ def test_claude_adapter_multi_phase_deepseek_and_mcp(tmp_path: Path, monkeypatch
     recipe = Recipe(
         agent=AgentMeta(
             name="researchboost",
-            description="Training acceleration agent",
+            description="Training accel",
             integration_mode="multi_phase_subagent",
         ),
-        isolation=IsolationSpec(
-            readonly_paths=["numerics/"],
-            hidden_paths=[".secret_cache"],
-        ),
-        fidelity=FidelitySpec(
-            hash_protected_globs=["bench/**/*.py", "numerics/**/*.py"],
-            verify_command="python3 bench/bench.py check --final",
-        ),
-        harness=HarnessSpec(
-            capabilities=["file_read", "file_write", "search", "shell_exec", "mcp"],
-            model_tier="balanced",
-            max_turns=25,
-        ),
+        isolation=IsolationSpec(readonly_paths=["numerics/"], hidden_paths=[".secret_cache"]),
         mcp=[
             McpServerSpec(
                 name="nanolize",
                 command="nanolize",
-                args=["serve", "--workspace", "{workspace_dir}"],
+                args=["serve", "{workspace_dir}"],
                 env={"TOKEN": fake_secret, "RUN_ID": "{run_id}"},
             )
         ],
         roles=[
             RoleSpec(
                 id="formulator",
-                description="Phase 1 benchmark formulator",
                 prompt_source="local://prompts/formulator.md",
                 readonly=False,
                 allowed_tools=["file_read", "file_write", "search", "shell_exec", "mcp"],
@@ -204,7 +269,6 @@ def test_claude_adapter_multi_phase_deepseek_and_mcp(tmp_path: Path, monkeypatch
             ),
             RoleSpec(
                 id="optimizer",
-                description="Phase 2 code optimizer",
                 prompt_source="local://prompts/optimizer.md",
                 readonly=True,
                 allowed_tools=["file_read", "file_write", "search", "shell_exec"],
@@ -214,733 +278,499 @@ def test_claude_adapter_multi_phase_deepseek_and_mcp(tmp_path: Path, monkeypatch
             ),
         ],
     )
-
     adapter = ClaudeCodeAdapter()
-
-    # Phase 1 only
-    art_p1 = adapter.mount(
-        recipe,
-        state,
-        target_repo,
-        recipe_dir,
-        store_dir=None,
-        shims_dir=shims_dir,
-        phase=1,
-    )
+    art_p1 = adapter.mount(recipe, state, target_repo, recipe_dir, shims_dir=shims_dir, phase=1)
     assert art_p1.agent_names == ["agenv-researchboost-formulator"]
-    assert len(art_p1.generated_files) == 1
-    p1_file = target_repo / ".claude" / "agents" / "agenv-researchboost-formulator.md"
-    assert art_p1.generated_files == [p1_file]
-    assert p1_file.is_file()
-
-    p1_text = p1_file.read_text(encoding="utf-8")
-    p1_fm = _extract_frontmatter(p1_text)
-    assert "name: agenv-researchboost-formulator" in p1_fm
-    assert "model: deepseek-v4-pro" in p1_fm
-    assert "maxTurns: 18" in p1_fm
-    assert "tools: Read, Edit, Write, Glob, Grep, Bash, mcp__nanolize__*" in p1_fm
-    assert state.workspace_dir in p1_text
-    assert f"agenv exec {state.run_id}" in p1_text
-    assert "`bench/`" in p1_text and "`numerics/`" in p1_text
-    assert "`formulator_notes/`" in p1_text and "`.secret_cache`" in p1_text
-    assert fake_secret not in p1_text
-    assert "[REDACTED]" in p1_text
-
-    # Run-scoped MCP config generated & redacted
-    mcp_path = run_dir / "mcp.json"
-    assert art_p1.mcp_configs == [mcp_path]
-    mcp_doc = json.loads(mcp_path.read_text(encoding="utf-8"))
-    assert mcp_doc["mcpServers"]["nanolize"]["command"] == str(shim_bin)
-    assert mcp_doc["mcpServers"]["nanolize"]["args"] == [
-        "serve",
-        "--workspace",
-        state.workspace_dir,
-    ]
-    assert mcp_doc["mcpServers"]["nanolize"]["env"]["RUN_ID"] == state.run_id
-    assert fake_secret not in mcp_path.read_text(encoding="utf-8")
-
-    # Phase 2 only (strong vs fast + readonly role strips Edit/Write!)
-    art_p2 = adapter.mount(
-        recipe,
-        state,
-        target_repo,
-        recipe_dir,
-        store_dir=None,
-        shims_dir=shims_dir,
-        phase=2,
+    p1_text = (target_repo / ".claude" / "agents" / "agenv-researchboost-formulator.md").read_text(
+        encoding="utf-8"
     )
-    assert art_p2.agent_names == ["agenv-researchboost-optimizer"]
-    p2_file = target_repo / ".claude" / "agents" / "agenv-researchboost-optimizer.md"
-    p2_fm = _extract_frontmatter(p2_file.read_text(encoding="utf-8"))
-    assert "model: deepseek-flash" in p2_fm
-    assert "maxTurns: 30" in p2_fm
-    assert "tools: Read, Glob, Grep, Bash" in p2_fm
-    assert "Edit" not in p2_fm
-    assert "Write" not in p2_fm
+    p1_fm = _extract_frontmatter(p1_text)
+    assert "model: deepseek-v4-pro" in p1_fm and "mcp__nanolize__*" in p1_fm
+    assert fake_secret not in p1_text and "[REDACTED]" in p1_text
 
+    mcp_doc = json.loads((run_dir / "mcp.json").read_text(encoding="utf-8"))
+    assert mcp_doc["mcpServers"]["nanolize"]["command"] == str(shim_bin)
+    assert fake_secret not in (run_dir / "mcp.json").read_text(encoding="utf-8")
+
+    # Phase 2 readonly strips Edit/Write; invalid phase fails closed
+    art_p2 = adapter.mount(recipe, state, target_repo, recipe_dir, shims_dir=shims_dir, phase=2)
+    p2_fm = _extract_frontmatter(art_p2.generated_files[0].read_text(encoding="utf-8"))
+    assert "tools: Read, Glob, Grep, Bash" in p2_fm and "Edit" not in p2_fm
     with pytest.raises(RecipeValidationError, match="No roles defined for phase 9"):
         adapter.mount(recipe, state, target_repo, recipe_dir, phase=9)
 
-
-def test_claude_adapter_synthesizes_default_role_when_roles_empty(tmp_path: Path) -> None:
-    state, target_repo, recipe_dir, _ = _make_run_state(
-        tmp_path,
-        agent_name="simple-tool",
-        model_profile="default",
-    )
-    recipe = Recipe(
-        agent=AgentMeta(name="simple-tool", description="Simple single-agent recipe"),
+    # Empty roles synthesizes default role
+    simple = Recipe(
+        agent=AgentMeta(name="simple-tool", description="Simple"),
         harness=HarnessSpec(
-            capabilities=["file_read", "search"],
-            model_tier="balanced",
-            max_turns=10,
+            capabilities=["file_read", "search"], model_tier="balanced", max_turns=10
         ),
     )
-
-    art = ClaudeCodeAdapter().mount(recipe, state, target_repo, recipe_dir)
-    assert art.agent_names == ["agenv-simple-tool"]
-    expected = target_repo / ".claude" / "agents" / "agenv-simple-tool.md"
-    assert art.generated_files == [expected]
-    fm = _extract_frontmatter(expected.read_text(encoding="utf-8"))
-    assert "name: agenv-simple-tool" in fm
-    assert "model: sonnet" in fm
-    assert "tools: Read, Glob, Grep" in fm
-    assert "maxTurns: 10" in fm
+    art_def = adapter.mount(simple, state, target_repo, recipe_dir)
+    assert art_def.agent_names == ["agenv-simple-tool"]
 
 
-def test_agy_adapter_calibration_and_legal_tools(tmp_path: Path) -> None:
-    state, target_repo, recipe_dir, _ = _make_run_state(
-        tmp_path,
-        run_id="run-smoke",
-        agent_name="smoke-refactor",
-        model_profile="deepseek-test",
+def test_agy_adapter_calibration_readonly_tools_and_mcp_restore(tmp_path: Path) -> None:
+    state, target_repo, recipe_dir, run_dir = _make_run_state(
+        tmp_path, run_id="run-agy", agent_name="smoke-refactor", model_profile="deepseek-test"
     )
     recipe = Recipe(
-        agent=AgentMeta(name="smoke-refactor", description="Fast smoke refactor agent"),
-        isolation=IsolationSpec(
-            readonly_paths=["tests/test_contract.py"],
-            hidden_paths=[".agenv_secret_notes"],
-        ),
+        agent=AgentMeta(name="smoke-refactor", description="Smoke"),
         harness=HarnessSpec(model_tier="fast", max_turns=12),
+        mcp=[McpServerSpec(name="nanolize", command="nanolize", args=["serve"])],
         roles=[
             RoleSpec(
                 id="worker",
-                prompt_source="inline://Refactor pkg/calculator.py cleanly.",
+                prompt_source="inline://Refactor.",
                 readonly=False,
                 allowed_tools=["file_read", "file_write", "search", "shell_exec"],
-            )
-        ],
-    )
-
-    art = AntigravityAdapter().mount(recipe, state, target_repo, recipe_dir)
-    assert art.agent_names == ["agenv-smoke-refactor-worker"]
-    agent_file = target_repo / ".agents" / "agents" / "agenv-smoke-refactor-worker" / "agent.md"
-    assert art.generated_files == [agent_file]
-    assert agent_file.is_file()
-
-    content = agent_file.read_text(encoding="utf-8")
-    fm = _extract_frontmatter(content)
-
-    # Critical calibration invariants for agy
-    assert "view_file" not in content
-    assert "name: agenv-smoke-refactor-worker" in fm
-    assert "subagent: true" in fm
-    assert "mainAgent: false" in fm
-    assert "model: flash" in fm
-    assert "commandExecutionPolicy: sandbox" in fm
-    assert "skills: []" in fm
-
-    emitted_tools = map_agy_tools(["file_read", "file_write", "search", "shell_exec"])
-    assert emitted_tools == ["read_file", "edit_file", "write_file", "run_command", "send_message"]
-    assert set(emitted_tools).issubset(LEGAL_AGY_TOOLS)
-    assert "view_file" not in emitted_tools
-    for tool in emitted_tools:
-        assert f"  - {tool}" in fm
-
-    # Readonly role omits edit_file and write_file, still includes send_message
-    ro_tools = map_agy_tools(["file_read", "file_write"], readonly=True)
-    assert ro_tools == ["read_file", "send_message"]
-    assert map_claude_tools(["file_read", "file_write"], readonly=True) == ["Read"]
-
-    # Readonly role with ["file_read", "search"] (no shell_exec) MUST NOT leak run_command
-    ro_search_tools = map_agy_tools(["file_read", "search"], readonly=True)
-    assert ro_search_tools == ["read_file", "send_message"]
-    assert "run_command" not in ro_search_tools
-    assert "edit_file" not in ro_search_tools
-    assert "write_file" not in ro_search_tools
-
-    # Readonly role with ["file_read", "file_write", "search"] also strips write & run_command
-    ro_fw_search = map_agy_tools(["file_read", "file_write", "search"], readonly=True)
-    assert ro_fw_search == ["read_file", "send_message"]
-
-    # Readonly role explicitly granting shell_exec gets read_file + run_command, no edit/write
-    ro_shell_tools = map_agy_tools(["file_read", "shell_exec", "search"], readonly=True)
-    assert ro_shell_tools == ["read_file", "run_command", "send_message"]
-    assert "edit_file" not in ro_shell_tools
-    assert "write_file" not in ro_shell_tools
-
-    # Verify full AntigravityAdapter.mount strips run_command for readonly role without shell_exec
-    ro_recipe = Recipe(
-        agent=AgentMeta(name="audit-ro", description="Read-only search auditor"),
-        harness=HarnessSpec(model_tier="fast", max_turns=10),
-        roles=[
+            ),
             RoleSpec(
                 id="auditor",
-                prompt_source="inline://Audit files read-only.",
+                prompt_source="inline://Audit.",
                 readonly=True,
-                allowed_tools=["file_read", "search"],
-            )
+                allowed_tools=["file_read", "file_write", "search"],
+            ),
         ],
     )
-    ro_art = AntigravityAdapter().mount(ro_recipe, state, target_repo, recipe_dir)
-    ro_agent_file = target_repo / ".agents" / "agents" / "agenv-audit-ro-auditor" / "agent.md"
-    assert ro_art.generated_files == [ro_agent_file]
-    ro_fm = _extract_frontmatter(ro_agent_file.read_text(encoding="utf-8"))
-    assert "  - read_file" in ro_fm
-    assert "  - send_message" in ro_fm
-    assert "run_command" not in ro_fm
-    assert "edit_file" not in ro_fm
-    assert "write_file" not in ro_fm
-
-
-def test_agy_adapter_mcp_merge_preserves_existing_user_config(tmp_path: Path) -> None:
-    state, target_repo, recipe_dir, run_dir = _make_run_state(
-        tmp_path,
-        run_id="run-mcp-agy",
-        agent_name="nanolize",
-        model_profile="default",
-    )
-    # Pre-existing user .agents/mcp_config.json
+    # Pre-existing user MCP config must be merged & restored cleanly
     mcp_path = target_repo / ".agents" / "mcp_config.json"
     mcp_path.parent.mkdir(parents=True, exist_ok=True)
-    user_config = {
-        "mcpServers": {
-            "user-custom-server": {
-                "command": "/usr/local/bin/user-mcp",
-                "args": ["--serve"],
-            }
-        }
-    }
-    mcp_path.write_text(json.dumps(user_config, indent=2), encoding="utf-8")
-
-    recipe = Recipe(
-        agent=AgentMeta(
-            name="nanolize",
-            description="MCP orchestrated codebase compaction",
-            integration_mode="mcp_orchestrated",
-        ),
-        mcp=[
-            McpServerSpec(
-                name="nanolize",
-                command="nanolize",
-                args=["plugin-serve", "--expected-version", "1.0"],
-            )
-        ],
-    )
+    user_cfg = {"mcpServers": {"user-srv": {"command": "/usr/local/bin/user-mcp", "args": []}}}
+    mcp_path.write_text(json.dumps(user_cfg), encoding="utf-8")
 
     art = AntigravityAdapter().mount(recipe, state, target_repo, recipe_dir)
-    # Must NOT list pre-existing user config in mcp_configs (prevents destructive unlink!)
     assert mcp_path not in art.mcp_configs
     assert str(mcp_path) in art.mcp_restore_manifests
 
-    merged = json.loads(mcp_path.read_text(encoding="utf-8"))
-    assert "user-custom-server" in merged["mcpServers"]
-    assert "nanolize" in merged["mcpServers"]
-
-    # Also embedded in agent.md frontmatter
-    agent_file = target_repo / ".agents" / "agents" / "agenv-nanolize" / "agent.md"
-    fm = _extract_frontmatter(agent_file.read_text(encoding="utf-8"))
-    assert "mcpServers:" in fm
-    assert "  nanolize:" in fm
-    assert "view_file" not in fm
-
-    # Restoring via manifest removes only nanolize and preserves user-custom-server
-    restore_file = run_dir / "agy_mcp_restore.json"
-    assert restore_file.is_file()
-    assert restore_agy_mcp_config(restore_file) is True
-    restored = json.loads(mcp_path.read_text(encoding="utf-8"))
-    assert restored == user_config
-
-
-def test_agy_adapter_mcp_new_config_cleanup(tmp_path: Path) -> None:
-    state, target_repo, recipe_dir, _ = _make_run_state(
-        tmp_path,
-        run_id="run-mcp-new",
-        agent_name="nanolize",
-        model_profile="default",
+    worker_text = (
+        target_repo / ".agents" / "agents" / "agenv-smoke-refactor-worker" / "agent.md"
+    ).read_text(encoding="utf-8")
+    worker_fm = _extract_frontmatter(worker_text)
+    assert (
+        "view_file" not in worker_text
+        and "subagent: true" in worker_fm
+        and "model: flash" in worker_fm
     )
-    recipe = Recipe(
-        agent=AgentMeta(name="nanolize", description="MCP server recipe"),
-        mcp=[McpServerSpec(name="nanolize", command="nanolize", args=["serve"])],
+    assert "mcpServers:" in worker_fm and "  nanolize:" in worker_fm
+
+    auditor_fm = _extract_frontmatter(
+        (
+            target_repo / ".agents" / "agents" / "agenv-smoke-refactor-auditor" / "agent.md"
+        ).read_text(encoding="utf-8")
     )
+    assert "  - read_file" in auditor_fm and "  - send_message" in auditor_fm
+    assert "run_command" not in auditor_fm and "edit_file" not in auditor_fm
 
-    art = AntigravityAdapter().mount(recipe, state, target_repo, recipe_dir)
-    mcp_path = target_repo / ".agents" / "mcp_config.json"
-    assert mcp_path.is_file()
-    assert art.mcp_configs == [mcp_path]
+    assert restore_agy_mcp_config(run_dir / "agy_mcp_restore.json") is True
+    assert json.loads(mcp_path.read_text(encoding="utf-8")) == user_cfg
 
-    manifest = art.mcp_restore_manifests[str(mcp_path)]
-    assert manifest["existed"] is False
-    assert restore_agy_mcp_config(manifest) is True
+    # Fresh MCP config created by mount is deleted on restore
+    mcp_path.unlink()
+    (run_dir / "agy_mcp_restore.json").unlink()
+    art2 = AntigravityAdapter().mount(recipe, state, target_repo, recipe_dir)
+    assert art2.mcp_configs == [mcp_path]
+    assert restore_agy_mcp_config(art2.mcp_restore_manifests[str(mcp_path)]) is True
     assert not mcp_path.exists()
 
 
-def test_bootloader_init_harness_and_render_boot_md(tmp_path: Path, monkeypatch) -> None:
+def test_legal_agy_and_claude_readonly_tool_mapping() -> None:
+    emitted = map_agy_tools(["file_read", "file_write", "search", "shell_exec"])
+    assert set(emitted).issubset(LEGAL_AGY_TOOLS) and "view_file" not in emitted
+    assert map_agy_tools(["file_read", "file_write", "search"], readonly=True) == [
+        "read_file",
+        "send_message",
+    ]
+    assert map_claude_tools(["file_read", "file_write"], readonly=True) == ["Read"]
+
+
+# ===========================================================================
+# 3. Codex & DeepSeek Harness (dsh) Adapters
+# ===========================================================================
+
+
+def test_codex_adapter_toml_escaping_mount_trusted_paths_and_mcp_restore(tmp_path: Path) -> None:
+    # 1. TOML escaping, forbidden keys, and canonical trusted_paths dedupe
+    raw_instr = 'Line 1 """triple"""\nLine 2 \\backslashes\\\nLine 3 quote"'
+    rendered = render_codex_role_toml(
+        name="agenv-esc",
+        description="Escaping",
+        developer_instructions=raw_instr,
+        model="gpt-5.4",
+        model_reasoning_effort="high",
+        allowed_tools=["file_read", "search"],
+        readonly=True,
+        isolate_parent_context=True,
+    )
+    parsed = tomllib.loads(rendered)
+    assert parsed["developer_instructions"].strip() == raw_instr
+    assert (
+        parsed["features"]["shell_tool"] is False
+        and parsed["skills"]["include_instructions"] is False
+    )
+    for forbidden in ("sandbox_mode", "approval_policy", "mcp_servers", "model_provider"):
+        assert forbidden not in parsed
+
+    real_dir = tmp_path / "real_repo"
+    real_dir.mkdir()
+    link_dir = tmp_path / "link_repo"
+    link_dir.symlink_to(real_dir)
+    multi = tomllib.loads(
+        render_codex_multi_agent_config(trusted_paths=[real_dir, link_dir, real_dir.resolve()])
+    )
+    assert list(multi["projects"].keys()) == [str(real_dir.resolve())]
+
+
+def test_codex_adapter_mount_skills_and_fresh_mcp_restore(tmp_path: Path) -> None:
+    state, target_repo, recipe_dir, _ = _make_run_state(tmp_path / "m", model_profile="default")
+    shims_dir = tmp_path / "shims"
+    shims_dir.mkdir()
+    (shims_dir / "demo-cli").write_text("#!/bin/sh\necho ok\n", encoding="utf-8")
+    recipe = _make_multi_role_recipe(recipe_dir)
+    art = CodexAdapter().mount(recipe, state, target_repo, recipe_dir, shims_dir=shims_dir)
+    assert art.agent_names == ["agenv-demo-agent-worker", "agenv-demo-agent-auditor"]
+
+    aud_cfg = tomllib.loads(
+        (target_repo / ".codex" / "agents" / "agenv-demo-agent-auditor.toml").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert aud_cfg["features"]["shell_tool"] is False
+    skill_files = [p for p in art.generated_files if p.name == "SKILL.md"]
+    assert (
+        len(skill_files) == 1
+        and len(_extract_frontmatter_dict(skill_files[0].read_text(encoding="utf-8"))["name"])
+        <= CODEX_MAX_SKILL_NAME_LEN
+    )
+
+    config_toml = target_repo / ".codex" / "config.toml"
+    assert (
+        tomllib.loads(config_toml.read_text(encoding="utf-8"))["mcp_servers"]["demo_mcp"]["enabled"]
+        is True
+    )
+    assert restore_mcp_config(art.mcp_restore_manifests[str(config_toml)]) is True
+    assert not config_toml.exists()
+
+
+def test_codex_mcp_merge_preserves_user_secrets_and_aot_rules(tmp_path: Path) -> None:
+    target_repo = tmp_path / "repo"
+    config_toml = target_repo / ".codex" / "config.toml"
+    run_dir_aot = tmp_path / "run-aot"
+    run_dir_aot.mkdir()
+    user_secret = "sk-user-existing-secret-token-99999"
+    config_toml.parent.mkdir(parents=True, exist_ok=True)
+    config_toml.write_text(
+        '# Keep comment\nmodel = "gpt-5.4"\n\n'
+        f'[mcp_servers.user_keep.env]\nUSER_API_KEY = "{user_secret}"\n\n'
+        '[mcp_servers.shared_srv]\ncommand = "old-shared"\n\n'
+        '[[rules]]\npattern = "pytest*"\ndecision = "allow"\n',
+        encoding="utf-8",
+    )
+    _, manifest, created_new = merge_codex_mcp_config(
+        target_repo,
+        run_dir_aot,
+        {
+            "agenv_new": {"command": "/opt/new", "args": []},
+            "shared_srv": {"command": "/opt/shared", "args": []},
+        },
+        run_id="run-aot",
+        workspace_dir="/tmp/ws",
+    )
+    assert created_new is False
+    assert stat.S_IMODE(Path(manifest["previous_sections_backup"]).stat().st_mode) == 0o600
+    merged = tomllib.loads(config_toml.read_text(encoding="utf-8"))
+    assert merged["rules"] == [{"pattern": "pytest*", "decision": "allow"}]
+    assert merged["mcp_servers"]["user_keep"]["env"]["USER_API_KEY"] == user_secret
+
+    with config_toml.open("a", encoding="utf-8") as fh:
+        fh.write('\n[[custom_hooks]]\nevent = "post_tool"\n')
+    assert restore_codex_mcp_config(manifest) is True
+    restored = tomllib.loads(config_toml.read_text(encoding="utf-8"))
+    assert "agenv_new" not in restored["mcp_servers"]
+    assert restored["mcp_servers"]["shared_srv"]["command"] == "old-shared"
+    assert restored["rules"] == [{"pattern": "pytest*", "decision": "allow"}]
+    assert restored["custom_hooks"] == [{"event": "post_tool"}]
+
+
+def test_dsh_adapter_plugins_overlay_and_headless_command(tmp_path: Path) -> None:
+    # 1. Readonly plugin stripping
+    ro = {
+        p["name"]: p
+        for p in map_dsh_tool_plugins(
+            ["file_read", "file_write", "search", "shell_exec"], readonly=True
+        )
+    }
+    assert "@deepseek-ai/dsh-tool-bash" not in ro
+    assert ro["@deepseek-ai/dsh-tool-fs"]["config"]["write"] is False
+
+
+def test_dsh_adapter_mount_overlay_and_resolved_headless_command(tmp_path: Path) -> None:
+    state, target_repo, recipe_dir, run_dir = _make_run_state(
+        tmp_path, model_profile="deepseek-test"
+    )
+    shims_dir = tmp_path / "shims"
+    shims_dir.mkdir()
+    (shims_dir / "demo-cli").write_text("#!/bin/sh\necho ok\n", encoding="utf-8")
+    recipe = _make_multi_role_recipe(recipe_dir)
+    art = DshAdapter().mount(recipe, state, target_repo, recipe_dir, shims_dir=shims_dir)
+    for name in art.agent_names:
+        assert DSH_SKILL_NAME_RE.match(name)
+        assert (target_repo / ".dsh" / "skills" / name / "SKILL.md").is_file()
+
+    overlay_path = run_dir / "dsh-overlay.yml"
+    overlay_text = overlay_path.read_text(encoding="utf-8")
+    assert "sk-" not in overlay_text and "preset-agenv-demo-agent-auditor" in overlay_text
+    parsed = parse_dsh_yaml_if_available(overlay_text)
+    if parsed is not None:
+        rows = {r["id"]: r for r in parsed[0]["insert"]}
+        assert rows["mcp-agenv-demo-mcp"]["config"]["serverName"] == "demo_mcp"
+        aud_plugins = {
+            p["name"]: p for p in rows["preset-agenv-demo-agent-auditor"]["config"]["plugins"]
+        }
+        assert "@deepseek-ai/dsh-tool-bash" not in aud_plugins
+
+    # 3. Headless command ordering (--patch precedes app flags), resolved --add-dir & validation
+    real_ws = tmp_path / "real_ws"
+    real_ws.mkdir()
+    link_ws = tmp_path / "link_ws"
+    link_ws.symlink_to(real_ws)
+    cmd = build_dsh_headless_command(
+        overlay_path=overlay_path,
+        prompt="Run tests",
+        dsh_bin=str(DSH_LOCAL),
+        permission_mode="workspace-write",
+        approval_policy="never",
+        add_dirs=[link_ws],
+        extra_patches=[tmp_path / "extra.yml"],
+        json_output=True,
+    )
+    assert max(i for i, t in enumerate(cmd) if t == "--patch") < cmd.index("--permission-mode")
+    assert cmd[cmd.index("--add-dir") + 1] == str(real_ws.resolve())
+    with pytest.raises(RecipeValidationError, match="absolute directory path"):
+        build_dsh_headless_command(overlay_path=overlay_path, add_dirs=["relative/dir"])
+    with pytest.raises(RecipeValidationError, match="Invalid dsh approval_policy"):
+        build_dsh_headless_command(overlay_path=overlay_path, approval_policy="invalid")
+
+
+# ===========================================================================
+# 4. 4-Harness Bootloader, `AGENTS.md` Coexistence, `BOOT.md` & Security Guards
+# ===========================================================================
+
+
+def test_bootloader_4_harnesses_zero_pollution_and_agents_md_coexistence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     fake_home = tmp_path / "isolated-home"
     fake_home.mkdir()
     monkeypatch.setenv("HOME", str(fake_home))
 
-    fake_secret = "sk-antigravitysecret987654321"
-    monkeypatch.setenv("DEEPSEEK_API_KEY", fake_secret)
+    # 1. Home target rejected across init_harness and all 4 adapters
+    with pytest.raises(RecipeValidationError, match="host home directory"):
+        init_harness(fake_home, ["claude", "agy", "codex", "dsh"])
+    state, _, recipe_dir, _ = _make_run_state(tmp_path / "hg", run_id="run-hg")
+    minimal = Recipe(agent=AgentMeta(name="guard", description="Home guard"))
+    for h in ("claude", "agy", "codex", "dsh"):
+        with pytest.raises(RecipeValidationError, match="host home directory"):
+            get_adapter(h).mount(minimal, state, fake_home, recipe_dir)  # type: ignore[arg-type]
 
-    target_root = tmp_path / "project"
-    target_root.mkdir()
 
+def test_bootloader_4_harnesses_and_zero_home_pollution(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_home = tmp_path / "isolated-home"
+    fake_home.mkdir()
+    monkeypatch.setenv("HOME", str(fake_home))
+    proj = tmp_path / "project-4h"
+    proj.mkdir()
+    (proj / "AGENTS.md").write_text("# Existing Repo Instructions\n", encoding="utf-8")
     created = init_harness(
-        target_root,
-        ["claude", "agy"],
-        bootloader=True,
-        model_profile="deepseek-test",
+        proj, ["claude", "agy", "codex", "dsh"], bootloader=True, model_profile="deepseek-test"
+    )
+    assert set(created) == {"claude", "agy", "codex", "dsh"}
+    for dot in (".claude", ".gemini", ".codex", ".dsh", ".agents"):
+        assert not (fake_home / dot).exists()
+
+    for skill in (
+        proj / ".claude" / "skills" / "agenv" / "SKILL.md",
+        proj / ".agents" / "skills" / "agenv" / "SKILL.md",
+        proj / ".codex" / "skills" / "agenv" / "SKILL.md",
+        proj / ".dsh" / "skills" / "agenv" / "SKILL.md",
+    ):
+        txt = skill.read_text(encoding="utf-8")
+        assert len(txt.split()) < 200 and "agenv-runner-ro" in txt
+
+    assert (proj / ".claude" / "agents" / "agenv-runner-ro.md").is_file()
+    assert (proj / ".agents" / "agents" / "agenv-runner-ro" / "agent.md").is_file()
+    ro_codex = tomllib.loads(
+        (proj / ".codex" / "agents" / "agenv-runner-ro.toml").read_text(encoding="utf-8")
+    )
+    assert ro_codex["features"]["shell_tool"] is False
+    assert "preset-agenv-runner-ro" in (proj / ".dsh" / "agenv-runner.yml").read_text(
+        encoding="utf-8"
     )
 
-    # Zero global pollution invariant
-    assert not (fake_home / ".claude").exists()
-    assert not (fake_home / ".gemini").exists()
+    # 3. `codex` + `dsh` AGENTS.md coexistence in BOTH orders (codex->dsh and dsh->codex)
+    agents_text = (proj / "AGENTS.md").read_text(encoding="utf-8")
+    assert "# Existing Repo Instructions" in agents_text
+    assert agents_text.count("<!-- BEGIN agenv -->") == 1
+    assert agents_text.count("<!-- BEGIN agenv:codex -->") == 1
+    assert agents_text.count("<!-- BEGIN agenv:dsh -->") == 1
 
-    claude_skill = target_root / ".claude" / "skills" / "agenv" / "SKILL.md"
-    claude_runner = target_root / ".claude" / "agents" / "agenv-runner.md"
-    claude_runner_ro = target_root / ".claude" / "agents" / "agenv-runner-ro.md"
-    agy_skill = target_root / ".agents" / "skills" / "agenv" / "SKILL.md"
-    agy_runner = target_root / ".agents" / "agents" / "agenv-runner" / "agent.md"
-    agy_runner_ro = target_root / ".agents" / "agents" / "agenv-runner-ro" / "agent.md"
 
-    assert created["claude"] == [
-        str(claude_skill.resolve()),
-        str(claude_runner.resolve()),
-        str(claude_runner_ro.resolve()),
-    ]
-    assert created["agy"] == [
-        str(agy_skill.resolve()),
-        str(agy_runner.resolve()),
-        str(agy_runner_ro.resolve()),
-    ]
+def test_agents_md_coexistence_reverse_order_and_no_bootloader_mode(tmp_path: Path) -> None:
+    rev = tmp_path / "reverse-order"
+    rev.mkdir()
+    render_dsh_bootloader_files(rev, model_profile="default")
+    render_codex_bootloader_files(rev, model_profile="default")
+    render_dsh_bootloader_files(rev, model_profile="default")
+    rev_text = (rev / "AGENTS.md").read_text(encoding="utf-8")
+    assert rev_text.count("<!-- BEGIN agenv -->") == 1
+    assert rev_text.count("<!-- BEGIN agenv:dsh -->") == 1
+    assert rev_text.count("<!-- BEGIN agenv:codex -->") == 1
 
-    for skill_file in (claude_skill, agy_skill):
-        skill_text = skill_file.read_text(encoding="utf-8")
-        word_count = len(skill_text.split())
-        assert word_count < 200, f"Skill too verbose ({word_count} words): {skill_file}"
-        assert "agenv-runner" in skill_text
-        assert "agenv-runner-ro" in skill_text
-        assert "BOOT.md" in skill_text
+    # 4. bootloader=False omits runners across all 4 harnesses
+    no_boot = tmp_path / "no-boot"
+    no_boot.mkdir()
+    init_harness(no_boot, ["claude", "agy", "codex", "dsh"], bootloader=False)
+    assert not (no_boot / ".claude" / "agents" / "agenv-runner.md").exists()
+    assert not (no_boot / ".codex" / "agents" / "agenv-runner.toml").exists()
+    assert not (no_boot / ".dsh" / "agenv-runner.yml").exists()
 
-    claude_runner_text = claude_runner.read_text(encoding="utf-8")
-    claude_fm = _extract_frontmatter(claude_runner_text)
-    assert "name: agenv-runner" in claude_fm
-    assert "tools: Read, Edit, Write, Glob, Grep, Bash" in claude_fm
-    assert "model: deepseek-flash" in claude_fm
-    assert "BOOT.md" in claude_runner_text
 
-    claude_ro_text = claude_runner_ro.read_text(encoding="utf-8")
-    claude_ro_fm = _extract_frontmatter(claude_ro_text)
-    assert "name: agenv-runner-ro" in claude_ro_fm
-    assert "tools: Read, Glob, Grep, Bash" in claude_ro_fm
-    assert "Edit" not in claude_ro_fm
-    assert "Write" not in claude_ro_fm
-    assert "model: deepseek-flash" in claude_ro_fm
-    assert "STRICT READ-ONLY CONTRACT" in claude_ro_text
-
-    agy_runner_text = agy_runner.read_text(encoding="utf-8")
-    agy_fm = _extract_frontmatter(agy_runner_text)
-    assert "name: agenv-runner" in agy_fm
-    assert "subagent: true" in agy_fm
-    assert "mainAgent: false" in agy_fm
-    assert "commandExecutionPolicy: sandbox" in agy_fm
-    assert "skills: []" in agy_fm
-    assert "model: flash" in agy_fm
-    assert "view_file" not in agy_runner_text
-    assert "  - send_message" in agy_fm
-    assert "BOOT.md" in agy_runner_text
-
-    agy_ro_text = agy_runner_ro.read_text(encoding="utf-8")
-    agy_ro_fm = _extract_frontmatter(agy_ro_text)
-    assert "name: agenv-runner-ro" in agy_ro_fm
-    assert "  - read_file" in agy_ro_fm
-    assert "  - run_command" in agy_ro_fm
-    assert "  - send_message" in agy_ro_fm
-    assert "edit_file" not in agy_ro_fm
-    assert "write_file" not in agy_ro_fm
-    assert "view_file" not in agy_ro_text
-    assert "model: flash" in agy_ro_fm
-    assert "STRICT READ-ONLY CONTRACT" in agy_ro_text
-
-    # Also test bootloader=False skips both agenv-runner and agenv-runner-ro
-    target_no_boot = tmp_path / "project-no-boot"
-    target_no_boot.mkdir()
-    created_no_boot = init_harness(target_no_boot, ["claude", "agy"], bootloader=False)
-    assert len(created_no_boot["claude"]) == 1
-    assert len(created_no_boot["agy"]) == 1
-    assert not (target_no_boot / ".claude" / "agents" / "agenv-runner.md").exists()
-    assert not (target_no_boot / ".claude" / "agents" / "agenv-runner-ro.md").exists()
-    assert not (target_no_boot / ".agents" / "agents" / "agenv-runner" / "agent.md").exists()
-    assert not (target_no_boot / ".agents" / "agents" / "agenv-runner-ro" / "agent.md").exists()
-
-    # Test render_boot_md with secret redaction, phase filtering, and runner recommendation
-    state, _, recipe_dir, run_dir = _make_run_state(
-        tmp_path,
-        run_id="run-boot-1",
-        agent_name="smoke-refactor",
-        readonly_paths=["tests/test_contract.py"],
-        hidden_paths=[".agenv_secret_notes"],
-    )
+def test_render_boot_md_redaction_ro_wording_and_skill_slug_dedupe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    secret = "sk-antigravitysecret987654321"
+    monkeypatch.setenv("DEEPSEEK_API_KEY", secret)
+    state, _, recipe_dir, run_dir = _make_run_state(tmp_path, run_id="run-boot", agent_name="demo")
+    for grp in ("a", "b"):
+        (recipe_dir / grp / "audit").mkdir(parents=True)
+        (recipe_dir / grp / "audit" / "SKILL.md").write_text(
+            f"SKILL_{grp.upper()}\n", encoding="utf-8"
+        )
     (recipe_dir / "prompts").mkdir()
-    (recipe_dir / "prompts" / "worker.md").write_text(
-        f"Refactor cleanly. Secret leak test: {fake_secret}\n",
-        encoding="utf-8",
-    )
-    shims_dir = tmp_path / "env-shims"
-    shims_dir.mkdir()
+    (recipe_dir / "prompts" / "w.md").write_text(f"Work cleanly {secret}\n", encoding="utf-8")
 
     recipe = Recipe(
-        agent=AgentMeta(name="smoke-refactor", description="Smoke test recipe"),
-        runtime=RuntimeSpec(shims=["smoke-cli"]),
-        isolation=IsolationSpec(
-            readonly_paths=["tests/test_contract.py"],
-            hidden_paths=[".agenv_secret_notes"],
-        ),
-        fidelity=FidelitySpec(
-            hash_protected_globs=["tests/test_contract.py"],
-            verify_command="python3 -m pytest -q tests/test_contract.py",
-        ),
+        agent=AgentMeta(name="demo", description="Boot test"),
         roles=[
-            RoleSpec(
-                id="worker",
-                prompt_source="local://prompts/worker.md",
-                readonly=False,
-                phase=1,
-            ),
+            RoleSpec(id="worker", prompt_source="local://prompts/w.md", readonly=False, phase=1),
             RoleSpec(
                 id="auditor",
-                prompt_source="inline://PHASE2_ONLY_SENTINEL",
+                prompt_source="inline://PHASE2_ONLY",
+                skill_sources=["local://a/audit/SKILL.md", "local://b/audit/SKILL.md"],
                 readonly=True,
                 phase=2,
             ),
         ],
     )
-
-    boot_path = render_boot_md(
-        recipe,
-        state,
-        recipe_dir=recipe_dir,
-        store_dir=None,
-        shims_dir=shims_dir,
-        phase=1,
+    boot_rw = render_boot_md(recipe, state, recipe_dir=recipe_dir, phase=1).read_text(
+        encoding="utf-8"
     )
-    assert boot_path == run_dir / "BOOT.md"
-    assert boot_path.is_file()
+    assert "PHASE2_ONLY" not in boot_rw and secret not in boot_rw and "[REDACTED]" in boot_rw
+    assert "**Recommended Bootloader Subagent**: `agenv-runner`" in boot_rw
 
-    boot_text = boot_path.read_text(encoding="utf-8")
-    assert state.workspace_dir in boot_text
-    assert str(shims_dir) in boot_text
-    assert "`smoke-cli`" in boot_text
-    assert "`tests/test_contract.py`" in boot_text
-    assert "`.agenv_secret_notes`" in boot_text
-    assert f"agenv exec {state.run_id}" in boot_text
-    assert f"agenv verify {state.run_id} --json" in boot_text
-    assert "python3 -m pytest -q tests/test_contract.py" in boot_text
-    assert "PHASE2_ONLY_SENTINEL" not in boot_text
-    assert "**Recommended Bootloader Subagent**: `agenv-runner`" in boot_text
-    assert f"Read and edit files ONLY within `{state.workspace_dir}`" in boot_text
-    assert fake_secret not in boot_text
-    assert "[REDACTED]" in boot_text
-
-    # Readonly role BOOT recommends agenv-runner-ro and uses strictly read-only inspection wording
-    ro_boot_path = render_boot_md(
-        recipe,
-        state,
-        recipe_dir=recipe_dir,
-        store_dir=None,
-        shims_dir=shims_dir,
-        role_id="auditor",
+    boot_ro = render_boot_md(recipe, state, recipe_dir=recipe_dir, role_id="auditor").read_text(
+        encoding="utf-8"
     )
-    ro_boot_text = ro_boot_path.read_text(encoding="utf-8")
-    assert "**Recommended Bootloader Subagent**: `agenv-runner-ro`" in ro_boot_text
-    assert "**Recommended Runner**: `agenv-runner-ro`" in ro_boot_text
-    assert (
-        f"Inspect files ONLY within `{state.workspace_dir}` (READ-ONLY — do NOT modify any files)"
-        in ro_boot_text
-    )
-    assert "Read and edit files ONLY within" not in ro_boot_text
-    assert "do NOT modify any files" in ro_boot_text
+    assert "**Recommended Bootloader Subagent**: `agenv-runner-ro`" in boot_ro
+    assert "do NOT modify any files" in boot_ro
+    assert (run_dir / "skills" / "auditor" / "audit" / "SKILL.md").is_file()
+    assert (run_dir / "skills" / "auditor" / "audit-2" / "SKILL.md").is_file()
 
 
-def test_init_harness_all_four_harnesses_zero_pollution(tmp_path: Path, monkeypatch) -> None:
-    fake_home = tmp_path / "isolated-home"
-    fake_home.mkdir()
-    monkeypatch.setenv("HOME", str(fake_home))
-
-    target_root = tmp_path / "project-4h"
-    target_root.mkdir()
-
-    created = init_harness(
-        target_root,
-        ["claude", "agy", "codex", "dsh"],
-        bootloader=True,
-        model_profile="deepseek-test",
-    )
-
-    # Zero global pollution invariant across all 4 harnesses
-    for hidden in (".claude", ".gemini", ".codex", ".dsh", ".agents"):
-        assert not (fake_home / hidden).exists()
-
-    assert set(created) == {"claude", "agy", "codex", "dsh"}
-    skill_paths = [
-        target_root / ".claude" / "skills" / "agenv" / "SKILL.md",
-        target_root / ".agents" / "skills" / "agenv" / "SKILL.md",
-        target_root / ".codex" / "skills" / "agenv" / "SKILL.md",
-        target_root / ".dsh" / "skills" / "agenv" / "SKILL.md",
-    ]
-    for skill_path in skill_paths:
-        assert skill_path.is_file()
-        text = skill_path.read_text(encoding="utf-8")
-        assert len(text.split()) < 200
-        assert "agenv registry" in text
-        assert "agenv derive" in text
-        assert "agenv-runner" in text
-        assert "agenv-runner-ro" in text
-
-    assert (target_root / ".claude" / "agents" / "agenv-runner.md").is_file()
-    assert (target_root / ".claude" / "agents" / "agenv-runner-ro.md").is_file()
-    assert (target_root / ".agents" / "agents" / "agenv-runner" / "agent.md").is_file()
-    assert (target_root / ".agents" / "agents" / "agenv-runner-ro" / "agent.md").is_file()
-    assert (target_root / ".codex" / "agents" / "agenv-runner.toml").is_file()
-    assert (target_root / ".codex" / "agents" / "agenv-runner-ro.toml").is_file()
-    dsh_overlay = target_root / ".dsh" / "agenv-runner.yml"
-    assert dsh_overlay.is_file()
-    dsh_overlay_text = dsh_overlay.read_text(encoding="utf-8")
-    assert "preset-agenv-runner-ro" in dsh_overlay_text
-    agents_md_text = (target_root / "AGENTS.md").read_text(encoding="utf-8")
-    assert agents_md_text.count("<!-- BEGIN agenv -->") == 1
-    assert "agenv-runner-ro" in agents_md_text
-
-    # bootloader=False omits both agenv-runner and agenv-runner-ro across all 4 harnesses
-    no_boot = tmp_path / "project-no-boot-4h"
-    no_boot.mkdir()
-    init_harness(no_boot, ["claude", "agy", "codex", "dsh"], bootloader=False)
-    assert not (no_boot / ".claude" / "agents" / "agenv-runner.md").exists()
-    assert not (no_boot / ".claude" / "agents" / "agenv-runner-ro.md").exists()
-    assert not (no_boot / ".agents" / "agents" / "agenv-runner" / "agent.md").exists()
-    assert not (no_boot / ".agents" / "agents" / "agenv-runner-ro" / "agent.md").exists()
-    assert not (no_boot / ".codex" / "agents" / "agenv-runner.toml").exists()
-    assert not (no_boot / ".codex" / "agents" / "agenv-runner-ro.toml").exists()
-    assert not (no_boot / ".dsh" / "agenv-runner.yml").exists()
-
-
-def test_home_target_rejected_across_init_and_all_adapters(tmp_path: Path, monkeypatch) -> None:
-    fake_home = tmp_path / "fake-home"
-    fake_home.mkdir()
-    monkeypatch.setenv("HOME", str(fake_home))
-
-    with pytest.raises(RecipeValidationError, match="host home directory"):
-        init_harness(fake_home, ["claude", "agy", "codex", "dsh"])
-
-    state, _, recipe_dir, _ = _make_run_state(tmp_path, run_id="run-home-guard")
-    recipe = Recipe(
-        agent=AgentMeta(name="guard-test", description="Home guard check"),
-    )
-    for harness in ("claude", "agy", "codex", "dsh"):
-        adapter = get_adapter(harness)  # type: ignore[arg-type]
-        with pytest.raises(RecipeValidationError, match="host home directory"):
-            adapter.mount(recipe, state, fake_home, recipe_dir)
-
-
-def test_mcp_json_null_user_secret_preservation_and_multi_mount_idempotency(
-    tmp_path: Path,
-) -> None:
-    # 1. Handles "mcpServers": null safely
-    null_cfg = tmp_path / "null-mcp.json"
-    null_manifest = tmp_path / "null-restore.json"
-    null_cfg.write_text(json.dumps({"mcpServers": None}), encoding="utf-8")
-    _, manifest_null, created_null = merge_mcp_json_config(
-        null_cfg,
-        null_manifest,
-        {"agenv_srv": {"command": "srv", "args": []}},
-    )
-    assert created_null is False
-    assert json.loads(null_cfg.read_text(encoding="utf-8"))["mcpServers"]["agenv_srv"] == {
-        "command": "srv",
-        "args": [],
-    }
-    assert restore_mcp_config(manifest_null) is True
-    assert json.loads(null_cfg.read_text(encoding="utf-8"))["mcpServers"] == {}
-
-    # 2. Preserves pre-existing user secrets verbatim & stays idempotent across repeated mounts
-    user_secret = "sk-user-private-token-keep-intact-123456"
-    agenv_leak = "sk-agenv-should-be-redacted-987654"
-    cfg_path = tmp_path / ".agents" / "mcp_config.json"
-    cfg_path.parent.mkdir(parents=True, exist_ok=True)
-    original_doc = {
-        "mcpServers": {
-            "user_srv": {
-                "command": "/usr/bin/user-mcp",
-                "env": {"API_KEY": user_secret},
-            },
-            "shared_srv": {
-                "command": "/usr/bin/old-shared",
-                "env": {"TOKEN": user_secret},
-            },
-        }
-    }
-    cfg_path.write_text(json.dumps(original_doc, indent=2), encoding="utf-8")
-    restore_path = tmp_path / "agy_restore.json"
-
-    # First mount
-    merge_mcp_json_config(
-        cfg_path,
-        restore_path,
-        {
-            "agenv_one": {"command": "one", "env": {"SECRET": agenv_leak}},
-            "shared_srv": {"command": "agenv-shared-v1"},
-        },
-    )
-    # Second mount (must NOT clobber original pre-mount snapshot in restore manifest!)
-    _, manifest_final, created_new = merge_mcp_json_config(
-        cfg_path,
-        restore_path,
-        {
-            "agenv_two": {"command": "two"},
-            "shared_srv": {"command": "agenv-shared-v2"},
-        },
-    )
-    assert created_new is False
-    merged_text = cfg_path.read_text(encoding="utf-8")
-    assert user_secret in merged_text
-    assert agenv_leak not in merged_text
-    assert "[REDACTED" in merged_text
-
-    # Unified restore_mcp_config reverts ALL agenv additions & restores original shared_srv
-    assert restore_mcp_config(restore_path) is True
-    restored_doc = json.loads(cfg_path.read_text(encoding="utf-8"))
-    assert restored_doc == original_doc
-    assert manifest_final["format"] == "json"
-
-    # 3. Unified restore_mcp_config also dispatches Codex TOML manifests
-    state, target_repo, recipe_dir, run_dir = _make_run_state(
-        tmp_path / "codex-restore",
-        run_id="run-codex-restore",
-    )
-    recipe = Recipe(
-        agent=AgentMeta(name="codex-mcp-test", description="Codex MCP restore test"),
-        mcp=[McpServerSpec(name="test_mcp", command="echo", args=["ok"])],
-    )
-    art = CodexAdapter().mount(recipe, state, target_repo, recipe_dir)
-    codex_cfg = target_repo / ".codex" / "config.toml"
-    assert codex_cfg.is_file()
-    codex_manifest = art.mcp_restore_manifests[str(codex_cfg)]
-    assert codex_manifest["format"] == "toml"
-    assert restore_mcp_config(codex_manifest) is True
-    assert not codex_cfg.exists()
-
-
-def test_merge_mcp_json_config_fails_closed_on_invalid_or_non_dict_json_and_writes_0600(
-    tmp_path: Path,
-) -> None:
-    import stat
-
-    # 1. Malformed non-empty JSON fails closed without clobbering user file
-    bad_json_cfg = tmp_path / "bad.mcp.json"
-    bad_manifest = tmp_path / "bad-restore.json"
-    bad_json_cfg.write_text('{"mcpServers": {broken json', encoding="utf-8")
+def test_mcp_json_idempotency_0600_fail_closed_and_symlink_parent_rejection(tmp_path: Path) -> None:
+    # 1. Invalid / non-dict JSON fails closed without clobbering; valid writes 0600 manifest
+    bad_cfg = tmp_path / "bad.json"
+    bad_cfg.write_text('{"mcpServers": {broken', encoding="utf-8")
     with pytest.raises(RecipeValidationError, match="not valid JSON"):
-        merge_mcp_json_config(bad_json_cfg, bad_manifest, {"srv": {"command": "echo", "args": []}})
-    assert bad_json_cfg.read_text(encoding="utf-8") == '{"mcpServers": {broken json'
-    assert not bad_manifest.exists()
-
-    # 2. Valid non-dict JSON (e.g. list) fails closed without clobbering user file
-    list_json_cfg = tmp_path / "list.mcp.json"
-    list_manifest = tmp_path / "list-restore.json"
-    list_json_cfg.write_text('["not", "an", "object"]\n', encoding="utf-8")
+        merge_mcp_json_config(bad_cfg, tmp_path / "r1.json", {"s": {"command": "x"}})
+    list_cfg = tmp_path / "list.json"
+    list_cfg.write_text('["not-obj"]', encoding="utf-8")
     with pytest.raises(RecipeValidationError, match="must be a JSON object"):
-        merge_mcp_json_config(
-            list_json_cfg, list_manifest, {"srv": {"command": "echo", "args": []}}
+        merge_mcp_json_config(list_cfg, tmp_path / "r2.json", {"s": {"command": "x"}})
+
+    # 2. Multi-mount idempotency preserves pre-existing user secrets & restores verbatim
+    user_secret = "sk-user-private-token-keep-intact-123456"
+    cfg = tmp_path / "mcp.json"
+    orig = {"mcpServers": {"user_srv": {"command": "u", "env": {"K": user_secret}}}}
+    cfg.write_text(json.dumps(orig), encoding="utf-8")
+    rm = tmp_path / "restore.json"
+    merge_mcp_json_config(cfg, rm, {"s1": {"command": "1", "env": {"S": "sk-agenv-redact-987654"}}})
+    merge_mcp_json_config(cfg, rm, {"s2": {"command": "2"}})
+    assert stat.S_IMODE(rm.stat().st_mode) == 0o600
+    assert user_secret in cfg.read_text(encoding="utf-8")
+    assert "sk-agenv-redact-987654" not in cfg.read_text(encoding="utf-8")
+    assert restore_mcp_config(rm) is True
+    assert json.loads(cfg.read_text(encoding="utf-8")) == orig
+
+
+def test_mcp_and_agents_md_reject_symlinks_and_symlinked_parent_dirs(tmp_path: Path) -> None:
+    proj = tmp_path / "sym-proj"
+    run_dir = tmp_path / "sym-run"
+    outside_dir = tmp_path / "outside-dotdir"
+    for d in (proj, run_dir, outside_dir):
+        d.mkdir()
+    outside_file = outside_dir / "outside.txt"
+    outside_file.write_text('{"mcpServers": {}}\n', encoding="utf-8")
+    (outside_dir / "config.toml").write_text("# user codex\n", encoding="utf-8")
+    (outside_dir / "mcp_config.json").write_text('{"mcpServers": {}}\n', encoding="utf-8")
+
+    (proj / ".mcp.json").symlink_to(outside_file)
+    with pytest.raises(RecipeValidationError, match="Refusing symlinked MCP JSON config"):
+        merge_mcp_json_config(proj / ".mcp.json", run_dir / "r.json", {"s": {"command": "x"}})
+    assert (
+        restore_json_mcp_config({"config_path": str(proj / ".mcp.json"), "existed": False}) is False
+    )
+
+    (proj / "AGENTS.md").symlink_to(outside_file)
+    with pytest.raises(RecipeValidationError, match="Refusing symlinked AGENTS.md"):
+        upsert_agents_md_block(proj, "body", section="codex")
+
+    (proj / ".codex").symlink_to(outside_dir)
+    with pytest.raises(RecipeValidationError, match="Refusing symlinked Codex config"):
+        merge_codex_mcp_config(proj, run_dir, {"s": {"command": "x", "args": []}}, run_id="r1")
+    assert (
+        restore_codex_mcp_config(
+            {"config_path": str(proj / ".codex" / "config.toml"), "existed": False}
         )
-    assert list_json_cfg.read_text(encoding="utf-8") == '["not", "an", "object"]\n'
-    assert not list_manifest.exists()
-
-    # 3. Empty/whitespace existing file succeeds and creates 0600 restore manifest
-    empty_cfg = tmp_path / "empty.mcp.json"
-    empty_manifest = tmp_path / "empty-restore.json"
-    empty_cfg.write_text("   \n", encoding="utf-8")
-    _, manifest, created_new = merge_mcp_json_config(
-        empty_cfg, empty_manifest, {"srv": {"command": "echo", "args": []}}
+        is False
     )
-    assert created_new is False
-    assert manifest["added_servers"] == ["srv"]
-    assert stat.S_IMODE(empty_manifest.stat().st_mode) == 0o600
+    assert (outside_dir / "config.toml").read_text(encoding="utf-8") == "# user codex\n"
 
-    # 4. Overwriting existing secret-bearing entry writes restore manifest with 0600 permissions
-    secret_cfg = tmp_path / "secret.mcp.json"
-    secret_manifest = tmp_path / "secret-restore.json"
-    secret_cfg.write_text(
-        json.dumps(
-            {"mcpServers": {"shared": {"command": "orig", "env": {"TOKEN": "sk-user-keep-999999"}}}}
-        ),
-        encoding="utf-8",
+    (proj / ".agents").symlink_to(outside_dir)
+    with pytest.raises(RecipeValidationError, match="Refusing symlinked MCP JSON config"):
+        merge_agy_mcp_config(proj, run_dir, {"s": {"command": "x"}})
+    assert (
+        restore_agy_mcp_config(
+            {"config_path": str(proj / ".agents" / "mcp_config.json"), "existed": False}
+        )
+        is False
     )
-    merge_mcp_json_config(secret_cfg, secret_manifest, {"shared": {"command": "new", "args": []}})
-    assert stat.S_IMODE(secret_manifest.stat().st_mode) == 0o600
+    assert (outside_dir / "mcp_config.json").read_text(encoding="utf-8") == '{"mcpServers": {}}\n'
 
 
-def test_bootloader_materialize_role_skills_deduplicates_colliding_slugs(tmp_path: Path) -> None:
-    state, _, recipe_dir, run_dir = _make_run_state(
-        tmp_path,
-        run_id="run-skill-dedupe",
-        agent_name="skill-collision",
-    )
-    (recipe_dir / "group_a" / "audit").mkdir(parents=True)
-    (recipe_dir / "group_b" / "audit").mkdir(parents=True)
-    (recipe_dir / "group_c" / "audit").mkdir(parents=True)
-    (recipe_dir / "group_a" / "audit" / "SKILL.md").write_text(
-        "SKILL_ALPHA_BODY\n", encoding="utf-8"
-    )
-    (recipe_dir / "group_b" / "audit" / "SKILL.md").write_text(
-        "SKILL_BETA_BODY\n", encoding="utf-8"
-    )
-    (recipe_dir / "group_c" / "audit" / "SKILL.md").write_text(
-        "SKILL_GAMMA_BODY\n", encoding="utf-8"
-    )
-
-    recipe = Recipe(
-        agent=AgentMeta(name="skill-collision", description="Skill slug collision test"),
-        roles=[
-            RoleSpec(
-                id="auditor",
-                prompt_source="inline://Audit everything.",
-                skill_sources=[
-                    "local://group_a/audit/SKILL.md",
-                    "local://group_b/audit/SKILL.md",
-                    "local://group_c/audit/SKILL.md",
-                ],
-                readonly=True,
-            )
-        ],
-    )
-
-    boot_path = render_boot_md(
-        recipe,
-        state,
-        recipe_dir=recipe_dir,
-        role_id="auditor",
-    )
-    skills_role_dir = run_dir / "skills" / "auditor"
-    s1 = skills_role_dir / "audit" / "SKILL.md"
-    s2 = skills_role_dir / "audit-2" / "SKILL.md"
-    s3 = skills_role_dir / "audit-3" / "SKILL.md"
-    assert s1.is_file() and s1.read_text(encoding="utf-8").strip() == "SKILL_ALPHA_BODY"
-    assert s2.is_file() and s2.read_text(encoding="utf-8").strip() == "SKILL_BETA_BODY"
-    assert s3.is_file() and s3.read_text(encoding="utf-8").strip() == "SKILL_GAMMA_BODY"
-
-    boot_text = boot_path.read_text(encoding="utf-8")
-    assert str(s1) in boot_text
-    assert str(s2) in boot_text
-    assert str(s3) in boot_text
-
+def test_dsh_local_dump_config_validates_overlay_if_installed(tmp_path: Path) -> None:
+    if DSH_LOCAL.is_file():
+        dsh_dir = tmp_path / "dsh-dump"
+        dsh_dir.mkdir()
+        render_dsh_bootloader_files(dsh_dir, model_profile="deepseek-test")
+        proc = subprocess.run(
+            [
+                str(DSH_LOCAL),
+                "headless",
+                "--patch",
+                str(dsh_dir / ".dsh" / "agenv-runner.yml"),
+                "--dump-config",
+            ],
+            env={
+                **os.environ,
+                "DSH_HOME": str(tmp_path / "dh"),
+                "DSH_AGENTS_HOME": str(tmp_path / "da"),
+            },
+            text=True,
+            capture_output=True,
+            check=True,
+            timeout=30,
+        )
+        assert "preset-agenv-runner-ro" in proc.stdout

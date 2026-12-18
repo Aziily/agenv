@@ -28,7 +28,6 @@ runner = CliRunner()
 def test_profile_crud_and_active_reset(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     agenv_home = tmp_path / "agenv-home"
     monkeypatch.setenv("AGENV_HOME", str(agenv_home))
-
     assert get_active_profile_name(agenv_home) == "default"
 
     spec = add_profile(
@@ -42,10 +41,8 @@ def test_profile_crud_and_active_reset(tmp_path: Path, monkeypatch: pytest.Monke
         description="Local SGLang cluster",
         agenv_home=agenv_home,
     )
-    assert spec.name == "local-sglang"
-    assert (agenv_home / "profiles.json").is_file()
+    assert spec.name == "local-sglang" and (agenv_home / "profiles.json").is_file()
 
-    # Duplicate without force fails closed
     with pytest.raises(AgenvError, match="already exists"):
         add_profile(
             "local-sglang",
@@ -57,26 +54,20 @@ def test_profile_crud_and_active_reset(tmp_path: Path, monkeypatch: pytest.Monke
 
     assert use_profile("local-sglang", agenv_home=agenv_home) == "local-sglang"
     assert get_active_profile_name(agenv_home) == "local-sglang"
-
     listed = list_profiles(agenv_home)
-    names = [p["name"] for p in listed["profiles"]]
-    assert "default" in names
-    assert "deepseek-test" in names
-    assert "local-sglang" in names
+    names = {p["name"] for p in listed["profiles"]}
+    assert {"default", "deepseek-test", "local-sglang"} <= names
     assert listed["active_profile"] == "local-sglang"
 
-    # Removing active profile resets active to default
     assert remove_profile("local-sglang", agenv_home=agenv_home) is True
     assert get_active_profile_name(agenv_home) == "default"
-
-    # Built-in profiles cannot be removed
     with pytest.raises(AgenvError, match="built-in"):
         remove_profile("default", agenv_home=agenv_home)
 
 
-@pytest.mark.parametrize(
-    "bad_env",
-    [
+def test_profile_rejects_raw_secrets_bad_urls_models_and_reserved(tmp_path: Path) -> None:
+    agenv_home = tmp_path / "agenv-home"
+    for bad_env in (
         "sk-1234567890abcdef",
         "gho_supersecrettoken123",
         "ghu_usertoken123456",
@@ -85,75 +76,48 @@ def test_profile_crud_and_active_reset(tmp_path: Path, monkeypatch: pytest.Monke
         "AIzaSyD1234567890abcdef",
         "Bearer my-token",
         "NOT A VALID VAR",
+    ):
+        with pytest.raises(AgenvError):
+            add_profile(
+                "bad-prof",
+                api_key_env=bad_env,
+                fast_model="m1",
+                balanced_model="m2",
+                strong_model="m3",
+                agenv_home=agenv_home,
+            )
+
+
+@pytest.mark.parametrize(
+    ("name", "extra", "match"),
+    [
+        (
+            "cred-url",
+            {"base_url": "https://user:secretpass@api.example.com/v1"},
+            "embedded credentials",
+        ),
+        (
+            "query-url",
+            {"base_url": "https://api.example.com/v1?api_key=secret"},
+            "query parameters",
+        ),
+        ("dash-model", {"fast_model": "--dangerously-skip-permissions"}, "leading '-'"),
+        ("default", {}, "reserved"),
     ],
 )
-def test_profile_rejects_raw_secrets_and_invalid_env_names(
-    tmp_path: Path,
-    bad_env: str,
+def test_profile_rejects_bad_urls_models_and_reserved_names(
+    tmp_path: Path, name: str, extra: dict[str, str], match: str
 ) -> None:
-    agenv_home = tmp_path / "agenv-home"
-    with pytest.raises(AgenvError):
-        add_profile(
-            "bad-prof",
-            api_key_env=bad_env,
-            fast_model="m1",
-            balanced_model="m2",
-            strong_model="m3",
-            agenv_home=agenv_home,
-        )
+    kw = {"fast_model": "m1", "balanced_model": "m2", "strong_model": "m3", **extra}
+    with pytest.raises(AgenvError, match=match):
+        add_profile(name, agenv_home=tmp_path / "agenv-home", **kw)
 
 
-def test_profile_rejects_embedded_url_credentials_query_and_bad_models(tmp_path: Path) -> None:
-    agenv_home = tmp_path / "agenv-home"
-
-    with pytest.raises(AgenvError, match="embedded credentials"):
-        add_profile(
-            "cred-url",
-            base_url="https://user:secretpass@api.example.com/v1",
-            fast_model="m1",
-            balanced_model="m2",
-            strong_model="m3",
-            agenv_home=agenv_home,
-        )
-
-    with pytest.raises(AgenvError, match="query parameters"):
-        add_profile(
-            "query-url",
-            base_url="https://api.example.com/v1?api_key=secret",
-            fast_model="m1",
-            balanced_model="m2",
-            strong_model="m3",
-            agenv_home=agenv_home,
-        )
-
-    with pytest.raises(AgenvError, match="leading '-'"):
-        add_profile(
-            "dash-model",
-            fast_model="--dangerously-skip-permissions",
-            balanced_model="m2",
-            strong_model="m3",
-            agenv_home=agenv_home,
-        )
-
-    with pytest.raises(AgenvError, match="reserved"):
-        add_profile(
-            "default",
-            fast_model="m1",
-            balanced_model="m2",
-            strong_model="m3",
-            agenv_home=agenv_home,
-        )
-
-
-def test_profile_explicit_agenv_home_without_env_var_and_corrupt_fail_closed(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+def test_profile_explicit_agenv_home_and_corrupt_fail_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Intentionally point ambient AGENV_HOME elsewhere so explicit agenv_home propagation is tested
-    other_home = tmp_path / "ambient-home"
+    monkeypatch.setenv("AGENV_HOME", str(tmp_path / "ambient-home"))
     isolated_home = tmp_path / "isolated-home"
-    monkeypatch.setenv("AGENV_HOME", str(other_home))
-
     add_profile(
         "iso-prof",
         provider="openai-compatible",
@@ -171,27 +135,21 @@ def test_profile_explicit_agenv_home_without_env_var_and_corrupt_fail_closed(
         "openai-compatible",
         "iso-mid",
     )
-
-    # deepseek-test metadata aligns with adapters (strong_model == deepseek-v4-pro)
-    listed = list_profiles(isolated_home)
-    ds = next(p for p in listed["profiles"] if p["name"] == "deepseek-test")
+    ds = next(p for p in list_profiles(isolated_home)["profiles"] if p["name"] == "deepseek-test")
     assert ds["strong_model"] == "deepseek-v4-pro"
 
-    # Corrupt profiles.json must fail closed (not silently return None)
     (isolated_home / "profiles.json").write_text("{corrupt-json", encoding="utf-8")
     with pytest.raises(AgenvError, match="Failed to load model profiles"):
         resolve_model("fast", "claude", "iso-prof", agenv_home=isolated_home)
 
 
 def test_init_honors_active_profile_from_profile_use(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     agenv_home = tmp_path / "agenv-home"
     proj_dir = tmp_path / "proj"
     proj_dir.mkdir()
     monkeypatch.setenv("AGENV_HOME", str(agenv_home))
-
     add_profile(
         "active-custom",
         provider="anthropic",
@@ -201,23 +159,18 @@ def test_init_honors_active_profile_from_profile_use(
         agenv_home=agenv_home,
     )
     use_profile("active-custom", agenv_home=agenv_home)
-
-    res = runner.invoke(
-        app,
-        ["init", "--target", str(proj_dir), "--harness", "claude", "--json"],
-    )
+    res = runner.invoke(app, ["init", "--target", str(proj_dir), "--harness", "claude", "--json"])
     assert res.exit_code == 0, res.output
-    runner_md = (proj_dir / ".claude" / "agents" / "agenv-runner.md").read_text(encoding="utf-8")
-    assert "model: custom-sonnet" in runner_md
+    assert "model: custom-sonnet" in (
+        proj_dir / ".claude" / "agents" / "agenv-runner.md"
+    ).read_text(encoding="utf-8")
 
 
 def test_custom_profile_resolves_across_all_four_harnesses(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     agenv_home = tmp_path / "agenv-home"
     monkeypatch.setenv("AGENV_HOME", str(agenv_home))
-
     add_profile(
         "team-router",
         provider="openai-compatible",
@@ -228,33 +181,24 @@ def test_custom_profile_resolves_across_all_four_harnesses(
         strong_model="router-strong",
         agenv_home=agenv_home,
     )
-
     assert resolve_model("fast", "claude", "team-router") == "router-fast"
     assert resolve_model("strong", "claude", "team-router") == "router-strong"
-
-    # Codex returns (model, reasoning_effort)
     assert resolve_codex_model("fast", "team-router") == ("router-fast", "low")
     assert resolve_codex_model("balanced", "team-router") == ("router-balanced", "medium")
     assert resolve_codex_model("strong", "team-router") == ("router-strong", "high")
     assert resolve_model("balanced", "codex", "team-router") == "router-balanced"
-
-    # dsh returns (provider, model)
     assert resolve_dsh_model("strong", "team-router") == ("openai-compatible", "router-strong")
     assert resolve_model("fast", "dsh", "team-router") == "router-fast"
-
     # agy clamps custom model names safely to LEGAL_AGY_MODELS ("flash"/"inherit"/"pro")
     assert resolve_model("fast", "agy", "team-router") == "flash"
     assert resolve_model("balanced", "agy", "team-router") == "inherit"
     assert resolve_model("strong", "agy", "team-router") == "pro"
-
-    # Unknown profile still fails closed
     with pytest.raises(RecipeValidationError, match="Unknown model_profile"):
         resolve_model("balanced", "claude", "nonexistent-profile")
 
 
 def test_profile_cli_check_never_leaks_secret_value(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     agenv_home = tmp_path / "agenv-home"
     monkeypatch.setenv("AGENV_HOME", str(agenv_home))
@@ -281,25 +225,18 @@ def test_profile_cli_check_never_leaks_secret_value(
             "--json",
         ],
     )
-    assert res_add.exit_code == 0, res_add.output
-    assert json.loads(res_add.output)["ok"] is True
-
+    assert res_add.exit_code == 0 and json.loads(res_add.output)["ok"] is True
     res_use = runner.invoke(app, ["profile", "use", "demo-prof", "--json"])
-    assert res_use.exit_code == 0, res_use.output
-    assert json.loads(res_use.output)["active_profile"] == "demo-prof"
+    assert res_use.exit_code == 0 and json.loads(res_use.output)["active_profile"] == "demo-prof"
 
-    # Missing env var -> exit 1
-    res_check_missing = runner.invoke(app, ["profile", "check", "--json"])
-    assert res_check_missing.exit_code == 1
-    payload_missing = json.loads(res_check_missing.output)
-    assert payload_missing["ok"] is False
-    assert payload_missing["api_key_present"] is False
+    missing = runner.invoke(app, ["profile", "check", "--json"])
+    assert missing.exit_code == 1
+    p_miss = json.loads(missing.output)
+    assert p_miss["ok"] is False and p_miss["api_key_present"] is False
 
-    # Present env var -> exit 0 and secret value NEVER echoed or stored
     secret_val = "sk-super-secret-value-never-leak-999999"
     monkeypatch.setenv("DEMO_PROVIDER_KEY", secret_val)
-    res_check_ok = runner.invoke(app, ["profile", "check", "--json"])
-    assert res_check_ok.exit_code == 0, res_check_ok.output
-    assert secret_val not in res_check_ok.output
+    ok = runner.invoke(app, ["profile", "check", "--json"])
+    assert ok.exit_code == 0 and secret_val not in ok.output
     assert secret_val not in (agenv_home / "profiles.json").read_text(encoding="utf-8")
     assert check_profile("demo-prof", agenv_home=agenv_home)["ok"] is True

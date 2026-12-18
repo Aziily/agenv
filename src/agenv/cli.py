@@ -2087,7 +2087,7 @@ def bridge_responses_cmd(
     model: str = typer.Option(
         "deepseek-flash",
         "--model",
-        help="Default upstream Chat Completions model name.",
+        help="Upstream Chat Completions model name (overrides requested Codex model names).",
     ),
     api_key_env: str = typer.Option(
         "DEEPSEEK_API_KEY",
@@ -2103,6 +2103,7 @@ def bridge_responses_cmd(
         host=host,
         port=port,
         default_model=model,
+        override_model=model,
     )
 
 

@@ -30,7 +30,7 @@ def _make_fake_exe(path: Path) -> None:
     path.chmod(path.stat().st_mode | stat.S_IXUSR)
 
 
-def test_detect_installed_harnesses_probes_workspace_and_bootloader(tmp_path: Path) -> None:
+def test_detect_harnesses_and_one_prompt_templates(tmp_path: Path) -> None:
     ws = tmp_path / "proj"
     ws.mkdir()
     _make_fake_exe(ws / "bin" / "claude-local")
@@ -38,108 +38,85 @@ def test_detect_installed_harnesses_probes_workspace_and_bootloader(tmp_path: Pa
 
     detected = detect_installed_harnesses(workspace_root=ws)
     assert set(detected.keys()) == set(ALL_HARNESSES)
+    for h, exe in (("claude", "claude-local"), ("dsh", "dsh-local")):
+        assert detected[h]["available"] is True and detected[h]["bootloader_installed"] is False
+        assert detected[h]["binary"] == str((ws / "bin" / exe).resolve())
 
-    assert detected["claude"]["available"] is True
-    assert detected["claude"]["binary"] == str((ws / "bin" / "claude-local").resolve())
-    assert detected["claude"]["bootloader_installed"] is False
-
-    assert detected["dsh"]["available"] is True
-    assert detected["dsh"]["binary"] == str((ws / "bin" / "dsh-local").resolve())
-    assert detected["dsh"]["bootloader_installed"] is False
-
-
-def test_build_one_prompt_templates_covers_all_harnesses_and_4_level_coords(
-    tmp_path: Path,
-) -> None:
     templates = build_one_prompt_templates(
         tmp_path / "my-app",
         harnesses=["claude", "agy", "codex", "dsh"],
         recipes=["trailofbits-skills::auditor", "optimize::local::researchboost::asm-opt"],
     )
     assert set(templates.keys()) == {"universal", "claude", "agy", "codex", "dsh"}
-    for key, prompt in templates.items():
-        assert str(tmp_path / "my-app") in prompt, f"missing target path in {key}"
-        assert "agenv playbook" in prompt, f"missing agenv playbook in {key}"
-        assert "agenv-runner-ro" in prompt, f"missing agenv-runner-ro in {key}"
-        assert "optimize::local::researchboost::asm-opt@optimizer" in prompt
-        assert "trailofbits-skills::auditor" in prompt
-        assert "agenv verify" in prompt
-        assert "agenv finish" in prompt
+    for prompt in templates.values():
+        for needle in (
+            str(tmp_path / "my-app"),
+            "agenv playbook",
+            "agenv-runner-ro",
+            "optimize::local::researchboost::asm-opt@optimizer",
+            "trailofbits-skills::auditor",
+            "agenv verify",
+            "agenv finish",
+        ):
+            assert needle in prompt
 
-    codex_prompt = templates["codex"]
-    assert "shell_tool = true" in codex_prompt
-    assert "shell_tool = false" in codex_prompt
-    assert "boot_doc_path" in codex_prompt
-    assert "BOOT-<role>.md" in codex_prompt
-    assert "spawn_agent" in codex_prompt
-    assert "inlining" in codex_prompt.lower()
+    for needle in (
+        "shell_tool = true",
+        "shell_tool = false",
+        "boot_doc_path",
+        "BOOT-<role>.md",
+        "spawn_agent",
+    ):
+        assert needle in templates["codex"]
+    assert "inlining" in templates["codex"].lower()
 
     with pytest.raises(RecipeValidationError, match="Unsupported harness"):
         build_one_prompt_templates(tmp_path, harnesses=["unknown"])
 
 
-def test_run_quickstart_refuses_home_directory(tmp_path: Path) -> None:
+def test_run_quickstart_all_four_harnesses_and_home_guard(tmp_path: Path) -> None:
     with pytest.raises(RecipeValidationError, match=r"\$HOME"):
         run_quickstart(Path.home(), harnesses=["claude"], agenv_home=tmp_path / "home")
 
-
-def test_run_quickstart_all_four_harnesses_isolated(tmp_path: Path) -> None:
     target = tmp_path / "demo-project"
     agenv_home = tmp_path / "agenv-home"
-
-    result = run_quickstart(
+    res = run_quickstart(
         target,
         harnesses=["claude", "agy", "codex", "dsh"],
         model_profile="default",
         bootloader=True,
         agenv_home=agenv_home,
     )
+    assert json.dumps(res) and res["ok"] is True
+    assert Path(res["target_root"]) == target.resolve()
+    assert Path(res["agenv_home"]) == agenv_home.resolve()
+    assert res["selected_harnesses"] == ["claude", "agy", "codex", "dsh"]
+    assert res["available_recipes_count"] >= 11
+    assert "optimize::local::researchboost::asm-opt" in res["available_recipes"]
+    assert "verify::local::deep-code-review::main" in res["available_recipes"]
 
-    # Strictly JSON-serializable payload
-    encoded = json.dumps(result)
-    assert encoded
+    for rel in (
+        ".claude/skills/agenv/SKILL.md",
+        ".claude/agents/agenv-runner.md",
+        ".claude/agents/agenv-runner-ro.md",
+        ".agents/skills/agenv/SKILL.md",
+        ".agents/agents/agenv-runner/agent.md",
+        ".agents/agents/agenv-runner-ro/agent.md",
+        ".codex/skills/agenv/SKILL.md",
+        ".codex/agents/agenv-runner.toml",
+        ".codex/agents/agenv-runner-ro.toml",
+        ".dsh/skills/agenv/SKILL.md",
+    ):
+        assert (target / rel).is_file(), f"missing {rel}"
+    assert "preset-agenv-runner-ro" in (target / ".dsh" / "agenv-runner.yml").read_text("utf-8")
 
-    assert result["ok"] is True
-    assert Path(result["target_root"]) == target.resolve()
-    assert Path(result["agenv_home"]) == agenv_home.resolve()
-    assert result["selected_harnesses"] == ["claude", "agy", "codex", "dsh"]
-    assert result["available_recipes_count"] >= 11
-    assert "optimize::local::researchboost::asm-opt" in result["available_recipes"]
-    assert "verify::local::deep-code-review::main" in result["available_recipes"]
-
-    # Project-local bootloader files (writable + read-only) created strictly inside target
-    assert (target / ".claude" / "skills" / "agenv" / "SKILL.md").is_file()
-    assert (target / ".claude" / "agents" / "agenv-runner.md").is_file()
-    assert (target / ".claude" / "agents" / "agenv-runner-ro.md").is_file()
-    assert (target / ".agents" / "skills" / "agenv" / "SKILL.md").is_file()
-    assert (target / ".agents" / "agents" / "agenv-runner" / "agent.md").is_file()
-    assert (target / ".agents" / "agents" / "agenv-runner-ro" / "agent.md").is_file()
-    assert (target / ".codex" / "skills" / "agenv" / "SKILL.md").is_file()
-    assert (target / ".codex" / "agents" / "agenv-runner.toml").is_file()
-    assert (target / ".codex" / "agents" / "agenv-runner-ro.toml").is_file()
-    assert (target / ".dsh" / "skills" / "agenv" / "SKILL.md").is_file()
-    dsh_overlay = target / ".dsh" / "agenv-runner.yml"
-    assert dsh_overlay.is_file()
-    assert "preset-agenv-runner-ro" in dsh_overlay.read_text(encoding="utf-8")
-
-    # Subsequent detection sees bootloader_installed=True for all 4 harnesses
     recheck = detect_installed_harnesses(workspace_root=target)
-    for h in ALL_HARNESSES:
-        assert recheck[h]["bootloader_installed"] is True
-
-    # Prompts generated for universal + all 4 selected harnesses
-    assert set(result["one_prompt_templates"].keys()) == {
-        "universal",
-        "claude",
-        "agy",
-        "codex",
-        "dsh",
-    }
+    assert all(recheck[h]["bootloader_installed"] is True for h in ALL_HARNESSES)
+    assert set(res["one_prompt_templates"].keys()) == {"universal", "claude", "agy", "codex", "dsh"}
 
 
-def test_run_quickstart_auto_detection_fallback_when_no_harness_on_path(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+def test_run_quickstart_auto_detection_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     target = tmp_path / "auto-proj"
     monkeypatch.setattr(
@@ -155,38 +132,19 @@ def test_run_quickstart_auto_detection_fallback_when_no_harness_on_path(
             for h in ALL_HARNESSES
         },
     )
-
-    result = run_quickstart(target, agenv_home=tmp_path / "agenv-home")
-    assert result["selected_harnesses"] == ["claude"]
+    res = run_quickstart(target, agenv_home=tmp_path / "agenv-home")
+    assert res["selected_harnesses"] == ["claude"]
     assert (target / ".claude" / "skills" / "agenv" / "SKILL.md").is_file()
 
 
 def test_install_sh_syntax_check_dry_run_and_guards(tmp_path: Path) -> None:
-    assert INSTALL_SH.is_file()
-    assert os.access(INSTALL_SH, os.X_OK), "scripts/install.sh must be executable"
+    assert INSTALL_SH.is_file() and os.access(INSTALL_SH, os.X_OK)
+    assert subprocess.run(["bash", "-n", str(INSTALL_SH)], capture_output=True).returncode == 0
 
-    # Syntax check
-    syntax = subprocess.run(
-        ["bash", "-n", str(INSTALL_SH)],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert syntax.returncode == 0, syntax.stderr
+    chk = subprocess.run(["bash", str(INSTALL_SH), "--check"], capture_output=True, text=True)
+    assert chk.returncode == 0 and "agenv prerequisite check:" in chk.stdout
 
-    # --check mode (no writes, no network)
-    chk = subprocess.run(
-        ["bash", str(INSTALL_SH), "--check"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert chk.returncode == 0, chk.stderr
-    assert "agenv prerequisite check:" in chk.stdout
-
-    # --dry-run mode must NOT create directories
-    dry_home = tmp_path / "dry-agenv-home"
-    dry_proj = tmp_path / "dry-project"
+    dry_home, dry_proj = tmp_path / "dry-home", tmp_path / "dry-proj"
     dry = subprocess.run(
         [
             "bash",
@@ -201,53 +159,48 @@ def test_install_sh_syntax_check_dry_run_and_guards(tmp_path: Path) -> None:
         ],
         capture_output=True,
         text=True,
-        check=False,
     )
-    assert dry.returncode == 0, dry.stderr
-    assert "[dry-run] uv venv" in dry.stdout
+    assert dry.returncode == 0 and "[dry-run] uv venv" in dry.stdout
     assert "zero host dotfiles modified" in dry.stdout
-    assert not dry_home.exists()
-    assert not dry_proj.exists()
+    assert not dry_home.exists() and not dry_proj.exists()
 
-    # Refuses --init-target $HOME
-    home_refused = subprocess.run(
+    home_ref = subprocess.run(
         ["bash", str(INSTALL_SH), "--dry-run", "--init-target", str(Path.home())],
         capture_output=True,
         text=True,
-        check=False,
     )
-    assert home_refused.returncode != 0
-    assert "Refusing to initialize agenv directly inside $HOME" in home_refused.stderr
+    assert (
+        home_ref.returncode != 0
+        and "Refusing to initialize agenv directly inside $HOME" in home_ref.stderr
+    )
 
-    # Rejects unknown harness
-    bad_harness = subprocess.run(
+    bad_h = subprocess.run(
         ["bash", str(INSTALL_SH), "--dry-run", "--harness", "not-a-harness"],
         capture_output=True,
         text=True,
-        check=False,
     )
-    assert bad_harness.returncode != 0
-    assert "Unsupported harness" in bad_harness.stderr
+    assert bad_h.returncode != 0 and "Unsupported harness" in bad_h.stderr
 
 
 def test_readme_and_quickstart_docs_complete_and_secret_free() -> None:
-    assert README_MD.is_file()
-    assert QUICKSTART_MD.is_file()
+    readme = README_MD.read_text(encoding="utf-8")
+    qs = QUICKSTART_MD.read_text(encoding="utf-8")
+    for text, label in ((readme, "README.md"), (qs, "QUICKSTART.md")):
+        assert "Start in 1 Prompt" in text, label
+        for needle in (
+            "claude",
+            "agy",
+            "codex",
+            "dsh",
+            "agenv registry",
+            "agenv derive",
+            "agenv lineage",
+            "agenv sync-check",
+            "optimize::local::researchboost::asm-opt",
+        ):
+            assert needle in text, f"{label} missing {needle}"
+        assert "sk-" not in text, f"{label} must not contain 'sk-'"
 
-    readme_text = README_MD.read_text(encoding="utf-8")
-    qs_text = QUICKSTART_MD.read_text(encoding="utf-8")
-
-    for text, label in ((readme_text, "README.md"), (qs_text, "QUICKSTART.md")):
-        assert "Start in 1 Prompt" in text, f"{label} missing 'Start in 1 Prompt'"
-        for harness in ("claude", "agy", "codex", "dsh"):
-            assert harness in text, f"{label} missing harness {harness}"
-        for cmd in ("agenv registry", "agenv derive", "agenv lineage", "agenv sync-check"):
-            assert cmd in text, f"{label} missing {cmd}"
-        assert "optimize::local::researchboost::asm-opt" in text
-        # Never embed real or sample sk-* secrets
-        assert "sk-" not in text, f"{label} must not contain 'sk-' secret strings"
-
-    # README catalog covers all 11 curated recipes + 1 bundled Env Tool Pack (serena)
     for recipe_name in (
         "brainstorm",
         "coder",
@@ -262,4 +215,4 @@ def test_readme_and_quickstart_docs_complete_and_secret_free() -> None:
         "trailofbits-skills",
         "serena",
     ):
-        assert recipe_name in readme_text, f"README.md missing catalog recipe {recipe_name}"
+        assert recipe_name in readme, f"README.md missing {recipe_name}"

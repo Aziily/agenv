@@ -73,11 +73,11 @@ with native Harness permissions and zero global pollution.
 
 1. Discover: `agenv registry --json`, `agenv playbook <ref>`, `agenv roles <pkg> --json`,
    `agenv derive`.
-2. Prepare: `agenv prepare <ref> --target . [--run-id <run_id>] --json`.
+2. Prepare: `agenv prepare <ref> --target . --freeze [--run-id <run_id>] --json`.
 3. Dispatch `agenv-runner-ro` (`readonly: true` roles) or `agenv-runner` (writable roles),
    passing ONLY `boot_doc_path` (`BOOT.md` / `BOOT-<role>.md`).
-4. Gate & clean: `agenv freeze <run_id> --json`, `agenv verify <run_id> --json`,
-   `agenv finish <run_id> --cleanup --json`.
+4. Gate, apply & clean: `agenv freeze <run_id> --json`, `agenv verify <run_id> --json`,
+   `agenv apply <run_id> --json`, `agenv finish <run_id> --cleanup --json`.
 
 ## Flows & Authoring
 
@@ -140,8 +140,8 @@ _DSH_AGENTS_MD_BODY = """## agenv Isolated Agent Dispatch (DeepSeek Harness)
 This workspace supports `agenv` isolated specialized agents via DeepSeek Harness (`dsh`).
 To invoke a specialized agent or role without polluting global configs or the main branch:
 
-1. Run `agenv prepare <pkg>::<role> --target . --json` to create an isolated worktree
-   and `BOOT*.md`.
+1. Run `agenv prepare <pkg>::<role> --target . --freeze --json` to create an isolated worktree,
+   freeze protected contracts, and generate `BOOT*.md`.
 2. Delegate roles through the `subagent` tool using `.dsh/agenv-runner.yml` presets,
    passing `boot_doc_path` (`BOOT*.md`):
    - Writable roles (`agenv-runner`, e.g. `fixer`, `optimizer`, `coder`): workspace
@@ -149,7 +149,8 @@ To invoke a specialized agent or role without polluting global configs or the ma
    - Read-only roles (`agenv-runner-ro`, e.g. `reviewer`, `triage`, `localizer`, `auditor`):
      read and search tools only (`@deepseek-ai/dsh-tool-fs` write/edit disabled, no bash
      tool); reads `BOOT-<role>.md` directly and audits strictly read-only.
-3. Run `agenv verify <run_id> --json` followed by `agenv finish <run_id> --cleanup --json`."""
+3. Run `agenv verify <run_id> --json`, then `agenv apply <run_id> --json`, followed by
+   `agenv finish <run_id> --cleanup --json`."""
 
 
 class CordisJsExpr:
@@ -431,7 +432,7 @@ def build_dsh_headless_command(
             raise RecipeValidationError(
                 f"dsh --add-dir requires an absolute directory path, got: {raw_dir!r}"
             )
-        argv.extend(["--add-dir", str(dir_path)])
+        argv.extend(["--add-dir", str(dir_path.resolve())])
 
     if json_output:
         argv.append("--json")

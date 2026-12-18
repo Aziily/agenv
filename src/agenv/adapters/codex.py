@@ -79,13 +79,13 @@ with native Harness permissions and zero global pollution.
 
 1. Discover: `agenv registry --json`, `agenv playbook <ref>`, `agenv roles <pkg> --json`,
    `agenv derive`.
-2. Prepare: `agenv prepare <ref> --target . [--run-id <run_id>] --json`.
+2. Prepare: `agenv prepare <ref> --target . --freeze [--run-id <run_id>] --json`.
 3. Spawn:
    - Writable (`agent_type="agenv-runner"`, `shell_tool = true`): pass `boot_doc_path`.
    - Read-only (`agent_type="agenv-runner-ro"`, `shell_tool = false`): Codex has no standalone
      `read_file` without shell, so inline `BOOT-<role>.md` and file excerpts in `spawn_agent`.
-4. Gate & clean: `agenv freeze <run_id> --json`, `agenv verify <run_id> --json`,
-   `agenv finish <run_id> --cleanup --json`.
+4. Gate, apply & clean: `agenv freeze <run_id> --json`, `agenv verify <run_id> --json`,
+   `agenv apply <run_id> --json`, `agenv finish <run_id> --cleanup --json`.
 
 ## Flows & Authoring
 
@@ -153,8 +153,8 @@ _CODEX_AGENTS_MD_BODY = """## agenv Isolated Agent Dispatch (Codex)
 This workspace supports `agenv` isolated specialized agents. To invoke a specialized agent or
 role without polluting global configs or the main branch:
 
-1. Run `agenv prepare <pkg>::<role> --target . --json` to create an isolated worktree
-   and `BOOT*.md`.
+1. Run `agenv prepare <pkg>::<role> --target . --freeze --json` to create an isolated worktree,
+   freeze protected contracts, and generate `BOOT*.md`.
 2. Delegate roles to the matching bootloader subagent:
    - Writable roles (`agenv-runner`, `shell_tool = true`, e.g. `fixer`, `optimizer`,
      `coder`): pass `boot_doc_path` (`BOOT*.md`) cleanly.
@@ -163,7 +163,8 @@ role without polluting global configs or the main branch:
      without shell, the coordinator MUST read `BOOT-<role>.md` and target file excerpts
      itself and inline them into the `spawn_agent` message so `agenv-runner-ro` audits
      purely from the inlined context.
-3. Run `agenv verify <run_id> --json` followed by `agenv finish <run_id> --cleanup --json`."""
+3. Run `agenv verify <run_id> --json`, then `agenv apply <run_id> --json`, followed by
+   `agenv finish <run_id> --cleanup --json`."""
 
 
 _CODEX_TIER_EFFORT: dict[ModelTier, str] = {

@@ -45,7 +45,7 @@ Run accounting across `benchmark_results_20261218.json`: `69` new 2026-12-18 fai
 We tested 10 real Python OSS repos spanning `1,819` to `128,523` `cl100k_base` tokens (`70.7x` size gradient), covering all 8 pure-Python repos in `NVlabs/nanolize` Table 1 *(CUDA/C++ `detectron2` excluded on CPU-only macOS arm64)*.
 
 Running a specialist repo directly in the main session hits two failure modes:
-1. **Main-session context balloons with repo size and MCP schemas**: Direct peaks at `184.6k` on `tqdm` and `121.9k` on `packaging` (where it broke the test suite and left `14` broken in-place edits). Loading the official `NVlabs/nanolize` Claude plugin directly into the main session injects 51 MCP tool schemas and repo discovery output, pushing main peak context to `133.4k` median (`239.1k` max on `click`) and driving combined total tokens to `2.75M` median.
+1. **Main-session context balloons with repo size and MCP schemas**: Direct peaks at `184.6k` on `tqdm` and fails on `packaging`: `Direct` exited `rc=1` after 22 turns at `121.9k` context leaving `pytest` hanging 60s (`0` passed, `14` broken in-place edits), whereas `agenv` passed all `5,495` tests in `11.8s` at `13.8k` context (`0` host mutations). Loading the official `NVlabs/nanolize` Claude plugin directly into the main session injects 51 MCP tool schemas and repo discovery output, pushing main peak context to `133.4k` median (`239.1k` max on `click`) and driving combined total tokens to `2.75M` median.
 2. **Isolation cuts total tokens vs heavy plugins, with a transparent overhead vs bare Direct**: Moving `nanolize` into an `agenv` subagent holds main peak context flat at `13.8k` median across all 10 repos (`14.7k` on the 8 Table-1 repos, `-89.0%` vs Official Plugin / `-77.3%` vs Direct) and cuts **combined total tokens by `-48.0%` vs the Official Plugin** (`1.43M` vs `2.75M`). Compared to bare Direct Prompt (no plugin, no worktree, in-place edits), subagent delegation uses more combined total tokens (`1.24M` vs `0.56M` across 10 repos; `123.7k` vs `55.5k` on ResearchBoost; `298.3k` vs `100.0k` on Agentless) because subagents re-read files in fresh windows.
 
 | Repository (`*` = Table 1) | Size (`cl100k`) | Official Plugin (`51` MCP) | Direct Prompt (In-Place) | `agenv` Subagent (Isolated) | Peak Δ vs Direct |
@@ -59,7 +59,7 @@ Running a specialist repo directly in the main session hits two failure modes:
 | `psf/requests` `*` | `49,293` | `0.0%` · PASS · `73.4k` peak · `572k` tot · `1` debris | `-84.7%` · PASS · `90.0k` peak · `1.36M` tot · host mut | **`-90.6%`** · PASS · **`13.8k`** peak · `1.25M` tot · **`0` mut** | `-84.7%` |
 | `more-itertools` `*` | `60,208` | `-59.0%` · PASS · `145.8k` peak · `3.19M` tot · host mut | `-64.2%` · PASS · `28.8k` peak · `335k` tot · host mut | **`-65.0%`** · PASS · **`18.4k`** peak · `338k` tot · **`0` mut** | `-36.0%` |
 | `pallets/click` `*` | `99,178` | **`-61.2%`** · PASS · `239.1k` peak · `6.59M` tot · host mut | `-55.2%` · PASS · `84.9k` peak · `1.07M` tot · host mut | `-52.4%` · PASS · **`16.6k`** peak · `2.64M` tot · **`0` mut** | `-80.4%` |
-| `pypa/packaging` `*` | `128,523` | `-65.0%` · PASS · `163.4k` peak · `3.40M` tot · host mut | `-73.8%` · **FAIL** · `121.9k` peak · `1.43M` tot · **`14` failed edits** | **`-77.7%`** · **PASS** · **`13.9k`** peak · `2.70M` tot · **`0` mut** | `-88.6%` |
+| `pypa/packaging` `*` | `128,523` | `-65.0%` · PASS · `163.4k` peak · `3.40M` tot · host mut | `-73.8%` · **FAIL** (`rc=1`, 22t, `pytest` hang 60s, `0` passed) · `121.9k` peak · `1.43M` tot · **`14` failed edits** | **`-77.7%`** · **PASS** (`5,495` tests, `11.8s`) · **`13.9k`** peak · `2.70M` tot · **`0` mut** | `-88.6%` |
 | **10-Repo Aggregate** | `1.8k–128.5k` | *(8 T1: `8/8`, `-45.5%` med, `133.4k` peak, `2.75M` tot, `1` debris, `51` MCP)* | `9/10` pass · `-45.7%` passing med · `60.8k` peak · `0.56M` tot · `14` failed edits (`10/10` host mut) | **`10/10` PASS** · **`-52.0%`** med · **`13.8k`** peak · `1.24M` tot · **`0` debris / `0/10` mut** | **`-77.3%`** med |
 
 - **Linux `bwrap` + 51-tool MCP (`6` additional runs in Linux Docker)**: `tomli-w` (`-16.3%`, PASS, `0` debris), `tomli` (`-24.3%`, PASS, `0` debris), `click` (`-59.1%` draft, `JobBudgetExceeded` fail-closed, `0` debris), and clean fail-closed exits on `itsdangerous`, `requests`, and `packaging` where unmodified upstream `runtime_guard`/`leaf_test_validity` halted — with all 51 MCP tools run-scoped and `0` global writes.
@@ -68,7 +68,9 @@ Running a specialist repo directly in the main session hits two failure modes:
 
 ## Part 2 · Upstream Consistency — Fair 3-Way Comparison Across All 6 Upstreams
 
-![Part 2: Fair 3-Way Comparison across all 6 Upstreams on deepseek-flash](figures/02_upstream_3way.svg)
+![Part 2: 6-Axis Capability Radar and 6-Upstream Fair 3-Way Parity on deepseek-flash](figures/02_upstream_radar.svg)
+
+*Radar normalization (0–100, computed directly from `benchmark_results_20261218.json`):* **Task Quality** = honest all-run normalized quality mean across all 6 upstreams (`agenv 86`, `Official 95`, `Direct 88`); **O(1) Context** = mean of `min(100, 15k / median_peak)` (`93` / `57` / `67`); **Zero Debris** = `50%` clean pre-verify host (`1 - mut/31`) + `50%` zero debris (`max(0, 1 - debris/30)`) (`100` / `8` / `29`); **Zero MCP Bloat** = `100 × (1 - main_bloat/83)` (`100` / `0` / `100`); **Multi-Stage Gain** = Suite 5C speedup ratio relative to `170.2x` (`100` / `0` / `32`); **4-Harness Port.** = verified harness coverage (`100` / `38` / `100`).
 
 All 6 integrated external upstreams were evaluated in a **93-run fair 3-way matrix** (`31` runs/arm on identical `deepseek-flash`, max-per-`message.id` token deduplication; `six_upstream_three_way_summary` in [`benchmark_results_20261218.json`](benchmark_results_20261218.json)).
 
@@ -196,7 +198,7 @@ At `~24k`-token multi-module scale, separating security, optimization, and shrin
 
 ## Part 4 · Isolation, Subagent Orchestration & Overhead Controls
 
-![Part 4: Environment Isolation and Subagent Orchestration](figures/04_isolation_and_orchestration.svg)
+![Part 4: agenv Systems Blueprint — Host Process, $AGENV_HOME, OS Sandbox, Host SHA-256 Gate, and FLOW.md State Machine](figures/04_architecture_blueprint.svg)
 
 `agenv` compiles the same declarative `agenv.toml` to native subagents across Claude Code (`Agent`), Codex CLI (`spawn_agent`), DeepSeek Harness (`subagent`), and Antigravity (`invoke_subagent`) without touching `~/.claude`, `~/.codex`, `~/.dsh`, or `~/.gemini`.
 
