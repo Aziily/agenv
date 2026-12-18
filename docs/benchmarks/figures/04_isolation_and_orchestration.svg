@@ -39,11 +39,11 @@
 <rect x="562" y="178" width="284" height="66" rx="10" fill="#F8FAFC" stroke="#E6E4DD"/>
 <text x="576" y="199" class="mono" font-size="12" font-weight="700" fill="#0F172A">upstream.lock</text>
 <text x="576" y="217" class="small" fill="#334155">Pinned 40-char Git SHA</text>
-<text x="576" y="233" class="small" font-size="9.5" fill="#64748B">Reproducible across hosts &amp; CI</text>
+<text x="576" y="233" class="small" font-size="9.5" fill="#64748B">Reproducible across 6 upstreams</text>
 <rect x="860" y="178" width="284" height="66" rx="10" fill="#F8FAFC" stroke="#E6E4DD"/>
 <text x="874" y="199" class="mono" font-size="12" font-weight="700" fill="#0F172A">[[mcp]] Scoped per Env</text>
 <text x="874" y="217" class="small" fill="#334155">Stdio / HTTP MCP + 0600 creds</text>
-<text x="874" y="233" class="small" font-size="9.5" fill="#64748B">Never injected into main session</text>
+<text x="874" y="233" class="small" font-size="9.5" fill="#64748B">0 bloat vs 51/21/11 global tools</text>
 <line x1="600.0" y1="258.0" x2="600.0" y2="276.0" stroke="#64748B" stroke-width="1.8"/><polygon points="595.5,274.0 600.0,282.0 604.5,274.0" fill="#64748B"/>
 <text x="612" y="274" class="small" font-size="9.5" fill="#64748B">per-run workspace provisioning</text>
 <rect x="36" y="282" width="1128" height="94" rx="14" fill="#FFFFFF" stroke="#E6E4DD"/>
@@ -54,7 +54,7 @@
 <rect x="264" y="296" width="276" height="66" rx="10" fill="#F8FAFC" stroke="#E6E4DD"/>
 <text x="278" y="317" class="mono" font-size="11.5" font-weight="700" fill="#0F172A">1 · git worktree add</text>
 <text x="278" y="335" class="small" fill="#334155">Detached ephemeral checkout</text>
-<text x="278" y="351" class="small" font-size="9.5" fill="#64748B">User repo untouched (0 dirty)</text>
+<text x="278" y="351" class="small" font-size="9.5" fill="#64748B">Host repo untouched (0 debris)</text>
 <line x1="540.0" y1="329.0" x2="556.0" y2="329.0" stroke="#64748B" stroke-width="1.6"/><polygon points="554.0,324.5 562.0,329.0 554.0,333.5" fill="#64748B"/>
 <rect x="562" y="296" width="276" height="66" rx="10" fill="#F8FAFC" stroke="#E6E4DD"/>
 <text x="576" y="317" class="mono" font-size="11.5" font-weight="700" fill="#0F172A">2 · seal_workspace</text>
@@ -99,18 +99,18 @@
 <text x="600" y="534.5" text-anchor="middle" class="small" font-size="9.8" font-weight="700" fill="#047857">FLOW.md checkpoint → next stage fresh subagent (rollback on fail)</text>
 <rect x="36" y="568" width="273" height="40" rx="9" fill="#FFFFFF" stroke="#E6E4DD"/>
 <circle cx="51" cy="588" r="4" fill="#059669"/>
-<text x="62" y="584" class="lbl" font-size="11.5" fill="#0F172A">O(1) Main Context</text>
-<text x="62" y="599" class="small" font-size="9.5" fill="#64748B">14.7k med peak (-89% vs official)</text>
+<text x="62" y="584" class="lbl" font-size="11.3" fill="#0F172A">O(1) Main Context</text>
+<text x="62" y="599" class="small" font-size="9.4" fill="#64748B">-23% to -89% across 6 upstreams</text>
 <rect x="321" y="568" width="273" height="40" rx="9" fill="#FFFFFF" stroke="#E6E4DD"/>
 <circle cx="336" cy="588" r="4" fill="#059669"/>
-<text x="347" y="584" class="lbl" font-size="11.5" fill="#0F172A">Reproducible Envs</text>
-<text x="347" y="599" class="small" font-size="9.5" fill="#64748B">Pinned SHA + private .venv + [[mcp]]</text>
+<text x="347" y="584" class="lbl" font-size="11.3" fill="#0F172A">0 Debris &amp; 0 MCP Bloat</text>
+<text x="347" y="599" class="small" font-size="9.4" fill="#64748B">0 tool debris · 0 main MCP bloat</text>
 <rect x="606" y="568" width="273" height="40" rx="9" fill="#FFFFFF" stroke="#E6E4DD"/>
 <circle cx="621" cy="588" r="4" fill="#059669"/>
-<text x="632" y="584" class="lbl" font-size="11.5" fill="#0F172A">Tamper-Proof Gate</text>
-<text x="632" y="599" class="small" font-size="9.5" fill="#64748B">5/5 adversarial probes blocked</text>
+<text x="632" y="584" class="lbl" font-size="11.3" fill="#0F172A">Tamper-Proof SHA-256 Gate</text>
+<text x="632" y="599" class="small" font-size="9.4" fill="#64748B">5/5 adversarial probes blocked</text>
 <rect x="891" y="568" width="273" height="40" rx="9" fill="#FFFFFF" stroke="#E6E4DD"/>
 <circle cx="906" cy="588" r="4" fill="#059669"/>
-<text x="917" y="584" class="lbl" font-size="11.5" fill="#0F172A">Composable Stages</text>
-<text x="917" y="599" class="small" font-size="9.5" fill="#64748B">3.15× faster multi-constraint FLOW</text>
+<text x="917" y="584" class="lbl" font-size="11.3" fill="#0F172A">Composable 3.15× FLOW</text>
+<text x="917" y="599" class="small" font-size="9.4" fill="#64748B">170.2× vs 54.1× · 3 stages (4/4)</text>
 </svg>

@@ -8,7 +8,7 @@
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
 [![Platforms: Linux | macOS](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS-brightgreen.svg)](SECURITY.md)
 [![Interactive Docs](https://img.shields.io/badge/docs-Interactive%20Site-6366f1.svg)](https://aziily.github.io/agenv/)
-[![Benchmarks: 188 Live Runs](https://img.shields.io/badge/benchmarks-188%20Live%20Runs-059669.svg)](docs/benchmarks/BENCHMARKS.md)
+[![Benchmarks: 257 Live Runs](https://img.shields.io/badge/benchmarks-257%20Live%20Runs-059669.svg)](docs/benchmarks/BENCHMARKS.md)
 [![Roadmap](https://img.shields.io/badge/roadmap-v0.2.x-10b981.svg)](docs/ROADMAP.md)
 
 ---
@@ -30,7 +30,7 @@
   &nbsp;·&nbsp;
   <a href="https://aziily.github.io/agenv/"><strong>文档站与工作流画布</strong></a>
   &nbsp;·&nbsp;
-  <a href="docs/benchmarks/BENCHMARKS.md"><strong>188 轮实测数据</strong></a>
+  <a href="docs/benchmarks/BENCHMARKS.md"><strong>257 轮实测数据</strong></a>
   &nbsp;·&nbsp;
   <a href="docs/ARCHITECTURE.md"><strong>架构指南</strong></a>
 </p>
@@ -41,7 +41,7 @@
 
 ## 最新动态与路线图
 
-- **[2026-12-17]** 完成 **188 轮实测 + 3 项上游原生验真**（[`benchmark_results_20261217.json`](docs/benchmarks/benchmark_results_20261217.json)），补充同模型（`deepseek-flash`）真实三方对照（官方上游仓库 vs `agenv` 子代理 vs Direct Prompt），覆盖 `NVlabs/nanolize`（8/8 Table-1 仓，对比官方 51 工具插件峰值上下文 `-89.0%`、总 Token `-48.0%`）、`ResearchBoost-Agent`（6 任务 × 2 轮）与 `codelion/openevolve`（3 任务 × 3 轮）。
+- **[2026-12-18]** 完成 **257 轮实测 + 3 项上游原生验真**（[`benchmark_results_20261218.json`](docs/benchmarks/benchmark_results_20261218.json)），将同模型（`deepseek-flash`）公平三方对照（官方上游 vs `agenv` 子代理 vs Direct Prompt，93 轮 / 每组 31 轮）扩展至**全部 6 个外部上游**（`NVlabs/nanolize`、`ResearchBoost-Agent`、`codelion/openevolve`、`OpenAutoCoder/Agentless`、`trailofbits/skills`、`oraios/serena`），采用 100 次空闲 CPU 串行内核计时，并拆清卫生指标（工具残留与失败编辑 `0` vs `30`/`17`、主会话 MCP/插件注入 `0` vs `83`、验签前原仓改动 `0/31` vs `27/31`）。同时修复了评测中暴露的 `src/agenv/integrations/openevolve.py` `max_tokens` 硬编码（`4096 -> 16384`，支持 `AGENV_OPENEVOLVE_MAX_TOKENS` 覆盖）。
 - **[2026-12-15]** 合入 4 项运行时开销优化（一步 `agenv prepare --freeze`、1,500 字符 `BOOT.md`、结构化 RO->RW 交接、配方级 `max_turns`），`Agentless` 中位耗时降 `-44.3%`（`156.2s -> 87.0s`），大仓总 Token 最高降 `-82.6%`。
 - **[2026-12-14]** 上线 3 元语 `FLOW.md` 组合（`[agent]`、`[workflow]`、`[tool]` `loop`/`hook`/`gate::*`）与离线 Draw.io HTML 双向编译（`agenv flow render` / `decompile`）。
 - **[2026-12-10]** 发布 `v0.1.0`：`$AGENV_HOME/envs/` 隔离环境、4 端原生适配器、11 个内置配方 + `serena` 工具包，以及 `agenv.project.toml` + `agenv.lock.json` 锁文件。
@@ -52,11 +52,11 @@
 
 ---
 
-## 核心设计与 188 轮实测证据
+## 核心设计与 257 轮实测证据
 
-直接在主编程会话里跑重型专业开源仓库（`NVlabs/nanolize`、`ResearchBoost-Agent`、`OpenEvolve`、`Agentless`、`trailofbits/skills`）通常会遇到三个具体问题：全仓读取与 50+ 工具插件撑爆上下文窗口、试错原地改脏大量文件（本次实测官方与 Direct 组累计改脏 `374` 个文件）、测试集或评测脚本缺少宿主机防篡改保护。
+直接在主编程会话里跑重型专业开源仓库（`NVlabs/nanolize`、`ResearchBoost-Agent`、`OpenEvolve`、`Agentless`、`trailofbits/skills`、`oraios/serena`）会遇到三个具体问题：全仓读取与 21–51 工具的 MCP/插件把上下文撑爆（官方组累计向主会话注入 `83` 个 MCP/插件项）、失败修改与工具缓存留下仓库残留（6 上游矩阵中官方组 `30` 处、Direct 组 `17` 处工具残留与失败编辑）、且 `27/31` 的官方与 Direct 运行在独立验签前就直接改动了原仓库。
 
-`agenv`（`pydantic` + `typer`，无守护进程，不自研 LLM 循环）把每个专业工具装进独立的 `$AGENV_HOME/envs/`，通过宿主原生子代理在临时 Worktree 里执行，并在 `git apply` 前由宿主机侧校验 SHA-256。以下 188 轮实测全部使用 `deepseek-flash`，同时如实给出**主会话峰值上下文**和**总 Token（主会话 + 子代理，输入 + 输出）**（[完整 JSON](docs/benchmarks/benchmark_results_20261217.json)）。
+`agenv`（`pydantic` + `typer`，无守护进程，不自研 LLM 循环）把每个专业工具装进独立的 `$AGENV_HOME/envs/`，通过宿主原生子代理在临时 Worktree 里执行，并在 `git apply` 前由宿主机侧校验 SHA-256。以下 257 轮实测全部使用 `deepseek-flash`，同时如实给出**主会话峰值上下文**、**总 Token（主会话 + 子代理）**、**工具残留与失败编辑**、**主会话 MCP/插件注入**及**验签前原仓改动**（[完整 JSON](docs/benchmarks/benchmark_results_20261218.json)）。
 
 ### Part 1 · 上下文隔离与诚实的 Token 开销
 
@@ -64,25 +64,29 @@
 
 在 10 个真实 Python 开源仓库（`1.8k -> 128.5k` tokens，`70.7x` 规模跨度，覆盖 8/8 纯 Python `NVlabs/nanolize` Table-1 仓库）上：
 
-- **主会话上下文保持平直**：Direct Prompt 在 `tqdm` 上飙升到 `184.6k`，在 `packaging` 上达到 `121.9k` 并改挂了测试（`9/10` 通过，`105` 脏文件）；在主会话直接加载官方 `nanolize` 51 工具插件会把主峰值推到中位 `133.4k`（`click` 最高 `239.1k`）。`agenv` 把主峰值压平在 **`13.8k` 中位**（`13.0k–25.5k`，相比 Direct **`-77.3%`**、相比官方插件 **`-89.0%`**，`tqdm` 上达 `-91.6%`），**`10/10` 全通过**，**`0` 脏文件**。
-- **诚实的总 Token 账本（主会话 + 子代理）**：将 `nanolize` 的 51 个 MCP 工具隔离到子代理后，总 Token 比直接加载官方插件还少了 **`-48.0%`**（8 个 Table-1 仓中位 `1.43M` vs `2.75M`）。对比裸跑 Direct Prompt（无插件、原地修改），子代理因重新读文件会有额外总 Token 开销：10 仓中位 `1.24M` vs `0.56M`（Direct 在 `packaging` 失败），`ResearchBoost-Agent` 上为 `231k` vs 官方 `148k` / Direct `134k`。
+- **主会话上下文保持平直**：Direct Prompt 在 `tqdm` 上飙升到 `184.6k`，在 `packaging` 上达到 `121.9k` 并改挂了测试（`9/10` 通过，原地留下 `14` 个损坏文件）；在主会话直接加载官方 `nanolize` 51 工具插件会把主峰值推到中位 `133.4k`（`click` 最高 `239.1k`）。`agenv` 把主峰值压平在 **`13.8k` 中位**（`13.0k–25.5k`，相比 Direct **`-77.3%`**、相比官方插件 **`-89.0%`**，`tqdm` 上达 `-91.6%`），**`10/10` 全通过**，**`0` 残留与失败编辑**（`0/10` 验签前原仓改动）。
+- **诚实的总 Token 账本（主会话 + 子代理）**：把重型插件/技能包隔离到子代理后，总 Token 比官方插件更省——`nanolize` 8 个 Table-1 仓中位降 **`-48.0%`**（`1.43M` vs `2.75M`），`trailofbits/skills` 降 **`-37.3%`**（`197.5k` vs `314.9k`）。对比裸跑 Direct Prompt（无插件、原地修改），子代理因开启全新窗口重新读文件会有额外总 Token 开销：10 仓中位 `1.24M` vs `0.56M`（Direct 在 `packaging` 失败），`ResearchBoost-Agent` `123.7k` vs `55.5k`，`Agentless` `298.3k` vs `100.0k`。
 
-### Part 2 · 上游一致性 — 公平三方对照（官方仓库 vs `agenv` 子代理 vs Direct）
+### Part 2 · 上游一致性 — 公平三方对照（全部 6 个外部上游）
 
-![Part 2：deepseek-flash 同模型三方对照](docs/benchmarks/figures/02_upstream_3way.svg)
+![Part 2：全部 6 个外部上游 deepseek-flash 同模型三方对照](docs/benchmarks/figures/02_upstream_3way.svg)
 
-把上游专业仓库隔离进子代理，可以在不让重型插件 Schema 拖垮主会话的前提下复现上游效果。三组在相同任务、相同 `deepseek-flash` 模型下实测（数据来自 [`benchmark_results_20261217.json`](docs/benchmarks/benchmark_results_20261217.json) 的 `three_way_summary`）：
+我们在同一模型（`deepseek-flash`）下对全部 6 个集成的外部上游完成三方实测（官方上游 vs `agenv` 子代理 vs Direct Prompt，共 `93` 轮公平三方对照 = 每组 `31` 轮；数据来自 [`benchmark_results_20261218.json`](docs/benchmarks/benchmark_results_20261218.json) 的 `six_upstream_three_way_summary`）。`ResearchBoost-Agent` 与 `OpenEvolve` 均使用**10 次预热 + 100 次空闲 CPU 串行内核计时**，共享统一固定 `baseline_ms`：
 
-| 上游项目与测试范围 | 指标 | 官方上游仓库 | `agenv` 子代理 | Direct Prompt |
-|---|---|---|---|---|
-| **`NVlabs/nanolize`**<br/>8/8 Table-1 纯 Python 仓<br/>*（论文：`-47.1%` 中位 / `-46.5%` 均值）* | 压缩率（中位）/ 通过<br/>主会话峰值（中位 / 最大）<br/>总 Token（中位）<br/>脏文件 / 主会话 MCP 注入 | `-45.5%` · `8/8`<br/>`133.4k` / `239.1k`<br/>`2.75M`<br/>`86` 脏 · `51` MCP | **`-52.0%`** · **`8/8`**<br/>**`14.7k`** / **`25.5k`**<br/>**`1.43M`**（较官方 `-48.0%`）<br/>**`0`** 脏 · **`0`** MCP | `-45.7%` · `7/8` *（`packaging` 挂单测）*<br/>`80.2k` / `184.6k`<br/>`0.93M`<br/>`96` 脏 · `0` MCP |
-| **`ResearchBoost-Agent`**<br/>6 任务 × 2 轮（真 `verify_rba_accept_gate`） | 跨任务中位加速比<br/>主会话峰值（中位）<br/>总 Token（中位）<br/>脏文件 / `formulation/` | **`574.6x`** *（原地运行）*<br/>`25.2k`<br/>`148k`<br/>`28` 脏 · 未剥离 | `328.5x` *（已剥离 `formulation/`）*<br/>**`17.1k`**<br/>`231k`<br/>**`0`** 脏 · 物理剥离 | `193.3x`<br/>`23.5k`<br/>`134k`<br/>`20` 脏 · 未剥离 |
-| **`codelion/openevolve`**<br/>3 任务 × 3 轮（`openevolve-run`） | 中位得分 / 验签<br/>主会话峰值（中位）<br/>总 Token（中位）<br/>脏文件 / 中位耗时 | `38.1` · `3/3`* *（无门禁）*<br/>`4.5k`<br/>`26k`<br/>`6` 脏 · `42.9s` | **`50.5`** · `2/3` PASS* *（Fail-Closed）*<br/>**`0`**（引擎 `4.4k`）<br/>`31k`<br/>**`0`** 脏 · `53.6s` | **`82.1`** · `3/3`<br/>`40.0k`<br/>**`516k`**（`17x` Token）<br/>`3` 脏 · `145.9s` |
+| 上游项目与范围 | 质量指标（`官方 / agenv / Direct`） | 主会话峰值（`官方 / agenv / Direct`） | 总 Token（`官方 / agenv / Direct`） | 残留与注入（`官方 / agenv / Direct`） | 验签前原仓改动 |
+|---|---|---|---|---|---|
+| **`NVlabs/nanolize`**<br/>8 个 Table-1 仓 *（论文 `-47.1%`）* | `-45.5%` / **`-52.0%`** / `-45.7%`（`7/8`） | `133.4k` / **`14.7k`** / `80.2k` | `2.75M` / **`1.43M`**（`-48%`） / `0.93M` | `1 · 51 MCP` / **`0 · 0`** / `14 · 0` | `8/8` / **`0/8`** / `8/8` |
+| **`ResearchBoost-Agent`**<br/>6 核，10w+100r 空闲计时，`max_turns=16` | `372.2x`（`344.5x` 几何） / **`473.4x`**（`394.7x` 几何） / `532.0x`（`400.0x` 几何） | `17.6k` / **`13.5k`** / `15.6k` | `77.3k` / `123.7k` / `55.5k` | `3 · 0` / **`0 · 0`** / `2 · 0` | `6/6` / **`0/6`** / `6/6` |
+| **`codelion/openevolve`**<br/>3 任务，8 轮，`max_tokens=32768`，10w+100r | `70.59 (18.40x)` / **`70.91 (18.73x)`** / `36.11 (2.00x)` | `4.6k` / **`0`** *（引擎 5.1k）* / `20.6k` | `94.5k` / `115.4k` / `140.1k` | `6 · 0` / **`0 · 0`** / `1 · 0` | `3/3` / **`0/3`** / `3/3` |
+| **`OpenAutoCoder/Agentless`**<br/>6 个真实 OSS Bug，150s 上限 | `6/6` / `5/6 (1 TO, 0 改动)` / `6/6` | `22.1k` / **`16.7k`** / `22.1k` | `151.8k` / `298.3k` / `100.0k` | `0 · 0` / **`0 · 0`** / `0 · 0` | `6/6` / **`0/6`** / `6/6` |
+| **`trailofbits/skills`**<br/>4 仓 14 漏洞，150s 上限 | `0.93 F1 (3 TO, 仅 Claude)` / **`0.92` 完成（`0.57` 全量，2 TO，4 端）** / `0.97 (1 诱饵误报)` | `40.6k` / **`16.0k`** / `16.3k` | `314.9k` / **`197.5k`**（`-37%`） / `51.9k` | `0 · 11 技能` / **`0 · 0`** / `0 · 0` | `0/4` / **`0/4`** / `0/4` |
+| **`oraios/serena`**<br/>4 项语义重构，21 工具 LSP MCP，180s | `4/4 (110 LSP)` / `3/4 (118 LSP, 1 TO)` / `4/4 (0 LSP)` | `37.9k` / **`20.4k`** / `27.0k` | `255.0k` / `281.2k` / `110.7k` | `20 · 21 MCP` / **`0 · 0`** / `0 · 0` | `4/4` / **`0/4`** / `4/4` |
+| **6 上游汇总** *（每组 31 轮）* | 完成任务效果持平；超时 Fail-Closed | **全 6 项平直 `0–20.4k`** | **对比重型插件降 `-48%` / `-37%`** | **`0 · 0` vs 官方 `30 · 83` / Direct `17 · 0`** | **`0/31` vs 官方与 Direct `27/31`** |
 
 *权衡与边界说明：*
-- **`nanolize` 在 macOS 上**：`bwrap` 依赖 Linux 内核 namespace；在没有 Linux 或 Docker daemon 的 macOS 上无法拉起官方 4 角色无交互 `bwrap` 执行器，因此官方组在主会话中直接加载 `.claude-plugin` 与 51 工具 MCP 运行（我们在 Linux Docker 中另跑了 6 轮 `bwrap`，全部 `0` 脏文件）。
-- **`ResearchBoost-Agent`**：官方组原地运行，无 Worktree 隔离、未物理剥离 `formulation/`、无宿主机 SHA-256 校验；另官方构建夹具时的 CPU 并发负载略抬高了 `baseline_ms`，各任务绝对内核耗时（`final_ms`）详见 [docs/benchmarks/BENCHMARKS.md](docs/benchmarks/BENCHMARKS.md)。
-- **`openevolve`**：在 `oe_knn_pairwise` 上，`deepseek-flash` 于官方 CLI 与 `agenv` 原生模式中均撞到 4,096 Token 输出上限（`rc=1`、`30.6k` Token）：官方 CLI 无 Fail-Closed 门禁，留下脏配置与 `openevolve_out/`（原基线分 `20.0`）；`agenv` 干净失败退出（`verify=FAIL`、`0` 脏文件）。Direct 交互式循环拿到最高分（`82.1`），但消耗了约 `17x` 的总 Token（`516k` vs `31k`）和 `2.7x` 耗时。
+- **严格墙钟上限下的超时（Timeout）**：多阶段子代理交接会增加协调与启动开销，在对齐的 `150s`/`180s` 上限下出现部分超时：`Agentless` 1/6（`jinja_66587ce9`）、`trailofbits/skills` 2/4（`repo2_docfetch`、`repo4_devrunner`；官方组超时 3/4 但超时前已输出部分内联结果）、`serena` 1/4（`serena_03_return_type_refactor`）以及 `ResearchBoost` 3/6（超时前已写入更优内核，正确性仍 `6/6`）。由于 `agenv` 严格 Fail-Closed，超时任务均留下 **`0` 原仓改动与 `0` 残留**。
+- **对比裸跑 Direct 的总 Token 开销**：隔离子代理比官方重型插件更省总 Token（`nanolize` `-48.0%`、`trailofbits/skills` `-37.3%`），但对比无插件、原地修改的 Direct Prompt 总 Token 更高（`Agentless` `298.3k` vs `100.0k`、`ResearchBoost` `123.7k` vs `55.5k`、`serena` `281.2k` vs `110.7k`）。
+- **macOS `bwrap` 限制与 `openevolve` `max_tokens` 修复**：`bwrap` 依赖 Linux 内核 namespace，无 Linux/Docker 的 macOS 无法拉起 `nanolize` 官方 4 角色 `bwrap` 执行器（因此官方组直连 51 工具 `.claude-plugin`，另在 Linux Docker 跑了 6 轮 `bwrap` 均为 `0` 残留）。此外，实测暴露了 `src/agenv/integrations/openevolve.py` 硬编码 `max_tokens: 4096` 导致 `deepseek-flash` 推理截断的真 Bug，现已修复为默认 `16384` 并支持 `AGENV_OPENEVOLVE_MAX_TOKENS` 覆盖（本轮 8 轮公平测试以 `32768` 运行，`0` 次截断警告）。
 
 ### Part 3 · 可组合工作流（`FLOW.md`）
 
@@ -93,22 +97,22 @@
 - `[workflow] <coord | ./sub.flow.md>` — 多阶段配方或嵌套子流。
 - `[tool]` — `loop (max=N, until: ...)`、`hook (on: after_step|after_loop_iter, when: diff_lines >= N)` 以及零 LLM 的宿主机门禁 `gate::freeze` / `gate::verify` / `gate::checkpoint` / `gate::rollback`。
 
-| 测试套件 | 对比组 | 联合目标达成 | 中位加速 | 中位精简 | 主会话峰值 | 总 Token | 脏文件 | 中位耗时 |
+| 测试套件 | 对比组 | 联合目标达成 | 中位加速 | 中位精简 | 主会话峰值 | 总 Token | 验签前原仓改动文件 | 中位耗时 |
 |---|---|---:|---:|---:|---:|---:|---:|---:|
 | **Part A · 紧凑包**（`6` 个 `~5k`-tok 包 × `4` 组） | `Speed Only` (RBA) | `0 / 6` | `127.8x` | `-6.1%` | `14.2k` | `121k` | `0` | `43.0s` |
 | | `Shrink Only` (Nanolize) | `0 / 6` | `0.65x` | `-59.4%` | `14.4k` | `150k` | `0` | `68.1s` |
-| | `Direct Combined`（原地） | `6 / 6` | **`153.0x`** | **`-65.7%`** | `25.5k` | **`74k`** | `42` | **`28.5s`** |
-| | `agenv FLOW`（2 阶段） | `6 / 6` | `112.7x` | `-58.6%` | **`17.3k`** | `358k` | **`0`** | `135.3s` |
-| **Part C · 真实服务**（`4` 个 `~24k`-tok、20 文件：`安全 -> 加速 -> 精简`） | `Direct Combined`（原地） | `4 / 4` | `54.1x` | `-82.7%` | `32.5k` | **`200k`** | `67` | **`35.6s`** |
-| | **`agenv` 3 阶段 `FLOW.md`** | **`4 / 4`** | **`170.2x`**（快 `3.15x`） | **`-83.6%`** | **`18.7k`**（`-42.3%`） | `402k` | **`0`** | `104.1s` |
+| | `Direct Combined`（原地） | `6 / 6` | **`153.0x`** | **`-65.7%`** | `25.5k` | **`74k`** | `42`（`6/6` 改动） | **`28.5s`** |
+| | `agenv FLOW`（2 阶段） | `6 / 6` | `112.7x` | `-58.6%` | **`17.3k`** | `358k` | **`0`**（`0/6` 改动） | `135.3s` |
+| **Part C · 真实服务**（`4` 个 `~24k`-tok、20 文件：`安全 -> 加速 -> 精简`） | `Direct Combined`（原地） | `4 / 4` | `54.1x` | `-82.7%` | `32.5k` | **`200k`** | `67`（`4/4` 改动） | **`35.6s`** |
+| | **`agenv` 3 阶段 `FLOW.md`** | **`4 / 4`** | **`170.2x`**（快 `3.15x`） | **`-83.6%`** | **`18.7k`**（`-42.3%`） | `402k` | **`0`**（`0/4` 改动） | `104.1s` |
 
-单一专业 Agent 无法同时满足耦合目标（`0/6`）。在 `~5k` Token 的小包上，单条 `Direct Combined` 提示词能塞进一个窗口且更快（但改脏 `42` 个文件）。当规模上升到 `~24k` Token、20 文件、3 个耦合约束时，通过检查点将安全修复、性能加速与代码精简拆成 3 个干净子代理，加速比超过 Direct `3.15x`（`170.2x` vs `54.1x`）、主峰值降 `-42.3%` 且 `0` 脏文件；代价是串行多阶段带来约 `2x` 总 Token（`402k` vs `200k`）与更长墙钟耗时（`104.1s` vs `35.6s`）。
+单一专业 Agent 无法同时满足耦合目标（`0/6`）。在 `~5k` Token 的小包上，单条 `Direct Combined` 提示词能塞进一个窗口且更快（但在验签前原地改动了 `42` 个原仓文件）。当规模上升到 `~24k` Token、20 文件、3 个耦合约束时，通过检查点将安全修复、性能加速与代码精简拆成 3 个干净子代理，加速比超过 Direct `3.15x`（`170.2x` vs `54.1x`）、主峰值降 `-42.3%` 且 `0` 验签前原仓改动；代价是串行多阶段带来约 `2x` 总 Token（`402k` vs `200k`）与更长墙钟耗时（`104.1s` vs `35.6s`）。
 
 ### Part 4 · 隔离与子代理编排机制
 
 ![Part 4：环境隔离与子代理编排机制](docs/benchmarks/figures/04_isolation_and_orchestration.svg)
 
-同一份声明式 `agenv.toml` 会按需编译为 Claude Code（`Agent`）、Codex CLI（`spawn_agent`）、DeepSeek Harness（`subagent`）和 Antigravity（`invoke_subagent`）的原生子代理，且不触碰 `~/.claude`、`~/.codex`、`~/.dsh` 或 `~/.gemini`（细节见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）。
+同一份声明式 `agenv.toml` 会按需编译为 Claude Code（`Agent`）、Codex CLI（`spawn_agent`）、DeepSeek Harness（`subagent`）和 Antigravity（`invoke_subagent`）的原生子代理，且不触碰 `~/.claude`、`~/.codex`、`~/.dsh` 或 `~/.gemini`，全部 4 端实测均实现 `0` 残留与失败编辑、`0` 验签前原仓改动与 `0` 全局 dotfile 写入（细节见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）。
 
 单次执行的底层链路如下：
 1. **隔离环境仓库（`$AGENV_HOME/envs/` + `/store/`）**：通过 40 位 Git SHA（`upstream.lock`）锁定上游源码，创建独立 `.venv` 与 CLI shims，项目级 `[[mcp]]` 配置采用 `0600` 备份并在退出时无损恢复。
@@ -241,7 +245,7 @@ uv run pytest -m "not live_llm and not docker_cleanroom" -q
 
 ### 文档与协议
 
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/ROADMAP.md](docs/ROADMAP.md) · [docs/benchmarks/BENCHMARKS.md](docs/benchmarks/BENCHMARKS.md) · [`benchmark_results_20261217.json`](docs/benchmarks/benchmark_results_20261217.json)
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/ROADMAP.md](docs/ROADMAP.md) · [docs/benchmarks/BENCHMARKS.md](docs/benchmarks/BENCHMARKS.md) · [`benchmark_results_20261218.json`](docs/benchmarks/benchmark_results_20261218.json)
 - [QUICKSTART.md](QUICKSTART.md) · [docs/ADAPTER_GUIDE.md](docs/ADAPTER_GUIDE.md) · [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)
 - [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) · [CHANGELOG.md](CHANGELOG.md)
 - 文档站：[https://aziily.github.io/agenv/](https://aziily.github.io/agenv/) · 协议：[MIT](LICENSE)

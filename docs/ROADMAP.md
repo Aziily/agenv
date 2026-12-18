@@ -13,7 +13,7 @@ Open a [Feature Request](../.github/ISSUE_TEMPLATE/feature_request.yml) (`feat`)
 - [x] **11 Built-in Recipes + `serena` Env Tool Pack**: `brainstorm`, `coder`, `debugger`, `verifier`, `deep-code-review`, `agentless`, `researchboost`, `researchboost--asm-opt`, `nanolize`, `openevolve`, `trailofbits-skills`, and `tools/serena`.
 - [x] **Isolation & Verification Plane**: Ephemeral `git-worktree` / `ro-snapshot`, physical `hidden_paths` stripping with git-history sealing, host-side SHA-256 `freeze`/`verify` (`FAIL_TAMPERED`), fail-closed `agenv apply`, and secret redaction.
 - [x] **`FLOW.md` Composition & Offline Canvas**: `[agent]`, `[workflow]`, and `[tool]` (`loop`, `hook`, `gate::*`) on one shared worktree, with round-trip Draw.io HTML rendering (`agenv flow render` / `decompile`).
-- [x] **Project Lockfiles & Benchmarks**: `agenv install`, `agenv project init`, `agenv sync --frozen` (`agenv.project.toml` + `agenv.lock.json`), non-secret `agenv profile`, and 188 live benchmark runs + 3 native smokes ([`benchmark_results_20261217.json`](benchmarks/benchmark_results_20261217.json)).
+- [x] **Project Lockfiles & Benchmarks**: `agenv install`, `agenv project init`, `agenv sync --frozen` (`agenv.project.toml` + `agenv.lock.json`), non-secret `agenv profile`, and 257 live benchmark runs (including 93 fair 6-upstream 3-way runs) + 3 native smokes ([`benchmark_results_20261218.json`](benchmarks/benchmark_results_20261218.json)).
 
 ---
 

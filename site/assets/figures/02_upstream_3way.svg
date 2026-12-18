@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 580" width="1200" height="580" role="img" aria-label="Part 2 — Upstream Consistency: Fair 3-Way Comparison on deepseek-flash">
-  <title>Part 2 — Upstream Consistency: Fair 3-Way Comparison on deepseek-flash</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 886" width="1280" height="886" role="img" aria-label="Part 2 — Fair 3-Way Parity Across All 6 Integrated Upstreams on deepseek-flash">
+  <title>Part 2 — Fair 3-Way Parity Across All 6 Integrated Upstreams on deepseek-flash</title>
   <style>
     .sans { font-family: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Display", "Segoe UI", sans-serif; }
     .mono { font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace; }
@@ -14,142 +14,265 @@
     .pill { font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace; font-size: 10.5px; font-weight: 700; }
     
   </style>
-  <rect width="1200" height="580" rx="16" fill="#FAFAF9"/>
-  <rect x="0.5" y="0.5" width="1199" height="579" rx="15.5" fill="none" stroke="#E6E4DD"/>
-<text x="36" y="36" class="eyebrow" fill="#059669">PART 2 · UPSTREAM CONSISTENCY (FAIR 3-WAY ON DEEPSEEK-FLASH)</text>
-<text x="36" y="65" class="title">Official Upstream Repo vs. agenv Isolated Subagent vs. Direct Prompt</text>
-<rect x="728" y="25" width="134" height="28" rx="14" fill="#FFFBEB" stroke="#FDE68A"/>
-<circle cx="742" cy="39" r="4" fill="#D97706"/>
-<text x="752" y="43" class="pill" fill="#B45309">Official Repo</text>
-<rect x="870" y="25" width="146" height="28" rx="14" fill="#ECFDF5" stroke="#A7F3D0"/>
-<circle cx="884" cy="39" r="4" fill="#059669"/>
-<text x="894" y="43" class="pill" fill="#047857">agenv Subagent</text>
-<rect x="1024" y="25" width="140" height="28" rx="14" fill="#FFF1F2" stroke="#FECDD3"/>
-<circle cx="1038" cy="39" r="4" fill="#E11D48"/>
-<text x="1048" y="43" class="pill" fill="#BE123C">Direct Prompt</text>
-<rect x="36" y="88" width="362" height="454" rx="14" fill="#FFFFFF" stroke="#E6E4DD"/>
-<text x="56" y="113" class="eyebrow" font-size="10" fill="#059669">A · CODEBASE COMPRESSION</text>
-<text x="56" y="135" class="sec" font-size="16">NVlabs/nanolize</text>
-<text x="56" y="153" class="muted">8/8 pure-Python Table-1 OSS repos</text>
-<text x="56" y="176" class="small" font-size="10" font-weight="700" fill="#334155">Median Token Reduction % (higher = smaller)</text>
-<line x1="56" y1="346" x2="378" y2="346" stroke="#CBD5E1" stroke-width="1.2"/>
-<line x1="56" y1="274.0" x2="378" y2="274.0" stroke="#ECEAE4" stroke-width="1"/>
-<line x1="56" y1="256.8" x2="378" y2="256.8" stroke="#64748B" stroke-width="1.4" stroke-dasharray="5 4"/>
-<rect x="220" y="184" width="158" height="17" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
-<line x1="228" y1="192.5" x2="242" y2="192.5" stroke="#64748B" stroke-width="1.4" stroke-dasharray="3 2"/>
-<text x="248" y="196" class="small" font-size="9" font-weight="700" fill="#334155">NVlabs Paper -47.1%</text>
-<rect x="86.0" y="259.8" width="66" height="86.2" rx="7" fill="#D97706"/>
-<text x="119.0" y="251.8" text-anchor="middle" class="num" font-size="13.5" fill="#B45309">-45.5%</text>
-<text x="119.0" y="362.0" text-anchor="middle" class="lbl" font-size="11" fill="#0F172A">Official</text>
-<text x="119.0" y="376.0" text-anchor="middle" class="small" font-size="9.2" fill="#64748B">8/8 pass</text>
-<rect x="184.0" y="247.5" width="66" height="98.5" rx="7" fill="#059669"/>
-<text x="217.0" y="239.5" text-anchor="middle" class="num" font-size="13.5" fill="#047857">-52.0%</text>
-<text x="217.0" y="362.0" text-anchor="middle" class="lbl" font-size="11" fill="#0F172A">agenv</text>
-<text x="217.0" y="376.0" text-anchor="middle" class="small" font-size="9.2" fill="#64748B">8/8 pass</text>
-<rect x="282.0" y="259.4" width="66" height="86.6" rx="7" fill="#E11D48"/>
-<text x="315.0" y="251.4" text-anchor="middle" class="num" font-size="13.5" fill="#BE123C">-45.7%</text>
-<text x="315.0" y="362.0" text-anchor="middle" class="lbl" font-size="11" fill="#0F172A">Direct</text>
-<text x="315.0" y="376.0" text-anchor="middle" class="small" font-size="9.2" fill="#64748B">7/8 pass*</text>
-<rect x="52" y="394" width="330" height="106" rx="10" fill="#F8FAFC" stroke="#E6E4DD"/>
-<text x="62" y="412" class="small" font-size="9.2" font-weight="700" fill="#64748B">METRIC</text>
-<text x="180" y="412" text-anchor="middle" class="small" font-size="9.2" font-weight="700" fill="#B45309">OFFICIAL</text>
-<text x="262" y="412" text-anchor="middle" class="small" font-size="9.2" font-weight="700" fill="#047857">AGENV</text>
-<text x="342" y="412" text-anchor="middle" class="small" font-size="9.2" font-weight="700" fill="#BE123C">DIRECT</text>
-<line x1="60" y1="419" x2="374" y2="419" stroke="#ECEAE4"/>
-<text x="62" y="438" class="small" font-size="10" fill="#334155">Main Peak</text>
-<text x="180" y="438" text-anchor="middle" class="small" font-size="10" fill="#0F172A">133.4k</text>
-<text x="262" y="438" text-anchor="middle" class="small" font-size="10" font-weight="700" fill="#047857">14.7k</text>
-<text x="342" y="438" text-anchor="middle" class="small" font-size="10" fill="#0F172A">80.2k</text>
-<line x1="60" y1="448" x2="374" y2="448" stroke="#ECEAE4" stroke-opacity="0.7"/>
-<text x="62" y="462" class="small" font-size="10" fill="#334155">Total Tokens</text>
-<text x="180" y="462" text-anchor="middle" class="small" font-size="10" fill="#0F172A">2.75M</text>
-<text x="262" y="462" text-anchor="middle" class="small" font-size="10" font-weight="700" fill="#047857">1.43M</text>
-<text x="342" y="462" text-anchor="middle" class="small" font-size="10" fill="#0F172A">0.93M</text>
-<line x1="60" y1="472" x2="374" y2="472" stroke="#ECEAE4" stroke-opacity="0.7"/>
-<text x="62" y="486" class="small" font-size="10" fill="#334155">Dirty / MCP</text>
-<text x="180" y="486" text-anchor="middle" class="small" font-size="10" fill="#0F172A">86 / 51</text>
-<text x="262" y="486" text-anchor="middle" class="small" font-size="10" font-weight="700" fill="#047857">0 / 0</text>
-<text x="342" y="486" text-anchor="middle" class="small" font-size="10" fill="#0F172A">96 / 0</text>
-<text x="56" y="526" class="sans" style="font-size: 10.2px; fill: #64748B;">*Direct failed packaging; agenv uses -48% total tok vs Official.</text>
-<rect x="419" y="88" width="362" height="454" rx="14" fill="#FFFFFF" stroke="#E6E4DD"/>
-<text x="439" y="113" class="eyebrow" font-size="10" fill="#059669">B · KERNEL OPTIMIZATION</text>
-<text x="439" y="135" class="sec" font-size="16">ResearchBoost-Agent</text>
-<text x="439" y="153" class="muted">6 tasks × 2 reps = 12 runs per arm</text>
-<text x="439" y="176" class="small" font-size="10" font-weight="700" fill="#334155">Across-6-Tasks Median Speedup (×)</text>
-<line x1="439" y1="346" x2="761" y2="346" stroke="#CBD5E1" stroke-width="1.2"/>
-<line x1="439" y1="274.0" x2="761" y2="274.0" stroke="#ECEAE4" stroke-width="1"/>
-<rect x="469.0" y="231.1" width="66" height="114.9" rx="7" fill="#D97706"/>
-<text x="502.0" y="223.1" text-anchor="middle" class="num" font-size="13.5" fill="#B45309">574.6×</text>
-<text x="502.0" y="362.0" text-anchor="middle" class="lbl" font-size="11" fill="#0F172A">Official</text>
-<text x="502.0" y="376.0" text-anchor="middle" class="small" font-size="9.2" fill="#64748B">in-place</text>
-<rect x="567.0" y="280.3" width="66" height="65.7" rx="7" fill="#059669"/>
-<text x="600.0" y="272.3" text-anchor="middle" class="num" font-size="13.5" fill="#047857">328.5×</text>
-<text x="600.0" y="362.0" text-anchor="middle" class="lbl" font-size="11" fill="#0F172A">agenv</text>
-<text x="600.0" y="376.0" text-anchor="middle" class="small" font-size="9.2" fill="#64748B">stripped*</text>
-<rect x="665.0" y="307.3" width="66" height="38.7" rx="7" fill="#E11D48"/>
-<text x="698.0" y="299.3" text-anchor="middle" class="num" font-size="13.5" fill="#BE123C">193.3×</text>
-<text x="698.0" y="362.0" text-anchor="middle" class="lbl" font-size="11" fill="#0F172A">Direct</text>
-<text x="698.0" y="376.0" text-anchor="middle" class="small" font-size="9.2" fill="#64748B">in-place</text>
-<rect x="435" y="394" width="330" height="106" rx="10" fill="#F8FAFC" stroke="#E6E4DD"/>
-<text x="445" y="412" class="small" font-size="9.2" font-weight="700" fill="#64748B">METRIC</text>
-<text x="563" y="412" text-anchor="middle" class="small" font-size="9.2" font-weight="700" fill="#B45309">OFFICIAL</text>
-<text x="645" y="412" text-anchor="middle" class="small" font-size="9.2" font-weight="700" fill="#047857">AGENV</text>
-<text x="725" y="412" text-anchor="middle" class="small" font-size="9.2" font-weight="700" fill="#BE123C">DIRECT</text>
-<line x1="443" y1="419" x2="757" y2="419" stroke="#ECEAE4"/>
-<text x="445" y="438" class="small" font-size="10" fill="#334155">Main Peak</text>
-<text x="563" y="438" text-anchor="middle" class="small" font-size="10" fill="#0F172A">25.2k</text>
-<text x="645" y="438" text-anchor="middle" class="small" font-size="10" font-weight="700" fill="#047857">17.1k</text>
-<text x="725" y="438" text-anchor="middle" class="small" font-size="10" fill="#0F172A">23.5k</text>
-<line x1="443" y1="448" x2="757" y2="448" stroke="#ECEAE4" stroke-opacity="0.7"/>
-<text x="445" y="462" class="small" font-size="10" fill="#334155">Total Tokens</text>
-<text x="563" y="462" text-anchor="middle" class="small" font-size="10" fill="#0F172A">148k</text>
-<text x="645" y="462" text-anchor="middle" class="small" font-size="10" font-weight="700" fill="#047857">231k</text>
-<text x="725" y="462" text-anchor="middle" class="small" font-size="10" fill="#0F172A">134k</text>
-<line x1="443" y1="472" x2="757" y2="472" stroke="#ECEAE4" stroke-opacity="0.7"/>
-<text x="445" y="486" class="small" font-size="10" fill="#334155">Dirty Files</text>
-<text x="563" y="486" text-anchor="middle" class="small" font-size="10" fill="#0F172A">28</text>
-<text x="645" y="486" text-anchor="middle" class="small" font-size="10" font-weight="700" fill="#047857">0</text>
-<text x="725" y="486" text-anchor="middle" class="small" font-size="10" fill="#0F172A">20</text>
-<text x="439" y="526" class="sans" style="font-size: 10.2px; fill: #64748B;">*agenv physically strips formulation/ &amp; isolates worktree (0 dirty).</text>
-<rect x="802" y="88" width="362" height="454" rx="14" fill="#FFFFFF" stroke="#E6E4DD"/>
-<text x="822" y="113" class="eyebrow" font-size="10" fill="#059669">C · MAP-ELITES EVOLUTION</text>
-<text x="822" y="135" class="sec" font-size="16">codelion/openevolve</text>
-<text x="822" y="153" class="muted">3 Python optimization tasks, 3 iterations</text>
-<text x="822" y="176" class="small" font-size="10" font-weight="700" fill="#334155">Median Evolved Score (0–100)</text>
-<line x1="822" y1="346" x2="1144" y2="346" stroke="#CBD5E1" stroke-width="1.2"/>
-<line x1="822" y1="274.0" x2="1144" y2="274.0" stroke="#ECEAE4" stroke-width="1"/>
-<rect x="852.0" y="294.2" width="66" height="51.8" rx="7" fill="#D97706"/>
-<text x="885.0" y="286.2" text-anchor="middle" class="num" font-size="13.5" fill="#B45309">38.1</text>
-<text x="885.0" y="362.0" text-anchor="middle" class="lbl" font-size="11" fill="#0F172A">Official CLI</text>
-<text x="885.0" y="376.0" text-anchor="middle" class="small" font-size="9.2" fill="#64748B">26k tok</text>
-<rect x="950.0" y="277.5" width="66" height="68.5" rx="7" fill="#059669"/>
-<text x="983.0" y="269.5" text-anchor="middle" class="num" font-size="13.5" fill="#047857">50.5</text>
-<text x="983.0" y="362.0" text-anchor="middle" class="lbl" font-size="11" fill="#0F172A">agenv native</text>
-<text x="983.0" y="376.0" text-anchor="middle" class="small" font-size="9.2" fill="#64748B">31k tok</text>
-<rect x="1048.0" y="234.4" width="66" height="111.6" rx="7" fill="#E11D48"/>
-<text x="1081.0" y="226.4" text-anchor="middle" class="num" font-size="13.5" fill="#BE123C">82.1</text>
-<text x="1081.0" y="362.0" text-anchor="middle" class="lbl" font-size="11" fill="#0F172A">Direct loop</text>
-<text x="1081.0" y="376.0" text-anchor="middle" class="small" font-size="9.2" fill="#64748B">516k (17×!)</text>
-<rect x="818" y="394" width="330" height="106" rx="10" fill="#F8FAFC" stroke="#E6E4DD"/>
-<text x="828" y="412" class="small" font-size="9.2" font-weight="700" fill="#64748B">METRIC</text>
-<text x="946" y="412" text-anchor="middle" class="small" font-size="9.2" font-weight="700" fill="#B45309">OFFICIAL</text>
-<text x="1028" y="412" text-anchor="middle" class="small" font-size="9.2" font-weight="700" fill="#047857">AGENV</text>
-<text x="1108" y="412" text-anchor="middle" class="small" font-size="9.2" font-weight="700" fill="#BE123C">DIRECT</text>
-<line x1="826" y1="419" x2="1140" y2="419" stroke="#ECEAE4"/>
-<text x="828" y="438" class="small" font-size="10" fill="#334155">Main Peak</text>
-<text x="946" y="438" text-anchor="middle" class="small" font-size="10" fill="#0F172A">4.5k</text>
-<text x="1028" y="438" text-anchor="middle" class="small" font-size="10" font-weight="700" fill="#047857">0 (4.4k)</text>
-<text x="1108" y="438" text-anchor="middle" class="small" font-size="10" fill="#0F172A">40.0k</text>
-<line x1="826" y1="448" x2="1140" y2="448" stroke="#ECEAE4" stroke-opacity="0.7"/>
-<text x="828" y="462" class="small" font-size="10" fill="#334155">Total Tokens</text>
-<text x="946" y="462" text-anchor="middle" class="small" font-size="10" fill="#0F172A">26k</text>
-<text x="1028" y="462" text-anchor="middle" class="small" font-size="10" font-weight="700" fill="#047857">31k</text>
-<text x="1108" y="462" text-anchor="middle" class="small" font-size="10" fill="#0F172A">516k</text>
-<line x1="826" y1="472" x2="1140" y2="472" stroke="#ECEAE4" stroke-opacity="0.7"/>
-<text x="828" y="486" class="small" font-size="10" fill="#334155">Dirty / Gate</text>
-<text x="946" y="486" text-anchor="middle" class="small" font-size="10" fill="#0F172A">6 / open</text>
-<text x="1028" y="486" text-anchor="middle" class="small" font-size="10" font-weight="700" fill="#047857">0 / closed</text>
-<text x="1108" y="486" text-anchor="middle" class="small" font-size="10" fill="#0F172A">3 / open</text>
-<text x="822" y="526" class="sans" style="font-size: 10.2px; fill: #64748B;">0 main ctx; agenv fails closed cleanly on oe_knn_pairwise cap.</text>
-<text x="36" y="564" class="small" fill="#64748B">All 3 arms executed on identical tasks and identical deepseek-flash model. Source: benchmark_results_20261217.json.</text>
+  <rect width="1280" height="886" rx="16" fill="#FAFAF9"/>
+  <rect x="0.5" y="0.5" width="1279" height="885" rx="15.5" fill="none" stroke="#E6E4DD"/>
+<text x="36" y="34" class="eyebrow" fill="#059669">PART 2 · FAIR 3-WAY PARITY ACROSS ALL 6 INTEGRATED UPSTREAMS (DEEPSEEK-FLASH)</text>
+<text x="36" y="63" class="title">Official Upstream Repo vs. agenv Isolated Subagent vs. Direct Prompt</text>
+<rect x="806" y="22" width="136" height="28" rx="14" fill="#FFFBEB" stroke="#FDE68A"/>
+<circle cx="820" cy="36" r="4" fill="#D97706"/>
+<text x="830" y="40" class="pill" fill="#B45309">Official Repo</text>
+<rect x="950" y="22" width="148" height="28" rx="14" fill="#ECFDF5" stroke="#A7F3D0"/>
+<circle cx="964" cy="36" r="4" fill="#059669"/>
+<text x="974" y="40" class="pill" fill="#047857">agenv Subagent</text>
+<rect x="1106" y="22" width="138" height="28" rx="14" fill="#FFF1F2" stroke="#FECDD3"/>
+<circle cx="1120" cy="36" r="4" fill="#E11D48"/>
+<text x="1130" y="40" class="pill" fill="#BE123C">Direct Prompt</text>
+<text x="36" y="96" class="eyebrow" font-size="10.2" fill="#64748B">ROW 1 · SPECIALIST OPTIMIZATION &amp; COMPRESSION</text>
+<text x="36" y="482" class="eyebrow" font-size="10.2" fill="#64748B">ROW 2 · REPAIR, SECURITY &amp; LSP MCP TOOL PACK</text>
+<rect x="36" y="106" width="392" height="354" rx="13" fill="#FFFFFF" stroke="#E6E4DD"/>
+<text x="54" y="127" class="eyebrow" font-size="9.5" fill="#059669">A · CODEBASE COMPRESSION</text>
+<text x="54" y="147" class="sec" font-size="15.5">NVlabs/nanolize</text>
+<text x="54" y="163" class="muted" font-size="11">8 Table-1 pure-Python OSS repos (24 runs)</text>
+<text x="54" y="182" class="small" font-size="9.5" font-weight="700" fill="#334155">Median Token Reduction %</text>
+<line x1="54" y1="294" x2="410" y2="294" stroke="#CBD5E1" stroke-width="1.2"/>
+<line x1="54" y1="251.0" x2="410" y2="251.0" stroke="#ECEAE4" stroke-width="1"/>
+<line x1="54" y1="236.1" x2="410" y2="236.1" stroke="#64748B" stroke-width="1.3" stroke-dasharray="5 4"/>
+<rect x="280" y="170" width="130" height="17" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+<line x1="287" y1="178.5" x2="299" y2="178.5" stroke="#64748B" stroke-width="1.3" stroke-dasharray="3 2"/>
+<text x="304" y="182" class="small" font-size="8.8" font-weight="700" fill="#334155">Paper -47.1%</text>
+<rect x="98.0" y="238.1" width="64" height="55.9" rx="6" fill="#D97706"/>
+<text x="130.0" y="232.1" text-anchor="middle" class="num" font-size="12.5" fill="#B45309">-45.5%</text>
+<text x="130.0" y="308.0" text-anchor="middle" class="lbl" font-size="10.8" fill="#0F172A">Official</text>
+<text x="130.0" y="321.0" text-anchor="middle" class="small" font-size="9" fill="#64748B">8/8 pass</text>
+<rect x="200.0" y="230.2" width="64" height="63.8" rx="6" fill="#059669"/>
+<text x="232.0" y="224.2" text-anchor="middle" class="num" font-size="12.5" fill="#047857">-52.0%</text>
+<text x="232.0" y="308.0" text-anchor="middle" class="lbl" font-size="10.8" fill="#0F172A">agenv</text>
+<text x="232.0" y="321.0" text-anchor="middle" class="small" font-size="9" fill="#64748B">8/8 pass</text>
+<rect x="302.0" y="237.9" width="64" height="56.1" rx="6" fill="#E11D48"/>
+<text x="334.0" y="231.9" text-anchor="middle" class="num" font-size="12.5" fill="#BE123C">-45.7%</text>
+<text x="334.0" y="308.0" text-anchor="middle" class="lbl" font-size="10.8" fill="#0F172A">Direct</text>
+<text x="334.0" y="321.0" text-anchor="middle" class="small" font-size="9" fill="#64748B">7/8 pass*</text>
+<rect x="50" y="331" width="364" height="96" rx="9" fill="#F8FAFC" stroke="#E6E4DD"/>
+<text x="60" y="347" class="small" font-size="8.8" font-weight="700" fill="#64748B">METRIC</text>
+<text x="188" y="347" text-anchor="middle" class="small" font-size="8.8" font-weight="700" fill="#B45309">OFFICIAL</text>
+<text x="276" y="347" text-anchor="middle" class="small" font-size="8.8" font-weight="700" fill="#047857">AGENV</text>
+<text x="364" y="347" text-anchor="middle" class="small" font-size="8.8" font-weight="700" fill="#BE123C">DIRECT</text>
+<line x1="58" y1="353" x2="406" y2="353" stroke="#ECEAE4"/>
+<text x="60" y="370" class="small" font-size="9.6" fill="#334155">Main Peak</text>
+<text x="188" y="370" text-anchor="middle" class="small" font-size="9.6" fill="#0F172A">133k</text>
+<text x="276" y="370" text-anchor="middle" class="small" font-size="9.6" font-weight="700" fill="#047857">14.7k</text>
+<text x="364" y="370" text-anchor="middle" class="small" font-size="9.6" fill="#0F172A">80k</text>
+<line x1="58" y1="379" x2="406" y2="379" stroke="#ECEAE4" stroke-opacity="0.7"/>
+<text x="60" y="392" class="small" font-size="9.6" fill="#334155">Total Tokens</text>
+<text x="188" y="392" text-anchor="middle" class="small" font-size="9.6" fill="#0F172A">2.75M</text>
+<text x="276" y="392" text-anchor="middle" class="small" font-size="9.6" font-weight="700" fill="#047857">1.43M</text>
+<text x="364" y="392" text-anchor="middle" class="small" font-size="9.6" fill="#0F172A">0.93M</text>
+<line x1="58" y1="401" x2="406" y2="401" stroke="#ECEAE4" stroke-opacity="0.7"/>
+<text x="60" y="414" class="small" font-size="9.6" fill="#334155">MCP Bloat</text>
+<text x="188" y="414" text-anchor="middle" class="small" font-size="9.6" fill="#0F172A">51</text>
+<text x="276" y="414" text-anchor="middle" class="small" font-size="9.6" font-weight="700" fill="#047857">0</text>
+<text x="364" y="414" text-anchor="middle" class="small" font-size="9.6" fill="#0F172A">0</text>
+<text x="54" y="447" class="sans" style="font-size: 9.8px; fill: #64748B;">*Direct failed packaging (14 broken edits); agenv -48% total tok vs Off.</text>
+<rect x="444" y="106" width="392" height="354" rx="13" fill="#FFFFFF" stroke="#E6E4DD"/>
+<text x="462" y="127" class="eyebrow" font-size="9.5" fill="#059669">B · KERNEL OPTIMIZATION (100-REP CPU)</text>
+<text x="462" y="147" class="sec" font-size="15.5">ResearchBoost-Agent</text>
+<text x="462" y="163" class="muted" font-size="11">6 NumPy kernels · 100-rep idle-CPU timed</text>
+<text x="462" y="182" class="small" font-size="9.5" font-weight="700" fill="#334155">Median Speedup × (6/6 correct across all arms)</text>
+<line x1="462" y1="294" x2="818" y2="294" stroke="#CBD5E1" stroke-width="1.2"/>
+<line x1="462" y1="251.0" x2="818" y2="251.0" stroke="#ECEAE4" stroke-width="1"/>
+<rect x="506.0" y="244.0" width="64" height="50.0" rx="6" fill="#D97706"/>
+<text x="538.0" y="238.0" text-anchor="middle" class="num" font-size="12.5" fill="#B45309">372.2×</text>
+<text x="538.0" y="308.0" text-anchor="middle" class="lbl" font-size="10.8" fill="#0F172A">Official</text>
+<text x="538.0" y="321.0" text-anchor="middle" class="small" font-size="9" fill="#64748B">345× geo</text>
+<rect x="608.0" y="230.4" width="64" height="63.6" rx="6" fill="#059669"/>
+<text x="640.0" y="224.4" text-anchor="middle" class="num" font-size="12.5" fill="#047857">473.4×</text>
+<text x="640.0" y="308.0" text-anchor="middle" class="lbl" font-size="10.8" fill="#0F172A">agenv</text>
+<text x="640.0" y="321.0" text-anchor="middle" class="small" font-size="9" fill="#64748B">395× geo</text>
+<rect x="710.0" y="222.5" width="64" height="71.5" rx="6" fill="#E11D48"/>
+<text x="742.0" y="216.5" text-anchor="middle" class="num" font-size="12.5" fill="#BE123C">532.0×</text>
+<text x="742.0" y="308.0" text-anchor="middle" class="lbl" font-size="10.8" fill="#0F172A">Direct</text>
+<text x="742.0" y="321.0" text-anchor="middle" class="small" font-size="9" fill="#64748B">400× geo</text>
+<rect x="458" y="331" width="364" height="96" rx="9" fill="#F8FAFC" stroke="#E6E4DD"/>
+<text x="468" y="347" class="small" font-size="8.8" font-weight="700" fill="#64748B">METRIC</text>
+<text x="596" y="347" text-anchor="middle" class="small" font-size="8.8" font-weight="700" fill="#B45309">OFFICIAL</text>
+<text x="684" y="347" text-anchor="middle" class="small" font-size="8.8" font-weight="700" fill="#047857">AGENV</text>
+<text x="772" y="347" text-anchor="middle" class="small" font-size="8.8" font-weight="700" fill="#BE123C">DIRECT</text>
+<line x1="466" y1="353" x2="814" y2="353" stroke="#ECEAE4"/>
+<text x="468" y="370" class="small" font-size="9.6" fill="#334155">Main Peak</text>
+<text x="596" y="370" text-anchor="middle" class="small" font-size="9.6" fill="#0F172A">17.6k</text>
+<text x="684" y="370" text-anchor="middle" class="small" font-size="9.6" font-weight="700" fill="#047857">13.5k</text>
+<text x="772" y="370" text-anchor="middle" class="small" font-size="9.6" fill="#0F172A">15.6k</text>
+<line x1="466" y1="379" x2="814" y2="379" stroke="#ECEAE4" stroke-opacity="0.7"/>
+<text x="468" y="392" class="small" font-size="9.6" fill="#334155">Total Tokens</text>
+<text x="596" y="392" text-anchor="middle" class="small" font-size="9.6" fill="#0F172A">77k</text>
+<text x="684" y="392" text-anchor="middle" class="small" font-size="9.6" font-weight="700" fill="#047857">124k</text>
+<text x="772" y="392" text-anchor="middle" class="small" font-size="9.6" fill="#0F172A">56k</text>
+<line x1="466" y1="401" x2="814" y2="401" stroke="#ECEAE4" stroke-opacity="0.7"/>
+<text x="468" y="414" class="small" font-size="9.6" fill="#334155">Debris / Mut</text>
+<text x="596" y="414" text-anchor="middle" class="small" font-size="9.6" fill="#0F172A">3 / 6</text>
+<text x="684" y="414" text-anchor="middle" class="small" font-size="9.6" font-weight="700" fill="#047857">0 / 0</text>
+<text x="772" y="414" text-anchor="middle" class="small" font-size="9.6" fill="#0F172A">2 / 6</text>
+<text x="462" y="447" class="sans" style="font-size: 9.8px; fill: #64748B;">Matched 16t/180s, formulation/ hidden; fixed shared baseline_ms.</text>
+<rect x="852" y="106" width="392" height="354" rx="13" fill="#FFFFFF" stroke="#E6E4DD"/>
+<text x="870" y="127" class="eyebrow" font-size="9.5" fill="#059669">C · MAP-ELITES EVOLUTION (100-REP CPU)</text>
+<text x="870" y="147" class="sec" font-size="15.5">codelion/openevolve</text>
+<text x="870" y="163" class="muted" font-size="11">3 Python tasks · 8 iters · max_tokens=32k</text>
+<text x="870" y="182" class="small" font-size="9.5" font-weight="700" fill="#334155">Median Evaluator Score (0–100, 100-rep CPU)</text>
+<line x1="870" y1="294" x2="1226" y2="294" stroke="#CBD5E1" stroke-width="1.2"/>
+<line x1="870" y1="251.0" x2="1226" y2="251.0" stroke="#ECEAE4" stroke-width="1"/>
+<rect x="914.0" y="228.0" width="64" height="66.0" rx="6" fill="#D97706"/>
+<text x="946.0" y="222.0" text-anchor="middle" class="num" font-size="12.5" fill="#B45309">70.6</text>
+<text x="946.0" y="308.0" text-anchor="middle" class="lbl" font-size="10.8" fill="#0F172A">Official</text>
+<text x="946.0" y="321.0" text-anchor="middle" class="small" font-size="9" fill="#64748B">18.4× spd</text>
+<rect x="1016.0" y="227.7" width="64" height="66.3" rx="6" fill="#059669"/>
+<text x="1048.0" y="221.7" text-anchor="middle" class="num" font-size="12.5" fill="#047857">70.9</text>
+<text x="1048.0" y="308.0" text-anchor="middle" class="lbl" font-size="10.8" fill="#0F172A">agenv</text>
+<text x="1048.0" y="321.0" text-anchor="middle" class="small" font-size="9" fill="#64748B">18.7× spd</text>
+<rect x="1118.0" y="260.2" width="64" height="33.8" rx="6" fill="#E11D48"/>
+<text x="1150.0" y="254.2" text-anchor="middle" class="num" font-size="12.5" fill="#BE123C">36.1</text>
+<text x="1150.0" y="308.0" text-anchor="middle" class="lbl" font-size="10.8" fill="#0F172A">Direct</text>
+<text x="1150.0" y="321.0" text-anchor="middle" class="small" font-size="9" fill="#64748B">2.0× spd</text>
+<rect x="866" y="331" width="364" height="96" rx="9" fill="#F8FAFC" stroke="#E6E4DD"/>
+<text x="876" y="347" class="small" font-size="8.8" font-weight="700" fill="#64748B">METRIC</text>
+<text x="1004" y="347" text-anchor="middle" class="small" font-size="8.8" font-weight="700" fill="#B45309">OFFICIAL</text>
+<text x="1092" y="347" text-anchor="middle" class="small" font-size="8.8" font-weight="700" fill="#047857">AGENV</text>
+<text x="1180" y="347" text-anchor="middle" class="small" font-size="8.8" font-weight="700" fill="#BE123C">DIRECT</text>
+<line x1="874" y1="353" x2="1222" y2="353" stroke="#ECEAE4"/>
+<text x="876" y="370" class="small" font-size="9.6" fill="#334155">Main Peak</text>
+<text x="1004" y="370" text-anchor="middle" class="small" font-size="9.6" fill="#0F172A">4.6k</text>
+<text x="1092" y="370" text-anchor="middle" class="small" font-size="9.6" font-weight="700" fill="#047857">0</text>
+<text x="1180" y="370" text-anchor="middle" class="small" font-size="9.6" fill="#0F172A">20.6k</text>
+<line x1="874" y1="379" x2="1222" y2="379" stroke="#ECEAE4" stroke-opacity="0.7"/>
+<text x="876" y="392" class="small" font-size="9.6" fill="#334155">Total Tokens</text>
+<text x="1004" y="392" text-anchor="middle" class="small" font-size="9.6" fill="#0F172A">95k</text>
+<text x="1092" y="392" text-anchor="middle" class="small" font-size="9.6" font-weight="700" fill="#047857">115k</text>
+<text x="1180" y="392" text-anchor="middle" class="small" font-size="9.6" fill="#0F172A">140k</text>
+<line x1="874" y1="401" x2="1222" y2="401" stroke="#ECEAE4" stroke-opacity="0.7"/>
+<text x="876" y="414" class="small" font-size="9.6" fill="#334155">Debris / Mut</text>
+<text x="1004" y="414" text-anchor="middle" class="small" font-size="9.6" fill="#0F172A">6 / 3</text>
+<text x="1092" y="414" text-anchor="middle" class="small" font-size="9.6" font-weight="700" fill="#047857">0 / 0</text>
+<text x="1180" y="414" text-anchor="middle" class="small" font-size="9.6" fill="#0F172A">1 / 3</text>
+<text x="870" y="447" class="sans" style="font-size: 9.8px; fill: #64748B;">0 truncation warnings; agenv runs native CLI (0 main ctx, 0 debris).</text>
+<rect x="36" y="492" width="392" height="354" rx="13" fill="#FFFFFF" stroke="#E6E4DD"/>
+<text x="54" y="513" class="eyebrow" font-size="9.5" fill="#059669">D · MULTI-PHASE BUG REPAIR</text>
+<text x="54" y="533" class="sec" font-size="15.5">OpenAutoCoder/Agentless</text>
+<text x="54" y="549" class="muted" font-size="11">6 real OSS bugs · matched 16 turns / 150s</text>
+<text x="54" y="568" class="small" font-size="9.5" font-weight="700" fill="#334155">Bugs Resolved (independent pytest -q)</text>
+<line x1="54" y1="680" x2="410" y2="680" stroke="#CBD5E1" stroke-width="1.2"/>
+<line x1="54" y1="637.0" x2="410" y2="637.0" stroke="#ECEAE4" stroke-width="1"/>
+<rect x="98.0" y="612.1" width="64" height="67.9" rx="6" fill="#D97706"/>
+<text x="130.0" y="606.1" text-anchor="middle" class="num" font-size="12.5" fill="#B45309">6/6</text>
+<text x="130.0" y="694.0" text-anchor="middle" class="lbl" font-size="10.8" fill="#0F172A">Official</text>
+<text x="130.0" y="707.0" text-anchor="middle" class="small" font-size="9" fill="#64748B">100%</text>
+<rect x="200.0" y="623.4" width="64" height="56.6" rx="6" fill="#059669"/>
+<text x="232.0" y="617.4" text-anchor="middle" class="num" font-size="12.5" fill="#047857">5/6</text>
+<text x="232.0" y="694.0" text-anchor="middle" class="lbl" font-size="10.8" fill="#0F172A">agenv</text>
+<text x="232.0" y="707.0" text-anchor="middle" class="small" font-size="9" fill="#64748B">1 TO · 0 mut</text>
+<rect x="302.0" y="612.1" width="64" height="67.9" rx="6" fill="#E11D48"/>
+<text x="334.0" y="606.1" text-anchor="middle" class="num" font-size="12.5" fill="#BE123C">6/6</text>
+<text x="334.0" y="694.0" text-anchor="middle" class="lbl" font-size="10.8" fill="#0F172A">Direct</text>
+<text x="334.0" y="707.0" text-anchor="middle" class="small" font-size="9" fill="#64748B">100%</text>
+<rect x="50" y="717" width="364" height="96" rx="9" fill="#F8FAFC" stroke="#E6E4DD"/>
+<text x="60" y="733" class="small" font-size="8.8" font-weight="700" fill="#64748B">METRIC</text>
+<text x="188" y="733" text-anchor="middle" class="small" font-size="8.8" font-weight="700" fill="#B45309">OFFICIAL</text>
+<text x="276" y="733" text-anchor="middle" class="small" font-size="8.8" font-weight="700" fill="#047857">AGENV</text>
+<text x="364" y="733" text-anchor="middle" class="small" font-size="8.8" font-weight="700" fill="#BE123C">DIRECT</text>
+<line x1="58" y1="739" x2="406" y2="739" stroke="#ECEAE4"/>
+<text x="60" y="756" class="small" font-size="9.6" fill="#334155">Main Peak</text>
+<text x="188" y="756" text-anchor="middle" class="small" font-size="9.6" fill="#0F172A">22.1k</text>
+<text x="276" y="756" text-anchor="middle" class="small" font-size="9.6" font-weight="700" fill="#047857">16.7k</text>
+<text x="364" y="756" text-anchor="middle" class="small" font-size="9.6" fill="#0F172A">22.1k</text>
+<line x1="58" y1="765" x2="406" y2="765" stroke="#ECEAE4" stroke-opacity="0.7"/>
+<text x="60" y="778" class="small" font-size="9.6" fill="#334155">Total Tokens</text>
+<text x="188" y="778" text-anchor="middle" class="small" font-size="9.6" fill="#0F172A">152k</text>
+<text x="276" y="778" text-anchor="middle" class="small" font-size="9.6" font-weight="700" fill="#047857">298k</text>
+<text x="364" y="778" text-anchor="middle" class="small" font-size="9.6" fill="#0F172A">100k</text>
+<line x1="58" y1="787" x2="406" y2="787" stroke="#ECEAE4" stroke-opacity="0.7"/>
+<text x="60" y="800" class="small" font-size="9.6" fill="#334155">Pre-Ver Mut</text>
+<text x="188" y="800" text-anchor="middle" class="small" font-size="9.6" fill="#0F172A">6 / 6</text>
+<text x="276" y="800" text-anchor="middle" class="small" font-size="9.6" font-weight="700" fill="#047857">0 / 6</text>
+<text x="364" y="800" text-anchor="middle" class="small" font-size="9.6" fill="#0F172A">6 / 6</text>
+<text x="54" y="833" class="sans" style="font-size: 9.8px; fill: #64748B;">agenv fails closed on 1 timeout (0 host edits); SHA-256 tests frozen.</text>
+<rect x="444" y="492" width="392" height="354" rx="13" fill="#FFFFFF" stroke="#E6E4DD"/>
+<text x="462" y="513" class="eyebrow" font-size="9.5" fill="#059669">E · SECURITY AUDIT SKILLS</text>
+<text x="462" y="533" class="sec" font-size="15.5">trailofbits/skills</text>
+<text x="462" y="549" class="muted" font-size="11">4 repos · 14 vulns + decoys · 150s cap</text>
+<text x="462" y="568" class="small" font-size="9.5" font-weight="700" fill="#334155">Micro-F1 (solid = all 4; dashed = completed)</text>
+<line x1="462" y1="680" x2="818" y2="680" stroke="#CBD5E1" stroke-width="1.2"/>
+<line x1="462" y1="637.0" x2="818" y2="637.0" stroke="#ECEAE4" stroke-width="1"/>
+<rect x="506.0" y="612.0" width="64" height="68.0" rx="6" fill="#D97706"/>
+<text x="538.0" y="606.0" text-anchor="middle" class="num" font-size="12.5" fill="#B45309">0.93</text>
+<text x="538.0" y="694.0" text-anchor="middle" class="lbl" font-size="10.8" fill="#0F172A">Official</text>
+<text x="538.0" y="707.0" text-anchor="middle" class="small" font-size="9" fill="#64748B">3 TO·Claude</text>
+<rect x="608.0" y="612.7" width="64" height="67.3" rx="6" fill="#ECFDF5" stroke="#059669" stroke-width="1.4" stroke-dasharray="4 3"/>
+<rect x="608.0" y="638.4" width="64" height="41.6" rx="6" fill="#059669"/>
+<text x="640.0" y="606.7" text-anchor="middle" class="num" font-size="12.5" fill="#047857">0.92* / 0.57</text>
+<text x="640.0" y="694.0" text-anchor="middle" class="lbl" font-size="10.8" fill="#0F172A">agenv</text>
+<text x="640.0" y="707.0" text-anchor="middle" class="small" font-size="9" fill="#64748B">2 TO·4 harn.</text>
+<rect x="710.0" y="609.6" width="64" height="70.4" rx="6" fill="#E11D48"/>
+<text x="742.0" y="603.6" text-anchor="middle" class="num" font-size="12.5" fill="#BE123C">0.97</text>
+<text x="742.0" y="694.0" text-anchor="middle" class="lbl" font-size="10.8" fill="#0F172A">Direct</text>
+<text x="742.0" y="707.0" text-anchor="middle" class="small" font-size="9" fill="#64748B">1 decoy FP</text>
+<rect x="458" y="717" width="364" height="96" rx="9" fill="#F8FAFC" stroke="#E6E4DD"/>
+<text x="468" y="733" class="small" font-size="8.8" font-weight="700" fill="#64748B">METRIC</text>
+<text x="596" y="733" text-anchor="middle" class="small" font-size="8.8" font-weight="700" fill="#B45309">OFFICIAL</text>
+<text x="684" y="733" text-anchor="middle" class="small" font-size="8.8" font-weight="700" fill="#047857">AGENV</text>
+<text x="772" y="733" text-anchor="middle" class="small" font-size="8.8" font-weight="700" fill="#BE123C">DIRECT</text>
+<line x1="466" y1="739" x2="814" y2="739" stroke="#ECEAE4"/>
+<text x="468" y="756" class="small" font-size="9.6" fill="#334155">Main Peak</text>
+<text x="596" y="756" text-anchor="middle" class="small" font-size="9.6" fill="#0F172A">40.6k</text>
+<text x="684" y="756" text-anchor="middle" class="small" font-size="9.6" font-weight="700" fill="#047857">16.0k</text>
+<text x="772" y="756" text-anchor="middle" class="small" font-size="9.6" fill="#0F172A">16.3k</text>
+<line x1="466" y1="765" x2="814" y2="765" stroke="#ECEAE4" stroke-opacity="0.7"/>
+<text x="468" y="778" class="small" font-size="9.6" fill="#334155">Total Tokens</text>
+<text x="596" y="778" text-anchor="middle" class="small" font-size="9.6" fill="#0F172A">315k</text>
+<text x="684" y="778" text-anchor="middle" class="small" font-size="9.6" font-weight="700" fill="#047857">198k</text>
+<text x="772" y="778" text-anchor="middle" class="small" font-size="9.6" fill="#0F172A">52k</text>
+<line x1="466" y1="787" x2="814" y2="787" stroke="#ECEAE4" stroke-opacity="0.7"/>
+<text x="468" y="800" class="small" font-size="9.6" fill="#334155">Main Bloat</text>
+<text x="596" y="800" text-anchor="middle" class="small" font-size="9.6" fill="#0F172A">11</text>
+<text x="684" y="800" text-anchor="middle" class="small" font-size="9.6" font-weight="700" fill="#047857">0</text>
+<text x="772" y="800" text-anchor="middle" class="small" font-size="9.6" fill="#0F172A">0</text>
+<text x="462" y="833" class="sans" style="font-size: 9.8px; fill: #64748B;">*0.92 completed / 0.57 all; agenv -37% total tok vs Off &amp; 4 harnesses.</text>
+<rect x="852" y="492" width="392" height="354" rx="13" fill="#FFFFFF" stroke="#E6E4DD"/>
+<text x="870" y="513" class="eyebrow" font-size="9.5" fill="#059669">F · 21-TOOL PYRIGHT LSP MCP</text>
+<text x="870" y="533" class="sec" font-size="15.5">oraios/serena</text>
+<text x="870" y="549" class="muted" font-size="11">4 multi-file refactors · 16 turns / 180s</text>
+<text x="870" y="568" class="small" font-size="9.5" font-weight="700" fill="#334155">Refactors Passed (verified pytest suite)</text>
+<line x1="870" y1="680" x2="1226" y2="680" stroke="#CBD5E1" stroke-width="1.2"/>
+<line x1="870" y1="637.0" x2="1226" y2="637.0" stroke="#ECEAE4" stroke-width="1"/>
+<rect x="914.0" y="612.5" width="64" height="67.5" rx="6" fill="#D97706"/>
+<text x="946.0" y="606.5" text-anchor="middle" class="num" font-size="12.5" fill="#B45309">4/4</text>
+<text x="946.0" y="694.0" text-anchor="middle" class="lbl" font-size="10.8" fill="#0F172A">Official</text>
+<text x="946.0" y="707.0" text-anchor="middle" class="small" font-size="9" fill="#64748B">110 LSP</text>
+<rect x="1016.0" y="629.4" width="64" height="50.6" rx="6" fill="#059669"/>
+<text x="1048.0" y="623.4" text-anchor="middle" class="num" font-size="12.5" fill="#047857">3/4</text>
+<text x="1048.0" y="694.0" text-anchor="middle" class="lbl" font-size="10.8" fill="#0F172A">agenv</text>
+<text x="1048.0" y="707.0" text-anchor="middle" class="small" font-size="9" fill="#64748B">118 LSP·1 TO</text>
+<rect x="1118.0" y="612.5" width="64" height="67.5" rx="6" fill="#E11D48"/>
+<text x="1150.0" y="606.5" text-anchor="middle" class="num" font-size="12.5" fill="#BE123C">4/4</text>
+<text x="1150.0" y="694.0" text-anchor="middle" class="lbl" font-size="10.8" fill="#0F172A">Direct</text>
+<text x="1150.0" y="707.0" text-anchor="middle" class="small" font-size="9" fill="#64748B">0 LSP</text>
+<rect x="866" y="717" width="364" height="96" rx="9" fill="#F8FAFC" stroke="#E6E4DD"/>
+<text x="876" y="733" class="small" font-size="8.8" font-weight="700" fill="#64748B">METRIC</text>
+<text x="1004" y="733" text-anchor="middle" class="small" font-size="8.8" font-weight="700" fill="#B45309">OFFICIAL</text>
+<text x="1092" y="733" text-anchor="middle" class="small" font-size="8.8" font-weight="700" fill="#047857">AGENV</text>
+<text x="1180" y="733" text-anchor="middle" class="small" font-size="8.8" font-weight="700" fill="#BE123C">DIRECT</text>
+<line x1="874" y1="739" x2="1222" y2="739" stroke="#ECEAE4"/>
+<text x="876" y="756" class="small" font-size="9.6" fill="#334155">Main Peak</text>
+<text x="1004" y="756" text-anchor="middle" class="small" font-size="9.6" fill="#0F172A">37.9k</text>
+<text x="1092" y="756" text-anchor="middle" class="small" font-size="9.6" font-weight="700" fill="#047857">20.4k</text>
+<text x="1180" y="756" text-anchor="middle" class="small" font-size="9.6" fill="#0F172A">27.0k</text>
+<line x1="874" y1="765" x2="1222" y2="765" stroke="#ECEAE4" stroke-opacity="0.7"/>
+<text x="876" y="778" class="small" font-size="9.6" fill="#334155">Total Tokens</text>
+<text x="1004" y="778" text-anchor="middle" class="small" font-size="9.6" fill="#0F172A">255k</text>
+<text x="1092" y="778" text-anchor="middle" class="small" font-size="9.6" font-weight="700" fill="#047857">281k</text>
+<text x="1180" y="778" text-anchor="middle" class="small" font-size="9.6" fill="#0F172A">111k</text>
+<line x1="874" y1="787" x2="1222" y2="787" stroke="#ECEAE4" stroke-opacity="0.7"/>
+<text x="876" y="800" class="small" font-size="9.6" fill="#334155">Debris · MCP</text>
+<text x="1004" y="800" text-anchor="middle" class="small" font-size="9.6" fill="#0F172A">20 · 21</text>
+<text x="1092" y="800" text-anchor="middle" class="small" font-size="9.6" font-weight="700" fill="#047857">0 · 0</text>
+<text x="1180" y="800" text-anchor="middle" class="small" font-size="9.6" fill="#0F172A">0 · 0</text>
+<text x="870" y="833" class="sans" style="font-size: 9.8px; fill: #64748B;">Official leaves 20 .serena/ files + 21 global MCP; agenv 0/0 fail-closed.</text>
+<text x="36" y="868" class="small" font-size="10" fill="#64748B">All 6 upstreams evaluated on deepseek-flash (93 fair 3-way runs: 69 new + 24 nanolize T1). Across 6 upstreams: agenv 0/31 host mut, 0 debris, 0 MCP bloat. Source: benchmark_results_20261218.json.</text>
 </svg>

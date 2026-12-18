@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>agenv — Isolated Environments &amp; Native Subagent Runtime for Specialist AI Workflows</title>
-  <meta name="description" content="agenv isolates specialist open-source coding workflows into Conda-style environments, ephemeral git-worktrees, host SHA-256 verification gates, and composable FLOW.md pipelines — evaluated across 188 live runs and 3 native smokes." />
+  <meta name="description" content="agenv isolates specialist open-source coding workflows into Conda-style environments, ephemeral git-worktrees, host SHA-256 verification gates, and composable FLOW.md pipelines — evaluated across 257 live runs (93 fair 6-upstream 3-way runs) and 3 native smokes." />
   <link rel="stylesheet" href="./assets/styles.css" />
 </head>
 <body>
@@ -18,7 +18,7 @@
       <nav class="top-tabs" aria-label="Primary sections">
         <button class="top-tab active" data-jump="#overview">Overview &amp; Demo</button>
         <button class="top-tab" data-jump="#news">News &amp; Roadmap</button>
-        <button class="top-tab" data-jump="#benchmarks">188-Run Evidence</button>
+        <button class="top-tab" data-jump="#benchmarks">257-Run Evidence</button>
         <button class="top-tab" data-jump="#architecture">Isolation &amp; Flow</button>
         <button class="top-tab" data-jump="#quickstart">Quickstart</button>
         <button class="top-tab" data-jump="#contributing">Standards</button>
@@ -46,9 +46,9 @@
       </div>
 
       <div class="nav-group">
-        <div class="nav-group-title">4-Part Evidence (188 Runs)</div>
+        <div class="nav-group-title">4-Part Evidence (257 Runs)</div>
         <a class="nav-item" href="#benchmarks">Benchmarks Observatory</a>
-        <a class="nav-item" href="#three-way-table">3-Way Upstream Table</a>
+        <a class="nav-item" href="#three-way-table">6-Upstream 3-Way Table</a>
         <a class="nav-item" href="#architecture">Isolation Lifecycle</a>
         <a class="nav-item" href="#flow-algebra">FLOW.md Simulator</a>
         <a class="nav-item" href="#why-sandbox">Isolation Boundaries</a>
@@ -75,7 +75,7 @@
       <section class="doc-section" id="overview">
         <div class="eyebrow">
           <span class="pulse-dot"></span>
-          <span>Python 3.11+ · MIT · Linux | macOS · 188 Live Runs + 3 Native Smokes</span>
+          <span>Python 3.11+ · MIT · Linux | macOS · 257 Live Runs (93 Fair 6-Upstream 3-Way) + 3 Native Smokes</span>
         </div>
         <h1>
           Conda-Style Isolation &amp; Subagent Runtime —
@@ -87,30 +87,30 @@
 
         <div class="stats-grid" id="heroStats">
           <div class="stat-card">
-            <div class="stat-num" data-count="188">188</div>
+            <div class="stat-num" data-count="257">257</div>
             <div class="stat-label">Live Benchmark Runs</div>
           </div>
           <div class="stat-card">
+            <div class="stat-num" data-count="93">93</div>
+            <div class="stat-label">Fair 6-Upstream 3-Way Runs</div>
+          </div>
+          <div class="stat-card">
             <div class="stat-num" data-count="0">0</div>
-            <div class="stat-label">Pre-Apply Dirty Files</div>
+            <div class="stat-label">Debris &amp; Main MCP Bloat</div>
           </div>
           <div class="stat-card">
             <div class="stat-num" data-count="0">0</div>
             <div class="stat-label">Host Dotfile Edits</div>
           </div>
           <div class="stat-card">
-            <div class="stat-num" data-count="11">11</div>
-            <div class="stat-label">Built-in Recipes</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-num" data-count="1">1</div>
-            <div class="stat-label">Env MCP Pack (serena)</div>
+            <div class="stat-num" data-count="592">592</div>
+            <div class="stat-label">Offline Tests (11 Recipes + 1 MCP)</div>
           </div>
         </div>
 
         <div style="display:flex; flex-wrap:wrap; gap:10px; margin-top:20px;">
           <a class="ctrl-btn primary" href="#launch-demo" style="text-decoration:none;">▶ 38s Walkthrough</a>
-          <a class="ctrl-btn" href="#benchmarks" style="text-decoration:none;">188-Run Evidence</a>
+          <a class="ctrl-btn" href="#benchmarks" style="text-decoration:none;">257-Run Evidence</a>
           <a class="ctrl-btn" href="#architecture" style="text-decoration:none;">Isolation &amp; Flow</a>
           <a class="ctrl-btn" href="#quickstart" style="text-decoration:none;">Quickstart</a>
           <a class="ctrl-btn" href="#workflow-studio" style="text-decoration:none;">Built-in Catalog (12)</a>
@@ -128,7 +128,7 @@
         </div>
 
         <div class="boundary-callout">
-          <strong>Why this exists:</strong> Running heavy specialist repos (<code>NVlabs/nanolize</code>, <code>ResearchBoost-Agent</code>, <code>OpenEvolve</code>, <code>Agentless</code>, <code>trailofbits/skills</code>) directly in your main session inflates context up to <code>184.6k</code>–<code>239.1k</code> tokens, mutates files in-place (<code>374</code> dirty files across Official + Direct runs), and leaves tests unprotected. <code>agenv</code> isolates each tool into its own environment and worktree while keeping total-token and wall-clock trade-offs explicit.
+          <strong>Why this exists:</strong> Running heavy specialist repos (<code>NVlabs/nanolize</code>, <code>ResearchBoost-Agent</code>, <code>OpenEvolve</code>, <code>Agentless</code>, <code>trailofbits/skills</code>, <code>oraios/serena</code>) directly in your main session inflates context up to <code>184.6k</code>–<code>239.1k</code> tokens, injects <code>83</code> MCP/plugin entries into main sessions, leaves tool debris &amp; failed edits (<code>30</code> Official / <code>17</code> Direct across the 6-upstream matrix), and mutates <code>27/31</code> live host repos before verification. <code>agenv</code> isolates each tool into its own environment and worktree while keeping timeout, total-token, and wall-clock trade-offs explicit.
         </div>
       </section>
 
@@ -141,9 +141,9 @@
 
         <div class="mission-grid">
           <div class="mission-card">
-            <div class="mission-card-kicker mono">2026-12-17 · 188 Live Runs</div>
-            <h3>Fair 3-Way Upstream Evaluation</h3>
-            <p>Added Official Repo vs <code>agenv</code> vs Direct on <code>deepseek-flash</code> (<a href="https://github.com/Aziily/agenv/blob/main/docs/benchmarks/benchmark_results_20261217.json" target="_blank" rel="noopener">20261217.json ↗</a>): <code>nanolize</code> <code>-89.0%</code> peak &amp; <code>-48.0%</code> total tokens vs official 51-tool plugin, <code>ResearchBoost</code> 6 tasks × 2 reps, and <code>OpenEvolve</code> 3 tasks × 3 iters.</p>
+            <div class="mission-card-kicker mono">2026-12-18 · 257 Live Runs</div>
+            <h3>6-Upstream Fair 3-Way &amp; 100-Rep Timings</h3>
+            <p>Expanded fair 3-way evaluation (<code>93</code> runs / <code>31</code> per arm on <code>deepseek-flash</code>; <a href="https://github.com/Aziily/agenv/blob/main/docs/benchmarks/benchmark_results_20261218.json" target="_blank" rel="noopener">20261218.json ↗</a>) to all 6 external upstreams with 100-rep idle-CPU kernel timings, <code>0</code> debris &amp; <code>0</code> main MCP bloat (vs <code>30</code> / <code>83</code> Official), and <code>openevolve</code> <code>max_tokens</code> fix (<code>4096 → 16384</code>).</p>
           </div>
           <div class="mission-card">
             <div class="mission-card-kicker mono">2026-12-15 · Overhead Cut</div>
@@ -171,9 +171,9 @@
 
       <!-- 3. Core Design & 4-Part Evidence (EXACT ORDER: 01 Isolation -> 02 3-Way Upstream -> 03 FLOW.md -> 04 Orchestration) -->
       <section class="doc-section" id="benchmarks">
-        <h2>Core Design &amp; 4-Part Evidence (188 Live Runs + 3 Native Smokes)</h2>
+        <h2>Core Design &amp; 4-Part Evidence (257 Live Runs + 3 Native Smokes)</h2>
         <p class="lead">
-          All runs use <code>deepseek-flash</code> and report both <strong>main-session peak context</strong> and <strong>combined total tokens (main + subagents)</strong> honestly (<a href="https://github.com/Aziily/agenv/blob/main/docs/benchmarks/benchmark_results_20261217.json" target="_blank" rel="noopener">benchmark_results_20261217.json ↗</a> · <a href="https://github.com/Aziily/agenv/blob/main/docs/benchmarks/BENCHMARKS.md" target="_blank" rel="noopener">BENCHMARKS.md ↗</a>).
+          All runs use <code>deepseek-flash</code> and report <strong>main-session peak context</strong>, <strong>combined total tokens (main + subagents)</strong>, <strong>Debris &amp; Failed Edits</strong>, <strong>Main MCP / Plugin Bloat</strong>, and <strong>Host Mutated Before Verify</strong> honestly (<a href="https://github.com/Aziily/agenv/blob/main/docs/benchmarks/benchmark_results_20261218.json" target="_blank" rel="noopener">benchmark_results_20261218.json ↗</a> · <a href="https://github.com/Aziily/agenv/blob/main/docs/benchmarks/BENCHMARKS.md" target="_blank" rel="noopener">BENCHMARKS.md ↗</a>).
         </p>
 
         <div class="obs-shell" id="benchmarkObservatory">
@@ -181,11 +181,11 @@
             <div class="obs-tabs" role="tablist" aria-label="Benchmark views">
               <button class="obs-tab active" data-obs-view="all">All (4)</button>
               <button class="obs-tab" data-obs-view="isolation">01 · Context Isolation</button>
-              <button class="obs-tab" data-obs-view="threeway">02 · 3-Way Upstream</button>
+              <button class="obs-tab" data-obs-view="threeway">02 · 6-Upstream 3-Way</button>
               <button class="obs-tab" data-obs-view="flow">03 · Composable FLOW.md</button>
               <button class="obs-tab" data-obs-view="orchestration">04 · Isolation Mechanism</button>
             </div>
-            <span class="mono" style="font-size:11.5px; color:var(--text-muted);">188 Live Runs + 3 Smokes · Click any figure to zoom</span>
+            <span class="mono" style="font-size:11.5px; color:var(--text-muted);">257 Live Runs (93 Fair 3-Way) + 3 Smokes · Click any figure to zoom</span>
           </div>
 
           <div class="obs-stage">
@@ -194,17 +194,17 @@
                 <img src="./assets/figures/01_context_isolation.svg" alt="Part 1: Main peak context and combined total tokens across 10 Python OSS repos" loading="lazy" />
               </div>
               <div class="obs-panel-bar">
-                <p class="obs-panel-note"><strong>Part 1 · Context Isolation &amp; Honest Token Overhead</strong> — Across 10 OSS repos (<code>1.8k–128.5k</code> tok), Direct spikes to <code>184.6k</code> (<code>tqdm</code>) and breaks <code>packaging</code> (<code>9/10</code>, <code>105</code> dirty); the Official <code>nanolize</code> 51-tool plugin hits <code>133.4k</code> med / <code>239.1k</code> max and <code>2.75M</code> total tokens. <code>agenv</code> holds main peak flat at <strong><code>13.8k</code> med</strong> (<code>-77.3%</code> vs Direct / <code>-89.0%</code> vs Official), passes <strong><code>10/10</code></strong>, leaves <strong><code>0</code> dirty</strong>, and cuts combined total tokens <strong><code>-48.0%</code> vs Official Plugin</strong> (<code>1.43M</code> vs <code>2.75M</code>) while transparently costing more total tokens than bare Direct (<code>1.24M</code> vs <code>0.56M</code> on 10 repos; <code>231k</code> vs <code>148k</code> on RBA).</p>
+                <p class="obs-panel-note"><strong>Part 1 · Context Isolation &amp; Honest Token Overhead</strong> — Across 10 OSS repos (<code>1.8k–128.5k</code> tok), Direct spikes to <code>184.6k</code> (<code>tqdm</code>) and breaks <code>packaging</code> (<code>9/10</code>, <code>14</code> failed in-place edits); the Official <code>nanolize</code> 51-tool plugin hits <code>133.4k</code> med / <code>239.1k</code> max and <code>2.75M</code> total tokens. <code>agenv</code> holds main peak flat at <strong><code>13.8k</code> med</strong> (<code>-77.3%</code> vs Direct / <code>-89.0%</code> vs Official), passes <strong><code>10/10</code></strong>, leaves <strong><code>0</code> debris &amp; <code>0/10</code> pre-verify host mutations</strong>, and cuts combined total tokens <strong><code>-48.0%</code> vs Official Plugin</strong> (<code>1.43M</code> vs <code>2.75M</code>) while transparently costing more total tokens than bare Direct (<code>1.24M</code> vs <code>0.56M</code> on 10 repos; <code>123.7k</code> vs <code>55.5k</code> on RBA).</p>
                 <a class="obs-open-link mono" href="./assets/figures/01_context_isolation.svg" target="_blank" rel="noopener">Open SVG ↗</a>
               </div>
             </article>
 
             <article class="obs-panel" data-obs-panel="threeway">
-              <div class="obs-svg-wrap" data-lightbox-src="./assets/figures/02_upstream_3way.svg" data-lightbox-alt="Part 2: Fair 3-Way Upstream Comparison on deepseek-flash">
-                <img src="./assets/figures/02_upstream_3way.svg" alt="Part 2: Official Upstream Repo vs agenv Subagent vs Direct Prompt across nanolize, ResearchBoost, and openevolve" loading="lazy" />
+              <div class="obs-svg-wrap" data-lightbox-src="./assets/figures/02_upstream_3way.svg" data-lightbox-alt="Part 2: Fair 3-Way Comparison across All 6 Upstreams on deepseek-flash">
+                <img src="./assets/figures/02_upstream_3way.svg" alt="Part 2: Official Upstream Repo vs agenv Subagent vs Direct Prompt across all 6 integrated upstreams" loading="lazy" />
               </div>
               <div class="obs-panel-bar">
-                <p class="obs-panel-note"><strong>Part 2 · Upstream Consistency (3-Way on <code>deepseek-flash</code>)</strong> — Isolating heavy upstream repos prevents 51-tool MCP schemas from compounding across turns: <code>nanolize</code> <code>-52.0%</code> (<code>1.43M</code> tot, <code>0</code> dirty) vs Official <code>-45.5%</code> (<code>2.75M</code>, <code>86</code> dirty) vs Direct <code>-45.7%</code> (<code>7/8</code>, <code>96</code> dirty); <code>ResearchBoost</code> <code>328.5x</code> (<code>formulation/</code> stripped, <code>0</code> dirty) vs Official <code>574.6x</code> (in-place, <code>28</code> dirty) vs Direct <code>193.3x</code> (<code>20</code> dirty); <code>OpenEvolve</code> <code>50.5</code> native (<code>31k</code> tot, <code>0</code> dirty, fail-closed on <code>oe_knn_pairwise</code>) vs Official CLI <code>38.1</code> (<code>26k</code>, <code>6</code> dirty) vs Direct <code>82.1</code> (<code>516k</code> = <code>17x</code> tokens, <code>3</code> dirty).</p>
+                <p class="obs-panel-note"><strong>Part 2 · Upstream Consistency (All 6 Upstreams · 93 Fair 3-Way Runs)</strong> — Across <code>nanolize</code>, <code>ResearchBoost</code> (100r idle-CPU), <code>OpenEvolve</code> (8 iters, <code>max_tokens=32768</code>, 100r), <code>Agentless</code> (6 bugs), <code>trailofbits/skills</code> (4 repos, 14 vulns), and <code>serena</code> (4 refactors, 21 LSP MCP), <code>agenv</code> keeps main peak flat (<code>0–20.4k</code>), cuts total tokens vs heavy plugins (<code>-48%</code> nanolize / <code>-37%</code> trailofbits), and delivers <strong><code>0</code> Debris &amp; Failed Edits</strong> (vs <code>30</code> Off / <code>17</code> Dir), <strong><code>0</code> Main MCP/Plugin Bloat</strong> (vs <code>83</code> Off), and <strong><code>0/31</code> Host Mutated Before Verify</strong> (vs <code>27/31</code> Off &amp; Dir), while honestly reporting timeouts on strict <code>150s</code>/<code>180s</code> caps.</p>
                 <a class="obs-open-link mono" href="./assets/figures/02_upstream_3way.svg" target="_blank" rel="noopener">Open SVG ↗</a>
               </div>
             </article>
@@ -214,7 +214,7 @@
                 <img src="./assets/figures/03_flow_composition.svg" alt="Part 3: FLOW.md composition on 6 compact packages and 4 realistic 24k-token 3-constraint services" loading="lazy" />
               </div>
               <div class="obs-panel-bar">
-                <p class="obs-panel-note"><strong>Part 3 · Composable Workflows (<code>FLOW.md</code>)</strong> — On 6 compact <code>~5k</code>-tok packages, single specialists fail coupled goals (<code>0/6</code>) while both Direct (<code>153.0x</code> / <code>-65.7%</code>, <code>74k</code> tot, <code>42</code> dirty) and <code>agenv FLOW</code> (<code>112.7x</code> / <code>-58.6%</code>, <code>358k</code> tot, <code>0</code> dirty) reach <code>6/6</code>. On 4 realistic <code>~24k</code>-tok, 20-file services (<code>Security → Speed → Shrink</code>), 3-stage <code>FLOW.md</code> beats Direct <strong><code>170.2x</code> vs <code>54.1x</code> (<code>3.15x</code> faster)</strong>, <code>-83.6%</code> vs <code>-82.7%</code>, peak <code>18.7k</code> vs <code>32.5k</code> (<code>-42.3%</code>), and <strong><code>0</code> vs <code>67</code> dirty</strong> (honest trade-off: <code>402k</code> vs <code>200k</code> total tokens, <code>104.1s</code> vs <code>35.6s</code>).</p>
+                <p class="obs-panel-note"><strong>Part 3 · Composable Workflows (<code>FLOW.md</code>)</strong> — On 6 compact <code>~5k</code>-tok packages, single specialists fail coupled goals (<code>0/6</code>) while both Direct (<code>153.0x</code> / <code>-65.7%</code>, <code>74k</code> tot, <code>42</code> pre-verify host edits) and <code>agenv FLOW</code> (<code>112.7x</code> / <code>-58.6%</code>, <code>358k</code> tot, <code>0</code> host mut) reach <code>6/6</code>. On 4 realistic <code>~24k</code>-tok, 20-file services (<code>Security → Speed → Shrink</code>), 3-stage <code>FLOW.md</code> beats Direct <strong><code>170.2x</code> vs <code>54.1x</code> (<code>3.15x</code> faster)</strong>, <code>-83.6%</code> vs <code>-82.7%</code>, peak <code>18.7k</code> vs <code>32.5k</code> (<code>-42.3%</code>), and <strong><code>0/4</code> vs <code>4/4</code> pre-verify host mutations (<code>67</code> edits)</strong> (honest trade-off: <code>402k</code> vs <code>200k</code> total tokens, <code>104.1s</code> vs <code>35.6s</code>).</p>
                 <a class="obs-open-link mono" href="./assets/figures/03_flow_composition.svg" target="_blank" rel="noopener">Open SVG ↗</a>
               </div>
             </article>
@@ -231,7 +231,7 @@
           </div>
         </div>
 
-        <h3 id="three-way-table" style="margin-top:26px;">3-Way Upstream Comparison Table (<code>deepseek-flash</code>)</h3>
+        <h3 id="three-way-table" style="margin-top:26px;">Fair 6-Upstream 3-Way Comparison Table (<code>deepseek-flash</code> · 93 Runs)</h3>
         <table class="compare-table">
           <thead>
             <tr>
@@ -243,22 +243,46 @@
           </thead>
           <tbody>
             <tr>
-              <td><strong><code>NVlabs/nanolize</code></strong><div style="font-size:11.5px; color:var(--text-muted);">8/8 Table-1 pure-Python repos (Paper: <code>-47.1%</code> med / <code>-46.5%</code> mean)</div></td>
-              <td><code>-45.5%</code> · <code>8/8</code> pass<br/>Peak <code>133.4k</code> (max <code>239.1k</code>)<br/>Total <code>2.75M</code> · <code>86</code> dirty · <code>51</code> MCP</td>
-              <td><strong><code>-52.0%</code></strong> · <strong><code>8/8</code> pass</strong><br/>Peak <strong><code>14.7k</code></strong> (max <code>25.5k</code>)<br/>Total <strong><code>1.43M</code></strong> (<code>-48.0%</code> vs Off) · <strong><code>0</code> dirty</strong> · <strong><code>0</code> MCP</strong></td>
-              <td><code>-45.7%</code> · <code>7/8</code> (broke <code>packaging</code>)<br/>Peak <code>80.2k</code> (max <code>184.6k</code>)<br/>Total <code>0.93M</code> · <code>96</code> dirty · <code>0</code> MCP</td>
+              <td><strong><code>NVlabs/nanolize</code></strong><div style="font-size:11.5px; color:var(--text-muted);">8 Table-1 repos (Paper: <code>-47.1%</code> med)</div></td>
+              <td><code>-45.5%</code> · <code>8/8</code> pass<br/>Peak <code>133.4k</code> · Total <code>2.75M</code><br/><code>1</code> debris · <code>51</code> MCP · <code>8/8</code> host mut</td>
+              <td><strong><code>-52.0%</code></strong> · <strong><code>8/8</code> pass</strong><br/>Peak <strong><code>14.7k</code></strong> · Total <strong><code>1.43M</code></strong> (<code>-48%</code>)<br/><strong><code>0</code> debris · <code>0</code> MCP · <code>0/8</code> mut</strong></td>
+              <td><code>-45.7%</code> · <code>7/8</code> (broke <code>packaging</code>)<br/>Peak <code>80.2k</code> · Total <code>0.93M</code><br/><code>14</code> failed edits · <code>0</code> MCP · <code>8/8</code> mut</td>
             </tr>
             <tr>
-              <td><strong><code>ResearchBoost-Agent</code></strong><div style="font-size:11.5px; color:var(--text-muted);">6 tasks × 2 reps (<code>verify_rba_accept_gate</code>)</div></td>
-              <td><strong><code>574.6x</code></strong> (in-place)<br/>Peak <code>25.2k</code> · Total <code>148k</code><br/><code>28</code> dirty · <code>formulation/</code> not stripped</td>
-              <td><code>328.5x</code> (<code>formulation/</code> stripped)<br/>Peak <strong><code>17.1k</code></strong> · Total <code>231k</code><br/><strong><code>0</code> dirty</strong> · SHA-256 gate</td>
-              <td><code>193.3x</code> (in-place)<br/>Peak <code>23.5k</code> · Total <code>134k</code><br/><code>20</code> dirty · <code>formulation/</code> not stripped</td>
+              <td><strong><code>ResearchBoost-Agent</code></strong><div style="font-size:11.5px; color:var(--text-muted);">6 kernels, 10w+100r idle-CPU, <code>max_turns=16</code></div></td>
+              <td><code>372.2x</code> med (<code>344.5x</code> geo)<br/>Peak <code>17.6k</code> · Total <code>77.3k</code><br/><code>3</code> debris · <code>6/6</code> host mut</td>
+              <td><strong><code>473.4x</code></strong> med (<code>394.7x</code> geo)<br/>Peak <strong><code>13.5k</code></strong> · Total <code>123.7k</code><br/><strong><code>0</code> debris · <code>0/6</code> host mut</strong></td>
+              <td><code>532.0x</code> med (<code>400.0x</code> geo)<br/>Peak <code>15.6k</code> · Total <code>55.5k</code><br/><code>2</code> debris · <code>6/6</code> host mut</td>
             </tr>
             <tr>
-              <td><strong><code>codelion/openevolve</code></strong><div style="font-size:11.5px; color:var(--text-muted);">3 tasks × 3 iters (<code>openevolve-run</code>)</div></td>
-              <td><code>38.1</code> med (<code>4.6x</code>) · no gate<br/>Peak <code>4.5k</code> · Total <code>26k</code><br/><code>6</code> dirty · <code>42.9s</code></td>
-              <td><strong><code>50.5</code></strong> med (<code>15.3x</code>) · fail-closed<br/>Peak <strong><code>0</code></strong> (<code>4.4k</code> engine) · Total <code>31k</code><br/><strong><code>0</code> dirty</strong> · <code>53.6s</code></td>
-              <td><strong><code>82.1</code></strong> med (<code>62.7x</code>)<br/>Peak <code>40.0k</code> · Total <strong><code>516k</code></strong> (<code>17x</code>)<br/><code>3</code> dirty · <code>145.9s</code></td>
+              <td><strong><code>codelion/openevolve</code></strong><div style="font-size:11.5px; color:var(--text-muted);">3 tasks, 8 iters, <code>max_tokens=32768</code>, 10w+100r</div></td>
+              <td><code>70.59</code> (<code>18.40x</code>)<br/>Peak <code>4.6k</code> · Total <code>94.5k</code><br/><code>6</code> debris · <code>3/3</code> host mut</td>
+              <td><strong><code>70.91</code> (<code>18.73x</code>)</strong><br/>Peak <strong><code>0</code></strong> (<code>5.1k</code> eng) · Total <code>115.4k</code><br/><strong><code>0</code> debris · <code>0/3</code> host mut</strong></td>
+              <td><code>36.11</code> (<code>2.00x</code>)<br/>Peak <code>20.6k</code> · Total <code>140.1k</code><br/><code>1</code> debris · <code>3/3</code> host mut</td>
+            </tr>
+            <tr>
+              <td><strong><code>OpenAutoCoder/Agentless</code></strong><div style="font-size:11.5px; color:var(--text-muted);">6 OSS bugs, matched 16 turns / 150s</div></td>
+              <td><code>6/6</code> (1 TO)<br/>Peak <code>22.1k</code> · Total <code>151.8k</code><br/><code>0</code> debris · <code>6/6</code> host mut</td>
+              <td><code>5/6</code> (1 TO, fail-closed)<br/>Peak <strong><code>16.7k</code></strong> · Total <code>298.3k</code><br/><strong><code>0</code> debris · <code>0/6</code> host mut</strong></td>
+              <td><code>6/6</code><br/>Peak <code>22.1k</code> · Total <code>100.0k</code><br/><code>0</code> debris · <code>6/6</code> host mut</td>
+            </tr>
+            <tr>
+              <td><strong><code>trailofbits/skills</code></strong><div style="font-size:11.5px; color:var(--text-muted);">4 repos, 14 vulns, 150s</div></td>
+              <td><code>0.93 F1</code> (3 TO, Claude-only)<br/>Peak <code>40.6k</code> · Total <code>314.9k</code><br/><code>0</code> debris · <code>11</code> skills bloat</td>
+              <td><strong><code>0.92</code> comp</strong> (<code>0.57</code> all, 2 TO, 4 harnesses)<br/>Peak <strong><code>16.0k</code></strong> · Total <strong><code>197.5k</code></strong> (<code>-37%</code>)<br/><strong><code>0</code> debris · <code>0</code> bloat</strong></td>
+              <td><code>0.97 F1</code> (1 decoy FP)<br/>Peak <code>16.3k</code> · Total <code>51.9k</code><br/><code>0</code> debris · <code>0</code> bloat</td>
+            </tr>
+            <tr>
+              <td><strong><code>oraios/serena</code></strong><div style="font-size:11.5px; color:var(--text-muted);">4 refactors, 21 LSP MCP, 180s</div></td>
+              <td><code>4/4</code> (<code>110</code> LSP calls)<br/>Peak <code>37.9k</code> · Total <code>255.0k</code><br/><code>20</code> debris · <code>21</code> MCP · <code>4/4</code> mut</td>
+              <td><code>3/4</code> (<code>118</code> LSP, 1 TO, fail-closed)<br/>Peak <strong><code>20.4k</code></strong> · Total <code>281.2k</code><br/><strong><code>0</code> debris · <code>0</code> MCP · <code>0/4</code> mut</strong></td>
+              <td><code>4/4</code> (<code>0</code> LSP calls)<br/>Peak <code>27.0k</code> · Total <code>110.7k</code><br/><code>0</code> debris · <code>0</code> MCP · <code>4/4</code> mut</td>
+            </tr>
+            <tr>
+              <td><strong>6-Upstream Aggregate</strong><div style="font-size:11.5px; color:var(--text-muted);">31 runs / arm (93 total)</div></td>
+              <td><code>30</code> Debris &amp; Failed Edits<br/><code>83</code> Main MCP / Plugin Bloat<br/><code>27/31</code> Host Mutated Pre-Verify</td>
+              <td><strong><code>0</code> Debris &amp; Failed Edits</strong><br/><strong><code>0</code> Main MCP / Plugin Bloat</strong><br/><strong><code>0/31</code> Host Mutated Pre-Verify</strong></td>
+              <td><code>17</code> Debris &amp; Failed Edits<br/><code>0</code> Main MCP / Plugin Bloat<br/><code>27/31</code> Host Mutated Pre-Verify</td>
             </tr>
           </tbody>
         </table>
@@ -459,7 +483,7 @@ agenv lineage --json &amp;&amp; agenv sync-check --strict --json</pre>
           <a href="https://github.com/Aziily/agenv/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noopener">ARCHITECTURE.md ↗</a> ·
           <a href="https://github.com/Aziily/agenv/blob/main/docs/ROADMAP.md" target="_blank" rel="noopener">ROADMAP.md ↗</a> ·
           <a href="https://github.com/Aziily/agenv/blob/main/docs/benchmarks/BENCHMARKS.md" target="_blank" rel="noopener">BENCHMARKS.md ↗</a> ·
-          <a href="https://github.com/Aziily/agenv/blob/main/docs/benchmarks/benchmark_results_20261217.json" target="_blank" rel="noopener">20261217.json ↗</a> ·
+          <a href="https://github.com/Aziily/agenv/blob/main/docs/benchmarks/benchmark_results_20261218.json" target="_blank" rel="noopener">20261218.json ↗</a> ·
           <a href="https://github.com/Aziily/agenv/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener">CONTRIBUTING.md ↗</a> ·
           <a href="https://github.com/Aziily/agenv/blob/main/SECURITY.md" target="_blank" rel="noopener">SECURITY.md ↗</a>
         </p>
@@ -581,8 +605,8 @@ agenv uninstall nanolize</pre>
       <div class="toc-title">On This Page</div>
       <a href="#overview" class="active">Overview &amp; Demo</a>
       <a href="#news">News &amp; Roadmap</a>
-      <a href="#benchmarks">188-Run Evidence</a>
-      <a href="#three-way-table">3-Way Upstream</a>
+      <a href="#benchmarks">257-Run Evidence</a>
+      <a href="#three-way-table">6-Upstream 3-Way</a>
       <a href="#architecture">Isolation Lifecycle</a>
       <a href="#flow-algebra">FLOW.md Simulator</a>
       <a href="#why-sandbox">Isolation Boundaries</a>

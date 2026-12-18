@@ -621,9 +621,16 @@ def test_openevolve_engine_integration_guards_hardening_and_execution(
 ) -> None:
     cfg = build_openevolve_config_yaml(max_iterations=3, primary_model="deepseek-flash")
     assert "max_iterations: 3" in cfg
+    assert "max_tokens: 16384" in cfg
+    assert "max_tokens: 4096" not in cfg
     assert "enforce_evolve_blocks: true" in cfg
     assert 'api_base: "https://api.deepseek.com"' in cfg
     assert "api_key" not in cfg.lower()
+
+    cfg_custom = build_openevolve_config_yaml(max_tokens=32768)
+    assert "max_tokens: 32768" in cfg_custom
+    cfg_min = build_openevolve_config_yaml(max_tokens=256)
+    assert "max_tokens: 256" in cfg_min
 
     # Reject YAML injection / control characters & invalid bounds
     with pytest.raises(AgenvError, match="control characters"):
@@ -632,6 +639,9 @@ def test_openevolve_engine_integration_guards_hardening_and_execution(
         build_openevolve_config_yaml(primary_model="m1\r\nevil: 1")
     with pytest.raises(AgenvError, match="max_iterations"):
         build_openevolve_config_yaml(max_iterations=0)
+    for bad_max_tokens in (0, -1, -1024, 255, True):
+        with pytest.raises(AgenvError, match="max_tokens must be >= 256"):
+            build_openevolve_config_yaml(max_tokens=bad_max_tokens)
 
     agenv_home = tmp_path / "agenv-home"
     repo = tmp_path / "oe-repo"
@@ -721,7 +731,8 @@ exit 0
                 agenv_home=agenv_home,
             )
 
-        # Happy path succeeds and redacts secret
+        # Happy path succeeds and redacts secret; writes default max_tokens: 16384
+        monkeypatch.delenv("AGENV_OPENEVOLVE_MAX_TOKENS", raising=False)
         res = run_openevolve_engine(
             state.run_id,
             iterations=3,
@@ -732,8 +743,62 @@ exit 0
         assert res["best_info"]["generation"] == 2
         assert "sk-oe-unit-secret" not in res["stdout_excerpt"]
         assert Path(res["best_program_path"]).read_text(encoding="utf-8").strip().endswith("42")
+        rendered_cfg = (ws / ".agenv-evolve-out" / "openevolve_config.yaml").read_text(
+            encoding="utf-8"
+        )
+        assert "  max_tokens: 16384\n" in rendered_cfg
         ver = verify_run(state.run_id, sandbox_override="none", agenv_home=agenv_home)
         assert ver.ok is True
+
+        # AGENV_OPENEVOLVE_MAX_TOKENS env override & explicit max_tokens precedence + fail-closed
+        monkeypatch.setenv("AGENV_OPENEVOLVE_MAX_TOKENS", "32768")
+        res_env = run_openevolve_engine(
+            state.run_id,
+            iterations=1,
+            sandbox_override="none",
+            agenv_home=agenv_home,
+        )
+        assert res_env["ok"] is True
+        rendered_env_cfg = (ws / ".agenv-evolve-out" / "openevolve_config.yaml").read_text(
+            encoding="utf-8"
+        )
+        assert "  max_tokens: 32768\n" in rendered_env_cfg
+
+        res_explicit = run_openevolve_engine(
+            state.run_id,
+            iterations=1,
+            max_tokens=24576,
+            sandbox_override="none",
+            agenv_home=agenv_home,
+        )
+        assert res_explicit["ok"] is True
+        rendered_explicit_cfg = (ws / ".agenv-evolve-out" / "openevolve_config.yaml").read_text(
+            encoding="utf-8"
+        )
+        assert "  max_tokens: 24576\n" in rendered_explicit_cfg
+
+        with pytest.raises(AgenvError, match="max_tokens must be >= 256"):
+            run_openevolve_engine(
+                state.run_id,
+                max_tokens=0,
+                sandbox_override="none",
+                agenv_home=agenv_home,
+            )
+        monkeypatch.setenv("AGENV_OPENEVOLVE_MAX_TOKENS", "not-an-int")
+        with pytest.raises(AgenvError, match="AGENV_OPENEVOLVE_MAX_TOKENS"):
+            run_openevolve_engine(
+                state.run_id,
+                sandbox_override="none",
+                agenv_home=agenv_home,
+            )
+        monkeypatch.setenv("AGENV_OPENEVOLVE_MAX_TOKENS", "0")
+        with pytest.raises(AgenvError, match="max_tokens must be >= 256"):
+            run_openevolve_engine(
+                state.run_id,
+                sandbox_override="none",
+                agenv_home=agenv_home,
+            )
+        monkeypatch.delenv("AGENV_OPENEVOLVE_MAX_TOKENS", raising=False)
 
         # Non-zero exit code MUST NOT overwrite workspace best_program.py
         (ws / "best_program.py").unlink()

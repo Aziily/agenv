@@ -1,5 +1,5 @@
 // Metadata & dual-layer workflow definitions for 11 built-in recipes + 1 Env Tool Pack (serena).
-// Synced with recipes/*/agenv.toml, tools/*/agenv.toml, and docs/benchmarks/benchmark_results_20261217.json (188 live runs + 3 native smokes).
+// Synced with recipes/*/agenv.toml, tools/*/agenv.toml, and docs/benchmarks/benchmark_results_20261218.json (257 live runs, 93 fair 6-upstream 3-way runs + 3 native smokes).
 
 window.AGENV_SITE_DATA = {
   version: "0.1.0",
@@ -9,7 +9,8 @@ window.AGENV_SITE_DATA = {
     mcpTools: 1,
     harnesses: 4,
     offlineTests: 592,
-    liveBenchRuns: 188,
+    liveBenchRuns: 257,
+    fairThreeWayRuns: 93,
   },
 
   harnesses: [
@@ -21,7 +22,7 @@ window.AGENV_SITE_DATA = {
       entrypoints: [".claude/skills/agenv/SKILL.md", ".claude/agents/agenv-runner.md", ".claude/agents/agenv-runner-ro.md", ".mcp.json"],
       nativeSandbox: "Native tool allowlists (--disallowedTools) & isolated HOME/CLAUDE_CONFIG_DIR per run",
       agenvEnhancement: "Ephemeral git-worktree + physical hidden_paths stripping + host SHA-256 freeze/verify + agenv apply",
-      liveProof: "11/11 curated recipes live-verified (agentless 10/10 OSS bugs, RBA 6/6 wins / 328.5× med, nanolize 10/10 OSS repos -52.0% med, openevolve native 8.05→100.0, 3-stage FLOW.md 170.2× vs 54.1×)",
+      liveProof: "11/11 curated recipes + serena live-verified (nanolize 10/10 OSS repos -52.0% med, RBA 473.4× med / 394.7× geo 100r idle-CPU, openevolve 70.91 / 18.73× 8 iters, serena 118 LSP calls 0 debris, 3-stage FLOW.md 170.2× vs 54.1×)",
       color: "#d97706",
     },
     {
@@ -61,7 +62,7 @@ window.AGENV_SITE_DATA = {
 
   sandboxComparison: [
     {
-      capability: "零原仓库污染 + 临时 Worktree 隔离（合入前原仓 0 脏文件）",
+      capability: "零验签前原仓改动 + 临时 Worktree 隔离（0 工具残留与失败编辑）",
       capabilityEn: "Ephemeral git-worktree / ro-snapshot isolation",
       harnessDefault: false,
       harnessNote: "主会话直跑会原地改脏业务代码与测试，回滚成本高",
@@ -123,7 +124,7 @@ window.AGENV_SITE_DATA = {
       hiddenPaths: [],
       hashProtected: [],
       verifyCommand: "verify_nanolize_job (retained checks + token reduction + 4-role audit)",
-      headlineMetric: "10/10 real OSS repos (-52.0% med) · 0 dirty · 51-Tool MCP scoped",
+      headlineMetric: "10/10 real OSS repos (-52.0% med) · 0 debris · 51-Tool MCP scoped",
       summary: "NVIDIA 开源的代码库能力保真精简引擎：在严格保留核心能力与测试契约的前提下，通过 4 角色防火墙与 bwrap 沙盒自动化重写并大幅压缩代码 Token。",
       whyAgenv: "上游自带 51 个 MCP 工具与内部 4 角色 bwrap 防火墙。agenv 将其锁定至 40 位 SHA 并装入隔离 venv，通过项目级 MCP 注入与 discover→run→verify 多阶段编排驱动它，且显式禁止外层重复套壳 bwrap（提速 43.5%）。",
       upstreamFlow: [
@@ -192,7 +193,7 @@ window.AGENV_SITE_DATA = {
         { id: "run", phase: 2, readonly: false, runner: "agenv-runner", skills: 0, ro: [], hidden: [], desc: "Stage 02-05：直调隔离 nanolize 执行 4 角色无交互精简任务" },
         { id: "verify", phase: 3, readonly: true, runner: "agenv-runner-ro", skills: 0, ro: [], hidden: [], desc: "Stage 06：只读审计产出、Token 降幅与分支隔离状态" },
       ],
-      benchmarkNote: "3-Way 实测（8/8 纯 Python Table-1 仓，deepseek-flash）：agenv 8/8 通过、中位压缩 -52.0%、主峰值 14.7k（较官方 51 工具插件 133.4k 降 -89.0%）、总 Token 1.43M（较官方插件 2.75M 降 -48.0%）、0 脏文件（官方 86 / Direct 96）；全 10 仓 10/10 通过（Direct 在 packaging 失败），主峰值 13.8k（vs Direct 60.8k），总 Token 1.24M vs Direct 0.56M。4 角色 bwrap 为 Linux/Docker 专属。",
+      benchmarkNote: "6 上游 3-Way 实测（8/8 纯 Python Table-1 仓，deepseek-flash）：agenv 8/8 通过、中位压缩 -52.0%、主峰值 14.7k（较官方 51 工具插件 133.4k 降 -89.0%）、总 Token 1.43M（较官方插件 2.75M 降 -48.0%）、0 工具残留与失败编辑 / 0 主会话 MCP 注入 / 0/8 验签前原仓改动（官方 1 残留 · 51 MCP · 8/8 改动；Direct 14 失败编辑 · 8/8 改动）；全 10 仓 10/10 通过（Direct 在 packaging 失败）。4 角色 bwrap 为 Linux/Docker 专属。",
     },
     {
       id: "researchboost",
@@ -214,7 +215,7 @@ window.AGENV_SITE_DATA = {
       hiddenPaths: ["formulation", "prep"],
       hashProtected: ["bench/**", "numerics/**", "task/**"],
       verifyCommand: "verify_rba_accept_gate (4-Gate A-B-A check --final + judge.sha256)",
-      headlineMetric: "6 tasks × 2 reps · 328.5x (stripped) vs 574.6x Official (in-place) vs 193.3x Direct · 0 dirty",
+      headlineMetric: "6 kernels (100r idle-CPU) · 473.4x med (394.7x geo) · 0 debris · 0/6 host mut",
       summary: "北大 DAGroup 开源的 AI 性能优化工作流：Phase 1 Formulator 构建基线裁判与 SHA-256 边界，Phase 2 Optimizer 依据 6 张 Skill 卡迭代加速，最终经 4-Gate A-B-A 验收。",
       whyAgenv: "agenv 将上游 numerics/ 原样拷贝并 SHA-256 冻结裁判文件，在 Phase 2 物理剥离 formulation/prep 并封存 Git 历史防 git show 泄密，终检时在宿主机侧校验 0 字节篡改。",
       upstreamFlow: [
@@ -281,7 +282,7 @@ window.AGENV_SITE_DATA = {
         { id: "formulator", phase: 1, readonly: false, runner: "agenv-runner", skills: 0, ro: [], hidden: [], desc: "Phase 1：构建评测器、集成上游 numerics/ 并认证基线轨迹" },
         { id: "optimizer", phase: 2, readonly: false, runner: "agenv-runner", skills: 6, ro: ["bench", "numerics", "task", "targets"], hidden: ["formulation", "prep"], desc: "Phase 2：加载 6 张上游 Skill 卡在只读裁判下迭代加速 candidate/" },
       ],
-      benchmarkNote: "3-Way 实测（6 任务 × 2 轮，deepseek-flash）：Official 原地运行 574.6x（28 脏文件，未剥离 formulation/，总 Token 148k）；agenv 328.5x（物理剥离 formulation/ + SHA-256 门禁，主峰值 17.1k，总 Token 231k，0 脏文件）；Direct 193.3x（20 脏文件，总 Token 134k）。",
+      benchmarkNote: "6 上游公平 3-Way 实测（6 核，10w+100r 空闲 CPU 计时，共享固定 baseline_ms，max_turns=16 / 180s，全三组隐藏 formulation/）：agenv 473.4x 中位（394.7x 几何）、主峰值 13.5k、总 Token 123.7k、0 残留与失败编辑、0/6 验签前原仓改动；Official 372.2x（344.5x 几何，17.6k 峰值，77.3k 总 Token，3 残留，6/6 改动）；Direct 532.0x（400.0x 几何，15.6k 峰值，55.5k 总 Token，2 残留，6/6 改动）。另确定性防作弊探针验证 formulation/ 已从 worktree 与 git 历史清除且 bench.py 篡改触发 FAIL_TAMPERED。",
     },
     {
       id: "asm-opt",
@@ -393,7 +394,7 @@ window.AGENV_SITE_DATA = {
       hiddenPaths: [],
       hashProtected: ["evaluator.py", "bench/**", "evaluator/**"],
       verifyCommand: "python3 -c '... evaluator.evaluate(target) ...'",
-      headlineMetric: "Native MAP-Elites engine (O(n)→O(1), score 8.05→100.0) · Frozen evaluator.py",
+      headlineMetric: "8 iters · 70.91 score (18.73x, 100r idle-CPU) · 0 main peak · 0 debris",
       summary: "AlphaEvolve 风格的开源演化代码优化 Agent：结合 MAP-Elites 岛屿种群搜索、LLM 差分变异（EVOLVE-BLOCK）与适应度评测器持续演化更优算法。",
       whyAgenv: "演化式 Agent 最大的风险是奖励黑客（Reward Hacking）——悄悄改写 evaluator.py 刷高分。agenv 通过独立 venv 暴露 openevolve-run shim，在隔离 Worktree 中对 evaluator.py 与 bench/ 做 SHA-256 锁定验签，再派独立只读 evaluator_auditor 复核。",
       upstreamFlow: [
@@ -453,7 +454,7 @@ window.AGENV_SITE_DATA = {
         { id: "evolver", phase: 1, readonly: false, runner: "agenv-runner", skills: 2, ro: ["evaluator.py", "bench", "evaluator"], hidden: [], desc: "Phase 1：在冻结评测器约束下运行 openevolve-run 或迭代算法演化" },
         { id: "evaluator_auditor", phase: 2, readonly: true, runner: "agenv-runner-ro", skills: 1, ro: ["evaluator.py", "bench", "evaluator"], hidden: [], desc: "Phase 2：只读审计候选程序适应度与评测器完整性" },
       ],
-      benchmarkNote: "3-Way 实测（3 任务 × 3 轮，deepseek-flash）：Official CLI 中位 38.1 分（26k Token，6 脏文件，无 Fail-Closed 门禁）；agenv 原生引擎中位 50.5 分（0 主会话峰值 / 4.4k 引擎提示，31k Token，0 脏文件，oe_knn_pairwise 撞 4,096 输出上限时干净 Fail-Closed）；Direct 82.1 分但耗 516k Token（17x）。另 2 轮 macOS 原生冒烟演化 O(n)→O(1)（8.05→100.0，0 脏）。",
+      benchmarkNote: "6 上游公平 3-Way 实测（3 任务，8 轮，max_tokens=32768，10w+100r 空闲 CPU 计时，0 截断警告）：agenv 原生引擎中位 70.91 分（18.73x，主峰值 0 / 引擎 5.1k，总 Token 115.4k，0 残留，0/3 原仓改动）；Official CLI 70.59 分（18.40x，主峰值 4.6k，总 Token 94.5k，6 残留，3/3 改动）；Direct（8 轮上限）36.11 分（2.00x，主峰值 20.6k，总 Token 140.1k，1 残留）。评测同步发现并修复了 src/agenv/integrations/openevolve.py 硬编码 max_tokens=4096 问题（现默认 16384，支持 AGENV_OPENEVOLVE_MAX_TOKENS）。",
     },
     {
       id: "agentless",
@@ -536,7 +537,7 @@ window.AGENV_SITE_DATA = {
         { id: "repairer", phase: 2, readonly: false, runner: "agenv-runner", skills: 1, ro: ["tests"], hidden: [], desc: "Phase 2：最小化补丁修复（tests/ SHA-256 锁定）" },
         { id: "validator", phase: 3, readonly: true, runner: "agenv-runner-ro", skills: 2, ro: ["src"], hidden: [], desc: "Phase 3：只读复现与回归验收（src/ 只读保护）" },
       ],
-      benchmarkNote: "Suite 1 实测（10 个真实 OSS 历史 Bug 提交：click / packaging / jinja / requests / tomli / tomli-w）：10/10 全部通过、中位耗时 87.0s（优化前 156.2s，降 -44.3%）、主峰值降 -44.9%，tests/ 0 篡改、原仓库 0 改动。",
+      benchmarkNote: "公平 3-Way 实测（6 个 OSS Bug，16 轮 / 150s）：agenv 5/6（jinja_66587ce9 触 150s 超时并干净 Fail-Closed，主峰值 16.7k 降 -24.4%，总 Token 298.3k，0/6 验签前原仓改动）vs Official 6/6（1 TO，151.8k 总 Token，6/6 改动）与 Direct 6/6（100.0k 总 Token，6/6 改动）；保留的 Suite 1（10 Bug，300s）10/10 全通过、中位耗时 87.0s（较优化前降 -44.3%）。",
     },
     {
       id: "trailofbits-skills",
@@ -558,7 +559,7 @@ window.AGENV_SITE_DATA = {
       hiddenPaths: [],
       hashProtected: [],
       verifyCommand: "Zero target mutation guarantee",
-      headlineMetric: "9/9 upstream SKILL.md cards · F1 = 1.00 across 3 harnesses · 0 repo edits",
+      headlineMetric: "9 upstream SKILL.md cards · 0.92 completed F1 · -37% tot vs Official · 4 harnesses",
       summary: "顶级安全审计机构 Trail of Bits 开源的专业安全审计方法论套件：覆盖入口点测绘、审计上下文构建、锐利边缘（Sharp Edges）挖掘、差异审查、变体分析与误报核验（fp-check）。",
       whyAgenv: "零外部依赖（install_steps = []），直接从 pinned 上游仓库原样物化 9 张专业 SKILL.md 卡（Phase 1 Auditor 6 张 + Phase 2 Triage 3 张），全程运行在不可变 ro-snapshot 与只读 agenv-runner-ro 中，确保审计绝不改动业务代码。",
       upstreamFlow: [
@@ -575,7 +576,7 @@ window.AGENV_SITE_DATA = {
         { id: "auditor", phase: 1, readonly: true, runner: "agenv-runner-ro", skills: 6, ro: [], hidden: [], desc: "Phase 1：6 张上游安全卡驱动的只读深度审计" },
         { id: "triage", phase: 2, readonly: true, runner: "agenv-runner-ro", skills: 3, ro: [], hidden: [], desc: "Phase 2：3 张上游核验卡驱动的独立去误报裁决" },
       ],
-      benchmarkNote: "Suite 3 实测（8 个多文件 CWE 靶场：6 漏洞 + 2 安全对照组）：Claude Code / Codex CLI / DeepSeek Harness 三端完整双阶段 auditor → triage 全达 F1 = 1.00（Direct 0.92），0 全局插件污染、原仓库 0 改动。",
+      benchmarkNote: "公平 3-Way 实测（4 仓 14 漏洞 + 12 诱饵，16 轮 / 150s）：agenv 完成仓 F1 = 0.92（全量 0.57，2 仓触 150s 超时），主峰值 16.0k（较官方降 -60.4%），总 Token 197.5k（较官方 314.9k 降 -37.3%），0 诱饵误报，0 主会话技能注入且支持 4 端 Harness；Official .claude-plugin 0.93 F1（3 TO，注入 11 项技能，仅 Claude）；Direct 0.97 F1（1 诱饵误报）。保留 Suite 3（8 CWE 靶场）Claude / Codex / DSH 三端均达 F1 = 1.00。",
     },
     {
       id: "deep-code-review",
@@ -782,7 +783,7 @@ window.AGENV_SITE_DATA = {
       hiddenPaths: [],
       hashProtected: [],
       verifyCommand: "MCP stdio initialize + tools/list probe",
-      headlineMetric: "LSP AST Symbol Navigation & Surgical Editing · Zero ~/.serena",
+      headlineMetric: "21-Tool Pyright LSP MCP · 118 LSP calls · -46.2% peak · 0 .serena/ debris",
       summary: "基于语言服务器（LSP）的语义级代码导航与符号级精准编辑 MCP 工具，支持符号概览、跨文件引用查找、按符号体替换与安全重命名。",
       whyAgenv: "传统安装 Serena 会写入 ~/.serena 并污染全局 MCP 配置。agenv 将其作为可复用 tools/ 资产隔离安装在 $AGENV_HOME，通过 SERENA_HOME 隔离与项目级 MCP 自动挂载/卸载（含 0600 备份恢复），实现零全局污染。",
       upstreamFlow: [
@@ -799,7 +800,7 @@ window.AGENV_SITE_DATA = {
         { id: "navigator", phase: 1, readonly: true, runner: "agenv-runner-ro", skills: 2, ro: [], hidden: [], desc: "Phase 1：只读 LSP 符号与引用图导航" },
         { id: "editor", phase: 2, readonly: false, runner: "agenv-runner", skills: 2, ro: [], hidden: [], desc: "Phase 2：符号级精准语义编辑" },
       ],
-      benchmarkNote: "macOS & Linux 真机通过 create_env + 真实 stdio MCP initialize & tools/list 探针验证（发现 21 个 LSP 工具，36.41s），~/.serena 零污染。",
+      benchmarkNote: "6 上游公平 3-Way 实测（4 项多文件语义重构，21 工具 Pyright LSP MCP，16 轮 / 180s）：agenv 3/4 通过（调用 118 次真实 LSP 工具，serena_03 触 180s 超时并 Fail-Closed），主峰值 20.4k（较官方全局 MCP 37.9k 降 -46.2%），总 Token 281.2k（官方 255.0k / Direct 110.7k），0 主会话 MCP 注入、0 .serena/ 残留、0/4 验签前原仓改动、4/4 配置无损还原；官方全局 MCP 4/4（110 LSP）但注入 21 MCP 且留下 20 个 .serena/ 残留文件（含 100KB+ .pkl 缓存）。",
     },
   ],
 
@@ -808,35 +809,35 @@ window.AGENV_SITE_DATA = {
       title: "Part 1 · Context Isolation & Honest Token Overhead (10 OSS Repos)",
       subtitle: "8/8 pure-Python NVlabs Table-1 repos + 2 extra (1.8k -> 128.5k tokens, 70.7x gradient)",
       metricLabel: "Main Peak Context (lower = cleaner; also -48.0% total tokens vs Official Plugin)",
-      armA: { label: "Official Plugin 133.4k med (239.1k max · 2.75M tot · 86 dirty) / Direct 60.8k med (184.6k max · broke packaging)", value: 133.4, display: "Official 133.4k peak (2.75M tot) · Direct 60.8k peak (0.56M tot)" },
-      armB: { label: "agenv Subagent (10/10 PASS · 0 dirty · 1.43M tot on 8 T1 = -48.0% vs Official)", value: 13.8, display: "Flat 13.8k med peak (-89.0% vs Official / -77.3% vs Direct)" },
+      armA: { label: "Official Plugin 133.4k med (239.1k max · 2.75M tot · 51 MCP) / Direct 60.8k med (184.6k max · broke packaging)", value: 133.4, display: "Official 133.4k peak (2.75M tot) · Direct 60.8k peak (0.56M tot)" },
+      armB: { label: "agenv Subagent (10/10 PASS · 0 debris · 0/10 host mut · 1.43M tot on 8 T1 = -48.0% vs Official)", value: 13.8, display: "Flat 13.8k med peak (-89.0% vs Official / -77.3% vs Direct)" },
       maxVal: 145,
       badge: "10/10 PASS · -48% tot vs Plugin",
     },
     {
-      title: "Part 2 · Upstream Consistency — 3-Way on deepseek-flash",
-      subtitle: "NVlabs/nanolize (8 T1) · ResearchBoost (6 tasks × 2) · OpenEvolve (3 tasks × 3 iters)",
-      metricLabel: "nanolize Median Compression (8/8 Table-1; Paper ref -47.1% med / -46.5% mean)",
-      armA: { label: "Official Plugin: -45.5% (2.75M tot · 86 dirty) · Direct: -45.7% (7/8 pass · 96 dirty)", value: 45.5, display: "-45.5% Official (8/8) · -45.7% Direct (7/8)" },
-      armB: { label: "agenv Subagent: -52.0% (1.43M tot · 0 dirty) · RBA 328.5x (stripped) · OpenEvolve 50.5 (31k vs 516k Direct)", value: 52.0, display: "-52.0% (8/8) · 0 dirty · 0 MCP bloat" },
-      maxVal: 60,
-      badge: "Fair 3-Way · 0 Dirty",
+      title: "Part 2 · Fair 6-Upstream 3-Way Matrix (93 Runs on deepseek-flash)",
+      subtitle: "nanolize · ResearchBoost (100r) · OpenEvolve (8 iters, 100r) · Agentless · trailofbits · serena",
+      metricLabel: "Aggregate Hygiene Across All 6 Upstreams (31 runs/arm: Debris + Failed Edits / Main MCP Bloat)",
+      armA: { label: "Official Upstream (30 Debris & Failed Edits · 83 Main MCP/Plugin Bloat · 27/31 Host Mutated)", value: 83, display: "30 debris · 83 MCP/plugin bloat · 27/31 host mut" },
+      armB: { label: "agenv Isolated Subagents (0 Debris · 0 Main MCP Bloat · 0/31 Host Mut · -48%/-37% tot vs heavy plugins)", value: 0, display: "0 debris · 0 MCP bloat · 0/31 pre-verify mut" },
+      maxVal: 90,
+      badge: "6/6 Upstreams · 0 Debris & Bloat",
     },
     {
       title: "Part 3 · Composable FLOW.md (Part C: ~24k-tok, 20-File Services)",
       subtitle: "4 multi-constraint services (Security -> Speed -> Shrink) on 1 shared worktree",
       metricLabel: "Median Speedup (4/4 all 3 goals met; honest trade-off: 402k vs 200k tot / 104.1s vs 35.6s)",
-      armA: { label: "Direct Combined (in-place · 32.5k peak · 200k tot · 67 dirty · 35.6s)", value: 54.1, display: "54.1x speedup · -82.7% shrink · 67 dirty" },
-      armB: { label: "agenv 3-Stage FLOW.md (18.7k peak -42.3% · 402k tot · 0 dirty · 104.1s)", value: 170.2, display: "170.2x speedup (3.15x faster, wins 3/4) · -83.6% · 0 dirty" },
+      armA: { label: "Direct Combined (in-place · 32.5k peak · 200k tot · 4/4 host mut / 67 edits · 35.6s)", value: 54.1, display: "54.1x speedup · -82.7% shrink · 4/4 host mut" },
+      armB: { label: "agenv 3-Stage FLOW.md (18.7k peak -42.3% · 402k tot · 0/4 host mut · 104.1s)", value: 170.2, display: "170.2x speedup (3.15x faster, wins 3/4) · -83.6% · 0 mut" },
       maxVal: 185,
-      badge: "3.15x Faster · 0 vs 67 Dirty",
+      badge: "3.15x Faster · 0/4 Host Mut",
     },
     {
-      title: "Part 4 · Isolation, SHA-256 Gate & Harness Compilation",
-      subtitle: "4 harnesses (claude / codex / dsh / agy) · Seatbelt 6/6 · SHA-256 5/5 · Agentless -44.3% latency",
-      metricLabel: "trailofbits/skills 8-CWE Audit F1 (ro-snapshot · 0 global dotfile writes)",
+      title: "Part 4 · Isolation, SHA-256 Gate & Harness Compilation (257 Runs)",
+      subtitle: "4 harnesses (claude / codex / dsh / agy) · Seatbelt 6/6 · SHA-256 5/5 · 592 offline tests",
+      metricLabel: "trailofbits/skills 8-CWE 3-Harness Audit F1 (ro-snapshot · 0 global dotfile writes)",
       armA: { label: "Direct Reference (Claude only · 1 false positive)", value: 92, display: "F1 = 0.92 · single harness" },
-      armB: { label: "agenv Isolated Subagents (Claude / Codex / DSH · 0 dotfiles · 0 dirty)", value: 100, display: "F1 = 1.00 across 3 harnesses · 5/5 tamper probes blocked" },
+      armB: { label: "agenv Isolated Subagents (Claude / Codex / DSH · 0 dotfiles · 0 debris)", value: 100, display: "F1 = 1.00 across 3 harnesses · 5/5 tamper probes blocked" },
       maxVal: 100,
       badge: "5/5 Gates · 0 Dotfiles",
     },

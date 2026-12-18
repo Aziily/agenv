@@ -18,8 +18,8 @@
   <rect x="0.5" y="0.5" width="1199" height="564" rx="15.5" fill="none" stroke="#E6E4DD"/>
 <text x="36" y="36" class="eyebrow" fill="#059669">PART 3 · COMPOSABLE MULTI-STAGE FLOW.MD PIPELINES</text>
 <text x="36" y="65" class="title">Chaining Specialists via Checkpoints Beats One-Shot Prompting by 3.15× on Speed</text>
-<rect x="938" y="24" width="226" height="30" rx="15" fill="#ECFDF5" stroke="#A7F3D0"/>
-<text x="1051" y="43" text-anchor="middle" class="pill" fill="#047857">170.2× VS 54.1× · 0 DIRTY FILES</text>
+<rect x="920" y="24" width="244" height="30" rx="15" fill="#ECFDF5" stroke="#A7F3D0"/>
+<text x="1042" y="43" text-anchor="middle" class="pill" fill="#047857">170.2× VS 54.1× · 0 HOST MUT</text>
 <rect x="36" y="88" width="440" height="438" rx="14" fill="#FFFFFF" stroke="#E6E4DD"/>
 <text x="56" y="114" class="sec">Coupled Goals · 6 Compact Pkgs × 4 Arms</text>
 <text x="56" y="132" class="muted">Joint goal: ≥10× speedup AND ≤−30% shrink (tests passing)</text>
@@ -28,29 +28,29 @@
 <text x="444" y="170" text-anchor="end" class="num" font-size="14" fill="#64748B">0/6</text>
 <rect x="56" y="178" width="388" height="18" rx="6" fill="#F1F5F9"/>
 <rect x="56" y="178" width="6" height="18" rx="3" fill="#CBD5E1"/>
-<text x="56" y="210" class="small" fill="#64748B">127.8× · −6.1% · 0 dirty</text>
+<text x="56" y="210" class="small" fill="#64748B">127.8× · −6.1% · 0 pre-ver mut</text>
 <text x="56" y="242" class="lbl" fill="#0F172A">Shrink Only</text>
 <text x="188" y="242" class="small" fill="#64748B">Nanolize specialist</text>
 <text x="444" y="242" text-anchor="end" class="num" font-size="14" fill="#64748B">0/6</text>
 <rect x="56" y="250" width="388" height="18" rx="6" fill="#F1F5F9"/>
 <rect x="56" y="250" width="6" height="18" rx="3" fill="#CBD5E1"/>
-<text x="56" y="282" class="small" fill="#64748B">0.65× · −59.4% · 0 dirty</text>
+<text x="56" y="282" class="small" fill="#64748B">0.65× · −59.4% · 0 pre-ver mut</text>
 <text x="56" y="314" class="lbl" fill="#0F172A">Direct Combined</text>
 <text x="188" y="314" class="small" fill="#64748B">1 in-place prompt</text>
 <text x="444" y="314" text-anchor="end" class="num" font-size="14" fill="#BE123C">6/6</text>
 <rect x="56" y="322" width="388" height="18" rx="6" fill="#F1F5F9"/>
 <rect x="56" y="322" width="388.0" height="18" rx="6" fill="#E11D48"/>
-<text x="56" y="354" class="small" fill="#64748B">153.0× · −65.7% · 42 dirty</text>
+<text x="56" y="354" class="small" fill="#64748B">153.0× · −65.7% · 42 mut</text>
 <text x="56" y="386" class="lbl" fill="#047857">agenv FLOW</text>
 <text x="188" y="386" class="small" fill="#64748B">2-stage checkpoint</text>
 <text x="444" y="386" text-anchor="end" class="num" font-size="14" fill="#047857">6/6</text>
 <rect x="56" y="394" width="388" height="18" rx="6" fill="#F1F5F9"/>
 <rect x="56" y="394" width="388.0" height="18" rx="6" fill="#059669"/>
-<text x="56" y="426" class="small" fill="#047857">112.7× · −58.6% · 0 dirty</text>
+<text x="56" y="426" class="small" fill="#047857">112.7× · −58.6% · 0 mut</text>
 <rect x="56" y="452" width="400" height="54" rx="9" fill="#F8FAFC" stroke="#E6E4DD"/>
 <text x="68" y="472" class="small" font-size="10" font-weight="700" fill="#0F172A">Why compose?</text>
 <text x="68" y="489" class="small" font-size="9.5" fill="#64748B">Single specialists fail joint goals (0/6).</text>
-<text x="68" y="501" class="small" font-size="9.5" fill="#047857">FLOW hits 6/6 with 17.3k peak ctx &amp; 0 dirty files.</text>
+<text x="68" y="501" class="small" font-size="9.5" fill="#047857">FLOW hits 6/6 with 17.3k peak ctx &amp; worktree isolation.</text>
 <rect x="496" y="88" width="668" height="438" rx="14" fill="#FFFFFF" stroke="#E6E4DD"/>
 <text x="516" y="114" class="sec">24k-Tok Multi-Module Services · 3 Coupled Constraints</text>
 <text x="516" y="132" class="muted">4 services (~23.7k tok, 20 files each): Security (2 CVEs) → Speed (≥15×) → Shrink (≤−40%)</text>
@@ -91,25 +91,25 @@
 <rect x="664.0" y="353" width="190.5" height="15" rx="4" fill="#E11D48" fill-opacity="0.82"/>
 <text x="861.5" y="364" class="small" font-size="10.2" font-weight="700" fill="#BE123C">67.8×</text>
 <line x1="516" y1="412" x2="1144" y2="412" stroke="#ECEAE4"/>
-<rect x="516" y="424" width="121" height="84" rx="9" fill="#ECFDF5" stroke="#A7F3D0"/>
-<text x="576.5" y="442" text-anchor="middle" class="small" font-size="8.4" font-weight="700" fill="#64748B">MEDIAN SPEEDUP</text>
-<text x="576.5" y="467" text-anchor="middle" class="mono" font-size="11.2" font-weight="700" fill="#047857">170.2× vs 54.1×</text>
-<text x="576.5" y="489" text-anchor="middle" class="small" font-size="9" fill="#334155">3.15× faster</text>
-<rect x="643" y="424" width="121" height="84" rx="9" fill="#F8FAFC" stroke="#E6E4DD"/>
-<text x="703.5" y="442" text-anchor="middle" class="small" font-size="8.4" font-weight="700" fill="#64748B">SHRINK (4/4 PASS)</text>
-<text x="703.5" y="467" text-anchor="middle" class="mono" font-size="11.2" font-weight="700" fill="#0F172A">-83.6% vs -82.7%</text>
-<text x="703.5" y="489" text-anchor="middle" class="small" font-size="9" fill="#334155">all 3 goals met</text>
-<rect x="770" y="424" width="121" height="84" rx="9" fill="#ECFDF5" stroke="#A7F3D0"/>
-<text x="830.5" y="442" text-anchor="middle" class="small" font-size="8.4" font-weight="700" fill="#64748B">MAIN PEAK CTX</text>
-<text x="830.5" y="467" text-anchor="middle" class="mono" font-size="11.2" font-weight="700" fill="#047857">18.7k vs 32.5k</text>
-<text x="830.5" y="489" text-anchor="middle" class="small" font-size="9" fill="#334155">-42% lower peak</text>
-<rect x="897" y="424" width="121" height="84" rx="9" fill="#FFFBEB" stroke="#FDE68A"/>
-<text x="957.5" y="442" text-anchor="middle" class="small" font-size="8.4" font-weight="700" fill="#64748B">TOTAL TOK &amp; TIME</text>
-<text x="957.5" y="467" text-anchor="middle" class="mono" font-size="11.2" font-weight="700" fill="#B45309">402k / 104s</text>
-<text x="957.5" y="489" text-anchor="middle" class="small" font-size="9" fill="#334155">vs 200k / 36s</text>
-<rect x="1024" y="424" width="121" height="84" rx="9" fill="#ECFDF5" stroke="#A7F3D0"/>
-<text x="1084.5" y="442" text-anchor="middle" class="small" font-size="8.4" font-weight="700" fill="#64748B">DIRTY FILES</text>
-<text x="1084.5" y="467" text-anchor="middle" class="mono" font-size="11.2" font-weight="700" fill="#047857">0 vs 67</text>
-<text x="1084.5" y="489" text-anchor="middle" class="small" font-size="9" fill="#334155">worktree clean</text>
-<text x="36" y="549" class="small" font-size="9.8" fill="#64748B">Source: benchmark_results_20261217.json (Suites 5a &amp; 5c, deepseek-flash). Honest tradeoff: 3-stage FLOW uses ~2× tokens &amp; 2.9× time for 3.15× speedup &amp; 0 dirty.</text>
+<rect x="516" y="424" width="118" height="84" rx="9" fill="#ECFDF5" stroke="#A7F3D0"/>
+<text x="575.0" y="442" text-anchor="middle" class="small" font-size="8.2" font-weight="700" fill="#64748B">MEDIAN SPEEDUP</text>
+<text x="575.0" y="467" text-anchor="middle" class="mono" font-size="10.5" font-weight="700" fill="#047857">170.2× vs 54.1×</text>
+<text x="575.0" y="489" text-anchor="middle" class="small" font-size="9" fill="#334155">3.15× faster</text>
+<rect x="640" y="424" width="116" height="84" rx="9" fill="#F8FAFC" stroke="#E6E4DD"/>
+<text x="698.0" y="442" text-anchor="middle" class="small" font-size="8.2" font-weight="700" fill="#64748B">SHRINK (4/4 PASS)</text>
+<text x="698.0" y="467" text-anchor="middle" class="mono" font-size="10.5" font-weight="700" fill="#0F172A">-83.6% vs -82.7%</text>
+<text x="698.0" y="489" text-anchor="middle" class="small" font-size="9" fill="#334155">all 3 goals met</text>
+<rect x="762" y="424" width="116" height="84" rx="9" fill="#ECFDF5" stroke="#A7F3D0"/>
+<text x="820.0" y="442" text-anchor="middle" class="small" font-size="8.2" font-weight="700" fill="#64748B">MAIN PEAK CTX</text>
+<text x="820.0" y="467" text-anchor="middle" class="mono" font-size="10.5" font-weight="700" fill="#047857">18.7k vs 32.5k</text>
+<text x="820.0" y="489" text-anchor="middle" class="small" font-size="9" fill="#334155">-42% lower peak</text>
+<rect x="884" y="424" width="122" height="84" rx="9" fill="#FFFBEB" stroke="#FDE68A"/>
+<text x="945.0" y="442" text-anchor="middle" class="small" font-size="8.2" font-weight="700" fill="#64748B">TOTAL TOK &amp; TIME</text>
+<text x="945.0" y="467" text-anchor="middle" class="mono" font-size="11.2" font-weight="700" fill="#B45309">402k / 104s</text>
+<text x="945.0" y="489" text-anchor="middle" class="small" font-size="9" fill="#334155">vs 200k / 36s</text>
+<rect x="1012" y="424" width="132" height="84" rx="9" fill="#ECFDF5" stroke="#A7F3D0"/>
+<text x="1078.0" y="442" text-anchor="middle" class="small" font-size="7.6" font-weight="700" fill="#64748B">HOST REPO PRE-VERIFY</text>
+<text x="1078.0" y="467" text-anchor="middle" class="mono" font-size="10.5" font-weight="700" fill="#047857">0 vs 67 mutated</text>
+<text x="1078.0" y="489" text-anchor="middle" class="small" font-size="9" fill="#334155">worktree isolated</text>
+<text x="36" y="549" class="small" font-size="9.8" fill="#64748B">Source: benchmark_results_20261218.json (Suites 5a &amp; 5c, deepseek-flash). Honest tradeoff: 3-stage FLOW uses ~2× tokens &amp; 2.9× time for 3.15× speedup &amp; 0 pre-verify mut.</text>
 </svg>

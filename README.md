@@ -8,7 +8,7 @@ Conda-style isolated environments and native subagent execution for specialist A
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
 [![Platforms: Linux | macOS](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS-brightgreen.svg)](SECURITY.md)
 [![Interactive Docs](https://img.shields.io/badge/docs-Interactive%20Site-6366f1.svg)](https://aziily.github.io/agenv/)
-[![Benchmarks: 188 Live Runs](https://img.shields.io/badge/benchmarks-188%20Live%20Runs-059669.svg)](docs/benchmarks/BENCHMARKS.md)
+[![Benchmarks: 257 Live Runs](https://img.shields.io/badge/benchmarks-257%20Live%20Runs-059669.svg)](docs/benchmarks/BENCHMARKS.md)
 [![Roadmap](https://img.shields.io/badge/roadmap-v0.2.x-10b981.svg)](docs/ROADMAP.md)
 
 ---
@@ -30,7 +30,7 @@ Conda-style isolated environments and native subagent execution for specialist A
   &nbsp;·&nbsp;
   <a href="https://aziily.github.io/agenv/"><strong>Docs Site &amp; Workflow Studio</strong></a>
   &nbsp;·&nbsp;
-  <a href="docs/benchmarks/BENCHMARKS.md"><strong>188-Run Benchmarks</strong></a>
+  <a href="docs/benchmarks/BENCHMARKS.md"><strong>257-Run Benchmarks</strong></a>
   &nbsp;·&nbsp;
   <a href="docs/ARCHITECTURE.md"><strong>Architecture Guide</strong></a>
 </p>
@@ -41,7 +41,7 @@ Conda-style isolated environments and native subagent execution for specialist A
 
 ## News & Roadmap
 
-- **[2026-12-17]** Completed **188 live benchmark runs + 3 native smokes** ([`benchmark_results_20261217.json`](docs/benchmarks/benchmark_results_20261217.json)) adding true 3-way comparisons (Official Upstream Repo vs `agenv` Subagent vs Direct Prompt on `deepseek-flash`) across `NVlabs/nanolize` (8/8 Table-1 repos, `-89.0%` peak context and `-48.0%` combined tokens vs official 51-tool plugin), `ResearchBoost-Agent` (6 tasks × 2 reps), and `codelion/openevolve` (3 tasks × 3 iters).
+- **[2026-12-18]** Completed **257 live benchmark runs + 3 native smokes** ([`benchmark_results_20261218.json`](docs/benchmarks/benchmark_results_20261218.json)), expanding fair 3-way evaluation (Official Upstream vs `agenv` Subagent vs Direct Prompt on `deepseek-flash`, 93 runs / 31 per arm) to **all 6 integrated external upstreams** (`NVlabs/nanolize`, `ResearchBoost-Agent`, `codelion/openevolve`, `OpenAutoCoder/Agentless`, `trailofbits/skills`, and `oraios/serena`) with authoritative 100-rep idle-CPU kernel timings and clean hygiene separation (`0` vs `30`/`17` debris & failed edits, `0` vs `83` main MCP/plugin bloat, `0/31` vs `27/31` host mutated before verify). Also fixed `src/agenv/integrations/openevolve.py` `max_tokens` (`4096 -> 16384`, configurable via `AGENV_OPENEVOLVE_MAX_TOKENS`) uncovered during benchmarking.
 - **[2026-12-15]** Landed 4 runtime overhead optimizations (`agenv prepare --freeze`, 1,500-char `BOOT.md`, structured RO->RW handoff, recipe per-role `max_turns`), cutting `Agentless` median latency `-44.3%` (`156.2s -> 87.0s`) and large-repo combined tokens up to `-82.6%`.
 - **[2026-12-14]** Added 3-pillar `FLOW.md` composition (`[agent]`, `[workflow]`, `[tool]` `loop`/`hook`/`gate::*`) and offline round-trip Draw.io HTML rendering (`agenv flow render` / `decompile`).
 - **[2026-12-10]** Tagged `v0.1.0` with `$AGENV_HOME/envs/` isolation, 4 native harness adapters, 11 built-in recipes + `serena` MCP pack, and `agenv.project.toml` + `agenv.lock.json` lockfiles.
@@ -52,11 +52,11 @@ Conda-style isolated environments and native subagent execution for specialist A
 
 ---
 
-## Core Design & 188-Run Evaluation
+## Core Design & 257-Run Evaluation
 
-Running specialist upstream repos (`NVlabs/nanolize`, `ResearchBoost-Agent`, `OpenEvolve`, `Agentless`, `trailofbits/skills`) directly inside a main coding session breaks down in practice: repo reads and 50-tool MCP plugins blow up the context window, failed attempts dirty dozens of files in-place (`374` dirty files across Official + Direct arms in our benchmarks), and tests or evaluators can be edited silently.
+Running specialist upstream repos (`NVlabs/nanolize`, `ResearchBoost-Agent`, `OpenEvolve`, `Agentless`, `trailofbits/skills`, `oraios/serena`) directly inside a main coding session breaks down in practice: repo reads and 21–51-tool MCP/plugin suites blow up the context window (`83` main MCP/plugin entries across Official arms), failed attempts and tool caches leave repo debris (`30` debris & failed-edit files in Official and `17` in Direct across our 6-upstream matrix), and `27/31` Official/Direct runs mutate the live host repo before independent verification.
 
-`agenv` (`pydantic` + `typer`, no daemon, no custom LLM loop) puts each specialist in its own `$AGENV_HOME/envs/` environment, runs it via native subagents inside an ephemeral worktree, and checks frozen files with host-side SHA-256 before `git apply`. All 188 live runs below use `deepseek-flash` and report both **main peak context** and **combined total tokens** honestly ([full dataset](docs/benchmarks/benchmark_results_20261217.json)).
+`agenv` (`pydantic` + `typer`, no daemon, no custom LLM loop) puts each specialist in its own `$AGENV_HOME/envs/` environment, runs it via native subagents inside an ephemeral worktree, and checks frozen files with host-side SHA-256 before `git apply`. All 257 live runs below use `deepseek-flash` and report **main peak context**, **combined total tokens**, **debris & failed edits**, **main MCP/plugin bloat**, and **host mutated before verify** honestly ([full dataset](docs/benchmarks/benchmark_results_20261218.json)).
 
 ### Part 1 · Context Isolation & Honest Token Overhead
 
@@ -64,25 +64,29 @@ Running specialist upstream repos (`NVlabs/nanolize`, `ResearchBoost-Agent`, `Op
 
 Across 10 Python OSS repos (`1.8k -> 128.5k` tokens, `70.7x` gradient, covering 8/8 pure-Python `NVlabs/nanolize` Table-1 repos):
 
-- **Main-session context stays flat**: Direct Prompt climbs to `184.6k` on `tqdm` and `121.9k` on `packaging` (breaking tests, `9/10` pass, `105` dirty files). Loading the official `nanolize` 51-tool plugin in-session pushes main peak context to `133.4k` median (`239.1k` max on `click`). `agenv` holds main peak context flat at **`13.8k` median** (`13.0k–25.5k`, **`-77.3%`** vs Direct, **`-89.0%`** vs Official Plugin, up to `-91.6%` on `tqdm`), passes **`10/10`**, and leaves **`0` dirty files**.
-- **Honest combined token accounting (main + subagent, input + output)**: Isolating `nanolize`'s 51 MCP tools into a subagent cuts combined total tokens **`-48.0%`** vs the Official Plugin (`1.43M` vs `2.75M` median on the 8 Table-1 repos). Against bare Direct Prompt (no plugin, in-place edits), subagent delegation spends more combined total tokens because each subagent starts with a clean window: `1.24M` vs `0.56M` across the 10 repos (where Direct failed `packaging`), and `231k` vs `148k` (Official) / `134k` (Direct) on `ResearchBoost-Agent`.
+- **Main-session context stays flat**: Direct Prompt climbs to `184.6k` on `tqdm` and `121.9k` on `packaging` (breaking tests, `9/10` pass, leaving `14` broken in-place edits). Loading the official `nanolize` 51-tool plugin in-session pushes main peak context to `133.4k` median (`239.1k` max on `click`). `agenv` holds main peak context flat at **`13.8k` median** (`13.0k–25.5k`, **`-77.3%`** vs Direct, **`-89.0%`** vs Official Plugin, up to `-91.6%` on `tqdm`), passes **`10/10`**, and leaves **`0` debris & failed edits** (`0/10` host mutated before verify).
+- **Honest combined token accounting (main + subagent, input + output)**: Isolating heavy plugin/skill tool suites into subagents cuts combined total tokens **`-48.0%`** vs Official `nanolize` (`1.43M` vs `2.75M` median on 8 Table-1 repos) and **`-37.3%`** vs Official `trailofbits/skills` (`197.5k` vs `314.9k`). Against bare Direct Prompt (no plugin, in-place edits), subagent delegation spends more combined total tokens because each subagent starts with a fresh window: `1.24M` vs `0.56M` across the 10 repos (where Direct failed `packaging`), `123.7k` vs `55.5k` on `ResearchBoost-Agent`, and `298.3k` vs `100.0k` on `Agentless`.
 
-### Part 2 · Upstream Consistency — Fair 3-Way Comparison
+### Part 2 · Upstream Consistency — Fair 3-Way Comparison (All 6 Upstreams)
 
-![Part 2: Fair 3-Way Comparison on deepseek-flash](docs/benchmarks/figures/02_upstream_3way.svg)
+![Part 2: Fair 3-Way Comparison across all 6 Upstreams on deepseek-flash](docs/benchmarks/figures/02_upstream_3way.svg)
 
-Isolating upstream specialist repos into subagents reproduces upstream behavior without letting heavy plugin schemas inflate every turn of the main session. All three arms ran on identical tasks with `deepseek-flash` (`three_way_summary` in [`benchmark_results_20261217.json`](docs/benchmarks/benchmark_results_20261217.json)):
+All 6 integrated external upstreams were evaluated head-to-head (Official Upstream vs `agenv` Subagent vs Direct Prompt, `93` fair 3-way runs = `31` per arm on `deepseek-flash`; `six_upstream_three_way_summary` in [`benchmark_results_20261218.json`](docs/benchmarks/benchmark_results_20261218.json)). Kernel speedups/scores for `ResearchBoost-Agent` and `OpenEvolve` use sequential **10-warmup + 100-rep idle-CPU timings** against one shared fixed `baseline_ms` per task:
 
-| Upstream Repo & Scope | Metric | Official Upstream Repo | `agenv` Subagent | Direct Prompt |
-|---|---|---|---|---|
-| **`NVlabs/nanolize`**<br/>8/8 Table-1 pure-Python repos<br/>*(Paper: `-47.1%` med / `-46.5%` mean)* | Compression (med) / Pass<br/>Main Peak Context (med / max)<br/>Combined Total Tokens (med)<br/>Dirty Files / Main MCP Bloat | `-45.5%` · `8/8`<br/>`133.4k` / `239.1k`<br/>`2.75M`<br/>`86` dirty · `51` MCP | **`-52.0%`** · **`8/8`**<br/>**`14.7k`** / **`25.5k`**<br/>**`1.43M`** (`-48.0%` vs Off)<br/>**`0`** dirty · **`0`** MCP | `-45.7%` · `7/8` *(failed `packaging`)*<br/>`80.2k` / `184.6k`<br/>`0.93M`<br/>`96` dirty · `0` MCP |
-| **`ResearchBoost-Agent`**<br/>6 tasks × 2 reps (`verify_rba_accept_gate`) | Speedup (across-task med)<br/>Main Peak Context (med)<br/>Combined Total Tokens (med)<br/>Dirty Files / `formulation/` | **`574.6x`** *(in-place)*<br/>`25.2k`<br/>`148k`<br/>`28` dirty · not stripped | `328.5x` *(`formulation/` stripped)*<br/>**`17.1k`**<br/>`231k`<br/>**`0`** dirty · physically stripped | `193.3x`<br/>`23.5k`<br/>`134k`<br/>`20` dirty · not stripped |
-| **`codelion/openevolve`**<br/>3 tasks × 3 iters (`openevolve-run`) | Score (med) / Verify<br/>Main Peak Context (med)<br/>Combined Total Tokens (med)<br/>Dirty Files / Wall-Clock | `38.1` · `3/3`* *(no gate)*<br/>`4.5k`<br/>`26k`<br/>`6` dirty · `42.9s` | **`50.5`** · `2/3` PASS* *(fail-closed)*<br/>**`0`** (`4.4k` engine)<br/>`31k`<br/>**`0`** dirty · `53.6s` | **`82.1`** · `3/3`<br/>`40.0k`<br/>**`516k`** (`17x` tokens)<br/>`3` dirty · `145.9s` |
+| Upstream & Scope | Quality (`Off / agenv / Dir`) | Main Peak (`Off / agenv / Dir`) | Combined Total (`Off / agenv / Dir`) | Debris & Bloat (`Off / agenv / Dir`) | Host Mut Pre-Verify |
+|---|---|---|---|---|---|
+| **`NVlabs/nanolize`**<br/>8 Table-1 repos *(Paper `-47.1%`)* | `-45.5%` / **`-52.0%`** / `-45.7%` (`7/8`) | `133.4k` / **`14.7k`** / `80.2k` | `2.75M` / **`1.43M`** (`-48%`) / `0.93M` | `1 · 51 MCP` / **`0 · 0`** / `14 · 0` | `8/8` / **`0/8`** / `8/8` |
+| **`ResearchBoost-Agent`**<br/>6 kernels, 10w+100r idle-CPU, `max_turns=16` | `372.2x` (`344.5x` geo) / **`473.4x`** (`394.7x` geo) / `532.0x` (`400.0x` geo) | `17.6k` / **`13.5k`** / `15.6k` | `77.3k` / `123.7k` / `55.5k` | `3 · 0` / **`0 · 0`** / `2 · 0` | `6/6` / **`0/6`** / `6/6` |
+| **`codelion/openevolve`**<br/>3 tasks, 8 iters, `max_tokens=32768`, 10w+100r | `70.59 (18.40x)` / **`70.91 (18.73x)`** / `36.11 (2.00x)` | `4.6k` / **`0`** *(5.1k eng)* / `20.6k` | `94.5k` / `115.4k` / `140.1k` | `6 · 0` / **`0 · 0`** / `1 · 0` | `3/3` / **`0/3`** / `3/3` |
+| **`OpenAutoCoder/Agentless`**<br/>6 OSS bugs, 150s | `6/6` / `5/6 (1 TO, 0 mut)` / `6/6` | `22.1k` / **`16.7k`** / `22.1k` | `151.8k` / `298.3k` / `100.0k` | `0 · 0` / **`0 · 0`** / `0 · 0` | `6/6` / **`0/6`** / `6/6` |
+| **`trailofbits/skills`**<br/>4 repos, 14 vulns, 150s | `0.93 F1 (3 TO, Claude-only)` / **`0.92` comp (`0.57` all, 2 TO, 4 harnesses)** / `0.97 (1 decoy FP)` | `40.6k` / **`16.0k`** / `16.3k` | `314.9k` / **`197.5k`** (`-37%`) / `51.9k` | `0 · 11 skills` / **`0 · 0`** / `0 · 0` | `0/4` / **`0/4`** / `0/4` |
+| **`oraios/serena`**<br/>4 refactors, 21 LSP MCP, 180s | `4/4 (110 LSP)` / `3/4 (118 LSP, 1 TO)` / `4/4 (0 LSP)` | `37.9k` / **`20.4k`** / `27.0k` | `255.0k` / `281.2k` / `110.7k` | `20 · 21 MCP` / **`0 · 0`** / `0 · 0` | `4/4` / **`0/4`** / `4/4` |
+| **6-Upstream Aggregate** *(31 runs/arm)* | Parity on completed tasks; fail-closed on caps | **Flat `0–20.4k` across all 6** | **`-48%` / `-37%` vs heavy plugins** | **`0 · 0` vs `30 · 83` Off / `17 · 0` Dir** | **`0/31` vs `27/31` Off & Dir** |
 
 *Trade-offs and caveats:*
-- **`nanolize` on macOS**: `bwrap` is a Linux kernel namespace tool; without Linux or Docker, `nanolize`'s unattended 4-role `bwrap` runner cannot spawn namespaces, so the Official arm runs its live `.claude-plugin` + 51-tool MCP server in-session (our Linux Docker run covers 6 additional `bwrap` runs with `0` dirty files).
-- **`ResearchBoost-Agent`**: The Official arm runs in-place without worktree isolation, without stripping `formulation/`, and without host SHA-256 verification; host CPU load during official fixture builds also slightly raised `baseline_ms` (absolute `final_ms` per task is in [docs/benchmarks/BENCHMARKS.md](docs/benchmarks/BENCHMARKS.md)).
-- **`openevolve`**: On `oe_knn_pairwise`, `deepseek-flash` hit its 4,096-token output cap inside `openevolve-run` on both Official CLI and `agenv` native (`rc=1`, `30.6k` tokens): Official CLI left dirty config/output dirs at unmodified baseline score `20.0`, while `agenv` failed closed (`verify=FAIL`, `0` dirty). Direct interactive Claude Code scored highest (`82.1`) by spending `~17x` more total tokens (`516k` vs `31k`) and `2.7x` longer wall-clock time.
+- **Timeouts under strict wall-clock caps**: Multi-stage subagent orchestration adds coordinator/startup overhead, hitting the matched `150s`/`180s` cap on 1/6 `Agentless` bugs (`jinja_66587ce9`), 2/4 `trailofbits/skills` repos (`repo2_docfetch`, `repo4_devrunner`, where Official hit 3/4 timeouts while emitting partial inline findings), 1/4 `serena` refactors (`serena_03_return_type_refactor`), and 3/6 `ResearchBoost` runs (which still passed `6/6` correctness with best candidates written before timeout). Because `agenv` is fail-closed, timed-out writable runs leave **`0` host mutations and `0` debris**.
+- **Combined total tokens vs bare Direct**: Subagent isolation cuts combined tokens `-48.0%` vs Official `nanolize` and `-37.3%` vs Official `trailofbits/skills`, but uses more combined tokens than bare no-plugin Direct Prompt (`Agentless` `298.3k` vs `100.0k`; `ResearchBoost` `123.7k` vs `55.5k`; `serena` `281.2k` vs `110.7k`) because isolated stages start with clean context windows.
+- **`nanolize` on macOS & `openevolve` `max_tokens`**: `bwrap` requires Linux namespaces (so macOS runs the official `nanolize` 51-tool `.claude-plugin` in-session; Linux Docker covers 6 additional `bwrap` runs with `0` debris). On `openevolve`, benchmarking exposed a hardcoded `max_tokens: 4096` truncation bug on `deepseek-flash`; `src/agenv/integrations/openevolve.py` now defaults to `16384` (overridable via `AGENV_OPENEVOLVE_MAX_TOKENS`), and the 8-iter fair suite ran at `32768` with `0` truncation warnings.
 
 ### Part 3 · Composable Workflows (`FLOW.md`)
 
@@ -93,22 +97,22 @@ Isolating upstream specialist repos into subagents reproduces upstream behavior 
 - `[workflow] <coord | ./sub.flow.md>` — multi-stage recipe or nested flow.
 - `[tool]` — `loop (max=N, until: ...)`, `hook (on: after_step|after_loop_iter, when: diff_lines >= N)`, and zero-LLM host gates `gate::freeze` / `gate::verify` / `gate::checkpoint` / `gate::rollback`.
 
-| Benchmark Suite | Arm | Joint Goal Met | Median Speedup | Median Shrink | Main Peak | Combined Tokens | Dirty Files | Wall-Clock |
+| Benchmark Suite | Arm | Joint Goal Met | Median Speedup | Median Shrink | Main Peak | Combined Tokens | Pre-Verify Host Edits | Wall-Clock |
 |---|---|---:|---:|---:|---:|---:|---:|---:|
 | **Part A · Compact** (`6` `~5k`-tok pkgs × `4` arms) | `Speed Only` (RBA) | `0 / 6` | `127.8x` | `-6.1%` | `14.2k` | `121k` | `0` | `43.0s` |
 | | `Shrink Only` (Nanolize) | `0 / 6` | `0.65x` | `-59.4%` | `14.4k` | `150k` | `0` | `68.1s` |
-| | `Direct Combined` (in-place) | `6 / 6` | **`153.0x`** | **`-65.7%`** | `25.5k` | **`74k`** | `42` | **`28.5s`** |
-| | `agenv FLOW` (2-stage) | `6 / 6` | `112.7x` | `-58.6%` | **`17.3k`** | `358k` | **`0`** | `135.3s` |
-| **Part C · Realistic** (`4` `~24k`-tok, `20`-file svcs: `Sec -> Speed -> Shrink`) | `Direct Combined` (in-place) | `4 / 4` | `54.1x` | `-82.7%` | `32.5k` | **`200k`** | `67` | **`35.6s`** |
-| | **`agenv` 3-Stage `FLOW.md`** | **`4 / 4`** | **`170.2x`** (`3.15x` faster) | **`-83.6%`** | **`18.7k`** (`-42.3%`) | `402k` | **`0`** | `104.1s` |
+| | `Direct Combined` (in-place) | `6 / 6` | **`153.0x`** | **`-65.7%`** | `25.5k` | **`74k`** | `42` (`6/6` mut) | **`28.5s`** |
+| | `agenv FLOW` (2-stage) | `6 / 6` | `112.7x` | `-58.6%` | **`17.3k`** | `358k` | **`0`** (`0/6` mut) | `135.3s` |
+| **Part C · Realistic** (`4` `~24k`-tok, `20`-file svcs: `Sec -> Speed -> Shrink`) | `Direct Combined` (in-place) | `4 / 4` | `54.1x` | `-82.7%` | `32.5k` | **`200k`** | `67` (`4/4` mut) | **`35.6s`** |
+| | **`agenv` 3-Stage `FLOW.md`** | **`4 / 4`** | **`170.2x`** (`3.15x` faster) | **`-83.6%`** | **`18.7k`** (`-42.3%`) | `402k` | **`0`** (`0/4` mut) | `104.1s` |
 
-Single specialists fail coupled goals (`0/6`). On tiny `~5k`-token packages, one-shot `Direct Combined` fits everything in one window and finishes faster (dirtying `42` files). Once codebases reach realistic multi-module size (`~24k` tokens, 20 files, 3 coupled constraints), separating security, speedup, and shrinking into checkpointed subagents beats Direct by `3.15x` on speedup (`170.2x` vs `54.1x`) and `-42.3%` on main peak context with `0` dirty files, at the cost of `2x` combined tokens (`402k` vs `200k`) and `104.1s` vs `35.6s` sequential wall-clock time.
+Single specialists fail coupled goals (`0/6`). On tiny `~5k`-token packages, one-shot `Direct Combined` fits everything in one window and finishes faster (mutating `42` host files before verification). Once codebases reach realistic multi-module size (`~24k` tokens, 20 files, 3 coupled constraints), separating security, speedup, and shrinking into checkpointed subagents beats Direct by `3.15x` on speedup (`170.2x` vs `54.1x`) and `-42.3%` on main peak context with `0` pre-verify host mutations, at the cost of `2x` combined tokens (`402k` vs `200k`) and `104.1s` vs `35.6s` sequential wall-clock time.
 
 ### Part 4 · How Isolation & Subagent Orchestration Work
 
 ![Part 4: Environment Isolation and Subagent Orchestration](docs/benchmarks/figures/04_isolation_and_orchestration.svg)
 
-`agenv` compiles the same declarative `agenv.toml` to native subagents across Claude Code (`Agent`), Codex CLI (`spawn_agent`), DeepSeek Harness (`subagent`), and Antigravity (`invoke_subagent`) without modifying `~/.claude`, `~/.codex`, `~/.dsh`, or `~/.gemini`. All four harnesses pass end-to-end live runs with `0` dirty files and `0` host dotfile writes (for details, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)).
+`agenv` compiles the same declarative `agenv.toml` to native subagents across Claude Code (`Agent`), Codex CLI (`spawn_agent`), DeepSeek Harness (`subagent`), and Antigravity (`invoke_subagent`) without modifying `~/.claude`, `~/.codex`, `~/.dsh`, or `~/.gemini`. All four harnesses pass end-to-end live runs with `0` debris & failed edits, `0` pre-verify host mutations, and `0` host dotfile writes (for details, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)).
 
 Mechanically, each run follows one deterministic pipeline:
 1. **Env store (`$AGENV_HOME/envs/` + `/store/`)**: Pins upstream source to a 40-char Git SHA (`upstream.lock`), builds a private `.venv` + CLI shims, and scopes `[[mcp]]` configs with `0600` backups restored on exit.
@@ -241,7 +245,7 @@ uv run pytest -m "not live_llm and not docker_cleanroom" -q
 
 ### Links & License
 
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/ROADMAP.md](docs/ROADMAP.md) · [docs/benchmarks/BENCHMARKS.md](docs/benchmarks/BENCHMARKS.md) · [`benchmark_results_20261217.json`](docs/benchmarks/benchmark_results_20261217.json)
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/ROADMAP.md](docs/ROADMAP.md) · [docs/benchmarks/BENCHMARKS.md](docs/benchmarks/BENCHMARKS.md) · [`benchmark_results_20261218.json`](docs/benchmarks/benchmark_results_20261218.json)
 - [QUICKSTART.md](QUICKSTART.md) · [docs/ADAPTER_GUIDE.md](docs/ADAPTER_GUIDE.md) · [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)
 - [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) · [CHANGELOG.md](CHANGELOG.md)
 - Docs Site: [https://aziily.github.io/agenv/](https://aziily.github.io/agenv/) · License: [MIT](LICENSE)

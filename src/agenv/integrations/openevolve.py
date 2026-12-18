@@ -33,7 +33,32 @@ from agenv.runner import (
 from agenv.schema import RunStatus, SandboxMode
 
 DEFAULT_OPENEVOLVE_OUT_REL = ".agenv-evolve-out"
+DEFAULT_OPENEVOLVE_MAX_TOKENS = 16384
+MIN_OPENEVOLVE_MAX_TOKENS = 256
+OPENEVOLVE_MAX_TOKENS_ENV = "AGENV_OPENEVOLVE_MAX_TOKENS"
 _DEFAULT_API_KEY_ENV = "DEEPSEEK_API_KEY"
+
+
+def _validate_max_tokens(value: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < MIN_OPENEVOLVE_MAX_TOKENS:
+        raise AgenvError(f"max_tokens must be >= {MIN_OPENEVOLVE_MAX_TOKENS}, got {value!r}")
+    return value
+
+
+def _resolve_max_tokens(max_tokens: int | None) -> int:
+    if max_tokens is not None:
+        return _validate_max_tokens(max_tokens)
+    raw_env = os.environ.get(OPENEVOLVE_MAX_TOKENS_ENV, "").strip()
+    if raw_env:
+        try:
+            parsed = int(raw_env)
+        except ValueError as exc:
+            raise AgenvError(
+                f"{OPENEVOLVE_MAX_TOKENS_ENV} must be an integer >= "
+                f"{MIN_OPENEVOLVE_MAX_TOKENS}, got {raw_env!r}"
+            ) from exc
+        return _validate_max_tokens(parsed)
+    return DEFAULT_OPENEVOLVE_MAX_TOKENS
 
 
 def _validate_yaml_scalar(name: str, value: str) -> str:
@@ -50,6 +75,7 @@ def build_openevolve_config_yaml(
     api_base: str = "https://api.deepseek.com",
     primary_model: str = "deepseek-flash",
     secondary_model: str | None = None,
+    max_tokens: int = DEFAULT_OPENEVOLVE_MAX_TOKENS,
     enforce_evolve_blocks: bool = True,
     parallel_evaluations: int = 1,
     checkpoint_interval: int = 5,
@@ -68,6 +94,7 @@ def build_openevolve_config_yaml(
         raise AgenvError(f"checkpoint_interval must be >= 1, got {checkpoint_interval}")
     if evaluator_timeout < 1:
         raise AgenvError(f"evaluator_timeout must be >= 1, got {evaluator_timeout}")
+    validated_max_tokens = _validate_max_tokens(max_tokens)
 
     sec_model = secondary_model or primary_model
     q_api_base = _validate_yaml_scalar("api_base", api_base)
@@ -90,7 +117,7 @@ def build_openevolve_config_yaml(
         f"    - name: {q_secondary}",
         "      weight: 0.2",
         "  temperature: 0.4",
-        "  max_tokens: 4096",
+        f"  max_tokens: {validated_max_tokens}",
         "  timeout: 90",
         "  retries: 2",
         "",
@@ -172,6 +199,7 @@ def run_openevolve_engine(
     api_base: str = "https://api.deepseek.com",
     primary_model: str = "deepseek-flash",
     secondary_model: str | None = None,
+    max_tokens: int | None = None,
     target_score: float | None = None,
     api_key_env: str = _DEFAULT_API_KEY_ENV,
     out_rel_dir: str = DEFAULT_OPENEVOLVE_OUT_REL,
@@ -192,6 +220,7 @@ def run_openevolve_engine(
     """
     if timeout_s <= 0:
         raise AgenvError(f"timeout_s must be > 0, got {timeout_s}")
+    resolved_max_tokens = _resolve_max_tokens(max_tokens)
 
     validated_id = validate_run_id(run_id)
     state = load_run_state(validated_id, agenv_home=agenv_home)
@@ -257,6 +286,7 @@ def run_openevolve_engine(
         api_base=api_base,
         primary_model=primary_model,
         secondary_model=secondary_model,
+        max_tokens=resolved_max_tokens,
     )
     atomic_write_text(cfg_path, cfg_yaml)
 
@@ -335,6 +365,7 @@ def run_openevolve_engine(
         "ok": ok,
         "iterations": iterations,
         "primary_model": primary_model,
+        "max_tokens": resolved_max_tokens,
         "best_program": str(best_dest) if copied_best else None,
         "best_metrics": best_metrics,
         "duration_s": duration_s,
@@ -348,6 +379,7 @@ def run_openevolve_engine(
             "ok": ok,
             "returncode": rc,
             "iterations": iterations,
+            "max_tokens": resolved_max_tokens,
             "duration_s": duration_s,
             "best_program_found": copied_best,
         },
