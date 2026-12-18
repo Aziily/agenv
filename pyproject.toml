@@ -40,7 +40,7 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    "pydantic>=2.10,<3.0",
+    "pydantic>=2.14.4,<3.0",
     "typer>=0.15,<1.0",
 ]
 
