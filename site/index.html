@@ -1,174 +1,243 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>agpkg — Isolated Environments for Coding Agents</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23059669'/%3E%3Ctext x='16' y='21' text-anchor='middle' fill='%23fff' font-family='sans-serif' font-size='15' font-weight='800'%3Eag%3C/text%3E%3C/svg%3E" />
-  <meta name="description" content="agpkg — Isolated environments and native subagents for specialist AI coding workflows." />
+  <meta name="description" content="Isolated environments for coding agents. Private $AGPKG_HOME envs, ephemeral worktrees, and host SHA-256 verification across native subagents." />
   <link rel="stylesheet" href="./assets/styles.css" />
 </head>
 <body>
-  <header class="topbar">
-    <div class="topbar-left">
-      <a class="brand" href="#overview">
-        <span class="brand-mark">ag</span>
-        <span>agpkg</span>
-      </a>
-      <span class="version-pill mono">v0.1.0</span>
-      <nav class="top-tabs" aria-label="Primary sections">
-        <button class="top-tab active" data-jump="#overview">Overview</button>
-        <button class="top-tab" data-jump="#benchmarks">Benchmarks</button>
-        <button class="top-tab" data-jump="#architecture">Architecture</button>
-        <button class="top-tab" data-jump="#quickstart">Quickstart</button>
-        <button class="top-tab" data-jump="#workflow-studio">Packages</button>
-      </nav>
+  <!-- Sticky Glass Topbar -->
+  <header class="topbar" id="topbar">
+    <div class="container topbar-inner">
+      <div class="topbar-left">
+        <a class="brand" href="#overview">
+          <span class="brand-mark">ag</span>
+          <span class="brand-name">agpkg</span>
+        </a>
+        <span class="version-pill mono">v0.1.0</span>
+        <nav class="desktop-nav" aria-label="Primary navigation">
+          <a class="nav-link active" href="#overview">Overview</a>
+          <a class="nav-link" href="#mental-model">How It Works</a>
+          <a class="nav-link" href="#benchmarks">Benchmarks</a>
+          <a class="nav-link" href="#architecture">Architecture</a>
+          <a class="nav-link" href="#packages">Packages</a>
+          <a class="nav-link" href="#quickstart">Quickstart</a>
+        </nav>
+      </div>
+
+      <div class="topbar-right">
+        <button class="search-trigger" id="openSearchBtn" type="button" title="Search packages & sections (⌘K)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <span class="search-text">Search</span>
+          <span class="kbd mono">⌘K</span>
+        </button>
+        <button class="topbar-btn" id="themeToggleBtn" type="button" title="Switch Light / Dark theme">🌙 Dark</button>
+        <a class="topbar-btn topbar-github" href="https://github.com/Aziily/agpkg" target="_blank" rel="noopener">GitHub ↗</a>
+        <button class="hamburger-btn" id="mobileMenuBtn" type="button" aria-label="Toggle navigation menu" aria-expanded="false" aria-controls="mobileDrawer">
+          <span class="ham-line"></span>
+          <span class="ham-line"></span>
+          <span class="ham-line"></span>
+        </button>
+      </div>
     </div>
-    <div class="topbar-right">
-      <button class="search-trigger" id="openSearchBtn" title="Search docs and packages">
-        <span>Search…</span>
-        <span class="kbd mono">⌘K</span>
-      </button>
-      <button class="icon-btn" id="themeToggleBtn" title="Toggle Dark/Light Theme">☀️ Light</button>
-      <a class="icon-btn" href="https://github.com/Aziily/agpkg" target="_blank" rel="noopener">GitHub ↗</a>
+
+    <!-- Responsive Mobile Drawer (<840px) -->
+    <div class="mobile-drawer" id="mobileDrawer" aria-hidden="true">
+      <div class="container mobile-drawer-inner">
+        <nav class="mobile-nav" aria-label="Mobile navigation">
+          <a class="mobile-nav-link" href="#overview">Overview &amp; 38s Demo</a>
+          <a class="mobile-nav-link" href="#mental-model">Before vs After</a>
+          <a class="mobile-nav-link" href="#benchmarks">6-Axis Radar &amp; Benchmarks</a>
+          <a class="mobile-nav-link" href="#architecture">Systems Blueprint &amp; FLOW.md</a>
+          <a class="mobile-nav-link" href="#packages">12 Specialist Packages</a>
+          <a class="mobile-nav-link" href="#quickstart">CLI &amp; 1-Prompt Quickstart</a>
+        </nav>
+        <div class="mobile-drawer-actions">
+          <button class="topbar-btn" id="mobileSearchBtn" type="button">Search packages…</button>
+          <button class="topbar-btn" id="mobileThemeBtn" type="button">🌙 Dark</button>
+          <a class="topbar-btn topbar-github" href="https://github.com/Aziily/agpkg" target="_blank" rel="noopener">GitHub ↗</a>
+        </div>
+      </div>
     </div>
   </header>
 
-  <div class="shell">
-    <!-- Left Sidebar -->
-    <aside class="sidebar" aria-label="Navigation">
-      <div class="nav-group">
-        <div class="nav-group-title">Overview</div>
-        <a class="nav-item active" href="#overview">Overview &amp; 38s Demo</a>
-      </div>
-
-      <div class="nav-group">
-        <div class="nav-group-title">Visual Evidence</div>
-        <a class="nav-item" href="#radar-explorer">6-Axis Radar</a>
-        <a class="nav-item" href="#benchmarks">4 Benchmark Figures</a>
-      </div>
-
-      <div class="nav-group">
-        <div class="nav-group-title">Interactive Architecture</div>
-        <a class="nav-item" href="#architecture">Systems Blueprint</a>
-        <a class="nav-item" href="#flow-algebra">FLOW.md Visualizer</a>
-      </div>
-
-      <div class="nav-group">
-        <div class="nav-group-title">Usage</div>
-        <a class="nav-item" href="#quickstart">Install &amp; 1-Prompt</a>
-        <a class="nav-item" href="#contributing">Docs &amp; Community</a>
-      </div>
-
-      <div class="nav-group">
-        <div class="nav-group-title">Packages (12)</div>
-        <a class="nav-item" href="#workflow-studio">Workflow Studio</a>
-        <div id="sidebarAgentList"></div>
-      </div>
-    </aside>
-
-    <!-- Main Visual-First Content -->
-    <main class="content">
-      <!-- 1. Hero: Animated Mental Model + KPI Strip + 38s Demo -->
-      <section class="doc-section" id="overview">
+  <main>
+    <!-- ================================================================
+         CHAPTER 1 · EDITORIAL HERO + 38s LIGHT DEMO VIDEO + 4 KPI METRICS
+         ================================================================ -->
+    <section class="band band-white hero-band" id="overview">
+      <div class="hero-glow" aria-hidden="true"></div>
+      <div class="container hero-container">
         <div class="eyebrow">
-          <span class="pulse-dot"></span>
-          <span>Python 3.11+ · MIT · Linux | macOS · Claude · Codex · dsh · Antigravity</span>
+          <span class="pulse-dot" aria-hidden="true"></span>
+          <span>Python 3.11+ · MIT · Claude · Codex · dsh · Antigravity</span>
         </div>
-        <h1>
-          agpkg —
-          <span class="gradient">Isolated Environments for Coding Agents</span>
+
+        <h1 class="hero-title">
+          Isolated environments for <span class="accent-text">coding agents.</span>
         </h1>
-        <p class="lead">
+
+        <p class="hero-subtitle">
           Private <code>$AGPKG_HOME</code> envs, ephemeral worktrees, and host SHA-256 verification across native subagents.
         </p>
 
-        <div class="stats-grid" id="heroStats">
-          <div class="stat-card">
-            <div class="stat-num mono" data-count="257" data-decimals="0">257</div>
-            <div class="stat-label">Live Runs</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-num mono" data-count="93" data-decimals="0">93</div>
-            <div class="stat-label">6-Upstream 3-Way</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-num mono is-emerald" data-count="13.8" data-decimals="1" data-suffix="k">13.8k</div>
-            <div class="stat-label">Flat Main Context</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-num mono is-emerald" data-count="0" data-count-from="83" data-decimals="0">0</div>
-            <div class="stat-label">Debris &amp; MCP Bloat</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-num mono is-emerald" data-count="3.15" data-decimals="2" data-suffix="×">3.15×</div>
-            <div class="stat-label">FLOW.md Speedup</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-num mono" data-count="183" data-decimals="0">183</div>
-            <div class="stat-label">Offline Tests</div>
+        <div class="hero-ctas">
+          <a class="btn-primary" href="#quickstart">Get Started</a>
+          <button class="btn-secondary" id="watchDemoBtn" type="button">▶ Watch 38s Demo</button>
+        </div>
+
+        <div class="install-pill-wrap">
+          <div class="install-pill">
+            <span class="install-prompt mono" aria-hidden="true">$</span>
+            <code class="install-cmd mono" id="heroInstallCmd">uv tool install git+https://github.com/Aziily/agpkg.git</code>
+            <button class="pill-copy-btn" type="button" data-copy-target="heroInstallCmd">Copy</button>
           </div>
         </div>
 
-        <!-- Animated 3-Step Mental Model -->
-        <div class="hero-mental-card" id="heroOverviewCard">
-          <div class="canvas-toolbar">
-            <div class="toolbar-group">
-              <span class="mono" style="font-size:11.5px; font-weight:700; color:var(--emerald-ink);">HOST SESSION → ENV + SANDBOX → VERIFIED PATCH</span>
+        <!-- Elevated Light Showcase Frame · 38s 1080p Light Launch Video -->
+        <div class="video-showcase" id="launch-demo">
+          <div class="showcase-chrome">
+            <div class="chrome-dots" aria-hidden="true">
+              <span></span><span></span><span></span>
             </div>
+            <span class="chrome-title mono">agpkg-launch-demo.mp4 · 38s · 1080p</span>
+            <a class="chrome-link mono" href="./assets/agpkg-launch-demo.mp4" target="_blank" rel="noopener">MP4 ↗</a>
+          </div>
+          <div class="video-viewport">
+            <video id="launchVideo" controls playsinline preload="metadata" poster="./assets/agpkg-launch-poster.png">
+              <source src="./assets/agpkg-launch-demo.mp4" type="video/mp4" />
+            </video>
+          </div>
+        </div>
+
+        <!-- 4 Clean Animated Count-Up KPI Metrics -->
+        <div class="kpi-strip" id="heroStats">
+          <div class="kpi-card">
+            <div class="kpi-value mono is-emerald" data-count="13.8" data-decimals="1" data-suffix="k">13.8k</div>
+            <div class="kpi-label">Flat Context</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-value mono is-emerald" data-count="0" data-count-from="83" data-decimals="0">0</div>
+            <div class="kpi-label">Debris &amp; MCP Bloat</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-value mono is-emerald" data-count="3.15" data-decimals="2" data-suffix="×">3.15×</div>
+            <div class="kpi-label">FLOW Speedup</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-value mono" data-count="257" data-decimals="0">257</div>
+            <div class="kpi-label">Live Runs</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         CHAPTER 2 · BEFORE VS AFTER + ANIMATED 3-STEP MENTAL MODEL
+         ================================================================ -->
+    <section class="band band-tint" id="mental-model">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-kicker mono">MENTAL MODEL</span>
+          <h2 class="section-title">Keep your main session clean.</h2>
+          <p class="section-sub">Heavy tools stay inside ephemeral sandboxes; verified patches land cleanly back on host.</p>
+        </div>
+
+        <!-- 2-Column Visual Contrast (3 Numbers Each, Zero Paragraphs) -->
+        <div class="contrast-grid">
+          <div class="contrast-card is-before">
+            <div class="contrast-head">
+              <span class="contrast-badge is-rose mono">BEFORE</span>
+              <h3>Direct &amp; Global Plugins</h3>
+            </div>
+            <div class="contrast-metrics">
+              <div class="contrast-metric">
+                <span class="cm-val mono is-rose">133.4k</span>
+                <span class="cm-lbl">Median peak context</span>
+              </div>
+              <div class="contrast-metric">
+                <span class="cm-val mono is-rose">83</span>
+                <span class="cm-lbl">MCP &amp; skill bloat</span>
+              </div>
+              <div class="contrast-metric">
+                <span class="cm-val mono is-rose">27 / 31</span>
+                <span class="cm-lbl">Host repos mutated pre-verify</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="contrast-card is-after">
+            <div class="contrast-head">
+              <span class="contrast-badge is-emerald mono">WITH AGPKG</span>
+              <h3>Isolated Subagents</h3>
+            </div>
+            <div class="contrast-metrics">
+              <div class="contrast-metric">
+                <span class="cm-val mono is-emerald">13.8k</span>
+                <span class="cm-lbl">Flat peak context (-89%)</span>
+              </div>
+              <div class="contrast-metric">
+                <span class="cm-val mono is-emerald">0</span>
+                <span class="cm-lbl">Debris &amp; MCP bloat</span>
+              </div>
+              <div class="contrast-metric">
+                <span class="cm-val mono is-emerald">0 / 31</span>
+                <span class="cm-lbl">Host repos mutated pre-verify</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Interactive Animated 3-Step Verification Trace -->
+        <div class="surface-card mental-card" id="heroOverviewCard">
+          <div class="card-toolbar">
+            <span class="toolbar-label mono">HOST SESSION → ENV + SANDBOX → VERIFIED PATCH</span>
             <div class="toolbar-group">
               <button class="ctrl-btn primary" id="heroReplayBtn" type="button">↺ Replay</button>
               <button class="ctrl-btn" id="heroStepBtn" type="button">⏭ Step</button>
             </div>
           </div>
-          <div class="hero-mental-stage" id="heroOverviewSvgHost"></div>
-          <div class="hero-mental-foot">
+          <div class="svg-stage mental-stage" id="heroOverviewSvgHost"></div>
+          <div class="card-foot">
             <span id="heroOverviewCaption"><code>13.8k</code> flat context · <code>0</code> global dotfile edits · SHA-256 verified before <code>git apply</code>.</span>
-            <span class="mono" style="font-size:11px; color:var(--text-muted);" id="heroOverviewCounter">3 / 3 · VERIFIED</span>
+            <span class="step-pill mono" id="heroOverviewCounter">3 / 3 · VERIFIED</span>
           </div>
         </div>
+      </div>
+    </section>
 
-        <!-- 38s Launch Demo Video -->
-        <div id="launch-demo" class="video-card">
-          <div class="video-bar">
-            <span class="mono video-bar-title">▶ 38S WALKTHROUGH (1080P)</span>
-            <a class="obs-open-link mono" href="./assets/agpkg-launch-demo.mp4" target="_blank" rel="noopener">MP4 ↗</a>
-          </div>
-          <video controls playsinline preload="metadata" poster="./assets/agpkg-launch-poster.png" style="display:block; width:100%; height:auto; background:#070B14;">
-            <source src="./assets/agpkg-launch-demo.mp4" type="video/mp4" />
-          </video>
+    <!-- ================================================================
+         CHAPTER 3 · INTERACTIVE 6-AXIS RADAR & VISUAL BENCHMARKS
+         ================================================================ -->
+    <section class="band band-white" id="benchmarks">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-kicker mono">BENCHMARKS</span>
+          <h2 class="section-title">Proven across 257 live runs.</h2>
+          <p class="section-sub">
+            93 fair 6-upstream 3-way runs on <code>deepseek-flash</code> · 100-rep idle-CPU timing ·
+            <a class="inline-link" href="https://github.com/Aziily/agpkg/blob/main/docs/benchmarks/BENCHMARKS.md" target="_blank" rel="noopener">Full report ↗</a>
+          </p>
         </div>
 
-        <!-- Minimal 1-Line Roadmap Strip -->
-        <div class="boundary-callout" style="padding:10px 14px; font-size:13px;">
-          <strong>Roadmap <code>v0.2.x</code>:</strong>
-          <code>Cursor</code> &amp; <code>OpenCode</code> adapters · Env-scoped MCP registry · Signed OIDC PyPI ·
-          <a href="https://github.com/Aziily/agpkg/blob/main/docs/ROADMAP.md" target="_blank" rel="noopener">ROADMAP.md ↗</a>
-        </div>
-      </section>
-
-      <!-- 2. Visual Benchmarks: Interactive 6-Axis Radar + 4 Visual-First Figures -->
-      <section class="doc-section" id="benchmarks">
-        <h2>Benchmarks</h2>
-        <p class="lead">
-          257 live runs on <code>deepseek-flash</code> · 100-rep idle-CPU kernel timing ·
-          <a href="https://github.com/Aziily/agpkg/blob/main/docs/benchmarks/BENCHMARKS.md" target="_blank" rel="noopener">Full report ↗</a>
-        </p>
-
-        <!-- Interactive 6-Axis Capability Radar -->
-        <div class="radar-explorer" id="radar-explorer" style="margin-top:14px;">
-          <div class="canvas-toolbar">
+        <!-- Full-Width Airy Interactive 6-Axis Radar -->
+        <div class="surface-card radar-card" id="radar-explorer">
+          <div class="card-toolbar">
             <div class="toolbar-group">
-              <span class="mono" style="font-size:11.5px; font-weight:700; color:var(--emerald-ink);">6-AXIS RADAR</span>
-              <div class="radar-pills" id="radarArmPills" role="tablist" aria-label="Select benchmark arm">
-                <button class="radar-pill active" data-arm="all" type="button">All</button>
-                <button class="radar-pill" data-arm="agpkg" type="button"><span class="dot" style="background:#10b981;"></span>agpkg</button>
-                <button class="radar-pill" data-arm="official" type="button"><span class="dot" style="background:#f59e0b;"></span>Official</button>
-                <button class="radar-pill" data-arm="direct" type="button"><span class="dot" style="background:#f43f5e;"></span>Direct</button>
+              <span class="toolbar-label mono">6-AXIS CAPABILITY RADAR</span>
+              <div class="pill-tabs" id="radarArmPills" role="tablist" aria-label="Select benchmark arm">
+                <button class="pill-tab active" data-arm="all" type="button">All</button>
+                <button class="pill-tab" data-arm="agpkg" type="button"><span class="dot" style="background:#059669;"></span>agpkg</button>
+                <button class="pill-tab" data-arm="official" type="button"><span class="dot" style="background:#d97706;"></span>Official</button>
+                <button class="pill-tab" data-arm="direct" type="button"><span class="dot" style="background:#e11d48;"></span>Direct</button>
               </div>
             </div>
             <button class="ctrl-btn" id="radarReplayBtn" type="button">↺ Replay</button>
           </div>
+
           <div class="radar-layout">
             <div class="radar-svg-wrap" id="radarSvgHost"></div>
             <div class="radar-side">
@@ -176,73 +245,74 @@
               <div class="radar-upstream-list" id="radarUpstreamList"></div>
             </div>
           </div>
-          <details class="radar-formulas">
+
+          <details class="subtle-details">
             <summary>Normalization formulas (<code>benchmark_results_20261218.json</code>)</summary>
             <div class="radar-formula-grid" id="radarFormulaGrid"></div>
           </details>
         </div>
 
-        <!-- 4 Visual-First SVG Figures -->
-        <div class="obs-shell" id="benchmarkObservatory" style="margin-top:20px;">
-          <div class="obs-toolbar">
-            <div class="obs-tabs" role="tablist" aria-label="Benchmark views">
-              <button class="obs-tab active" data-obs-view="all">All (4)</button>
-              <button class="obs-tab" data-obs-view="isolation">01 · Context</button>
-              <button class="obs-tab" data-obs-view="threeway">02 · Radar</button>
-              <button class="obs-tab" data-obs-view="flow">03 · FLOW Pareto</button>
-              <button class="obs-tab" data-obs-view="orchestration">04 · Blueprint</button>
+        <!-- Full-Width Tabbed Gallery for 4 Light SVGs -->
+        <div class="surface-card gallery-card" id="benchmarkObservatory">
+          <div class="card-toolbar">
+            <div class="pill-tabs" role="tablist" aria-label="Benchmark figures">
+              <button class="pill-tab active" data-obs-view="all" type="button">All (4)</button>
+              <button class="pill-tab" data-obs-view="isolation" type="button">01 · Context</button>
+              <button class="pill-tab" data-obs-view="threeway" type="button">02 · Radar</button>
+              <button class="pill-tab" data-obs-view="flow" type="button">03 · FLOW Pareto</button>
+              <button class="pill-tab" data-obs-view="orchestration" type="button">04 · Blueprint</button>
             </div>
-            <span class="mono" style="font-size:11px; color:var(--text-muted);">Click figure to zoom</span>
+            <span class="toolbar-hint mono">Click any figure to zoom</span>
           </div>
 
-          <div class="obs-stage">
-            <article class="obs-panel" data-obs-panel="isolation">
-              <div class="obs-svg-wrap" data-lightbox-src="./assets/figures/01_context_isolation.svg" data-lightbox-alt="Context Envelope and Bloat-to-Zero Lollipops">
+          <div class="gallery-grid" id="obsGrid">
+            <article class="gallery-item" data-obs-panel="isolation">
+              <div class="gallery-img-wrap" data-lightbox-src="./assets/figures/01_context_isolation.svg" data-lightbox-alt="Context Envelope and Bloat-to-Zero Lollipops">
                 <img src="./assets/figures/01_context_isolation.svg" alt="Context envelope across 10 OSS repos and Bloat-to-0 lollipops" loading="lazy" />
               </div>
-              <div class="obs-panel-bar">
-                <p class="obs-panel-note"><strong>01 · Context Envelope</strong> — <code>13.8k</code> flat peak (<code>-89%</code> vs Official) · <code>51/21/11 → 0</code> bloat.</p>
-                <a class="obs-open-link mono" href="./assets/figures/01_context_isolation.svg" target="_blank" rel="noopener">SVG ↗</a>
+              <div class="gallery-bar">
+                <p><strong>01 · Context Envelope</strong> — <code>13.8k</code> flat peak (<code>-89%</code> vs Official) · <code>51/21/11 → 0</code> bloat.</p>
+                <a class="inline-link mono" href="./assets/figures/01_context_isolation.svg" target="_blank" rel="noopener">SVG ↗</a>
               </div>
             </article>
 
-            <article class="obs-panel" data-obs-panel="threeway">
-              <div class="obs-svg-wrap" data-lightbox-src="./assets/figures/02_upstream_radar.svg" data-lightbox-alt="6-Axis Capability Radar and 6-Upstream Parity">
+            <article class="gallery-item" data-obs-panel="threeway">
+              <div class="gallery-img-wrap" data-lightbox-src="./assets/figures/02_upstream_radar.svg" data-lightbox-alt="6-Axis Capability Radar and 6-Upstream Parity">
                 <img src="./assets/figures/02_upstream_radar.svg" alt="6-Axis Capability Radar and 6-Upstream Parity" loading="lazy" />
               </div>
-              <div class="obs-panel-bar">
-                <p class="obs-panel-note"><strong>02 · 6-Upstream Parity</strong> — <code>0</code> debris · <code>0</code> bloat · <code>0/31</code> pre-verify host mutations.</p>
-                <a class="obs-open-link mono" href="./assets/figures/02_upstream_radar.svg" target="_blank" rel="noopener">SVG ↗</a>
+              <div class="gallery-bar">
+                <p><strong>02 · 6-Upstream Parity</strong> — <code>0</code> debris · <code>0</code> bloat · <code>0/31</code> pre-verify host mutations.</p>
+                <a class="inline-link mono" href="./assets/figures/02_upstream_radar.svg" target="_blank" rel="noopener">SVG ↗</a>
               </div>
             </article>
 
-            <article class="obs-panel" data-obs-panel="flow">
-              <div class="obs-svg-wrap" data-lightbox-src="./assets/figures/03_flow_composition.svg" data-lightbox-alt="FLOW.md Pareto Frontier">
+            <article class="gallery-item" data-obs-panel="flow">
+              <div class="gallery-img-wrap" data-lightbox-src="./assets/figures/03_flow_composition.svg" data-lightbox-alt="FLOW.md Pareto Frontier">
                 <img src="./assets/figures/03_flow_composition.svg" alt="FLOW.md Pareto Frontier scatter" loading="lazy" />
               </div>
-              <div class="obs-panel-bar">
-                <p class="obs-panel-note"><strong>03 · FLOW.md Pareto</strong> — <code>3.15×</code> faster than Direct on 24k-tok 3-constraint services.</p>
-                <a class="obs-open-link mono" href="./assets/figures/03_flow_composition.svg" target="_blank" rel="noopener">SVG ↗</a>
+              <div class="gallery-bar">
+                <p><strong>03 · FLOW.md Pareto</strong> — <code>3.15×</code> faster than Direct on 24k-tok 3-constraint services.</p>
+                <a class="inline-link mono" href="./assets/figures/03_flow_composition.svg" target="_blank" rel="noopener">SVG ↗</a>
               </div>
             </article>
 
-            <article class="obs-panel" data-obs-panel="orchestration">
-              <div class="obs-svg-wrap" data-lightbox-src="./assets/figures/04_architecture_blueprint.svg" data-lightbox-alt="agpkg Systems Blueprint">
+            <article class="gallery-item" data-obs-panel="orchestration">
+              <div class="gallery-img-wrap" data-lightbox-src="./assets/figures/04_architecture_blueprint.svg" data-lightbox-alt="agpkg Systems Blueprint">
                 <img src="./assets/figures/04_architecture_blueprint.svg" alt="agpkg Systems Blueprint" loading="lazy" />
               </div>
-              <div class="obs-panel-bar">
-                <p class="obs-panel-note"><strong>04 · Systems Blueprint</strong> — Host Process · <code>$AGPKG_HOME</code> · OS Sandbox · SHA-256 Gate.</p>
-                <a class="obs-open-link mono" href="./assets/figures/04_architecture_blueprint.svg" target="_blank" rel="noopener">SVG ↗</a>
+              <div class="gallery-bar">
+                <p><strong>04 · Systems Blueprint</strong> — Host Process · <code>$AGPKG_HOME</code> · OS Sandbox · SHA-256 Gate.</p>
+                <a class="inline-link mono" href="./assets/figures/04_architecture_blueprint.svg" target="_blank" rel="noopener">SVG ↗</a>
               </div>
             </article>
           </div>
         </div>
 
-        <!-- Raw 6-Upstream Table tucked cleanly into <details> -->
-        <details id="three-way-table" style="margin-top:16px; border:1px solid var(--border); border-radius:12px; padding:12px 16px; background:var(--panel);">
-          <summary style="cursor:pointer; font-weight:600; color:var(--text-strong);">6-Upstream 3-Way Raw Numbers (93 runs · <code>deepseek-flash</code>)</summary>
-          <div style="overflow-x:auto; margin-top:12px;">
-            <table class="compare-table" style="margin:0;">
+        <!-- Collapsed Raw 6-Upstream Table -->
+        <details class="raw-table-details" id="three-way-table">
+          <summary>6-Upstream 3-Way Raw Numbers (93 runs · <code>deepseek-flash</code>)</summary>
+          <div class="table-scroll">
+            <table class="data-table">
               <thead>
                 <tr>
                   <th>Upstream</th>
@@ -255,62 +325,172 @@
                 <tr>
                   <td><code>NVlabs/nanolize</code> (8 T1)</td>
                   <td><code>-45.5%</code> · <code>133k</code> · <code>2.75M</code> · <code>51</code> MCP</td>
-                  <td><strong><code>-52.0%</code> · <code>14.7k</code> · <code>1.43M</code> · <code>0</code></strong></td>
+                  <td><strong class="is-emerald"><code>-52.0%</code> · <code>14.7k</code> · <code>1.43M</code> · <code>0</code></strong></td>
                   <td><code>-45.7%</code> (7/8*) · <code>80k</code> · <code>0.93M</code></td>
                 </tr>
                 <tr>
                   <td><code>ResearchBoost</code> (6 · 100r)</td>
                   <td><code>372.2×</code> · <code>17.6k</code> · <code>77k</code> · <code>3</code> debris</td>
-                  <td><strong><code>473.4×</code> · <code>13.5k</code> · <code>124k</code> · <code>0</code></strong></td>
+                  <td><strong class="is-emerald"><code>473.4×</code> · <code>13.5k</code> · <code>124k</code> · <code>0</code></strong></td>
                   <td><code>532.0×</code> · <code>15.6k</code> · <code>56k</code> · <code>2</code> debris</td>
                 </tr>
                 <tr>
                   <td><code>OpenEvolve</code> (3 · 8i · 100r)</td>
                   <td><code>70.6</code> · <code>4.6k</code> · <code>95k</code> · <code>6</code> debris</td>
-                  <td><strong><code>70.9</code> · <code>0</code> ctx · <code>115k</code> · <code>0</code></strong></td>
+                  <td><strong class="is-emerald"><code>70.9</code> · <code>0</code> ctx · <code>115k</code> · <code>0</code></strong></td>
                   <td><code>36.1</code> · <code>20.6k</code> · <code>140k</code> · <code>1</code> debris</td>
                 </tr>
                 <tr>
                   <td><code>Agentless</code> (6 bugs)</td>
                   <td><code>6/6</code> · <code>22.1k</code> · <code>152k</code> · <code>6/6</code> mut</td>
-                  <td><code>5/6</code> (1 TO) · <strong><code>16.7k</code></strong> · <code>298k</code> · <strong><code>0/6</code></strong></td>
+                  <td><code>5/6</code> (1 TO) · <strong class="is-emerald"><code>16.7k</code></strong> · <code>298k</code> · <strong class="is-emerald"><code>0/6</code></strong></td>
                   <td><code>6/6</code> · <code>22.1k</code> · <code>100k</code> · <code>6/6</code> mut</td>
                 </tr>
                 <tr>
                   <td><code>trailofbits/skills</code> (4)</td>
                   <td><code>0.93</code> · <code>40.6k</code> · <code>315k</code> · <code>11</code> skills</td>
-                  <td><strong><code>0.92*</code> · <code>16.0k</code> · <code>198k</code> · <code>0</code></strong></td>
+                  <td><strong class="is-emerald"><code>0.92*</code> · <code>16.0k</code> · <code>198k</code> · <code>0</code></strong></td>
                   <td><code>0.97</code> (1 FP) · <code>16.3k</code> · <code>52k</code></td>
                 </tr>
                 <tr>
                   <td><code>oraios/serena</code> (4 · 21 LSP)</td>
                   <td><code>4/4</code> · <code>37.9k</code> · <code>255k</code> · <code>20</code> debris</td>
-                  <td><code>3/4</code> (118 LSP) · <strong><code>20.4k</code></strong> · <code>281k</code> · <strong><code>0</code></strong></td>
+                  <td><code>3/4</code> (118 LSP) · <strong class="is-emerald"><code>20.4k</code></strong> · <code>281k</code> · <strong class="is-emerald"><code>0</code></strong></td>
                   <td><code>4/4</code> (0 LSP) · <code>27.0k</code> · <code>111k</code></td>
                 </tr>
               </tbody>
             </table>
           </div>
-          <p style="font-size:12px; color:var(--text-muted); margin:10px 0 0;">*<code>packaging</code>: Direct exited <code>rc=1</code> at <code>121.9k</code> leaving <code>pytest</code> hanging 60s (<code>agpkg</code>: <code>5,495</code> passed in <code>11.8s</code>). <code>trailofbits</code>: <code>0.92</code> on completed / <code>0.57</code> across all 4 (2×150s timeouts).</p>
+          <p class="table-footnote">
+            *<code>packaging</code>: Direct exited <code>rc=1</code> at <code>121.9k</code> leaving <code>pytest</code> hanging 60s (<code>agpkg</code>: <code>5,495</code> passed in <code>11.8s</code>). <code>trailofbits</code>: <code>0.92</code> on completed / <code>0.57</code> across all 4 (2×150s timeouts).
+          </p>
         </details>
-      </section>
 
-      <!-- 3. Interactive Architecture & FLOW.md Motion -->
-      <section class="doc-section" id="architecture">
-        <h2>Systems Blueprint</h2>
-        <p class="lead">
-          Hover or click a trust boundary to inspect its isolation contract.
-        </p>
+        <!-- Skill vs Isolated Subagent (NVlabs/nanolize v1.1 nano-coding) -->
+        <div class="contrast-grid" id="skill-vs-subagent" style="margin-top:24px;">
+          <div class="contrast-card is-before">
+            <div class="contrast-head">
+              <span class="contrast-badge is-rose mono">UPSTREAM SKILL · v1.1</span>
+              <h3><code>nano-coding</code> Skill (5 Repos)</h3>
+            </div>
+            <div class="contrast-metrics">
+              <div class="contrast-metric">
+                <span class="cm-val mono is-rose">-18.3%</span>
+                <span class="cm-lbl">Median shrink (5/5 pass)</span>
+              </div>
+              <div class="contrast-metric">
+                <span class="cm-val mono is-rose">87.6k</span>
+                <span class="cm-lbl">Main peak · 2.50M total</span>
+              </div>
+              <div class="contrast-metric">
+                <span class="cm-val mono is-rose">56</span>
+                <span class="cm-lbl">Pre-verify host edits (5/5)</span>
+              </div>
+            </div>
+          </div>
 
-        <div class="canvas-panel" id="blueprintPanel">
-          <div class="canvas-toolbar">
-            <div class="toolbar-group" id="bpLayerPills" role="tablist" aria-label="Trust boundary filter">
-              <button class="ctrl-btn active" data-bp-layer="all" type="button">All</button>
-              <button class="ctrl-btn" data-bp-layer="host" type="button">Host</button>
-              <button class="ctrl-btn" data-bp-layer="store" type="button">$AGPKG_HOME</button>
-              <button class="ctrl-btn" data-bp-layer="sandbox" type="button">Sandbox</button>
-              <button class="ctrl-btn" data-bp-layer="gate" type="button">SHA-256</button>
-              <button class="ctrl-btn" data-bp-layer="flow" type="button">FLOW.md</button>
+          <div class="contrast-card is-after">
+            <div class="contrast-head">
+              <span class="contrast-badge is-emerald mono">AGPKG SUBAGENT</span>
+              <h3>Isolated Workflow (5 Repos)</h3>
+            </div>
+            <div class="contrast-metrics">
+              <div class="contrast-metric">
+                <span class="cm-val mono is-emerald">-38.2%</span>
+                <span class="cm-lbl">2.08× deeper shrink (5/5)</span>
+              </div>
+              <div class="contrast-metric">
+                <span class="cm-val mono is-emerald">13.9k</span>
+                <span class="cm-lbl">6.3× lower peak · 1.61M (-36%)</span>
+              </div>
+              <div class="contrast-metric">
+                <span class="cm-val mono is-emerald">0</span>
+                <span class="cm-lbl">Pre-verify host edits (0/5)</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <details class="raw-table-details" id="nano-skill-table" style="margin-top:12px;">
+          <summary>Skill vs Subagent Per-Repo Breakdown — <code>NVlabs/nanolize</code> v1.1 <code>nano-coding</code> (5 repos · <code>deepseek-flash</code>)</summary>
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Repo (<code>cl100k</code>)</th>
+                  <th><code>nano-coding</code> Skill v1.1</th>
+                  <th><code>agpkg</code> Subagent</th>
+                  <th>Official 51-MCP</th>
+                  <th>Direct</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>tomli-w</code> (1.8k)</td>
+                  <td><code>-15.9%</code> · <code>27.2k</code> · <code>201k</code> · <code>1</code> mut</td>
+                  <td><strong class="is-emerald"><code>-27.2%</code> · <code>13.6k</code> · <code>986k</code> · <code>0</code></strong></td>
+                  <td>—</td>
+                  <td><code>-19.9%</code> · <code>36.5k</code> · <code>172k</code></td>
+                </tr>
+                <tr>
+                  <td><code>python-dotenv</code> (8.2k)</td>
+                  <td><code>-9.9%</code> · <code>87.6k</code> · <code>1.40M</code> · <code>6</code> mut</td>
+                  <td><strong class="is-emerald"><code>-38.2%</code> · <code>13.0k</code> · <code>1.61M</code> · <code>0</code></strong></td>
+                  <td><code>-35.0%</code> · <code>121k</code> · <code>2.31M</code></td>
+                  <td><code>-22.2%</code> · <code>34.0k</code> · <code>277k</code></td>
+                </tr>
+                <tr>
+                  <td><code>bidict</code> (21.4k)</td>
+                  <td><code>-47.7%</code> · <code>145k</code> · <code>2.55M</code> · <code>11</code> mut</td>
+                  <td><strong class="is-emerald"><code>-51.5%</code> · <code>25.5k</code> · <code>918k</code> · <code>0</code></strong></td>
+                  <td><code>-50.7%</code> · <code>113k</code> · <code>1.53M</code></td>
+                  <td><code>-45.7%</code> · <code>75.6k</code> · <code>795k</code></td>
+                </tr>
+                <tr>
+                  <td><code>tqdm</code> (38.5k)</td>
+                  <td><code>-18.3%</code> · <code>154k</code> · <code>2.50M</code> · <code>18</code> mut</td>
+                  <td><strong class="is-emerald"><code>-32.4%</code> · <code>15.5k</code> · <code>4.40M</code> · <code>0</code></strong></td>
+                  <td><code>-30.9%</code> · <code>190k</code> · <code>5.39M</code></td>
+                  <td><code>-33.5%</code> · <code>185k</code> · <code>5.05M</code></td>
+                </tr>
+                <tr>
+                  <td><code>packaging</code> (128.6k)</td>
+                  <td><code>-31.1%</code> · <code>40.1k</code>* · <code>5.19M</code> · <code>20</code> mut</td>
+                  <td><strong class="is-emerald"><code>-77.7%</code> · <code>13.9k</code> · <code>2.70M</code> · <code>0</code></strong></td>
+                  <td><code>-65.0%</code> · <code>163k</code> · <code>3.40M</code></td>
+                  <td><code>-73.8%</code> (FAIL) · <code>122k</code></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="table-footnote">
+            *On <code>packaging</code>, <code>nano-coding</code> autonomously spawned 7 unisolated subagents on the host tree (<code>5.19M</code> total tok). 4-repo exact overlap median: <code>agpkg</code> <code>-44.8%</code> / <code>14.7k</code> peak vs Skill <code>-24.7%</code> / <code>116.5k</code> (<code>7.9×</code>) vs Official 51-MCP <code>-42.8%</code> / <code>142.3k</code> (<code>9.7×</code>).
+          </p>
+        </details>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         CHAPTER 4 · INTERACTIVE SYSTEMS BLUEPRINT & FLOW.MD LIVE MOTION
+         ================================================================ -->
+    <section class="band band-tint" id="architecture">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-kicker mono">ARCHITECTURE</span>
+          <h2 class="section-title">Strict trust boundaries. Composable stages.</h2>
+          <p class="section-sub">Hover or click any layer to inspect its isolation contract, then step through a live <code>FLOW.md</code> run.</p>
+        </div>
+
+        <!-- 5-Layer Trust-Boundary Blueprint -->
+        <div class="surface-card bp-card" id="blueprintPanel">
+          <div class="card-toolbar">
+            <div class="pill-tabs" id="bpLayerPills" role="tablist" aria-label="Trust boundary filter">
+              <button class="pill-tab active" data-bp-layer="all" type="button">All</button>
+              <button class="pill-tab" data-bp-layer="host" type="button">Host</button>
+              <button class="pill-tab" data-bp-layer="store" type="button">$AGPKG_HOME</button>
+              <button class="pill-tab" data-bp-layer="sandbox" type="button">Sandbox</button>
+              <button class="pill-tab" data-bp-layer="gate" type="button">SHA-256</button>
+              <button class="pill-tab" data-bp-layer="flow" type="button">FLOW.md</button>
             </div>
             <div class="toolbar-group">
               <button class="ctrl-btn primary" id="archPlayBtn" type="button">▶ Walk</button>
@@ -321,23 +501,18 @@
           <div class="svg-stage" id="archSvgHost"></div>
           <div class="stage-narration">
             <div>
-              <div class="narration-title" id="archStepTitle">All Trust Boundaries</div>
-              <p class="narration-desc" id="archStepDesc">Hover or click any layer above.</p>
+              <div class="narration-title" id="archStepTitle">Systems Blueprint — All 5 Trust Boundaries</div>
+              <p class="narration-desc" id="archStepDesc">Hover or click any boundary to isolate its trust contract over 180ms.</p>
             </div>
-            <span class="step-counter mono" id="archStepCounter">5 BOUNDARIES</span>
+            <span class="step-pill mono" id="archStepCounter">5 BOUNDARIES</span>
           </div>
         </div>
-      </section>
 
-      <section class="doc-section" id="flow-algebra">
-        <h2><code>FLOW.md</code> Live Pipeline</h2>
-        <p class="lead">
-          <code>Security → ckpt → Speed → ckpt → Shrink → SHA-256</code> on one shared worktree.
-        </p>
-
-        <div class="canvas-panel">
-          <div class="canvas-toolbar">
+        <!-- Animated FLOW.md Stage Visualizer -->
+        <div class="surface-card flow-card" id="flow-algebra">
+          <div class="card-toolbar">
             <div class="toolbar-group">
+              <span class="toolbar-label mono">FLOW.MD LIVE PIPELINE</span>
               <button class="ctrl-btn primary" id="flowSimPlayBtn" type="button">▶ Play</button>
               <button class="ctrl-btn" id="flowSimNextBtn" type="button">⏭ Next</button>
               <button class="ctrl-btn" id="flowSimHookBtn" type="button">⚡ Diff Hook</button>
@@ -345,96 +520,81 @@
               <button class="ctrl-btn" id="flowSimResetBtn" type="button">↺ Reset</button>
             </div>
             <div class="toolbar-group">
-              <span class="pill-cyan mono" id="flowSimDiffPill">170.2× · -83.6%</span>
-              <span class="pill-yes mono" id="flowSimStatusPill">READY</span>
+              <span class="status-badge is-cyan mono" id="flowSimDiffPill">170.2× · -83.6%</span>
+              <span class="status-badge is-emerald mono" id="flowSimStatusPill">READY</span>
             </div>
           </div>
+
           <div class="flow-pulse-strip" id="flowPulseStrip" role="group" aria-label="FLOW.md stage progression"></div>
           <div class="svg-stage" id="flowSimSvgHost"></div>
+
           <div class="flow-sim-bar">
             <div class="ckpt-strip" id="flowSimCkpts"></div>
-            <span class="mono" style="color:var(--text-muted);" id="flowSimWorktree">shared worktree · 0/4 host mut</span>
+            <span class="mono flow-meta-note" id="flowSimWorktree">shared worktree · 0/4 host mut</span>
           </div>
+
           <div class="stage-narration">
             <div>
               <div class="narration-title" id="flowSimTitle">Stage 1</div>
               <p class="narration-desc" id="flowSimDesc"></p>
             </div>
-            <span class="step-counter mono" id="flowSimCounter">1 / 6</span>
+            <span class="step-pill mono" id="flowSimCounter">1 / 6</span>
           </div>
         </div>
-      </section>
+      </div>
+    </section>
 
-      <!-- 4. Quickstart (Minimal Copy-Paste) -->
-      <section class="doc-section" id="quickstart">
-        <h2>Quickstart</h2>
-        <p class="lead">Zero global edits to <code>~/.claude</code>, <code>~/.codex</code>, <code>~/.dsh</code>, or <code>~/.gemini</code>.</p>
-
-        <div class="code-box">
-          <button class="copy-btn" data-copy-target="condaFlowCode">Copy</button>
-          <pre class="mono" id="condaFlowCode">uv tool install git+https://github.com/Aziily/agpkg.git
-agpkg quickstart --target . --harness claude,codex,dsh,agy --json
-agpkg install nanolize --dry-run
-agpkg run deep-code-review --target . --task "Audit auth flow"
-agpkg apply &lt;run_id&gt; --branch feat/verified-change</pre>
+    <!-- ================================================================
+         CHAPTER 5 · SPECIALIST PACKAGES (12) & 1-PROMPT QUICKSTART
+         ================================================================ -->
+    <section class="band band-white" id="packages">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-kicker mono">ECOSYSTEM</span>
+          <h2 class="section-title">12 specialist packages. Start in one prompt.</h2>
+          <p class="section-sub">11 curated recipes + Serena LSP pack — inspect upstream flows alongside <code>agpkg</code>'s isolation overlay.</p>
         </div>
 
-        <details style="margin-top:12px; border:1px solid var(--border); border-radius:12px; padding:10px 14px; background:var(--panel);">
-          <summary style="cursor:pointer; font-weight:600; color:var(--text-strong);">Start in 1 Prompt &amp; Advanced CLI</summary>
-          <div class="code-box" style="margin-top:10px;">
-            <button class="copy-btn" data-copy-target="onePromptCode">Copy</button>
-            <pre class="mono" id="onePromptCode">Initialize agpkg locally without editing ~/.claude, ~/.codex, ~/.dsh, or ~/.gemini: run `agpkg quickstart --target . --harness auto --json`, prepare `agentless::localizer --freeze`, dispatch isolated `agpkg-runner-ro` -> `agpkg-runner`, verify with `agpkg verify &lt;run_id&gt; --json`, and clean up.</pre>
+        <!-- Category Filters + Horizontal Pill Selector for 12 Packages -->
+        <div class="pkg-controls">
+          <div class="pill-tabs" id="agentFilterBar" role="tablist" aria-label="Filter packages">
+            <button class="pill-tab active" data-filter="ALL" type="button">All (12)</button>
+            <button class="pill-tab" data-filter="plan" type="button">plan</button>
+            <button class="pill-tab" data-filter="build" type="button">build</button>
+            <button class="pill-tab" data-filter="optimize" type="button">optimize</button>
+            <button class="pill-tab" data-filter="verify" type="button">verify</button>
+            <button class="pill-tab" data-filter="Env Tool Pack" type="button">MCP</button>
           </div>
-          <div class="code-box" style="margin-top:10px;">
-            <button class="copy-btn" data-copy-target="lineageCode">Copy</button>
-            <pre class="mono" id="lineageCode">agpkg flow run flows/dev-ship-loop.flow.md --target . --task "Implement &amp; verify"
-agpkg run openevolve --engine native --iterations 8 --target .
-agpkg derive optimize::dagroup-pku::researchboost::main --branch arm64-neon</pre>
-          </div>
-        </details>
-      </section>
-
-      <!-- 5. Interactive Workflow Studio (Visual-First) -->
-      <section class="doc-section" id="workflow-studio">
-        <h2>Package Studio (11 Recipes + <code>serena</code>)</h2>
-        <p class="lead">Select any package to animate its upstream workflow (Layer A) + <code>agpkg</code> isolation overlay (Layer B).</p>
-
-        <div class="filter-bar" id="agentFilterBar">
-          <button class="ctrl-btn active" data-filter="ALL">All (12)</button>
-          <button class="ctrl-btn" data-filter="plan">plan</button>
-          <button class="ctrl-btn" data-filter="build">build</button>
-          <button class="ctrl-btn" data-filter="optimize">optimize</button>
-          <button class="ctrl-btn" data-filter="verify">verify</button>
-          <button class="ctrl-btn" data-filter="Env Tool Pack">MCP</button>
         </div>
 
-        <div class="agent-grid" id="agentGrid"></div>
+        <div class="pkg-pill-strip" id="agentGrid" role="listbox" aria-label="Specialist packages"></div>
 
-        <div class="canvas-panel" id="workflowStudioPanel">
+        <!-- Dual-Layer Interactive Studio Canvas -->
+        <div class="surface-card studio-card" id="workflowStudioPanel">
           <div class="studio-header">
-            <div>
-              <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-                <h3 id="studioName" style="margin:0; font-size:18px;">NVlabs/nanolize</h3>
-                <span class="pill-yes mono" id="studioTier">verified_live</span>
-                <span class="pill-cyan mono" id="studioPackaging">CLI + 51 MCP</span>
+            <div class="studio-title-block">
+              <div class="studio-title-row">
+                <h3 id="studioName">NVlabs/nanolize</h3>
+                <span class="status-badge is-emerald mono" id="studioTier">verified_live</span>
+                <span class="status-badge is-cyan mono" id="studioPackaging">CLI + 51 MCP</span>
               </div>
-              <div class="mono" id="studioCoord" style="font-size:12px; color:var(--accent-2); margin-top:4px;"></div>
-              <p id="studioSummary" style="margin:6px 0 0; font-size:13px; color:var(--text-muted);"></p>
+              <div class="studio-coord mono" id="studioCoord"></div>
+              <p class="studio-summary" id="studioSummary"></p>
               <div class="studio-meta-pills" id="studioMetaPills"></div>
             </div>
-            <div id="studioUpstreamLinkWrap"></div>
+            <div class="studio-link-wrap" id="studioUpstreamLinkWrap"></div>
           </div>
 
-          <div class="canvas-toolbar">
+          <div class="card-toolbar">
             <div class="toolbar-group">
-              <button class="ctrl-btn primary" id="wfPlayBtn">▶ Play</button>
-              <button class="ctrl-btn" id="wfStepBtn">⏭ Next</button>
-              <button class="ctrl-btn" id="wfResetBtn">↺ Reset</button>
+              <button class="ctrl-btn primary" id="wfPlayBtn" type="button">▶ Play</button>
+              <button class="ctrl-btn" id="wfStepBtn" type="button">⏭ Next</button>
+              <button class="ctrl-btn" id="wfResetBtn" type="button">↺ Reset</button>
             </div>
-            <div class="toolbar-group" id="wfViewModeGroup">
-              <button class="ctrl-btn active" data-mode="dual">Dual-Layer</button>
-              <button class="ctrl-btn" data-mode="upstream">Upstream</button>
-              <button class="ctrl-btn" data-mode="agpkg">agpkg Overlay</button>
+            <div class="pill-tabs" id="wfViewModeGroup">
+              <button class="pill-tab active" data-mode="dual" type="button">Dual-Layer</button>
+              <button class="pill-tab" data-mode="upstream" type="button">Upstream</button>
+              <button class="pill-tab" data-mode="agpkg" type="button">agpkg Overlay</button>
             </div>
           </div>
 
@@ -445,60 +605,98 @@ agpkg derive optimize::dagroup-pku::researchboost::main --branch arm64-neon</pre
               <div class="narration-title" id="wfStepTitle">Stage 1</div>
               <p class="narration-desc" id="wfStepDesc"></p>
             </div>
-            <span class="step-counter mono" id="wfStepCounter">1 / 4</span>
+            <span class="step-pill mono" id="wfStepCounter">1 / 4</span>
           </div>
 
-          <div style="padding:12px 16px;">
-            <div class="code-box" style="margin:0;">
-              <button class="copy-btn" data-copy-target="studioCmdCode">Copy</button>
+          <div class="studio-bottom">
+            <div class="code-box">
+              <button class="copy-btn" type="button" data-copy-target="studioCmdCode">Copy</button>
               <pre class="mono" id="studioCmdCode"></pre>
             </div>
-            <details style="margin-top:10px;">
-              <summary style="cursor:pointer; font-size:12.5px; font-weight:600; color:var(--text-muted);">Roles, adaptation &amp; benchmark notes</summary>
-              <p id="studioWhyAgpkg" style="margin:8px 0 6px; font-size:13px; color:var(--text);"></p>
-              <p id="studioBenchmark" style="margin:0 0 10px; font-size:12.5px; color:var(--text-muted);"></p>
-              <div class="role-grid" id="studioRolesGrid" style="padding:0;"></div>
+            <details class="subtle-details studio-notes">
+              <summary>Roles, adaptation &amp; benchmark notes</summary>
+              <p class="notes-text" id="studioWhyAgpkg"></p>
+              <p class="notes-bench" id="studioBenchmark"></p>
+              <div class="role-grid" id="studioRolesGrid"></div>
             </details>
           </div>
         </div>
-      </section>
 
-      <!-- 6. Minimal Footer -->
-      <section class="doc-section" id="contributing" style="padding-bottom:36px;">
-        <p style="font-size:13.5px; color:var(--text-muted);">
-          <strong>MIT</strong> · Tracks: <code>bug</code> · <code>fix</code> · <code>feat</code> · <code>export</code> ·
-          <a href="https://github.com/Aziily/agpkg/blob/main/README.md" target="_blank" rel="noopener">README ↗</a> ·
-          <a href="https://github.com/Aziily/agpkg/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noopener">ARCHITECTURE ↗</a> ·
-          <a href="https://github.com/Aziily/agpkg/blob/main/docs/benchmarks/BENCHMARKS.md" target="_blank" rel="noopener">BENCHMARKS ↗</a> ·
-          <a href="https://github.com/Aziily/agpkg/blob/main/docs/ROADMAP.md" target="_blank" rel="noopener">ROADMAP ↗</a> ·
-          <a href="https://github.com/Aziily/agpkg/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener">CONTRIBUTING ↗</a> ·
-          <a href="https://github.com/Aziily/agpkg/blob/main/SECURITY.md" target="_blank" rel="noopener">SECURITY ↗</a>
-        </p>
-      </section>
-    </main>
+        <!-- Side-by-Side 3-Command CLI & Start in 1 Prompt Copy Cards -->
+        <div class="quickstart-block" id="quickstart">
+          <div class="quickstart-head">
+            <h3>Start cleanly in seconds.</h3>
+            <p>Zero edits to <code>~/.claude</code>, <code>~/.codex</code>, <code>~/.dsh</code>, or <code>~/.gemini</code>.</p>
+          </div>
 
-    <!-- Right Sticky ToC -->
-    <aside class="toc" aria-label="On this page">
-      <div class="toc-title">On This Page</div>
-      <a href="#overview" class="active">Overview &amp; Demo</a>
-      <a href="#radar-explorer">6-Axis Radar</a>
-      <a href="#benchmarks">4 Figures</a>
-      <a href="#architecture">Systems Blueprint</a>
-      <a href="#flow-algebra">FLOW.md Live</a>
-      <a href="#quickstart">Quickstart</a>
-      <a href="#workflow-studio">Packages (12)</a>
-    </aside>
-  </div>
+          <div class="quickstart-grid">
+            <div class="qs-card">
+              <div class="qs-card-head">
+                <span class="qs-tag mono">3-COMMAND CLI</span>
+                <button class="copy-btn-inline" type="button" data-copy-target="condaFlowCode">Copy</button>
+              </div>
+              <pre class="qs-code mono" id="condaFlowCode">uv tool install git+https://github.com/Aziily/agpkg.git
+agpkg quickstart --target . --harness claude,codex,dsh,agy --json
+agpkg run deep-code-review --target . --task "Audit auth flow"
+agpkg apply &lt;run_id&gt; --branch feat/verified-change</pre>
+            </div>
+
+            <div class="qs-card is-accent">
+              <div class="qs-card-head">
+                <span class="qs-tag mono">START IN 1 PROMPT</span>
+                <button class="copy-btn-inline" type="button" data-copy-target="onePromptCode">Copy</button>
+              </div>
+              <pre class="qs-code qs-prompt mono" id="onePromptCode">Initialize agpkg locally without editing ~/.claude, ~/.codex, ~/.dsh, or ~/.gemini: run `agpkg quickstart --target . --harness auto --json`, prepare `agentless::localizer --freeze`, dispatch isolated `agpkg-runner-ro` -> `agpkg-runner`, verify with `agpkg verify &lt;run_id&gt; --json`, and clean up.</pre>
+            </div>
+          </div>
+
+          <div class="roadmap-bar">
+            <span class="roadmap-badge mono">v0.2.x ROADMAP</span>
+            <span class="roadmap-text"><code>Cursor</code> &amp; <code>OpenCode</code> adapters · Env-scoped MCP registry · Signed OIDC PyPI</span>
+            <a class="inline-link mono" href="https://github.com/Aziily/agpkg/blob/main/docs/ROADMAP.md" target="_blank" rel="noopener">ROADMAP.md ↗</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ================================================================
+       CHAPTER 6 · CLEAN EDITORIAL FOOTER
+       ================================================================ -->
+  <footer class="site-footer" id="contributing">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <span class="brand-mark sm">ag</span>
+        <strong>agpkg</strong>
+        <span class="footer-sep">·</span>
+        <span>MIT License</span>
+      </div>
+      <nav class="footer-links" aria-label="Documentation links">
+        <a href="https://github.com/Aziily/agpkg" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/Aziily/agpkg/blob/main/README.md" target="_blank" rel="noopener">README</a>
+        <a href="https://github.com/Aziily/agpkg/blob/main/docs/benchmarks/BENCHMARKS.md" target="_blank" rel="noopener">Benchmarks</a>
+        <a href="https://github.com/Aziily/agpkg/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noopener">Architecture</a>
+        <a href="https://github.com/Aziily/agpkg/blob/main/docs/ROADMAP.md" target="_blank" rel="noopener">Roadmap</a>
+        <a href="https://github.com/Aziily/agpkg/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener">Contributing</a>
+        <a href="https://github.com/Aziily/agpkg/blob/main/SECURITY.md" target="_blank" rel="noopener">Security</a>
+      </nav>
+    </div>
+  </footer>
 
   <!-- Figure Lightbox -->
   <div class="fig-lightbox" id="figLightbox" role="dialog" aria-modal="true" aria-label="Enlarged benchmark figure">
-    <img id="figLightboxImg" src="" alt="" />
+    <button class="lightbox-close" id="figLightboxClose" type="button" aria-label="Close enlarged figure">✕</button>
+    <img id="figLightboxImg" alt="" />
   </div>
 
   <!-- Cmd+K Search Modal -->
-  <div class="modal-backdrop" id="searchModal" role="dialog" aria-modal="true" aria-label="Search documentation">
+  <div class="modal-backdrop" id="searchModal" role="dialog" aria-modal="true" aria-label="Search packages and sections">
     <div class="search-modal">
-      <input class="search-input" id="searchInput" type="text" placeholder="Search packages or concepts…" />
+      <div class="search-input-wrap">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <input class="search-input" id="searchInput" type="text" placeholder="Search 12 packages, radar, blueprint, FLOW.md…" />
+        <span class="kbd mono">ESC</span>
+      </div>
       <div class="search-results" id="searchResults"></div>
     </div>
   </div>

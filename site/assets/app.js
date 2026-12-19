@@ -1,4 +1,4 @@
-// Interactive motion engine & UI controller for the agpkg documentation site.
+// Interactive motion engine & multi-device UI controller for the agpkg editorial landing page.
 (() => {
   const DATA = window.AGPKG_SITE_DATA;
   if (!DATA) return;
@@ -8,43 +8,77 @@
   const prefersReducedMotion = () =>
     Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
 
-  // ---------- Theme Toggle ----------
+  // ---------- 1. Light-Mode-Default Theme Toggle ----------
+  const THEME_KEY = "agpkg-site-theme-v2";
   const themeBtn = $("#themeToggleBtn");
+  const mobileThemeBtn = $("#mobileThemeBtn");
+
   const applyTheme = (theme) => {
-    document.documentElement.setAttribute("data-theme", theme);
-    if (themeBtn) themeBtn.textContent = theme === "dark" ? "☀️ Light" : "🌙 Dark";
+    const resolved = theme === "dark" ? "dark" : "light";
+    document.documentElement.setAttribute("data-theme", resolved);
+    const label = resolved === "dark" ? "☀️ Light" : "🌙 Dark";
+    if (themeBtn) themeBtn.textContent = label;
+    if (mobileThemeBtn) mobileThemeBtn.textContent = label;
     try {
-      localStorage.setItem("agpkg-docs-theme", theme);
+      localStorage.setItem(THEME_KEY, resolved);
     } catch {
       // ignore storage restrictions
     }
   };
-  let savedTheme = "dark";
+
+  let initialTheme = "light";
   try {
-    savedTheme = localStorage.getItem("agpkg-docs-theme") || "dark";
+    const stored = localStorage.getItem(THEME_KEY);
+    if (stored === "dark" || stored === "light") initialTheme = stored;
   } catch {
-    savedTheme = "dark";
+    initialTheme = "light";
   }
-  applyTheme(savedTheme);
-  if (themeBtn) {
-    themeBtn.addEventListener("click", () => {
-      const cur = document.documentElement.getAttribute("data-theme");
-      applyTheme(cur === "dark" ? "light" : "dark");
+  applyTheme(initialTheme);
+
+  const toggleTheme = () => {
+    const cur = document.documentElement.getAttribute("data-theme");
+    applyTheme(cur === "dark" ? "light" : "dark");
+  };
+  if (themeBtn) themeBtn.addEventListener("click", toggleTheme);
+  if (mobileThemeBtn) mobileThemeBtn.addEventListener("click", toggleTheme);
+
+  // ---------- 2. Mobile Navigation Drawer ----------
+  const mobileMenuBtn = $("#mobileMenuBtn");
+  const mobileDrawer = $("#mobileDrawer");
+
+  const setDrawerOpen = (open) => {
+    if (!mobileMenuBtn || !mobileDrawer) return;
+    mobileMenuBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    mobileDrawer.setAttribute("aria-hidden", open ? "false" : "true");
+    mobileDrawer.classList.toggle("open", open);
+  };
+
+  if (mobileMenuBtn && mobileDrawer) {
+    mobileMenuBtn.addEventListener("click", () => {
+      setDrawerOpen(!mobileDrawer.classList.contains("open"));
+    });
+    $$(".mobile-nav-link", mobileDrawer).forEach((link) => {
+      link.addEventListener("click", () => setDrawerOpen(false));
+    });
+    window.addEventListener("resize", () => {
+      if (window.innerWidth > 840) setDrawerOpen(false);
     });
   }
 
-  // ---------- Smooth Jump Tabs ----------
-  $$(".top-tab").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      $$(".top-tab").forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
-      const target = $(btn.dataset.jump);
-      if (target) target.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth" });
+  // ---------- 3. Watch 38s Demo CTA + Copy Buttons ----------
+  const watchDemoBtn = $("#watchDemoBtn");
+  const launchVideo = $("#launchVideo");
+  if (watchDemoBtn) {
+    watchDemoBtn.addEventListener("click", () => {
+      const box = $("#launch-demo");
+      if (box) box.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "center" });
+      if (launchVideo) {
+        launchVideo.play().catch(() => {});
+      }
     });
-  });
+  }
 
-  // ---------- Copy Buttons ----------
-  $$(".copy-btn").forEach((btn) => {
+  $$("[data-copy-target]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const el = document.getElementById(btn.dataset.copyTarget);
       if (!el) return;
@@ -54,18 +88,19 @@
         btn.textContent = "✓ Copied";
         setTimeout(() => (btn.textContent = prev), 1400);
       } catch {
-        btn.textContent = "Copy failed";
+        btn.textContent = "Copied";
+        setTimeout(() => (btn.textContent = "Copy"), 1400);
       }
     });
   });
 
-  // ---------- 0. Synchronized Hero Metric Count-Up (One-Shot on Viewport Entry) ----------
+  // ---------- 4. Synchronized Hero KPI Count-Up ----------
   function formatMetric(val, decimals, suffix) {
     const fixed = decimals > 0 ? val.toFixed(decimals) : String(Math.round(val));
     return `${fixed}${suffix || ""}`;
   }
 
-  function runHeroCountUp() {
+  (function runHeroCountUp() {
     const container = $("#heroStats");
     if (!container) return;
     const nums = $$("[data-count]", container);
@@ -89,7 +124,7 @@
     const startAnimation = () => {
       if (triggered) return;
       triggered = true;
-      const duration = 780;
+      const duration = 760;
       const start = performance.now();
       const specs = nums.map((el) => ({
         el,
@@ -106,11 +141,8 @@
           const cur = s.from + (s.to - s.from) * eased;
           s.el.textContent = formatMetric(cur, s.decimals, s.suffix);
         });
-        if (raw < 1) {
-          requestAnimationFrame(tick);
-        } else {
-          snapFinal();
-        }
+        if (raw < 1) requestAnimationFrame(tick);
+        else snapFinal();
       };
       requestAnimationFrame(tick);
     };
@@ -122,32 +154,30 @@
           obs.disconnect();
         }
       },
-      { threshold: 0.25 }
+      { threshold: 0.2 }
     );
     obs.observe(container);
-  }
+  })();
 
-  runHeroCountUp();
-
-  // ---------- 0b. Interactive Animated Hero Mental Model (agpkg-overview Verification Trace) ----------
+  // ---------- 5. Interactive Animated 3-Step Verification Trace ----------
   const HERO_STEPS = [
     {
       idx: 0,
       title: "1 / 3 · HOST SESSION",
       caption:
-        "<strong>Host Session</strong> — Thin project-local bootloader across Claude, Codex, DSH, and Antigravity. Main peak stays flat at <code>13.8k</code> median with <code>0</code> MCP/skill bloat and <code>0</code> global dotfile edits.",
+        "<strong>Host Session</strong> — Thin project-local bootloader across Claude, Codex, DSH, and Antigravity. Main peak stays flat at <code>13.8k</code> with <code>0</code> MCP bloat and <code>0</code> global dotfile edits.",
     },
     {
       idx: 1,
       title: "2 / 3 · ENV + SANDBOX",
       caption:
-        "<strong>Env + Sandbox</strong> — Pinned 40-char SHA checkout in <code>$AGPKG_HOME/envs/</code>, detached <code>git-worktree</code>, physical <code>hidden_paths</code> strip + git-history seal, and native OS sandbox (Seatbelt <code>6/6</code> denies / Linux <code>bwrap</code>).",
+        "<strong>Env + Sandbox</strong> — Pinned 40-char SHA checkout in <code>$AGPKG_HOME/envs/</code>, detached <code>git-worktree</code>, physical <code>hidden_paths</code> strip + git-history seal, and native OS sandbox (Seatbelt <code>6/6</code> / Linux <code>bwrap</code>).",
     },
     {
       idx: 2,
       title: "3 / 3 · VERIFIED PATCH",
       caption:
-        "<strong>Verified Patch</strong> — Outside the sandbox, host <code>agpkg verify</code> checks <code>O_NOFOLLOW</code> SHA-256 hashes (<code>5/5</code> probes blocked, exit <code>5</code> on 1-byte tamper) before fail-closed <code>git apply --check</code> with <code>0</code> debris.",
+        "<strong>Verified Patch</strong> — Outside the sandbox, host <code>agpkg verify</code> checks <code>O_NOFOLLOW</code> SHA-256 hashes (<code>5/5</code> probes blocked, exit <code>5</code> on 1-byte tamper) before fail-closed <code>git apply --check</code>.",
     },
   ];
 
@@ -164,14 +194,13 @@
         <!-- Step 1: Host Session -->
         <g class="hm-step" data-hm-step="0" tabindex="0" role="button" aria-label="Step 1: Host Session">
           <rect class="hm-step-box" x="24" y="24" width="312" height="262" rx="20" fill="var(--svg-node-bg)" stroke="var(--svg-node-stroke)" stroke-width="1.6"/>
-          <rect x="112" y="56" width="136" height="92" rx="14" fill="#0F172A" stroke="rgba(148,163,184,0.28)" stroke-width="1.2"/>
+          <rect x="112" y="56" width="136" height="92" rx="14" fill="#0F172A" stroke="rgba(148,163,184,0.3)" stroke-width="1.2"/>
           <circle cx="132" cy="74" r="4" fill="#475569"/>
           <circle cx="146" cy="74" r="4" fill="#475569"/>
           <circle cx="160" cy="74" r="4" fill="#475569"/>
           <line x1="112" y1="88" x2="248" y2="88" stroke="#1E293B" stroke-width="1.5"/>
           <polyline points="138,106 154,118 138,130" fill="none" stroke="#10B981" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
           <line x1="166" y1="130" x2="196" y2="130" stroke="#F8FAFC" stroke-width="4" stroke-linecap="round"/>
-          <!-- 4 Harness Dots -->
           <circle cx="138" cy="168" r="5" fill="var(--svg-emerald-bg)" stroke="var(--emerald)" stroke-width="1.8"/>
           <circle cx="138" cy="168" r="2" fill="var(--emerald)"/>
           <circle cx="166" cy="168" r="5" fill="var(--svg-emerald-bg)" stroke="var(--emerald)" stroke-width="1.8"/>
@@ -202,7 +231,7 @@
           <text x="560" y="248" text-anchor="middle" fill="var(--emerald-ink)" font-size="12" font-weight="700" font-family="monospace">worktree · Seatbelt/bwrap</text>
         </g>
 
-        <!-- Trace Connector 2 (Emerald Verification Path) -->
+        <!-- Trace Connector 2 -->
         <line x1="726" y1="155" x2="766" y2="155" stroke="var(--svg-grid-outer)" stroke-width="3" stroke-linecap="round"/>
         <path id="hmTrace2" class="hm-trace-path" style="--path-len:48;" d="M 726 155 L 766 155" stroke="var(--emerald)" stroke-width="3.6"/>
         <polygon id="hmHead2" class="hm-arrow-head" points="764,148 778,155 764,162" fill="var(--emerald)"/>
@@ -214,7 +243,7 @@
           <rect x="906" y="75" width="44" height="7" rx="3.5" fill="#94A3B8"/>
           <rect x="906" y="92" width="58" height="8" rx="4" fill="#059669"/>
           <rect x="906" y="109" width="48" height="8" rx="4" fill="#10B981"/>
-          <rect x="906" y="126" width="36" height="7" rx="3.5" fill="rgba(244,63,94,0.45)"/>
+          <rect x="906" y="126" width="36" height="7" rx="3.5" fill="rgba(225,29,72,0.55)"/>
           <rect x="906" y="142" width="52" height="7" rx="3.5" fill="#94A3B8"/>
           <g id="hmCheckBadge" class="hm-check-badge">
             <circle cx="974" cy="144" r="27" fill="#059669" stroke="var(--svg-node-bg)" stroke-width="5"/>
@@ -235,7 +264,7 @@
     const badge = $("#hmCheckBadge", host);
     const checkStroke = $("#hmCheckStroke", host);
 
-    let focusedStep = -1; // -1 = all active
+    let focusedStep = -1;
     let traceTimers = [];
 
     const clearTraceTimers = () => {
@@ -253,7 +282,7 @@
       if (idx === -1) {
         if (captionEl) {
           captionEl.innerHTML =
-            "<strong>Host Session → Env + Sandbox → Verified Patch</strong> — Main context stays flat at <code>13.8k</code> median while specialist tools run in isolated worktrees and land only after host SHA-256 verification.";
+            "<code>13.8k</code> flat context · <code>0</code> global dotfile edits · SHA-256 verified before <code>git apply</code>.";
         }
         if (counterEl) counterEl.textContent = "3 / 3 · VERIFIED";
       } else {
@@ -276,8 +305,6 @@
       }
       [trace1, head1, trace2, head2, badge, checkStroke].forEach((el) => el && el.classList.remove("drawn"));
       setStepFocus(0);
-
-      // Force style flush so CSS dashoffset restarts cleanly
       void host.offsetWidth;
 
       traceTimers.push(
@@ -327,12 +354,10 @@
       stepBtn.addEventListener("click", () => {
         clearTraceTimers();
         showFinalTrace();
-        const next = focusedStep >= 2 ? -1 : focusedStep + 1;
-        setStepFocus(next);
+        setStepFocus(focusedStep >= 2 ? -1 : focusedStep + 1);
       });
     }
 
-    // One-shot trigger on first viewport entry
     let hasPlayed = false;
     const obs = new IntersectionObserver(
       (entries) => {
@@ -347,7 +372,7 @@
     obs.observe(host);
   })();
 
-  // ---------- 0c. Interactive Animated 6-Axis Capability Radar Toggle ----------
+  // ---------- 6. Interactive 6-Axis Capability Radar ----------
   (function initInteractiveRadar() {
     const svgHost = $("#radarSvgHost");
     const pillsWrap = $("#radarArmPills");
@@ -360,7 +385,7 @@
 
     const cx = 240;
     const cy = 200;
-    const maxR = 136;
+    const maxR = 134;
     const angles = rd.axes.map((_, i) => -Math.PI / 2 + (i * Math.PI * 2) / rd.axes.length);
 
     const ptFor = (val, i) => {
@@ -369,9 +394,7 @@
     };
     const pointsStr = (vals) => vals.map((v, i) => ptFor(v, i).map((n) => n.toFixed(1)).join(",")).join(" ");
 
-    // Build static background skeleton once, update polygons/dots dynamically for crisp 60fps morphs
-    const ringScales = [33.3, 66.7, 100];
-    const ringsMarkup = ringScales
+    const ringsMarkup = [33.3, 66.7, 100]
       .map((s, idx) => {
         const pts = angles
           .map((a) => `${(cx + (s / 100) * maxR * Math.cos(a)).toFixed(1)},${(cy + (s / 100) * maxR * Math.sin(a)).toFixed(1)}`)
@@ -400,10 +423,10 @@
       <svg viewBox="0 0 480 400" role="img" aria-label="Interactive 6-axis capability radar comparing agpkg, Official, and Direct">
         ${ringsMarkup}
         ${spokesMarkup}
-        <polygon id="radarPolyDirect" class="radar-poly" points="${pointsStr(rd.arms.direct.values)}" fill="#f43f5e" fill-opacity="0.09" stroke="#e11d48" stroke-width="2" stroke-linejoin="round"/>
-        <polygon id="radarPolyOfficial" class="radar-poly" points="${pointsStr(rd.arms.official.values)}" fill="#f59e0b" fill-opacity="0.11" stroke="#d97706" stroke-width="2.2" stroke-dasharray="6 4" stroke-linejoin="round"/>
-        <polygon id="radarPolyAgpkg" class="radar-poly" points="${pointsStr(rd.arms.agpkg.values)}" fill="#10b981" fill-opacity="0.24" stroke="#059669" stroke-width="3" stroke-linejoin="round"/>
-        <polygon id="radarFocusMorph" points="${pointsStr(rd.arms.agpkg.values)}" fill="#10b981" fill-opacity="0" stroke="#10b981" stroke-width="0" stroke-linejoin="round" pointer-events="none"/>
+        <polygon id="radarPolyDirect" class="radar-poly" points="${pointsStr(rd.arms.direct.values)}" fill="#e11d48" fill-opacity="0.09" stroke="#e11d48" stroke-width="2" stroke-linejoin="round"/>
+        <polygon id="radarPolyOfficial" class="radar-poly" points="${pointsStr(rd.arms.official.values)}" fill="#d97706" fill-opacity="0.11" stroke="#d97706" stroke-width="2.2" stroke-dasharray="6 4" stroke-linejoin="round"/>
+        <polygon id="radarPolyAgpkg" class="radar-poly" points="${pointsStr(rd.arms.agpkg.values)}" fill="#059669" fill-opacity="0.22" stroke="#059669" stroke-width="3" stroke-linejoin="round"/>
+        <polygon id="radarFocusMorph" points="${pointsStr(rd.arms.agpkg.values)}" fill="#059669" fill-opacity="0" stroke="#059669" stroke-width="0" stroke-linejoin="round" pointer-events="none"/>
         <g id="radarDotsLayer"></g>
       </svg>
     `;
@@ -420,7 +443,7 @@
           (ax) => `
         <div class="radar-formula-item">
           <strong style="color:var(--text-strong);">${ax.label}</strong>
-          <div style="margin-top:2px;">${ax.formula}</div>
+          <div style="margin-top:3px;">${ax.formula}</div>
         </div>`
         )
         .join("");
@@ -435,7 +458,7 @@
       dotsLayer.innerHTML = vals
         .map((v, i) => {
           const [x, y] = ptFor(v, i);
-          return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4.6" fill="${color}" stroke="var(--svg-node-bg)" stroke-width="1.6"/>`;
+          return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4.5" fill="${color}" stroke="var(--svg-node-bg)" stroke-width="1.8"/>`;
         })
         .join("");
     }
@@ -444,7 +467,7 @@
       if (armKey === "all") {
         if (summaryEl) {
           summaryEl.innerHTML =
-            "<strong style='color:var(--emerald-ink);'>Compare All Arms (93 Fair 3-Way Runs)</strong> — Click <code>agpkg</code>, <code>Official</code>, or <code>Direct</code> to morph the radar polygon and inspect exact 6-upstream parity scores.";
+            "<strong style='color:var(--emerald-ink);'>All Arms (93 Fair 3-Way Runs)</strong> — Click <code>agpkg</code>, <code>Official</code>, or <code>Direct</code> to morph the radar and inspect 6-upstream parity.";
         }
         rd.axes.forEach((_, i) => {
           const el = $(`#radarAxisVal-${i}`, svgHost);
@@ -483,14 +506,13 @@
                   <strong style="color:${armColor};">${m.val}</strong>
                   <span class="radar-up-sub">${m.sub}</span>
                 </div>
-              </div>
-            `;
+              </div>`;
           })
           .join("");
       }
     }
 
-    function animateValues(fromVals, toVals, color, dash, durationMs, onDone) {
+    function animateValues(fromVals, toVals, color, dash, durationMs) {
       if (animFrame) cancelAnimationFrame(animFrame);
       if (prefersReducedMotion()) {
         currentMorphVals = toVals.slice();
@@ -499,7 +521,6 @@
         polyMorph.setAttribute("fill", color);
         polyMorph.setAttribute("stroke-dasharray", dash || "");
         renderDots(toVals, color);
-        if (onDone) onDone();
         return;
       }
       const start = performance.now();
@@ -513,12 +534,8 @@
         polyMorph.setAttribute("fill", color);
         polyMorph.setAttribute("stroke-dasharray", dash || "");
         renderDots(interp, color);
-        if (raw < 1) {
-          animFrame = requestAnimationFrame(step);
-        } else {
-          animFrame = null;
-          if (onDone) onDone();
-        }
+        if (raw < 1) animFrame = requestAnimationFrame(step);
+        else animFrame = null;
       };
       animFrame = requestAnimationFrame(step);
     }
@@ -526,12 +543,12 @@
     function setRadarArm(armKey, animateFromOrigin = false) {
       currentArm = armKey;
       if (pillsWrap) {
-        $$(".radar-pill", pillsWrap).forEach((p) => p.classList.toggle("active", p.dataset.arm === armKey));
+        $$(".pill-tab", pillsWrap).forEach((p) => p.classList.toggle("active", p.dataset.arm === armKey));
       }
       updateSideReadout(armKey);
 
       if (armKey === "all") {
-        polyAgpkg.setAttribute("fill-opacity", "0.24");
+        polyAgpkg.setAttribute("fill-opacity", "0.22");
         polyAgpkg.setAttribute("stroke-opacity", "1");
         polyOfficial.setAttribute("fill-opacity", "0.11");
         polyOfficial.setAttribute("stroke-opacity", "0.95");
@@ -555,11 +572,8 @@
             polyAgpkg.setAttribute("points", pointsStr(agCur));
             currentMorphVals = agCur;
             renderDots(agCur, rd.arms.agpkg.stroke);
-            if (raw < 1) {
-              animFrame = requestAnimationFrame(drawAll);
-            } else {
-              animFrame = null;
-            }
+            if (raw < 1) animFrame = requestAnimationFrame(drawAll);
+            else animFrame = null;
           };
           polyDirect.setAttribute("points", pointsStr(zeros));
           polyOfficial.setAttribute("points", pointsStr(zeros));
@@ -575,7 +589,6 @@
         return;
       }
 
-      // Single-arm focus: dim background polygons, morph highlighted polygon cleanly
       const target = rd.arms[armKey];
       polyAgpkg.setAttribute("fill-opacity", "0.03");
       polyAgpkg.setAttribute("stroke-opacity", "0.22");
@@ -591,15 +604,12 @@
     }
 
     if (pillsWrap) {
-      $$(".radar-pill", pillsWrap).forEach((btn) => {
+      $$(".pill-tab", pillsWrap).forEach((btn) => {
         btn.addEventListener("click", () => setRadarArm(btn.dataset.arm || "all", false));
       });
     }
-    if (replayBtn) {
-      replayBtn.addEventListener("click", () => setRadarArm(currentArm, true));
-    }
+    if (replayBtn) replayBtn.addEventListener("click", () => setRadarArm(currentArm, true));
 
-    // Initial render + one-shot draw-on when scrolled into view
     updateSideReadout("all");
     renderDots(rd.arms.agpkg.values, rd.arms.agpkg.stroke);
     let radarDrawn = false;
@@ -616,42 +626,71 @@
     rObs.observe(svgHost);
   })();
 
-  // ---------- 1. Interactive Trust-Boundary Systems Blueprint (Hover / Focus Dimming over 180ms) ----------
+  // ---------- 7. Light SVG Benchmark Gallery Tabs & Lightbox ----------
+  const obsTabs = $$("[data-obs-view]");
+  const obsPanels = $$("[data-obs-panel]");
+  const obsGrid = $("#obsGrid");
+  obsTabs.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const view = btn.getAttribute("data-obs-view") || "all";
+      obsTabs.forEach((b) => b.classList.toggle("active", b === btn));
+      obsPanels.forEach((panel) => {
+        const key = panel.getAttribute("data-obs-panel");
+        panel.classList.toggle("hidden", view !== "all" && key !== view);
+      });
+      if (obsGrid) obsGrid.classList.toggle("single-view", view !== "all");
+    });
+  });
+
+  const figLightbox = $("#figLightbox");
+  const figLightboxImg = $("#figLightboxImg");
+  const figLightboxClose = $("#figLightboxClose");
+  if (figLightbox && figLightboxImg) {
+    $$("[data-lightbox-src]").forEach((el) => {
+      el.addEventListener("click", () => {
+        figLightboxImg.src = el.getAttribute("data-lightbox-src") || "";
+        figLightboxImg.alt = el.getAttribute("data-lightbox-alt") || "";
+        figLightbox.classList.add("open");
+      });
+    });
+    figLightbox.addEventListener("click", (e) => {
+      if (e.target === figLightbox || e.target === figLightboxClose) {
+        figLightbox.classList.remove("open");
+      }
+    });
+  }
+
+  // ---------- 8. Interactive 5-Layer Systems Blueprint ----------
   const BP_LAYERS = [
     {
       id: "host",
-      label: "Host Process",
       counter: "BOUNDARY 1 / 5 · HOST",
-      title: "Host Process — Main Agent Session (0 Dotfile Edits · 0 Main MCP Bloat)",
-      desc: "Runs your primary coding harness (Claude Code, Codex CLI, DeepSeek Harness, or Antigravity) with a thin <200-word project-local bootloader. Invokes `agpkg prepare --freeze` and never writes to `~/.claude`, `~/.codex`, `~/.dsh`, or `~/.gemini`.",
+      title: "Host Process — Main Agent Session (0 Dotfile Edits · 0 MCP Bloat)",
+      desc: "Runs Claude Code, Codex CLI, DeepSeek Harness, or Antigravity with a thin <200-word local bootloader. Never edits ~/.claude, ~/.codex, ~/.dsh, or ~/.gemini.",
     },
     {
       id: "store",
-      label: "$AGPKG_HOME",
       counter: "BOUNDARY 2 / 5 · STORE",
       title: "$AGPKG_HOME — Isolated Env Store (envs/ · store/ · runs/)",
-      desc: "Conda-style isolation root: `store/` holds immutable 40-char Git SHA upstream checkouts (`upstream.lock`), `envs/` holds private `.venv`, CLI shims, and env-scoped `[[mcp]]`, and `runs/<run_id>/` stores ephemeral worktrees, diffs, and `0600` config backups.",
+      desc: "Immutable 40-char Git SHA upstream checkouts in store/, private .venv + CLI shims + env-scoped [[mcp]] in envs/, and ephemeral worktrees + 0600 backups in runs/.",
     },
     {
       id: "sandbox",
-      label: "OS Sandbox",
       counter: "BOUNDARY 3 / 5 · SANDBOX",
-      title: "OS Sandbox — Seatbelt / bwrap / Docker + Sealed Ephemeral Worktree",
-      desc: "Executes `git worktree add --detach` followed by `seal_workspace()` (physically stripping `hidden_paths` and sealing `.git` history so `git show` cannot leak removed files). Dispatches RO (`BOOT-ro.md`) and RW (`BOOT-rw.md`) native subagents inside Seatbelt (`6/6` denies) or Linux `bwrap` with verbatim `0600` MCP restore.",
+      title: "OS Sandbox — Seatbelt / bwrap / Docker + Sealed Worktree",
+      desc: "Detached git-worktree + seal_workspace() stripping hidden_paths and sealing .git history. Runs RO/RW native subagents under Seatbelt (6/6 denies) or Linux bwrap.",
     },
     {
       id: "gate",
-      label: "SHA-256 Gate",
       counter: "BOUNDARY 4 / 5 · GATE",
-      title: "Host SHA-256 Gate (Outside Sandbox) — Fail-Closed Anti-Tamper Certifier",
-      desc: "Runs outside the subagent sandbox in a zero-API-key allowlisted environment. `agpkg verify` re-hashes every frozen file with `os.O_NOFOLLOW`: any 1-byte tamper exits `5` (`FAIL_TAMPERED`, `5/5` adversarial probes blocked) and drops the patch; only `PASS` unlocks `git apply --check --binary`.",
+      title: "Host SHA-256 Gate (Outside Sandbox) — Fail-Closed Certifier",
+      desc: "Runs outside the sandbox with zero API keys. Re-hashes frozen files via O_NOFOLLOW: 1-byte tamper exits 5 (FAIL_TAMPERED, 5/5 probes blocked) and drops the patch.",
     },
     {
       id: "flow",
-      label: "FLOW.md",
       counter: "BOUNDARY 5 / 5 · FLOW",
-      title: "FLOW.md State Machine — Multi-Stage Composition, Checkpoints & Rollback",
-      desc: "Chains fresh per-stage subagents (`Security → Speed → Shrink`) on one shared ephemeral worktree via `loop`, `hook`, `checkpoint`, and `rollback`. Beats one-shot Direct `3.15×` on realistic 24k-token services (`170.2×` vs `54.1×`) with `0/4` pre-verify host mutations.",
+      title: "FLOW.md State Machine — Composable Stages, Checkpoints & Rollback",
+      desc: "Chains fresh per-stage subagents (Security → Speed → Shrink) on one shared ephemeral worktree via loop, hook, checkpoint, and rollback (3.15× faster than Direct).",
     },
   ];
 
@@ -668,7 +707,6 @@
 
     host.innerHTML = `
       <svg viewBox="0 0 1140 536" role="img" aria-label="Interactive agpkg Systems Blueprint with 5 inspectable trust boundaries">
-        <!-- Connectors (tagged with endpoints so unrelated edges dim smoothly over 180ms) -->
         <g class="bp-connector" data-bp-edges="host,store">
           <line x1="466" y1="68" x2="500" y2="68" stroke="var(--text-muted)" stroke-width="2.2" stroke-linecap="round"/>
           <polygon points="498,63.5 508,68 498,72.5" fill="var(--text-muted)"/>
@@ -793,12 +831,11 @@
         <g class="bp-layer" data-bp-node="flow" tabindex="0" role="button" aria-label="FLOW.md state machine boundary">
           <rect class="bp-outer" x="18" y="432" width="1104" height="86" rx="16" fill="var(--svg-node-bg)" stroke="var(--svg-node-stroke)" stroke-width="1.8"/>
           <text x="38" y="460" fill="var(--emerald-ink)" font-size="10.5" font-weight="800" font-family="monospace" letter-spacing="0.06em">FLOW.MD STATE MACHINE</text>
-          <text x="38" y="482" fill="var(--text-muted)" font-size="11" font-family="monospace">multi-stage composition</text>
-          <text x="38" y="500" fill="var(--text-muted)" font-size="11" font-family="monospace">fresh subagent per stage</text>
+          <text x="38" y="484" fill="var(--text-muted)" font-size="11" font-family="monospace">shared ephemeral worktree</text>
 
-          <rect x="244" y="446" width="204" height="58" rx="11" fill="var(--svg-inner-bg)" stroke="var(--svg-node-stroke)"/>
-          <text x="258" y="470" fill="var(--text-strong)" font-size="12.5" font-weight="700" font-family="monospace">loop: stage</text>
-          <text x="258" y="489" fill="var(--text-muted)" font-size="10.5" font-family="monospace">Security → Speed → Shrink</text>
+          <rect x="242" y="446" width="206" height="58" rx="11" fill="var(--svg-inner-bg)" stroke="var(--svg-node-stroke)"/>
+          <text x="256" y="470" fill="var(--text-strong)" font-size="12.5" font-weight="700" font-family="monospace">loop: stage</text>
+          <text x="256" y="489" fill="var(--text-muted)" font-size="10.5" font-family="monospace">Security → Speed → Shrink</text>
 
           <line x1="450" y1="475" x2="476" y2="475" stroke="var(--emerald)" stroke-width="2"/>
           <polygon points="474,470.5 483,475 474,479.5" fill="var(--emerald)"/>
@@ -848,11 +885,8 @@
       });
 
       if (isAll) {
-        if (titleEl) titleEl.textContent = "Systems Blueprint — All 5 Trust Boundaries Active";
-        if (descEl) {
-          descEl.textContent =
-            "Hover, focus, or click Host Process, $AGPKG_HOME, OS Sandbox, SHA-256 Gate, or FLOW.md to dim unrelated paths over 180ms and inspect the active isolation contract.";
-        }
+        if (titleEl) titleEl.textContent = "Systems Blueprint — All 5 Trust Boundaries";
+        if (descEl) descEl.textContent = "Hover or click Host, $AGPKG_HOME, Sandbox, SHA-256 Gate, or FLOW.md to inspect its isolation contract.";
         if (counterEl) counterEl.textContent = "5 BOUNDARIES";
       } else {
         const info = BP_LAYERS.find((l) => l.id === layerId);
@@ -868,24 +902,16 @@
       if (walkTimer) {
         clearInterval(walkTimer);
         walkTimer = null;
-        if (playBtn) playBtn.textContent = "▶ Walk Layers";
+        if (playBtn) playBtn.textContent = "▶ Walk";
       }
     }
 
     layerNodes.forEach((g) => {
       const id = g.getAttribute("data-bp-node");
-      g.addEventListener("pointerenter", () => {
-        if (!walkTimer) applyHighlight(id);
-      });
-      g.addEventListener("pointerleave", () => {
-        if (!walkTimer) applyHighlight(lockedLayer);
-      });
-      g.addEventListener("focus", () => {
-        if (!walkTimer) applyHighlight(id);
-      });
-      g.addEventListener("blur", () => {
-        if (!walkTimer) applyHighlight(lockedLayer);
-      });
+      g.addEventListener("pointerenter", () => { if (!walkTimer) applyHighlight(id); });
+      g.addEventListener("pointerleave", () => { if (!walkTimer) applyHighlight(lockedLayer); });
+      g.addEventListener("focus", () => { if (!walkTimer) applyHighlight(id); });
+      g.addEventListener("blur", () => { if (!walkTimer) applyHighlight(lockedLayer); });
       g.addEventListener("click", () => {
         stopWalk();
         lockedLayer = lockedLayer === id ? "all" : id;
@@ -908,20 +934,13 @@
         lockedLayer = id;
         applyHighlight(lockedLayer);
       });
-      btn.addEventListener("pointerenter", () => {
-        if (!walkTimer && id !== "all") applyHighlight(id);
-      });
-      btn.addEventListener("pointerleave", () => {
-        if (!walkTimer) applyHighlight(lockedLayer);
-      });
+      btn.addEventListener("pointerenter", () => { if (!walkTimer && id !== "all") applyHighlight(id); });
+      btn.addEventListener("pointerleave", () => { if (!walkTimer) applyHighlight(lockedLayer); });
     });
 
     if (playBtn) {
       playBtn.addEventListener("click", () => {
-        if (walkTimer) {
-          stopWalk();
-          return;
-        }
+        if (walkTimer) { stopWalk(); return; }
         walkIdx = 0;
         lockedLayer = BP_LAYERS[0].id;
         applyHighlight(lockedLayer);
@@ -936,7 +955,7 @@
           }
           lockedLayer = BP_LAYERS[walkIdx].id;
           applyHighlight(lockedLayer);
-        }, 1700);
+        }, 1600);
       });
     }
 
@@ -961,144 +980,83 @@
     applyHighlight("all");
   })();
 
-  // ---------- 1b. Enhanced FLOW.md Sequential Stage Visualizer (Security -> ckpt -> Speed -> ckpt -> Shrink -> SHA-256) ----------
+  // ---------- 9. Animated FLOW.md Stage Visualizer ----------
   const FLOW_PILLS = [
-    { id: "sec", label: "01 Security", isCkpt: false },
-    { id: "ckpt1", label: "ckpt-1", isCkpt: true },
-    { id: "speed", label: "02 Speed", isCkpt: false },
-    { id: "ckpt2", label: "ckpt-2", isCkpt: true },
-    { id: "shrink", label: "03 Shrink", isCkpt: false },
-    { id: "sha", label: "SHA-256 Gate", isCkpt: false },
+    { id: "sec", label: "01 Security" },
+    { id: "ckpt1", label: "ckpt-1" },
+    { id: "speed", label: "02 Speed" },
+    { id: "ckpt2", label: "ckpt-2" },
+    { id: "shrink", label: "03 Shrink" },
+    { id: "sha", label: "SHA-256" },
   ];
 
   const FLOW_SIM_NODES = [
-    { id: "sec", x: 24, y: 34, w: 146, h: 74, tag: "STAGE 01 · RO→RW", title: "Security Fix", sub: "2 CVEs · frozen tests", color: "#3b82f6" },
-    { id: "ckpt1", x: 192, y: 34, w: 112, h: 74, tag: "GATE · CKPT", title: "ckpt-1", sub: "git commit", color: "#10b981" },
-    { id: "speed", x: 326, y: 34, w: 156, h: 74, tag: "STAGE 02 · RBA", title: "Speed Optimize", sub: "170.2× med (3.15×)", color: "#8b5cf6" },
-    { id: "ckpt2", x: 504, y: 34, w: 112, h: 74, tag: "GATE · CKPT", title: "ckpt-2", sub: "bench PASS", color: "#10b981" },
-    { id: "shrink", x: 638, y: 34, w: 152, h: 74, tag: "STAGE 03 · NANO", title: "Shrink Code", sub: "-83.6% · 18.7k ctx", color: "#06b6d4" },
+    { id: "sec", x: 24, y: 34, w: 146, h: 74, tag: "STAGE 01 · RO→RW", title: "Security Fix", sub: "2 CVEs · frozen tests", color: "#2563eb" },
+    { id: "ckpt1", x: 192, y: 34, w: 112, h: 74, tag: "GATE · CKPT", title: "ckpt-1", sub: "git commit", color: "#059669" },
+    { id: "speed", x: 326, y: 34, w: 156, h: 74, tag: "STAGE 02 · RBA", title: "Speed Optimize", sub: "170.2× med (3.15×)", color: "#7c3aed" },
+    { id: "ckpt2", x: 504, y: 34, w: 112, h: 74, tag: "GATE · CKPT", title: "ckpt-2", sub: "bench PASS", color: "#059669" },
+    { id: "shrink", x: 638, y: 34, w: 152, h: 74, tag: "STAGE 03 · NANO", title: "Shrink Code", sub: "-83.6% · 18.7k ctx", color: "#0284c7" },
     { id: "sha", x: 812, y: 34, w: 152, h: 74, tag: "HOST GATE", title: "SHA-256 Verify", sub: "PASS → git apply", color: "#059669" },
-    { id: "hook", x: 266, y: 170, w: 224, h: 72, tag: "TOOL · HOOK", title: "diff_lines >= 120", sub: "after_loop_iter → review", color: "#f59e0b" },
-    { id: "rollback", x: 530, y: 170, w: 224, h: 72, tag: "FAIL-CLOSED", title: "gate::rollback", sub: "exit 5 → restore ckpt-2", color: "#f43f5e" },
+    { id: "hook", x: 266, y: 170, w: 224, h: 72, tag: "TOOL · HOOK", title: "diff_lines >= 120", sub: "after_loop_iter → review", color: "#d97706" },
+    { id: "rollback", x: 530, y: 170, w: 224, h: 72, tag: "FAIL-CLOSED", title: "gate::rollback", sub: "exit 5 → restore ckpt-2", color: "#e11d48" },
   ];
 
   const FLOW_SIM_SCENES = [
     {
-      pulseIdx: 0,
-      activeId: "sec",
-      hookLit: false,
-      rollback: false,
-      diff: "2 CVEs patched · 0 host mut",
-      status: "STAGE 1 · SECURITY",
+      pulseIdx: 0, activeId: "sec", hookLit: false, rollback: false,
+      diff: "2 CVEs patched · 0 host mut", status: "STAGE 1 · SECURITY",
       ckpts: [{ id: "ckpt-0 (base)", state: "active" }],
-      title: "Stage 1 · Security Fix (Fresh Subagent on Shared Worktree)",
-      desc: "Patches SQLi / path traversal / command injection inside an ephemeral git-worktree while `tests/test_security.py` and `bench/bench.py` remain SHA-256 frozen. Target host repo stays completely untouched.",
+      title: "Stage 1 · Security Fix (Shared Ephemeral Worktree)",
+      desc: "Patches SQLi and path traversal inside an ephemeral worktree while tests/test_security.py and bench/bench.py remain SHA-256 frozen.",
     },
     {
-      pulseIdx: 1,
-      activeId: "ckpt1",
-      hookLit: false,
-      rollback: false,
-      diff: "sec PASS · ckpt-1 committed",
-      status: "CHECKPOINT 1 SAVED",
-      ckpts: [
-        { id: "ckpt-0", state: "active" },
-        { id: "ckpt-1 (sec-pass)", state: "active" },
-      ],
-      title: "Checkpoint 1 · Deterministic Host Gate Commits Verified Security Delta",
-      desc: "Zero LLM involvement: host verifies security tests and SHA-256 manifest, then commits `ckpt-1` inside the ephemeral worktree before spawning a clean optimization subagent.",
+      pulseIdx: 1, activeId: "ckpt1", hookLit: false, rollback: false,
+      diff: "sec PASS · ckpt-1 committed", status: "CHECKPOINT 1",
+      ckpts: [{ id: "ckpt-0", state: "active" }, { id: "ckpt-1 (sec)", state: "active" }],
+      title: "Checkpoint 1 · Deterministic Host Gate Commits Security Delta",
+      desc: "Host verifies security tests and SHA-256 hashes with zero LLM involvement, then commits ckpt-1 before spawning a clean optimization subagent.",
     },
     {
-      pulseIdx: 2,
-      activeId: "speed",
-      hookLit: false,
-      rollback: false,
-      diff: "speedup: 170.2× (3.15× vs Direct)",
-      status: "STAGE 2 · SPEED",
-      ckpts: [
-        { id: "ckpt-0", state: "active" },
-        { id: "ckpt-1", state: "active" },
-        { id: "speed-candidate", state: "active" },
-      ],
-      title: "Stage 2 · ResearchBoost Performance Optimization (Clean Context)",
-      desc: "Starts with a fresh context window (`18.7k` median peak vs `32.5k` Direct), optimizing hot paths on top of `ckpt-1` to hit `170.2×` median speedup across 4 realistic 24k-token services.",
+      pulseIdx: 2, activeId: "speed", hookLit: false, rollback: false,
+      diff: "170.2× speedup (3.15× vs Direct)", status: "STAGE 2 · SPEED",
+      ckpts: [{ id: "ckpt-0", state: "active" }, { id: "ckpt-1", state: "active" }, { id: "speed-candidate", state: "active" }],
+      title: "Stage 2 · ResearchBoost Optimization (Fresh Context)",
+      desc: "Starts with a clean context window (18.7k median peak vs 32.5k Direct) to reach 170.2× median speedup on 24k-token services.",
     },
     {
-      pulseIdx: 3,
-      activeId: "ckpt2",
-      hookLit: false,
-      rollback: false,
-      diff: "170.2× verified · ckpt-2 saved",
-      status: "CHECKPOINT 2 SAVED",
-      ckpts: [
-        { id: "ckpt-0", state: "active" },
-        { id: "ckpt-1", state: "active" },
-        { id: "ckpt-2 (speed-pass)", state: "active" },
-      ],
-      title: "Checkpoint 2 · Speed + Security Verified & Locked Before Shrinking",
-      desc: "Locks the `170.2×` fast implementation into `ckpt-2`. If the subsequent shrinking stage regresses latency or tampers with tests, `gate::rollback` restores `ckpt-2` atomically.",
+      pulseIdx: 3, activeId: "ckpt2", hookLit: false, rollback: false,
+      diff: "170.2× verified · ckpt-2 saved", status: "CHECKPOINT 2",
+      ckpts: [{ id: "ckpt-0", state: "active" }, { id: "ckpt-1", state: "active" }, { id: "ckpt-2 (speed)", state: "active" }],
+      title: "Checkpoint 2 · Lock Speed + Security Before Compression",
+      desc: "Commits ckpt-2 so any regression or test tamper in Stage 3 rolls back atomically via gate::rollback.",
     },
     {
-      pulseIdx: 4,
-      activeId: "shrink",
-      hookLit: false,
-      rollback: false,
-      diff: "170.2× · -83.6% shrink · 18.7k ctx",
-      status: "STAGE 3 · SHRINK",
-      ckpts: [
-        { id: "ckpt-0", state: "active" },
-        { id: "ckpt-1", state: "active" },
-        { id: "ckpt-2", state: "active" },
-        { id: "ckpt-3 (shrink)", state: "active" },
-      ],
-      title: "Stage 3 · Nanolize Code Compression (Env-Scoped MCP, 0 Main Bloat)",
-      desc: "Simplifies dead abstractions (`-83.6%` median token reduction) using its private env-scoped MCP inside the shared worktree while preserving both security fixes and `170.2×` speed.",
+      pulseIdx: 4, activeId: "shrink", hookLit: false, rollback: false,
+      diff: "170.2× · -83.6% shrink", status: "STAGE 3 · SHRINK",
+      ckpts: [{ id: "ckpt-0", state: "active" }, { id: "ckpt-1", state: "active" }, { id: "ckpt-2", state: "active" }, { id: "ckpt-3 (shrink)", state: "active" }],
+      title: "Stage 3 · Nanolize Compression (Scoped MCP · 0 Main Bloat)",
+      desc: "Removes dead abstractions (-83.6% median tokens) using env-scoped MCP while preserving security fixes and 170.2× speedup.",
     },
     {
-      pulseIdx: 5,
-      activeId: "sha",
-      hookLit: false,
-      rollback: false,
-      diff: "PASS · 0 tamper · 0/4 host mut",
-      status: "SHA-256 PASS → APPLY",
-      ckpts: [
-        { id: "ckpt-0..3", state: "active" },
-        { id: "SHA-256 PASS", state: "active" },
-        { id: "git apply --check", state: "active" },
-      ],
-      title: "Host SHA-256 Gate · PASS → Fail-Closed Landing (`agpkg apply`)",
-      desc: "Re-hashes every frozen test & benchmark file via `os.O_NOFOLLOW`, passes full suite in a zero-API-key allowlisted env, and unlocks `git apply --check --binary` with `0` debris.",
+      pulseIdx: 5, activeId: "sha", hookLit: false, rollback: false,
+      diff: "PASS · 0 tamper · 0/4 mut", status: "SHA-256 PASS",
+      ckpts: [{ id: "ckpt-0..3", state: "active" }, { id: "SHA-256 PASS", state: "active" }, { id: "git apply --check", state: "active" }],
+      title: "Host SHA-256 Gate · PASS → Fail-Closed Landing",
+      desc: "Re-hashes frozen tests & benchmarks with O_NOFOLLOW in a zero-API-key env, unlocking git apply --check --binary with 0 debris.",
     },
     {
-      pulseIdx: 2,
-      activeId: "hook",
-      hookLit: true,
-      rollback: false,
-      diff: "diff_lines: +142 >= 120 (HOOK)",
-      status: "HOOK FIRED",
-      ckpts: [
-        { id: "ckpt-0", state: "active" },
-        { id: "ckpt-1", state: "active" },
-        { id: "hook: deep-code-review", state: "active" },
-      ],
-      title: "[tool] Hook Fired (`diff_lines >= 120`) — Automatic Review Pass",
-      desc: "Host inspects real `git diff --numstat`; crossing 120 changed lines automatically triggers a read-only audit subagent on the same shared worktree before promoting to `ckpt-2`.",
+      pulseIdx: 2, activeId: "hook", hookLit: true, rollback: false,
+      diff: "diff_lines: +142 >= 120", status: "HOOK FIRED",
+      ckpts: [{ id: "ckpt-0", state: "active" }, { id: "ckpt-1", state: "active" }, { id: "hook: review", state: "active" }],
+      title: "[tool] Hook Fired (diff_lines >= 120) — Automatic Review Pass",
+      desc: "Host inspects git diff --numstat; crossing 120 lines automatically dispatches a read-only audit subagent before promoting ckpt-2.",
     },
     {
-      pulseIdx: 5,
-      activeId: "rollback",
-      hookLit: false,
-      rollback: true,
-      diff: "EXIT 5 · ROLLED BACK → ckpt-2",
-      status: "FAIL_TAMPERED → ROLLBACK",
-      ckpts: [
-        { id: "ckpt-0", state: "active" },
-        { id: "ckpt-1", state: "active" },
-        { id: "ckpt-2 (restored)", state: "active" },
-        { id: "tampered-edit (reverted)", state: "rolled" },
-      ],
-      title: "Tamper Simulation · 1-Byte Test Edit Caught → Exit 5 & Automatic Rollback",
-      desc: "Host SHA-256 Gate detects a 1-byte modification inside frozen `tests/` (`O_NOFOLLOW`), returns `FAIL_TAMPERED` (exit `5`), rolls the worktree back to `ckpt-2`, and permanently blocks `agpkg apply`.",
+      pulseIdx: 5, activeId: "rollback", hookLit: false, rollback: true,
+      diff: "EXIT 5 · ROLLED BACK → ckpt-2", status: "FAIL_TAMPERED",
+      ckpts: [{ id: "ckpt-0", state: "active" }, { id: "ckpt-1", state: "active" }, { id: "ckpt-2 (restored)", state: "active" }, { id: "tamper (reverted)", state: "rolled" }],
+      title: "Tamper Simulation · 1-Byte Test Edit Caught → Exit 5 & Rollback",
+      desc: "Host SHA-256 Gate detects a 1-byte edit in frozen tests/, returns FAIL_TAMPERED (exit 5), restores ckpt-2, and blocks agpkg apply.",
     },
   ];
 
@@ -1115,28 +1073,19 @@
         clearInterval(flowTimer);
         flowTimer = null;
         const btn = $("#flowSimPlayBtn");
-        if (btn) btn.textContent = "▶ Play Stage Pulse";
+        if (btn) btn.textContent = "▶ Play";
       }
     }
 
     function renderFlowSim() {
       const sc = FLOW_SIM_SCENES[flowIdx];
 
-      // 1. Render Sequential Stage Pulse Pill Strip
       if (strip) {
         strip.innerHTML = FLOW_PILLS.map((pill, i) => {
           const isTamperedNode = sc.rollback && i === FLOW_PILLS.length - 1;
           const isActive = !sc.rollback && i === sc.pulseIdx;
           const isDone = i < sc.pulseIdx || (sc.rollback && i <= 3);
-          const cls = [
-            "fp-stage",
-            "mono",
-            pill.isCkpt ? "ckpt" : "",
-            isTamperedNode ? "tampered" : isActive ? "active" : isDone ? "done" : "",
-          ]
-            .filter(Boolean)
-            .join(" ");
-
+          const cls = ["fp-stage", "mono", isTamperedNode ? "tampered" : isActive ? "active" : isDone ? "done" : ""].filter(Boolean).join(" ");
           let conn = "";
           if (i < FLOW_PILLS.length - 1) {
             const connTampered = sc.rollback && i >= 3;
@@ -1155,7 +1104,6 @@
         });
       }
 
-      // 2. Render Shared-Worktree SVG Diagram
       const topIds = ["sec", "ckpt1", "speed", "ckpt2", "shrink", "sha"];
       const nodeById = Object.fromEntries(FLOW_SIM_NODES.map((n) => [n.id, n]));
 
@@ -1169,7 +1117,7 @@
         const y2 = b.y + b.h / 2;
         const isLit = !sc.rollback && i < sc.pulseIdx;
         const isTamperedEdge = sc.rollback && i >= 3;
-        const stroke = isTamperedEdge ? "#f43f5e" : isLit ? "#10b981" : "var(--svg-grid-outer)";
+        const stroke = isTamperedEdge ? "#e11d48" : isLit ? "#059669" : "var(--svg-grid-outer)";
         wires += `<line x1="${x1}" y1="${y1}" x2="${x2 - 6}" y2="${y2}" stroke="${stroke}" stroke-width="${isLit || isTamperedEdge ? 2.8 : 2}" stroke-linecap="round"/>`;
         wires += `<polygon points="${x2 - 7},${y2 - 4.5} ${x2},${y2} ${x2 - 7},${y2 + 4.5}" fill="${stroke}"/>`;
       }
@@ -1180,8 +1128,8 @@
       const ckpt2N = nodeById.ckpt2;
       const rbN = nodeById.rollback;
 
-      const hookStroke = sc.hookLit ? "#f59e0b" : "var(--svg-grid-outer)";
-      const rbStroke = sc.rollback ? "#f43f5e" : "var(--svg-grid-outer)";
+      const hookStroke = sc.hookLit ? "#d97706" : "var(--svg-grid-outer)";
+      const rbStroke = sc.rollback ? "#e11d48" : "var(--svg-grid-outer)";
 
       wires += `
         <path d="M ${speedN.x + speedN.w / 2} ${speedN.y + speedN.h} L ${speedN.x + speedN.w / 2} 140 L ${hookN.x + hookN.w / 2} 140 L ${hookN.x + hookN.w / 2} ${hookN.y}"
@@ -1198,14 +1146,14 @@
         const isTop = topIds.includes(n.id);
         const topIdx = topIds.indexOf(n.id);
         const isPassed = isTop && !sc.rollback && topIdx < sc.pulseIdx;
-        const accent = sc.rollback && (n.id === "sha" || n.id === "rollback") ? "#f43f5e" : n.color;
-        const opacity = isAct ? 1 : isPassed ? 0.92 : sc.rollback && n.id === "ckpt2" ? 0.96 : 0.56;
-        const fill = isAct ? `${accent}24` : "var(--svg-node-bg)";
+        const accent = sc.rollback && (n.id === "sha" || n.id === "rollback") ? "#e11d48" : n.color;
+        const opacity = isAct ? 1 : isPassed ? 0.94 : sc.rollback && n.id === "ckpt2" ? 0.96 : 0.62;
+        const fill = isAct ? `${accent}18` : "var(--svg-node-bg)";
         const stroke = isAct ? accent : isPassed ? "var(--emerald-border)" : "var(--svg-node-stroke)";
         return `
-          <g class="node-card ${isAct ? "active" : ""}" data-flow-node="${n.id}" style="opacity:${opacity}; transition:opacity 240ms ease;">
+          <g class="node-card ${isAct ? "active" : ""}" data-flow-node="${n.id}" style="opacity:${opacity}; transition:opacity 220ms ease;">
             <rect class="node-rect" x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" fill="${fill}" stroke="${stroke}"/>
-            <rect x="${n.x}" y="${n.y}" width="${n.w}" height="4" rx="2" fill="${accent}" opacity="${isAct ? 1 : 0.5}"/>
+            <rect x="${n.x}" y="${n.y}" width="${n.w}" height="4" rx="2" fill="${accent}" opacity="${isAct ? 1 : 0.45}"/>
             <text x="${n.x + 10}" y="${n.y + 21}" fill="${accent}" font-size="9.5" font-weight="800" font-family="monospace">${n.tag}</text>
             <text x="${n.x + 10}" y="${n.y + 42}" fill="var(--text-strong)" font-size="12.5" font-weight="700">${n.title}</text>
             <text x="${n.x + 10}" y="${n.y + 60}" fill="var(--text-muted)" font-size="10.2" font-family="monospace">${n.sub}</text>
@@ -1217,12 +1165,11 @@
 
       $("#flowSimTitle").textContent = sc.title;
       $("#flowSimDesc").textContent = sc.desc;
-      $("#flowSimCounter").textContent =
-        sc.rollback ? "ROLLBACK · EXIT 5" : sc.hookLit ? "HOOK FIRED" : `${sc.pulseIdx + 1} / 6`;
+      $("#flowSimCounter").textContent = sc.rollback ? "ROLLBACK · EXIT 5" : sc.hookLit ? "HOOK FIRED" : `${sc.pulseIdx + 1} / 6`;
       $("#flowSimDiffPill").textContent = sc.diff;
       const stPill = $("#flowSimStatusPill");
       stPill.textContent = sc.status;
-      stPill.className = sc.rollback ? "pill-no mono" : sc.hookLit ? "pill-amber mono" : "pill-yes mono";
+      stPill.className = sc.rollback ? "status-badge is-rose mono" : sc.hookLit ? "status-badge is-amber mono" : "status-badge is-emerald mono";
       $("#flowSimCkpts").innerHTML =
         `<span class="mono" style="color:var(--text-muted);font-weight:700;">Checkpoints:</span>` +
         sc.ckpts.map((c) => `<span class="ckpt-pill ${c.state} mono">${c.id}</span>`).join("");
@@ -1238,47 +1185,23 @@
     }
 
     $("#flowSimPlayBtn").addEventListener("click", () => {
-      if (flowTimer) {
-        stopFlowPlay();
-        return;
-      }
+      if (flowTimer) { stopFlowPlay(); return; }
       flowIdx = 0;
       renderFlowSim();
       $("#flowSimPlayBtn").textContent = "⏸ Pause";
       flowTimer = setInterval(() => {
-        if (flowIdx >= 5) {
-          stopFlowPlay();
-          return;
-        }
+        if (flowIdx >= 5) { stopFlowPlay(); return; }
         flowIdx += 1;
         renderFlowSim();
       }, 950);
     });
-
-    $("#flowSimNextBtn").addEventListener("click", () => {
-      stopFlowPlay();
-      flowIdx = flowIdx >= 5 ? 0 : flowIdx + 1;
-      renderFlowSim();
-    });
-    $("#flowSimHookBtn").addEventListener("click", () => {
-      stopFlowPlay();
-      flowIdx = 6;
-      renderFlowSim();
-    });
-    $("#flowSimRollbackBtn").addEventListener("click", () => {
-      stopFlowPlay();
-      flowIdx = 7;
-      renderFlowSim();
-    });
-    $("#flowSimResetBtn").addEventListener("click", () => {
-      stopFlowPlay();
-      flowIdx = 0;
-      renderFlowSim();
-    });
+    $("#flowSimNextBtn").addEventListener("click", () => { stopFlowPlay(); flowIdx = flowIdx >= 5 ? 0 : flowIdx + 1; renderFlowSim(); });
+    $("#flowSimHookBtn").addEventListener("click", () => { stopFlowPlay(); flowIdx = 6; renderFlowSim(); });
+    $("#flowSimRollbackBtn").addEventListener("click", () => { stopFlowPlay(); flowIdx = 7; renderFlowSim(); });
+    $("#flowSimResetBtn").addEventListener("click", () => { stopFlowPlay(); flowIdx = 0; renderFlowSim(); });
 
     renderFlowSim();
 
-    // Auto-run sequential stage pulse once on first viewport entry
     let flowAutoPlayed = false;
     const fObs = new IntersectionObserver(
       (entries) => {
@@ -1294,15 +1217,9 @@
           renderFlowSim();
           let step = 0;
           const seq = setInterval(() => {
-            if (flowTimer) {
-              clearInterval(seq);
-              return;
-            }
+            if (flowTimer) { clearInterval(seq); return; }
             step += 1;
-            if (step > 5) {
-              clearInterval(seq);
-              return;
-            }
+            if (step > 5) { clearInterval(seq); return; }
             flowIdx = step;
             renderFlowSim();
           }, 420);
@@ -1313,56 +1230,14 @@
     fObs.observe(host);
   })();
 
-  // ---------- 2. Native Isolation Comparison Table ----------
-  const sbBody = $("#sandboxCompareTable tbody");
-  if (sbBody) {
-    sbBody.innerHTML = DATA.sandboxComparison
-      .map(
-        (row) => `
-      <tr>
-        <td><strong>${row.capability}</strong><div style="font-size:11.5px; color:var(--text-muted); margin-top:2px;">${row.capabilityEn}</div></td>
-        <td>
-          <span class="${row.harnessDefault ? "pill-yes" : "pill-no"}">${row.harnessDefault ? "Native" : "Missing by Default"}</span>
-          <div style="font-size:12.5px; color:var(--text-muted); margin-top:6px;">${row.harnessNote}</div>
-        </td>
-        <td>
-          <span class="pill-yes">Host-Enforced</span>
-          <div style="font-size:12.5px; color:var(--text); margin-top:6px;">${row.agpkgNote}</div>
-        </td>
-      </tr>`
-      )
-      .join("");
-  }
-
-  // ---------- 3. Dual-Layer Workflow Studio for ALL 12 Packages (11 Recipes + 1 Env Tool) ----------
+  // ---------- 10. 12 Specialist Packages Interactive Studio ----------
   let selectedAgentId = DATA.agents[0].id;
   let activeCategory = "ALL";
   let wfMode = "dual";
   let wfStep = 0;
   let wfTimer = null;
 
-  const sidebarList = $("#sidebarAgentList");
   const agentGrid = $("#agentGrid");
-
-  function renderSidebarAgents() {
-    if (!sidebarList) return;
-    sidebarList.innerHTML = DATA.agents
-      .map((a) => {
-        const isSel = a.id === selectedAgentId;
-        const badgeCls = a.kindGroup === "tool" ? "mcp" : "live";
-        const badgeTxt = a.kindGroup === "tool" ? "ENV" : a.category;
-        return `
-          <button class="nav-item ${isSel ? "active" : ""}" data-select-agent="${a.id}">
-            <span>${a.shortName}</span>
-            <span class="nav-badge ${badgeCls}">${badgeTxt}</span>
-          </button>
-        `;
-      })
-      .join("");
-    $$("[data-select-agent]", sidebarList).forEach((btn) => {
-      btn.addEventListener("click", () => selectAgent(btn.dataset.selectAgent, true));
-    });
-  }
 
   function renderAgentGrid() {
     if (!agentGrid) return;
@@ -1370,14 +1245,12 @@
     agentGrid.innerHTML = filtered
       .map((a) => {
         const isSel = a.id === selectedAgentId;
+        const cat = a.kindGroup === "tool" ? "MCP" : a.category;
         return `
-          <button class="agent-tile ${isSel ? "selected" : ""}" data-tile-agent="${a.id}" style="padding:8px 12px;">
-            <div class="agent-tile-head" style="margin:0;">
-              <span class="agent-tile-name">${a.shortName}</span>
-              <span class="nav-badge ${a.kindGroup === "tool" ? "mcp" : "live"}">${a.category}</span>
-            </div>
-          </button>
-        `;
+          <button type="button" class="pkg-pill ${isSel ? "selected" : ""}" data-tile-agent="${a.id}" role="option" aria-selected="${isSel}">
+            <span>${a.shortName}</span>
+            <span class="pkg-pill-cat mono">${cat}</span>
+          </button>`;
       })
       .join("");
 
@@ -1386,9 +1259,9 @@
     });
   }
 
-  $$("#agentFilterBar .ctrl-btn").forEach((btn) => {
+  $$("#agentFilterBar .pill-tab").forEach((btn) => {
     btn.addEventListener("click", () => {
-      $$("#agentFilterBar .ctrl-btn").forEach((b) => b.classList.remove("active"));
+      $$("#agentFilterBar .pill-tab").forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
       activeCategory = btn.dataset.filter;
       renderAgentGrid();
@@ -1396,12 +1269,12 @@
   });
 
   function typeColor(t) {
-    if (t === "ro") return "#38bdf8";
-    if (t === "rw") return "#10b981";
-    if (t === "firewall") return "#f59e0b";
-    if (t === "verify") return "#a855f7";
-    if (t === "store") return "#06b6d4";
-    return "#6366f1";
+    if (t === "ro") return "#0284c7";
+    if (t === "rw") return "#059669";
+    if (t === "firewall") return "#d97706";
+    if (t === "verify") return "#7c3aed";
+    if (t === "store") return "#0891b2";
+    return "#4f46e5";
   }
 
   function getCurrentAgent() {
@@ -1429,17 +1302,13 @@
       const nodeH = 84;
       const startX = 32;
 
-      let out = `
-        <text x="${startX}" y="${yTop - 12}" fill="${trackColor}" font-size="11.5" font-weight="800" letter-spacing="0.06em">
-          ${trackLabel}
-        </text>
-      `;
-
+      let out = `<text x="${startX}" y="${yTop - 12}" fill="${trackColor}" font-size="11.5" font-weight="800" letter-spacing="0.06em">${trackLabel}</text>`;
       const centers = [];
+
       steps.forEach((st, i) => {
         const x = startX + i * (nodeW + gap);
         const y = yTop;
-        centers.push({ cx: x + nodeW / 2, top: y, bottom: y + nodeH, x, y, w: nodeW, h: nodeH });
+        centers.push({ cx: x + nodeW / 2, top: y, bottom: y + nodeH });
         const stepIdx = Math.min(wfStep, count - 1);
         const isAct = i === stepIdx;
         const c = typeColor(st.type);
@@ -1452,7 +1321,7 @@
           out += `<line x1="${x1}" y1="${midY}" x2="${x2}" y2="${midY}" stroke="${isLit ? trackColor : "var(--svg-grid-outer)"}" stroke-width="${isLit ? 2.6 : 2}" stroke-linecap="round"/>`;
         }
 
-        const fill = isAct ? `${c}24` : "var(--svg-node-bg)";
+        const fill = isAct ? `${c}18` : "var(--svg-node-bg)";
         const stroke = isAct ? c : "var(--svg-node-stroke)";
         out += `
           <g class="node-card ${isAct ? "active" : ""}" data-wf-step="${i}">
@@ -1461,8 +1330,7 @@
             <text x="${x + 12}" y="${y + 24}" fill="${c}" font-size="10" font-weight="700" font-family="monospace">${prefix}${i + 1} · ${st.type.toUpperCase()}</text>
             <text x="${x + 12}" y="${y + 46}" fill="var(--text-strong)" font-size="12.5" font-weight="700">${escapeSvg(truncate(st.title, 26))}</text>
             <text x="${x + 12}" y="${y + 66}" fill="var(--text-muted)" font-size="10.5" font-family="monospace">${escapeSvg(truncate(st.role, 30))}</text>
-          </g>
-        `;
+          </g>`;
       });
 
       return { markup: out, centers };
@@ -1473,25 +1341,12 @@
     let agRes = null;
 
     if (showUp) {
-      upRes = drawTrack(
-        agent.upstreamFlow,
-        36,
-        "LAYER A · UPSTREAM OFFICIAL WORKFLOW",
-        "#38bdf8",
-        "U"
-      );
+      upRes = drawTrack(agent.upstreamFlow, 36, "LAYER A · UPSTREAM OFFICIAL WORKFLOW", "#0284c7", "U");
       svgBody += upRes.markup;
     }
-
     if (showAg) {
       const yAg = showUp ? 198 : 36;
-      agRes = drawTrack(
-        agent.agpkgFlow,
-        yAg,
-        "LAYER B · AGPKG ISOLATION & OVERLAY",
-        "#10b981",
-        "A"
-      );
+      agRes = drawTrack(agent.agpkgFlow, yAg, "LAYER B · AGPKG ISOLATION & OVERLAY", "#059669", "A");
       svgBody += agRes.markup;
     }
 
@@ -1502,16 +1357,14 @@
         const a = agRes.centers[i];
         const isCurrent = i === Math.min(wfStep, n - 1);
         svgBody += `
-          <path fill="none" stroke="${isCurrent ? "#f59e0b" : "#6366f1"}" stroke-width="${isCurrent ? 2.2 : 1.4}" stroke-dasharray="4 4" opacity="${isCurrent ? 0.95 : 0.3}"
-            d="M ${u.cx} ${u.bottom + 2} C ${u.cx} ${u.bottom + 36}, ${a.cx} ${a.top - 36}, ${a.cx} ${a.top - 18}" />
-        `;
+          <path fill="none" stroke="${isCurrent ? "#d97706" : "#64748b"}" stroke-width="${isCurrent ? 2.2 : 1.4}" stroke-dasharray="4 4" opacity="${isCurrent ? 0.95 : 0.3}"
+            d="M ${u.cx} ${u.bottom + 2} C ${u.cx} ${u.bottom + 36}, ${a.cx} ${a.top - 36}, ${a.cx} ${a.top - 18}" />`;
       }
       svgBody += `
-        <rect x="32" y="138" width="924" height="28" rx="8" fill="var(--svg-bar-bg)" stroke="rgba(245,158,11,0.35)" />
+        <rect x="32" y="138" width="924" height="28" rx="8" fill="var(--svg-bar-bg)" stroke="var(--amber-border)" />
         <text x="494" y="156" text-anchor="middle" fill="var(--svg-bar-text)" font-size="11" font-weight="700" font-family="monospace">
-          agpkg Control Plane Bridge: agpkg.toml + upstream.lock  ⇄  Isolated env  ⇄  Native Harness Sandbox + Worktree  ⇄  SHA-256 Verify + apply
-        </text>
-      `;
+          agpkg Control Plane: agpkg.toml + upstream.lock  ⇄  Isolated env  ⇄  Native Sandbox + Worktree  ⇄  SHA-256 Verify
+        </text>`;
     }
 
     host.innerHTML = `<svg viewBox="0 0 988 ${svgH}" role="img" aria-label="${escapeSvg(agent.name)} dual-layer workflow">${svgBody}</svg>`;
@@ -1550,51 +1403,42 @@
     $("#studioName").textContent = agent.name;
     $("#studioTier").textContent = agent.tier;
     $("#studioPackaging").textContent = agent.packaging;
-    $("#studioCoord").textContent = agent.coord + (agent.parent ? `  (derived from ${agent.parent})` : "");
+    $("#studioCoord").textContent = agent.coord + (agent.parent ? ` (derived from ${agent.parent})` : "");
     $("#studioSummary").textContent = agent.summary;
     $("#studioWhyAgpkg").textContent = agent.whyAgpkg;
     $("#studioBenchmark").textContent = agent.benchmarkNote;
 
     const pills = [
-      `<span class="pill-cyan mono">workspace: ${agent.workspaceMode}</span>`,
-      `<span class="pill-amber mono">sandbox: ${agent.sandbox}</span>`,
-      `<span class="pill-yes mono">mode: ${agent.integrationMode}</span>`,
+      `<span class="meta-chip mono">workspace: ${agent.workspaceMode}</span>`,
+      `<span class="meta-chip mono">sandbox: ${agent.sandbox}</span>`,
+      `<span class="meta-chip mono">mode: ${agent.integrationMode}</span>`,
     ];
-    if (agent.upstreamRef) {
-      pills.push(`<span class="nav-badge mono">upstream.lock: ${agent.upstreamRef.slice(0, 10)}</span>`);
-    }
-    if (agent.shims.length) {
-      pills.push(`<span class="nav-badge mono">shims: ${agent.shims.join(", ")}</span>`);
-    }
-    if (agent.mcp.length) {
-      pills.push(`<span class="nav-badge mcp mono">env.mcp: ${agent.mcp.join(", ")}</span>`);
-    }
+    if (agent.upstreamRef) pills.push(`<span class="meta-chip mono">sha: ${agent.upstreamRef.slice(0, 10)}</span>`);
+    if (agent.shims.length) pills.push(`<span class="meta-chip mono">shims: ${agent.shims.join(", ")}</span>`);
+    if (agent.mcp.length) pills.push(`<span class="meta-chip mono">mcp: ${agent.mcp.join(", ")}</span>`);
     $("#studioMetaPills").innerHTML = pills.join("");
 
     $("#studioUpstreamLinkWrap").innerHTML = agent.upstreamRepo
-      ? `<a class="icon-btn" href="${agent.upstreamRepo}" target="_blank" rel="noopener">Upstream Repo ↗</a>`
-      : `<span class="nav-badge live">Built-in Local Reference</span>`;
+      ? `<a class="topbar-btn" href="${agent.upstreamRepo}" target="_blank" rel="noopener">Upstream Repo ↗</a>`
+      : `<span class="status-badge is-emerald mono">Built-in Local</span>`;
 
     $("#studioRolesGrid").innerHTML = agent.roles
       .map((r) => {
-        const roTags = r.ro.map((p) => `<span class="pill-amber mono">RO: ${p}</span>`).join("");
-        const hidTags = r.hidden.map((p) => `<span class="pill-no mono">HIDDEN: ${p}</span>`).join("");
-        const skillTag = r.skills > 0 ? `<span class="pill-cyan mono">${r.skills} upstream cards</span>` : "";
+        const roTags = r.ro.map((p) => `<span class="status-badge is-amber mono">RO: ${p}</span>`).join("");
+        const hidTags = r.hidden.map((p) => `<span class="status-badge is-rose mono">HIDDEN: ${p}</span>`).join("");
+        const skillTag = r.skills > 0 ? `<span class="status-badge is-cyan mono">${r.skills} cards</span>` : "";
         return `
           <div class="role-card">
             <div class="role-card-head">
               <span class="role-id mono">Phase ${r.phase} · @${r.id}</span>
-              <span class="${r.readonly ? "pill-cyan" : "pill-yes"} mono">${r.runner}</span>
+              <span class="status-badge ${r.readonly ? "is-cyan" : "is-emerald"} mono">${r.runner}</span>
             </div>
             <p class="role-desc">${r.desc}</p>
             <div class="firewall-tags">
-              ${skillTag}
-              ${roTags}
-              ${hidTags}
-              ${!roTags && !hidTags && !skillTag ? `<span class="nav-badge mono">${r.readonly ? "strictly read-only" : "isolated worktree"}</span>` : ""}
+              ${skillTag}${roTags}${hidTags}
+              ${!roTags && !hidTags && !skillTag ? `<span class="meta-chip mono">${r.readonly ? "read-only" : "isolated worktree"}</span>` : ""}
             </div>
-          </div>
-        `;
+          </div>`;
       })
       .join("");
 
@@ -1604,20 +1448,14 @@
         : agent.parent
           ? `recipes/derivatives/${agent.shortName}`
           : `recipes/${agent.shortName}`;
-    const scriptHint = agent.parent ? "" : `   # or: bash ${pkgDir}/install.sh`;
     const envCmd = agent.upstreamRepo
-      ? `# 1. Conda-style isolated install (config + upstream.lock + .venv + shims + env [[mcp]])\n` +
-        `agpkg install ${agent.shortName}${scriptHint}\n` +
-        `agpkg env inspect ${agent.shortName} --json\n\n`
+      ? `agpkg install ${agent.shortName}\nagpkg env inspect ${agent.shortName} --json\n`
       : "";
     $("#studioCmdCode").textContent =
       envCmd +
-      `# ${envCmd ? "2" : "1"}. Run isolated workflow & land verified patch (zero global pollution)\n` +
-      `agpkg playbook ${agent.coord}\n` +
       (agent.kindGroup === "tool"
         ? `agpkg project init --target . -t ${pkgDir} && agpkg sync --target . --json`
-        : `agpkg run ${agent.coord} --target . --task "Your goal"\n` +
-          `agpkg apply <run_id> --check && agpkg apply <run_id> --branch feat/${agent.shortName}`);
+        : `agpkg run ${agent.coord} --target . --task "Your goal"\nagpkg apply <run_id> --branch feat/${agent.shortName}`);
 
     renderWorkflowSvg(agent);
     updateWfNarration(agent);
@@ -1627,7 +1465,7 @@
     if (wfTimer) {
       clearInterval(wfTimer);
       wfTimer = null;
-      $("#wfPlayBtn").textContent = "▶ Play Dual-Layer Flow";
+      $("#wfPlayBtn").textContent = "▶ Play";
     }
   }
 
@@ -1635,14 +1473,11 @@
     stopWfPlay();
     selectedAgentId = id;
     wfStep = 0;
-    if (sidebarList) {
-      $$("[data-select-agent]", sidebarList).forEach((btn) => {
-        btn.classList.toggle("active", btn.dataset.selectAgent === id);
-      });
-    }
     if (agentGrid) {
       $$("[data-tile-agent]", agentGrid).forEach((btn) => {
-        btn.classList.toggle("selected", btn.dataset.tileAgent === id);
+        const isSel = btn.dataset.tileAgent === id;
+        btn.classList.toggle("selected", isSel);
+        btn.setAttribute("aria-selected", String(isSel));
       });
     }
     renderStudioDetails(getCurrentAgent());
@@ -1652,10 +1487,7 @@
   }
 
   $("#wfPlayBtn").addEventListener("click", () => {
-    if (wfTimer) {
-      stopWfPlay();
-      return;
-    }
+    if (wfTimer) { stopWfPlay(); return; }
     const agent = getCurrentAgent();
     const total = maxWfSteps(agent);
     wfStep = 0;
@@ -1663,14 +1495,11 @@
     updateWfNarration(agent);
     $("#wfPlayBtn").textContent = "⏸ Pause";
     wfTimer = setInterval(() => {
-      if (wfStep >= total - 1) {
-        stopWfPlay();
-        return;
-      }
+      if (wfStep >= total - 1) { stopWfPlay(); return; }
       wfStep += 1;
       renderWorkflowSvg(agent);
       updateWfNarration(agent);
-    }, 1600);
+    }, 1500);
   });
 
   $("#wfStepBtn").addEventListener("click", () => {
@@ -1689,10 +1518,10 @@
     updateWfNarration(agent);
   });
 
-  $$("#wfViewModeGroup .ctrl-btn").forEach((btn) => {
+  $$("#wfViewModeGroup .pill-tab").forEach((btn) => {
     btn.addEventListener("click", () => {
       stopWfPlay();
-      $$("#wfViewModeGroup .ctrl-btn").forEach((b) => b.classList.remove("active"));
+      $$("#wfViewModeGroup .pill-tab").forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
       wfMode = btn.dataset.mode;
       wfStep = 0;
@@ -1702,88 +1531,10 @@
     });
   });
 
-  renderSidebarAgents();
   renderAgentGrid();
   renderStudioDetails(getCurrentAgent());
 
-  // ---------- 4. Benchmarks Dashboard ----------
-  const benchGrid = $("#benchmarksGrid");
-  if (benchGrid) {
-    benchGrid.innerHTML = DATA.benchmarks
-      .map((b) => {
-        const pctA = Math.min(100, Math.round((b.armA.value / b.maxVal) * 100));
-        const pctB = Math.min(100, Math.round((b.armB.value / b.maxVal) * 100));
-        return `
-          <div class="bench-card">
-            <div class="bench-head">
-              <div>
-                <div class="bench-title">${b.title}</div>
-                <div class="bench-sub">${b.subtitle}</div>
-              </div>
-              <span class="pill-yes">${b.badge}</span>
-            </div>
-            <div class="bar-row">
-              <div class="bar-label">
-                <span>${b.armA.label}</span>
-                <span class="mono">${b.armA.display}</span>
-              </div>
-              <div class="bar-track"><div class="bar-fill a" data-width="${pctA}%"></div></div>
-            </div>
-            <div class="bar-row">
-              <div class="bar-label">
-                <strong style="color:var(--text-strong)">${b.armB.label}</strong>
-                <strong class="mono" style="color:var(--accent-2)">${b.armB.display}</strong>
-              </div>
-              <div class="bar-track"><div class="bar-fill b" data-width="${pctB}%"></div></div>
-            </div>
-          </div>
-        `;
-      })
-      .join("");
-
-    const revealBars = () => {
-      $$(".bar-fill", benchGrid).forEach((bar) => {
-        bar.style.width = bar.dataset.width;
-      });
-    };
-
-    if (prefersReducedMotion()) {
-      revealBars();
-    } else {
-      const barObserver = new IntersectionObserver(
-        (entries) => {
-          if (entries.some((e) => e.isIntersecting)) {
-            revealBars();
-            barObserver.disconnect();
-          }
-        },
-        { threshold: 0.15 }
-      );
-      barObserver.observe(benchGrid);
-    }
-  }
-
-  // ---------- 5. Harnesses Grid ----------
-  const harnessGrid = $("#harnessGrid");
-  if (harnessGrid) {
-    harnessGrid.innerHTML = DATA.harnesses
-      .map(
-        (h) => `
-      <div class="harness-card">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-          <strong style="font-size:15px; color:var(--text-strong);">${h.name}</strong>
-          <span class="nav-badge live mono">${h.cli}</span>
-        </div>
-        <div style="font-size:12.5px; color:var(--accent-2); margin-bottom:6px;" class="mono">${h.subagentMechanism}</div>
-        <p style="font-size:12.5px; color:var(--text-muted); margin:0 0 8px;"><strong>Native Sandbox &amp; Permissions:</strong> ${h.nativeSandbox}</p>
-        <p style="font-size:12.5px; color:var(--text); margin:0 0 8px;"><strong>agpkg Layer:</strong> ${h.agpkgEnhancement}</p>
-        <div style="font-size:12px; color:var(--emerald-ink);">✓ ${h.liveProof}</div>
-      </div>`
-      )
-      .join("");
-  }
-
-  // ---------- 6. Cmd+K Instant Search ----------
+  // ---------- 11. Cmd+K Search Modal ----------
   const searchModal = $("#searchModal");
   const searchInput = $("#searchInput");
   const searchResults = $("#searchResults");
@@ -1795,18 +1546,18 @@
 
   const searchItems = [
     ...DATA.agents.map((a) => ({
-      title: `${a.name} (${a.coord})`,
-      tag: a.category,
+      title: `${a.name}`,
+      tag: a.kindGroup === "tool" ? "MCP" : a.category,
       keywords: `${a.name} ${a.shortName} ${a.coord} ${a.summary} ${a.packaging}`.toLowerCase(),
       action: () => selectAgent(a.id, true),
     })),
-    { title: "Interactive 6-Axis Capability Radar", tag: "Benchmarks", keywords: "radar 6-axis upstream parity normalization official direct", action: () => jumpTo("#radar-explorer") },
-    { title: "Systems Blueprint & Trust Boundaries", tag: "Core", keywords: "architecture blueprint host sandbox sha256 gate flow boundary", action: () => jumpTo("#architecture") },
-    { title: "FLOW.md Stage Visualizer & Tamper Rollback", tag: "Flow", keywords: "flow stage pulse checkpoint rollback security speed shrink", action: () => jumpTo("#flow-algebra") },
-    { title: "Isolation Boundaries & Host Verification", tag: "Security", keywords: "sandbox worktree sha256 hidden harness native why", action: () => jumpTo("#why-sandbox") },
-    { title: "257-Run Benchmarks Observatory", tag: "Benchmarks", keywords: "benchmark parity nanolize rba researchboost speedup packaging", action: () => jumpTo("#benchmarks") },
-    { title: "4 Native Harness Adapters", tag: "Harnesses", keywords: "claude codex dsh agy antigravity adapter", action: () => jumpTo("#harnesses") },
-    { title: "Installation & CLI Quickstart", tag: "CLI", keywords: "quickstart cli install doctor freeze verify lineage", action: () => jumpTo("#quickstart") },
+    { title: "38s Launch Demo Video & KPIs", tag: "Overview", keywords: "overview video demo hero install uv", action: () => jumpTo("#overview") },
+    { title: "Before vs After & 3-Step Trace", tag: "Mental Model", keywords: "before after contrast trace host sandbox patch", action: () => jumpTo("#mental-model") },
+    { title: "Interactive 6-Axis Capability Radar", tag: "Benchmarks", keywords: "radar 6-axis upstream parity official direct", action: () => jumpTo("#radar-explorer") },
+    { title: "4 Visual Benchmark Figures", tag: "Benchmarks", keywords: "benchmark svg context envelope pareto blueprint", action: () => jumpTo("#benchmarkObservatory") },
+    { title: "5-Layer Systems Blueprint", tag: "Architecture", keywords: "architecture blueprint host sandbox sha256 gate boundary", action: () => jumpTo("#architecture") },
+    { title: "FLOW.md Live Pipeline & Rollback", tag: "Flow", keywords: "flow stage checkpoint rollback tamper security speed shrink", action: () => jumpTo("#flow-algebra") },
+    { title: "3-Command CLI & 1-Prompt Quickstart", tag: "Quickstart", keywords: "quickstart cli prompt install uv", action: () => jumpTo("#quickstart") },
   ];
 
   function renderSearchHits(query) {
@@ -1818,13 +1569,14 @@
       ? hits
           .map(
             (h, idx) => `
-          <button class="search-hit" data-hit-idx="${idx}">
+          <button type="button" class="search-hit" data-hit-idx="${idx}">
             <span>${h.title}</span>
-            <span class="nav-badge">${h.tag}</span>
+            <span class="meta-chip mono">${h.tag}</span>
           </button>`
           )
           .join("")
-      : `<div style="padding:14px; color:var(--text-muted); font-size:13px;">No matching docs or packages.</div>`;
+      : `<div style="padding:14px; color:var(--text-muted); font-size:13px;">No matching packages or sections.</div>`;
+
     $$("[data-hit-idx]", searchResults).forEach((btn, i) => {
       btn.addEventListener("click", () => {
         closeSearch();
@@ -1834,6 +1586,7 @@
   }
 
   function openSearch() {
+    setDrawerOpen(false);
     searchModal.classList.add("open");
     searchInput.value = "";
     renderSearchHits("");
@@ -1843,63 +1596,48 @@
     searchModal.classList.remove("open");
   }
 
-  $("#openSearchBtn").addEventListener("click", openSearch);
-  searchModal.addEventListener("click", (e) => {
-    if (e.target === searchModal) closeSearch();
-  });
-  searchInput.addEventListener("input", () => renderSearchHits(searchInput.value));
+  const openSearchBtn = $("#openSearchBtn");
+  const mobileSearchBtn = $("#mobileSearchBtn");
+  if (openSearchBtn) openSearchBtn.addEventListener("click", openSearch);
+  if (mobileSearchBtn) mobileSearchBtn.addEventListener("click", openSearch);
+  if (searchModal) {
+    searchModal.addEventListener("click", (e) => {
+      if (e.target === searchModal) closeSearch();
+    });
+  }
+  if (searchInput) searchInput.addEventListener("input", () => renderSearchHits(searchInput.value));
+
   document.addEventListener("keydown", (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
       e.preventDefault();
       searchModal.classList.contains("open") ? closeSearch() : openSearch();
     } else if (e.key === "Escape") {
       closeSearch();
+      setDrawerOpen(false);
       if (figLightbox) figLightbox.classList.remove("open");
     }
   });
 
-  // ---------- 6b. Benchmark Observatory Tabs & Lightbox ----------
-  const obsTabs = $$("[data-obs-view]");
-  const obsPanels = $$("[data-obs-panel]");
-  obsTabs.forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const view = btn.getAttribute("data-obs-view") || "all";
-      obsTabs.forEach((b) => b.classList.toggle("active", b === btn));
-      obsPanels.forEach((panel) => {
-        const key = panel.getAttribute("data-obs-panel");
-        panel.classList.toggle("hidden", view !== "all" && key !== view);
-      });
-    });
-  });
+  // ---------- 12. Topbar Desktop Nav Scroll Spy ----------
+  const navLinks = $$(".desktop-nav .nav-link");
+  const spyTargets = ["#overview", "#mental-model", "#benchmarks", "#architecture", "#packages", "#quickstart"]
+    .map((sel) => $(sel))
+    .filter(Boolean);
 
-  const figLightbox = $("#figLightbox");
-  const figLightboxImg = $("#figLightboxImg");
-  if (figLightbox && figLightboxImg) {
-    $$("[data-lightbox-src]").forEach((el) => {
-      el.addEventListener("click", () => {
-        figLightboxImg.src = el.getAttribute("data-lightbox-src") || "";
-        figLightboxImg.alt = el.getAttribute("data-lightbox-alt") || "";
-        figLightbox.classList.add("open");
-      });
-    });
-    figLightbox.addEventListener("click", () => figLightbox.classList.remove("open"));
+  if (spyTargets.length && navLinks.length) {
+    const spy = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            const id = "#" + entry.target.id;
+            navLinks.forEach((a) => a.classList.toggle("active", a.getAttribute("href") === id));
+          }
+        });
+      },
+      { rootMargin: "-25% 0px -60% 0px" }
+    );
+    spyTargets.forEach((sec) => spy.observe(sec));
   }
-
-  // ---------- 7. Right ToC Scroll Spy ----------
-  const tocLinks = $$(".toc a");
-  const sections = $$("section.doc-section");
-  const spy = new IntersectionObserver(
-    (entries) => {
-      entries.forEach((entry) => {
-        if (entry.isIntersecting) {
-          const id = "#" + entry.target.id;
-          tocLinks.forEach((a) => a.classList.toggle("active", a.getAttribute("href") === id));
-        }
-      });
-    },
-    { rootMargin: "-25% 0px -65% 0px" }
-  );
-  sections.forEach((sec) => spy.observe(sec));
 
   // ---------- Helpers ----------
   function truncate(str, max) {

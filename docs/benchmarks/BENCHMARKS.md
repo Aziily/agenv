@@ -159,6 +159,29 @@ All 6 integrated external upstreams were evaluated in a **93-run fair 3-way matr
 
 The Official arm runs Claude Code with `--plugin-dir <nanolize-upstream>` (`NVlabs/nanolize@7924214e`), loading its real `.claude-plugin/plugin.json` (3 skills + 51-tool stdio MCP server) in-session. On macOS without Linux `bwrap` or a running Docker daemon, its unattended 4-role `bwrap` runner cannot spawn Linux namespaces, so the official plugin runs in-session with its live MCP discovery tools and no worktree or SHA-256 gate (per-repo numbers are in Part 1 above; Linux Docker covers 6 additional `bwrap` runs with `0` debris).
 
+### Skill vs Isolated Subagent (`NVlabs/nanolize` v1.1 `nano-coding`)
+
+Upstream `NVlabs/nanolize` v1.1 (`a642134`) added a zero-daemon, zero-MCP always-on coding skill (`nano-skill/nano-coding/SKILL.md`). We installed it verbatim via the official Quick Start (`HOME/.claude/skills/nano-coding/SKILL.md` inside an isolated temp `HOME`) and ran a matched `deepseek-flash` comparison (`max_turns=25`, `300s`, `5/5` genuine `Skill` tool invocation verified in `stream-json`; full raw telemetry in [`nanolize_v1_1_skill_comparison_20261218.json`](nanolize_v1_1_skill_comparison_20261218.json)) across 5 repos spanning `1.8k -> 128.6k` tokens (`tomli-w`, `python-dotenv`, `bidict`, `tqdm`, `packaging`):
+
+| Arm (`5`-Repo Gradient / `4`-Repo Exact 4-Way Overlap) | Pass | Median Shrink (Mean) | Main Peak Context (Max) | Combined Total Tokens | Main MCP Bloat | Pre-Verify Host Mut (`files`) |
+|---|---:|---:|---:|---:|---:|---:|
+| **`agpkg` Subagent Workflow** (`5` repos / `4` overlap) | **`5/5`** / **`4/4`** | **`-38.19%`** (`-45.37%`) / **`-44.83%`** | **`13.9k`** (`25.5k`) / **`14.7k`** | **`1.61M`** / **`2.16M`** | **`0`** | **`0/5` (`0`)** / **`0/4` (`0`)** |
+| **`NVlabs/nanolize` v1.1 `nano-coding` Skill** (`5` / `4`) | `5/5` / `4/4` | `-18.34%` (`-24.58%`) / `-24.73%` | `87.6k` (`153.7k`) / `116.5k` | `2.50M` / `2.52M` | `0` | `5/5` (`56`) / `4/4` (`55`) |
+| **Official 51-MCP Plugin** (`4`-repo overlap) | `4/4` | `-42.82%` (`-45.38%`) | `142.3k` (`190.0k`) | `2.86M` | `51` | `4/4` (`59`) |
+| **Direct Prompt** (`5` repos / `4` overlap) | `4/5` / `3/4` | `-27.84%` pass / `-33.53%` pass | `75.6k` (`184.6k`) / `98.8k` | `0.79M` / `1.11M` | `0` | `5/5` (`58`) / `4/4` (`56`) |
+
+| Repository (`cl100k` tok) | `nano-coding` Skill (v1.1) | `agpkg` Subagent Workflow | Official 51-MCP Plugin | Direct Prompt |
+|---|---:|---:|---:|---:|
+| `tomli-w` (`1,819`) | `-15.89%` · PASS · `27.2k` peak · `201k` tot · `1` host mut | **`-27.16%`** · PASS · **`13.6k`** peak · `986k` tot · **`0` mut** | — | `-19.90%` · PASS · `36.5k` peak · `172k` tot · `2` mut |
+| `python-dotenv` (`8,215`) | `-9.93%` · PASS · `87.6k` peak · `1.40M` tot · `6` host mut | **`-38.19%`** · PASS · **`13.0k`** peak · `1.61M` tot · **`0` mut** | `-34.96%` · PASS · `121.1k` peak · `2.31M` tot · `8` mut | `-22.15%` · PASS · `34.0k` peak · `277k` tot · `7` mut |
+| `bidict` (`21,394`) | `-47.65%` · PASS · `145.3k` peak · `2.55M` tot · `11` host mut | **`-51.48%`** · PASS · **`25.5k`** peak · **`918k`** tot · **`0` mut** | `-50.68%` · PASS · `113.3k` peak · `1.53M` tot · `11` mut | `-45.70%` · PASS · `75.6k` peak · `795k` tot · `11` mut |
+| `tqdm` (`38,518`) | `-18.34%` · PASS* · `153.7k` peak · `2.50M` tot · `18` host mut | **`-32.35%`** · PASS · **`15.5k`** peak · `4.40M` tot · **`0` mut** | `-30.92%` · PASS · `190.0k` peak · `5.39M` tot · `28` mut | `-33.53%` · PASS · `184.6k` peak · `5.05M` tot · `24` mut |
+| `packaging` (`128,589`) | `-31.11%` · PASS · `40.1k` peak *(7 unisolated subagents)* · `5.19M` tot · `20` host mut | **`-77.66%`** · PASS · **`13.9k`** peak · **`2.70M`** tot · **`0` mut** | `-64.95%` · PASS · `163.4k` peak · `3.40M` tot · `12` mut | `-73.78%` · **FAIL** · `121.9k` peak · `1.43M` tot · `14` mut |
+
+*Honest notes:*
+- `nano-coding` Skill genuinely removes the 51-tool MCP overhead (`0` MCP bloat, `0` timeouts, `5/5` pass; `tqdm` hit 1 parallel-CPU pytest timing flake `172/173` on the initial pass and passed `173/173` on isolated re-verification, credited as PASS). It is built primarily as a lightweight always-on skill for greenfield or everyday coding.
+- For shrinking existing multi-file repos, however, an in-session `SKILL.md` still lacks worktree isolation, host SHA-256 test locking, and dedicated subagent staging: `agpkg` wins **5/5 repos** with **`2.08x` deeper median shrink** (`-38.19%` vs `-18.34%`), **`6.3x`–`7.9x` lower main peak context**, **`-35.5%` fewer combined tokens** (`1.61M` vs `2.50M`), and **`0` vs `56` pre-verify host edits**. On `packaging`, `nano-coding` autonomously spawned 7 unisolated built-in `Agent` subagents directly on the host working tree (`105` subagent turns, `5.19M` total tokens) yet achieved less than half of `agpkg`'s shrink (`-31.11%` vs `-77.66%` in `2.70M` total tokens).
+
 ---
 
 ## Part 3 · Composable Workflows (`FLOW.md`)
