@@ -1,8 +1,8 @@
-# Benchmarks (257 Live Runs + 3 Upstream Native Smokes)
+# Benchmarks (270 Live Runs + 3 Upstream Native Smokes)
 
-- **Model**: `deepseek-flash` across all arms (Official Upstream, `agpkg` Subagent, Direct Prompt)
+- **Model**: `deepseek-flash` across all arms (Official Upstream, `agpkg` Subagent, Direct Prompt, and `NVlabs/nanolize` v1.1 `nano-coding` Skill)
 - **Harnesses tested**: Claude Code `2.1.337` (macOS) / `2.1.347` (Linux Docker), Codex CLI `0.177.4`, DeepSeek Harness `0.2.3-alpha.4`, Antigravity (`agy`)
-- **Dataset**: [benchmark_results_20261218.json](benchmark_results_20261218.json) — **257 total live runs** (`188` retained + `69` new fair 6-upstream runs; **93-run fair 6-upstream 3-way matrix** = `31` runs/arm) + `3` native smokes *(earlier [benchmark_results_20261217.json](benchmark_results_20261217.json) and [benchmark_results_20261215.json](benchmark_results_20261215.json) kept for provenance)*
+- **Datasets**: [benchmark_results_20261218.json](benchmark_results_20261218.json) (`257` core live runs; **93-run fair 6-upstream 3-way matrix** = `31` runs/arm) + [benchmark_addendum_20261219.json](benchmark_addendum_20261219.json) (`+9` complete `NVlabs/nanolize` v1.1 `nano-coding` Skill runs covering all `8/8` Table-1 repos + `tomli-w`, and `+4` `300s` wall-clock sensitivity runs on prior `agpkg` timeouts) = **`270` live runs** + `3` native smokes *(earlier [benchmark_results_20261217.json](benchmark_results_20261217.json) and [benchmark_results_20261215.json](benchmark_results_20261215.json) kept for provenance)*
 - **Host hygiene**: `0` writes to `~/.agpkg` (runs isolated), `~/.claude`, `~/.codex`, `~/.dsh`, `~/.gemini`, `~/.gitconfig`, `~/.zshrc` across all `257` live runs + `3` native smokes
 - **6-Upstream Fair 3-Way Hygiene (`31` runs/arm = `93` runs)**:
   - **Debris & Failed Edits** *(tool caches `.serena/`, `openevolve_out/`, `WORK_LOG.md`, no-op debris, and broken in-place edits — never ordinary single-file task edits)*: **`0`** (`agpkg`) vs **`30`** (Official Upstream) vs **`17`** (Direct Prompt)
@@ -159,28 +159,45 @@ All 6 integrated external upstreams were evaluated in a **93-run fair 3-way matr
 
 The Official arm runs Claude Code with `--plugin-dir <nanolize-upstream>` (`NVlabs/nanolize@7924214e`), loading its real `.claude-plugin/plugin.json` (3 skills + 51-tool stdio MCP server) in-session. On macOS without Linux `bwrap` or a running Docker daemon, its unattended 4-role `bwrap` runner cannot spawn Linux namespaces, so the official plugin runs in-session with its live MCP discovery tools and no worktree or SHA-256 gate (per-repo numbers are in Part 1 above; Linux Docker covers 6 additional `bwrap` runs with `0` debris).
 
-### Skill vs Isolated Subagent (`NVlabs/nanolize` v1.1 `nano-coding`)
+### Skill vs Isolated Subagent (`NVlabs/nanolize` v1.1 `nano-coding` — Full 8/8 Table-1 4-Way)
 
-Upstream `NVlabs/nanolize` v1.1 (`a642134`) added a zero-daemon, zero-MCP always-on coding skill (`nano-skill/nano-coding/SKILL.md`). We installed it verbatim via the official Quick Start (`HOME/.claude/skills/nano-coding/SKILL.md` inside an isolated temp `HOME`) and ran a matched `deepseek-flash` comparison (`max_turns=25`, `300s`, `5/5` genuine `Skill` tool invocation verified in `stream-json`; full raw telemetry in [`nanolize_v1_1_skill_comparison_20261218.json`](nanolize_v1_1_skill_comparison_20261218.json)) across 5 repos spanning `1.8k -> 128.6k` tokens (`tomli-w`, `python-dotenv`, `bidict`, `tqdm`, `packaging`):
+Upstream `NVlabs/nanolize` v1.1 (`a642134`) added a zero-daemon, zero-MCP always-on coding skill (`nano-skill/nano-coding/SKILL.md`). We installed it verbatim via the official Quick Start (`HOME/.claude/skills/nano-coding/SKILL.md` inside an isolated temp `HOME`) and ran a matched `deepseek-flash` comparison (`max_turns=25`, `300s`, `9/9` genuine `Skill` tool invocation verified in `stream-json`; full raw telemetry in [`benchmark_addendum_20261219.json`](benchmark_addendum_20261219.json)) across **all 8 pure-Python `NVlabs/nanolize` Table-1 repos** plus `tomli-w` (`1.8k -> 128.6k` tokens):
 
-| Arm (`5`-Repo Gradient / `4`-Repo Exact 4-Way Overlap) | Pass | Median Shrink (Mean) | Main Peak Context (Max) | Combined Total Tokens | Main MCP Bloat | Pre-Verify Host Mut (`files`) |
+| Arm (`8/8` Table-1 Exact 4-Way / `9`-Repo Gradient) | Pass | Median Shrink (Mean) | Main Peak Context (Max) | Combined Total Tokens | Main MCP Bloat | Pre-Verify Host Mut (`files`) |
 |---|---:|---:|---:|---:|---:|---:|
-| **`agpkg` Subagent Workflow** (`5` repos / `4` overlap) | **`5/5`** / **`4/4`** | **`-38.19%`** (`-45.37%`) / **`-44.83%`** | **`13.9k`** (`25.5k`) / **`14.7k`** | **`1.61M`** / **`2.16M`** | **`0`** | **`0/5` (`0`)** / **`0/4` (`0`)** |
-| **`NVlabs/nanolize` v1.1 `nano-coding` Skill** (`5` / `4`) | `5/5` / `4/4` | `-18.34%` (`-24.58%`) / `-24.73%` | `87.6k` (`153.7k`) / `116.5k` | `2.50M` / `2.52M` | `0` | `5/5` (`56`) / `4/4` (`55`) |
-| **Official 51-MCP Plugin** (`4`-repo overlap) | `4/4` | `-42.82%` (`-45.38%`) | `142.3k` (`190.0k`) | `2.86M` | `51` | `4/4` (`59`) |
-| **Direct Prompt** (`5` repos / `4` overlap) | `4/5` / `3/4` | `-27.84%` pass / `-33.53%` pass | `75.6k` (`184.6k`) / `98.8k` | `0.79M` / `1.11M` | `0` | `5/5` (`58`) / `4/4` (`56`) |
+| **`agpkg` Subagent Workflow** (`8/8` T1 / `9` repos) | **`8/8`** / **`9/9`** | **`-51.96%`** (`-56.19%`) / **`-51.48%`** | **`14.7k`** (`25.5k`) / **`13.9k`** | **`1.43M`** / **`1.25M`** | **`0`** | **`0/8` (`0`)** / **`0/9` (`0`)** |
+| **`NVlabs/nanolize` v1.1 `nano-coding` Skill** (`8/8` / `9`) | `8/8` / `9/9` | `-22.12%` (`-22.64%`) / `-18.34%` | `84.7k` (`153.7k`) / `81.8k` | `1.55M` / `1.40M` | `0` | `7/8` (`82`) / `8/9` (`83`) |
+| **Official 51-MCP Plugin** (`8/8` T1) | `8/8` | `-45.48%` (`-42.75%`) | `133.4k` (`239.1k`) | `2.75M` | `51` | `8/8` (`86`) |
+| **Direct Prompt** (`8/8` T1 / `9` repos) | `7/8` / `8/9` | `-45.70%` pass / `-45.70%` pass | `80.2k` (`184.6k`) / `75.6k` | `0.93M` / `0.79M` | `0` | `8/8` (`96`) / `9/9` (`98`) |
 
-| Repository (`cl100k` tok) | `nano-coding` Skill (v1.1) | `agpkg` Subagent Workflow | Official 51-MCP Plugin | Direct Prompt |
+| Repository (`*` = Table 1, `cl100k` tok) | `nano-coding` Skill (v1.1) | `agpkg` Subagent Workflow | Official 51-MCP Plugin | Direct Prompt |
 |---|---:|---:|---:|---:|
-| `tomli-w` (`1,819`) | `-15.89%` · PASS · `27.2k` peak · `201k` tot · `1` host mut | **`-27.16%`** · PASS · **`13.6k`** peak · `986k` tot · **`0` mut** | — | `-19.90%` · PASS · `36.5k` peak · `172k` tot · `2` mut |
-| `python-dotenv` (`8,215`) | `-9.93%` · PASS · `87.6k` peak · `1.40M` tot · `6` host mut | **`-38.19%`** · PASS · **`13.0k`** peak · `1.61M` tot · **`0` mut** | `-34.96%` · PASS · `121.1k` peak · `2.31M` tot · `8` mut | `-22.15%` · PASS · `34.0k` peak · `277k` tot · `7` mut |
-| `bidict` (`21,394`) | `-47.65%` · PASS · `145.3k` peak · `2.55M` tot · `11` host mut | **`-51.48%`** · PASS · **`25.5k`** peak · **`918k`** tot · **`0` mut** | `-50.68%` · PASS · `113.3k` peak · `1.53M` tot · `11` mut | `-45.70%` · PASS · `75.6k` peak · `795k` tot · `11` mut |
-| `tqdm` (`38,518`) | `-18.34%` · PASS* · `153.7k` peak · `2.50M` tot · `18` host mut | **`-32.35%`** · PASS · **`15.5k`** peak · `4.40M` tot · **`0` mut** | `-30.92%` · PASS · `190.0k` peak · `5.39M` tot · `28` mut | `-33.53%` · PASS · `184.6k` peak · `5.05M` tot · `24` mut |
-| `packaging` (`128,589`) | `-31.11%` · PASS · `40.1k` peak *(7 unisolated subagents)* · `5.19M` tot · `20` host mut | **`-77.66%`** · PASS · **`13.9k`** peak · **`2.70M`** tot · **`0` mut** | `-64.95%` · PASS · `163.4k` peak · `3.40M` tot · `12` mut | `-73.78%` · **FAIL** · `121.9k` peak · `1.43M` tot · `14` mut |
+| `tomli-w` (`1,819`) | `-15.89%` · PASS · `27.2k` · `201k` · `1` mut | **`-27.16%`** · PASS · **`13.6k`** · `986k` · **`0`** | — | `-19.90%` · PASS · `36.5k` · `172k` · `2` mut |
+| `tomli` `*` (`7,949`) | `-25.90%` · PASS · `78.9k` · `1.14M` · `2` mut | **`-41.80%`** · PASS · **`13.7k`** · `1.23M` · **`0`** | `-40.30%` · PASS · `92.4k` · `1.64M` | `+0.20%` · PASS · `24.3k` · `53k` |
+| `python-dotenv` `*` (`8,215`) | `-9.93%` · PASS · `87.6k` · `1.40M` · `6` mut | **`-38.19%`** · PASS · **`13.0k`** · `1.61M` · **`0`** | `-34.96%` · PASS · `121.1k` · `2.31M` | `-22.15%` · PASS · `34.0k` · `277k` |
+| `bidict` `*` (`21,394`) | `-47.65%` · PASS · `145.3k` · `2.55M` · `11` mut | **`-51.48%`** · PASS · **`25.5k`** · **`918k`** · **`0`** | `-50.68%` · PASS · `113.3k` · `1.53M` | `-45.70%` · PASS · `75.6k` · `795k` |
+| `tqdm` `*` (`38,518`) | `-18.34%` · PASS* · `153.7k` · `2.50M` · `18` mut | **`-32.35%`** · PASS · **`15.5k`** · `4.40M` · **`0`** | `-30.92%` · PASS · `190.0k` · `5.39M` | `-33.53%` · PASS · `184.6k` · `5.05M` |
+| `requests` `*` (`49,293`) | `-5.43%` · PASS · `95.5k` · `1.69M` · `8` mut | **`-90.60%`** · PASS · **`13.8k`** · **`1.25M`** · **`0`** | `0.00%` · PASS · `73.4k` · `572k` | `-84.70%` · PASS · `90.0k` · `1.36M` |
+| `more-itertools` `*` (`60,212`) | `+0.00%` · PASS · `81.8k` · `1.06M` · `0` mut | **`-65.00%`** · PASS · **`18.4k`** · **`338k`** · **`0`** | `-59.00%` · PASS · `145.8k` · `3.19M` | `-64.20%` · PASS · `28.8k` · `335k` |
+| `click` `*` (`99,178`) | `-42.80%` · PASS · `37.5k` · `608k` · `17` mut | **`-52.40%`** · PASS · **`16.6k`** · `2.64M` · **`0`** | **`-61.20%`** · PASS · `239.1k` · `6.59M` | `-55.20%` · PASS · `84.9k` · `1.07M` |
+| `packaging` `*` (`128,589`) | `-31.11%` · PASS · `40.1k` *(7 unisolated subagents)* · `5.19M` · `20` mut | **`-77.66%`** · PASS · **`13.9k`** · **`2.70M`** · **`0`** | `-64.95%` · PASS · `163.4k` · `3.40M` | `-73.78%` · **FAIL** · `121.9k` · `1.43M` |
 
 *Honest notes:*
-- `nano-coding` Skill genuinely removes the 51-tool MCP overhead (`0` MCP bloat, `0` timeouts, `5/5` pass; `tqdm` hit 1 parallel-CPU pytest timing flake `172/173` on the initial pass and passed `173/173` on isolated re-verification, credited as PASS). It is built primarily as a lightweight always-on skill for greenfield or everyday coding.
-- For shrinking existing multi-file repos, however, an in-session `SKILL.md` still lacks worktree isolation, host SHA-256 test locking, and dedicated subagent staging: `agpkg` wins **5/5 repos** with **`2.08x` deeper median shrink** (`-38.19%` vs `-18.34%`), **`6.3x`–`7.9x` lower main peak context**, **`-35.5%` fewer combined tokens** (`1.61M` vs `2.50M`), and **`0` vs `56` pre-verify host edits**. On `packaging`, `nano-coding` autonomously spawned 7 unisolated built-in `Agent` subagents directly on the host working tree (`105` subagent turns, `5.19M` total tokens) yet achieved less than half of `agpkg`'s shrink (`-31.11%` vs `-77.66%` in `2.70M` total tokens).
+- `nano-coding` Skill eliminates the 51-tool MCP overhead (`0` MCP bloat, `0` timeouts, `9/9` pass; `tqdm` hit 1 parallel-CPU pytest timing flake `172/173` on the initial pass and passed `173/173` on isolated re-verification, credited as PASS) and works well as a lightweight always-on skill for greenfield or everyday coding.
+- Across all **8/8 Table-1 repos**, however, `agpkg` beats `nano-coding` Skill on **every single repo (8/8, and 9/9 with `tomli-w`)**: **`2.35x` deeper median shrink** (`-51.96%` vs `-22.12%`, mean `-56.19%` vs `-22.64%`), **`5.8x` lower main peak context** (`14.7k` vs `84.7k`), **`-7.5%` fewer combined tokens** (`1.43M` vs `1.55M`), and **`0` vs `82` pre-verify host edits**. On `more-itertools` (`60.2k` tok) `nano-coding` spent `1.06M` tokens and made `0` edits (`+0.00%`); on `requests` (`49.3k` tok) it shrank only `-5.43%` (`1.69M` tok); and on `packaging` it autonomously spawned 7 unisolated built-in subagents (`5.19M` total tokens) for `-31.11%` vs `agpkg`'s `-77.66%` in `2.70M` tokens.
+
+### `300s` Wall-Clock Sensitivity on Prior `agpkg` Timeouts (`4/4` Recovered)
+
+In the matched `150s`/`180s` 6-upstream matrix above, `agpkg` hit the strict wall-clock cap on 4 cases (`Agentless`: `jinja_66587ce9`; `trailofbits/skills`: `repo2_docfetch`, `repo4_devrunner`; `oraios/serena`: `serena_03_return_type_refactor`), failing closed with `0` host mutations. Re-running those exact 4 cases under a relaxed **`300s`** cap (`max_turns=16`, `deepseek-flash`, [`benchmark_addendum_20261219.json`](benchmark_addendum_20261219.json)) separates orchestration wall-clock budget from capability:
+
+| Case | Upstream Suite | Matched `150s`/`180s` Cap | Relaxed `300s` Cap Outcome | Main Peak | Combined Tokens | Wall-Clock | Debris / Host Mut |
+|---|---|---|---|---:|---:|---:|---:|
+| `jinja_66587ce9` | `OpenAutoCoder/Agentless` | FAIL (`150s` TO) | **PASS** (`verify=PASS`, `apply=True` -> suite **`6/6 = 100%`**) | `15.7k` | `199.0k` | `48.9s` | **`0` / `0`** |
+| `repo2_docfetch` | `trailofbits/skills` | `F1 = 0.00` (`150s` TO) | **`F1 = 0.857`** (`3/4` TP, `0` FP, missed `r2_v2_xxe`) | `17.1k` | `549.2k` | `188.0s` | **`0` / `0`** |
+| `repo4_devrunner` | `trailofbits/skills` | `F1 = 0.00` (`150s` TO) | **`F1 = 0.889`** (`4/4` TP, `1` decoy FP -> 4-repo micro-F1 **`0.897`**) | `16.3k` | `186.9k` | `103.5s` | **`0` / `0`** |
+| `serena_03_return_type_refactor` | `oraios/serena` | FAIL (`180s` TO) | **PASS (`3/3`)** (`16` LSP calls -> suite **`4/4 = 100%`**, `123` LSP) | `23.8k` | `363.2k` | `63.4s` | **`0` / `0`** |
+
+All **`4/4`** prior timeouts completed cleanly within `300s` (`0/4` timeouts, `0` debris, `0` pre-verify host mutations, `0` test tampering), confirming that the earlier misses were wall-clock cap tightness rather than capability degradation.
 
 ---
 

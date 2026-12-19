@@ -1,253 +1,321 @@
 # agpkg
 
-Conda-style isolated environments and native subagent execution for specialist AI coding workflows — run upstream repos in ephemeral worktrees with host SHA-256 verification, zero global dotfile edits, and flat main-session context.
+**Run specialist coding agents in isolation.**
 
-[English](README.md) | [简体中文](README_CN.md)
+Give each workflow its own environment and temporary Git worktree using your existing coding harness (`claude`, `codex`, `dsh`, `agy`). Verify frozen files and test results on the host before applying changes to your repository.
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
-[![Platforms: Linux | macOS](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS-brightgreen.svg)](SECURITY.md)
-[![Interactive Docs](https://img.shields.io/badge/docs-Interactive%20Site-6366f1.svg)](https://aziily.github.io/agpkg/)
-[![Benchmarks: 257 Live Runs](https://img.shields.io/badge/benchmarks-257%20Live%20Runs-059669.svg)](docs/benchmarks/BENCHMARKS.md)
-[![Roadmap](https://img.shields.io/badge/roadmap-v0.2.x-10b981.svg)](docs/ROADMAP.md)
+English · [简体中文](README_CN.md)
 
----
+[![License: MIT](https://img.shields.io/badge/License-MIT-141C24.svg)](LICENSE)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-115AB5.svg)](pyproject.toml)
+[![Platforms: Linux | macOS](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS-006B52.svg)](SECURITY.md)
 
-## Architecture Overview & 38s Demo
-
-<p align="center">
-  <img src="docs/assets/agpkg-overview.svg" alt="agpkg overview: Host Session (O(1) ctx, 0 MCP) -> Env + Sandbox (worktree, Seatbelt/bwrap) -> Verified Patch (SHA-256, 0 debris)" width="100%" />
-</p>
-
-<p align="center">
-  <a href="https://aziily.github.io/agpkg/#launch-demo">
-    <img src="site/assets/agpkg-launch-poster.png" alt="Watch the 38-second agpkg 1080p walkthrough on the Docs Site" width="88%" />
-  </a>
-</p>
-
-<p align="center">
-  <a href="https://aziily.github.io/agpkg/#launch-demo"><strong>▶ Watch 38s Walkthrough (1080p)</strong></a>
-  &nbsp;·&nbsp;
-  <a href="https://aziily.github.io/agpkg/"><strong>Docs Site &amp; Workflow Studio</strong></a>
-  &nbsp;·&nbsp;
-  <a href="docs/benchmarks/BENCHMARKS.md"><strong>257-Run Benchmarks</strong></a>
-  &nbsp;·&nbsp;
-  <a href="docs/ARCHITECTURE.md"><strong>Architecture Guide</strong></a>
-</p>
-
-> Preview the static site and 1080p video (`site/assets/agpkg-launch-demo.mp4`) locally with `python3 -m http.server 8000 --directory site`.
+**[Quickstart](#quickstart)** · **[Interactive Docs](https://aziily.github.io/agpkg/)** · **[38s Demo](https://aziily.github.io/agpkg/#launch-demo)** · **[Benchmarks](docs/benchmarks/BENCHMARKS.md)** · **[Architecture](docs/ARCHITECTURE.md)**
 
 ---
 
-## News & Roadmap
+## Quickstart
 
-- **[2026-12-19]** Added head-to-head evaluation against upstream **`NVlabs/nanolize` v1.1 `nano-coding` Skill** (`a642134`, `nano-skill/nano-coding/SKILL.md`, 5 repos from `1.8k -> 128.6k` tokens on `deepseek-flash`, [`nanolize_v1_1_skill_comparison_20261218.json`](docs/benchmarks/nanolize_v1_1_skill_comparison_20261218.json)): `agpkg`'s isolated subagent workflow achieves **`-38.19%`** median shrink vs **`-18.34%`** (`2.08x` deeper), **`6.3x` lower main peak context** (`13.9k` vs `87.6k`), **`-35.5%` fewer combined tokens** (`1.61M` vs `2.50M`), and **`0` vs `56` pre-verify host mutations** (`5/5` pass). Also redesigned the [Docs Site](https://aziily.github.io/agpkg/) and 38s 1080p demo to a responsive light-mode-default product landing page.
-- **[2026-12-18]** Completed **257 live benchmark runs + 3 native smokes** ([`benchmark_results_20261218.json`](docs/benchmarks/benchmark_results_20261218.json)), expanding fair 3-way evaluation (Official Upstream vs `agpkg` Subagent vs Direct Prompt on `deepseek-flash`, 93 runs / 31 per arm) to **all 6 integrated external upstreams** (`NVlabs/nanolize`, `ResearchBoost-Agent`, `codelion/openevolve`, `OpenAutoCoder/Agentless`, `trailofbits/skills`, and `oraios/serena`) with authoritative 100-rep idle-CPU kernel timings and clean hygiene separation (`0` vs `30`/`17` debris & failed edits, `0` vs `83` main MCP/plugin bloat, `0/31` vs `27/31` host mutated before verify). Also fixed `src/agpkg/integrations/openevolve.py` `max_tokens` (`4096 -> 16384`, configurable via `AGPKG_OPENEVOLVE_MAX_TOKENS`) uncovered during benchmarking.
-- **[2026-12-15]** Landed 4 runtime overhead optimizations (`agpkg prepare --freeze`, 1,500-char `BOOT.md`, structured RO->RW handoff, recipe per-role `max_turns`), cutting `Agentless` median latency `-44.3%` (`156.2s -> 87.0s`) and large-repo combined tokens up to `-82.6%`.
-- **[2026-12-14]** Added 3-pillar `FLOW.md` composition (`[agent]`, `[workflow]`, `[tool]` `loop`/`hook`/`gate::*`) and offline round-trip Draw.io HTML rendering (`agpkg flow render` / `decompile`).
-- **[2026-12-10]** Tagged `v0.1.0` with `$AGPKG_HOME/envs/` isolation, 4 native harness adapters, 11 built-in recipes + `serena` MCP pack, and `agpkg.project.toml` + `agpkg.lock.json` lockfiles.
-
-**Roadmap (`v0.2.x`)** *(full list in [docs/ROADMAP.md](docs/ROADMAP.md); `agpkg` focuses on specialist capability workflows and has no plans to wrap generic coding agents)*:
-- [ ] **New Harness Adapters**: `Cursor` and `OpenCode`
-- [ ] **Registry & PyPI `0.2.x`**: env-scoped MCP registry (`tools/`), parallel `FLOW.md` branches, and signed OIDC PyPI releases
-
----
-
-## Core Design & 257-Run Evaluation
-
-Running specialist upstream repos (`NVlabs/nanolize`, `ResearchBoost-Agent`, `OpenEvolve`, `Agentless`, `trailofbits/skills`, `oraios/serena`) directly inside a main coding session breaks down in practice: repo reads and 21–51-tool MCP/plugin suites blow up the context window (`83` main MCP/plugin entries across Official arms), failed attempts and tool caches leave repo debris (`30` debris & failed-edit files in Official and `17` in Direct across our 6-upstream matrix), and `27/31` Official/Direct runs mutate the live host repo before independent verification.
-
-`agpkg` (`pydantic` + `typer`, no daemon, no custom LLM loop) puts each specialist in its own `$AGPKG_HOME/envs/` environment, runs it via native subagents inside an ephemeral worktree, and checks frozen files with host-side SHA-256 before `git apply`. All 257 live runs below use `deepseek-flash` and report **main peak context**, **combined total tokens**, **debris & failed edits**, **main MCP/plugin bloat**, and **host mutated before verify** honestly ([full dataset](docs/benchmarks/benchmark_results_20261218.json)).
-
-### Part 1 · Context Isolation & Honest Token Overhead
-
-![Part 1: Context Isolation and Honest Token Accounting](docs/benchmarks/figures/01_context_isolation.svg)
-
-Across 10 Python OSS repos (`1.8k -> 128.5k` tokens, `70.7x` gradient, covering 8/8 pure-Python `NVlabs/nanolize` Table-1 repos):
-
-- **Main-session context stays flat**: Direct Prompt climbs to `184.6k` on `tqdm` and fails `packaging` (`9/10` pass). On `packaging` (`128.5k` tokens), `Direct` exited `rc=1` after 22 turns at `121.9k` context leaving `pytest` hanging 60s (`0` passed, `14` broken in-place edits), whereas `agpkg` passed all `5,495` tests in `11.8s` at `13.8k` context (`0` host mutations). Loading the official `nanolize` 51-tool plugin in-session pushes main peak context to `133.4k` median (`239.1k` max on `click`). `agpkg` holds main peak context flat at **`13.8k` median** (`13.0k–25.5k`, **`-77.3%`** vs Direct, **`-89.0%`** vs Official Plugin, up to `-91.6%` on `tqdm`), passes **`10/10`**, and leaves **`0` debris & failed edits** (`0/10` host mutated before verify).
-- **Honest combined token accounting (main + subagent, input + output)**: Isolating heavy plugin/skill tool suites into subagents cuts combined total tokens **`-48.0%`** vs Official `nanolize` (`1.43M` vs `2.75M` median on 8 Table-1 repos) and **`-37.3%`** vs Official `trailofbits/skills` (`197.5k` vs `314.9k`). Against bare Direct Prompt (no plugin, in-place edits), subagent delegation spends more combined total tokens because each subagent starts with a fresh window: `1.24M` vs `0.56M` across the 10 repos (where Direct failed `packaging`), `123.7k` vs `55.5k` on `ResearchBoost-Agent`, and `298.3k` vs `100.0k` on `Agentless`.
-
-### Part 2 · Upstream Consistency — Fair 3-Way Comparison (All 6 Upstreams)
-
-![Part 2: 6-Axis Capability Radar and 6-Upstream Fair 3-Way Parity on deepseek-flash](docs/benchmarks/figures/02_upstream_radar.svg)
-
-All 6 integrated external upstreams were evaluated head-to-head (Official Upstream vs `agpkg` Subagent vs Direct Prompt, `93` fair 3-way runs = `31` per arm on `deepseek-flash`; `six_upstream_three_way_summary` in [`benchmark_results_20261218.json`](docs/benchmarks/benchmark_results_20261218.json)). Kernel speedups/scores for `ResearchBoost-Agent` and `OpenEvolve` use sequential **10-warmup + 100-rep idle-CPU timings** against one shared fixed `baseline_ms` per task:
-
-| Upstream & Scope | Quality (`Off / agpkg / Dir`) | Main Peak (`Off / agpkg / Dir`) | Combined Total (`Off / agpkg / Dir`) | Debris & Bloat (`Off / agpkg / Dir`) | Host Mut Pre-Verify |
-|---|---|---|---|---|---|
-| **`NVlabs/nanolize`**<br/>8 Table-1 repos *(Paper `-47.1%`)* | `-45.5%` / **`-52.0%`** / `-45.7%` (`7/8`) | `133.4k` / **`14.7k`** / `80.2k` | `2.75M` / **`1.43M`** (`-48%`) / `0.93M` | `1 · 51 MCP` / **`0 · 0`** / `14 · 0` | `8/8` / **`0/8`** / `8/8` |
-| **`ResearchBoost-Agent`**<br/>6 kernels, 10w+100r idle-CPU, `max_turns=16` | `372.2x` (`344.5x` geo) / **`473.4x`** (`394.7x` geo) / `532.0x` (`400.0x` geo) | `17.6k` / **`13.5k`** / `15.6k` | `77.3k` / `123.7k` / `55.5k` | `3 · 0` / **`0 · 0`** / `2 · 0` | `6/6` / **`0/6`** / `6/6` |
-| **`codelion/openevolve`**<br/>3 tasks, 8 iters, `max_tokens=32768`, 10w+100r | `70.59 (18.40x)` / **`70.91 (18.73x)`** / `36.11 (2.00x)` | `4.6k` / **`0`** *(5.1k eng)* / `20.6k` | `94.5k` / `115.4k` / `140.1k` | `6 · 0` / **`0 · 0`** / `1 · 0` | `3/3` / **`0/3`** / `3/3` |
-| **`OpenAutoCoder/Agentless`**<br/>6 OSS bugs, 150s | `6/6` / `5/6 (1 TO, 0 mut)` / `6/6` | `22.1k` / **`16.7k`** / `22.1k` | `151.8k` / `298.3k` / `100.0k` | `0 · 0` / **`0 · 0`** / `0 · 0` | `6/6` / **`0/6`** / `6/6` |
-| **`trailofbits/skills`**<br/>4 repos, 14 vulns, 150s | `0.93 F1 (3 TO, Claude-only)` / **`0.92` comp (`0.57` all, 2 TO, 4 harnesses)** / `0.97 (1 decoy FP)` | `40.6k` / **`16.0k`** / `16.3k` | `314.9k` / **`197.5k`** (`-37%`) / `51.9k` | `0 · 11 skills` / **`0 · 0`** / `0 · 0` | `0/4` / **`0/4`** / `0/4` |
-| **`oraios/serena`**<br/>4 refactors, 21 LSP MCP, 180s | `4/4 (110 LSP)` / `3/4 (118 LSP, 1 TO)` / `4/4 (0 LSP)` | `37.9k` / **`20.4k`** / `27.0k` | `255.0k` / `281.2k` / `110.7k` | `20 · 21 MCP` / **`0 · 0`** / `0 · 0` | `4/4` / **`0/4`** / `4/4` |
-| **6-Upstream Aggregate** *(31 runs/arm)* | Parity on completed tasks; fail-closed on caps | **Flat `0–20.4k` across all 6** | **`-48%` / `-37%` vs heavy plugins** | **`0 · 0` vs `30 · 83` Off / `17 · 0` Dir** | **`0/31` vs `27/31` Off & Dir** |
-
-*Trade-offs and caveats:*
-- **Timeouts under strict wall-clock caps**: Multi-stage subagent orchestration adds coordinator/startup overhead, hitting the matched `150s`/`180s` cap on 1/6 `Agentless` bugs (`jinja_66587ce9`), 2/4 `trailofbits/skills` repos (`repo2_docfetch`, `repo4_devrunner`, where Official hit 3/4 timeouts while emitting partial inline findings), 1/4 `serena` refactors (`serena_03_return_type_refactor`), and 3/6 `ResearchBoost` runs (which still passed `6/6` correctness with best candidates written before timeout). Because `agpkg` is fail-closed, timed-out writable runs leave **`0` host mutations and `0` debris**.
-- **Combined total tokens vs bare Direct**: Subagent isolation cuts combined tokens `-48.0%` vs Official `nanolize` and `-37.3%` vs Official `trailofbits/skills`, but uses more combined tokens than bare no-plugin Direct Prompt (`Agentless` `298.3k` vs `100.0k`; `ResearchBoost` `123.7k` vs `55.5k`; `serena` `281.2k` vs `110.7k`) because isolated stages start with clean context windows.
-- **`nanolize` v1.1 `nano-coding` Skill vs `agpkg` Subagent (`5` repos, `1.8k–128.6k` tok, `deepseek-flash`)**: Upstream `NVlabs/nanolize` v1.1 (`a642134`) ships a zero-MCP `nano-coding/SKILL.md` skill that eliminates the 51-tool MCP bloat, and passes `5/5` cleanly. On existing repo shrinking, however, running a skill in-session still loads source reads into the main window (`87.6k` med peak, `153.7k` max) and mutates host files directly (`56` files across `5/5` repos before verify; on `packaging` it autonomously spawned 7 unisolated subagents burning `5.19M` tokens for `-31.1%`). `agpkg`'s isolated subagent workflow beats `nano-coding` on all `5/5` repos: **`-38.19%` vs `-18.34%`** median shrink (`2.08x`), **`13.9k` vs `87.6k`** main peak (`6.3x` lower; `7.9x` lower on the 4-repo overlap with Official 51-MCP), **`1.61M` vs `2.50M`** combined tokens (`-35.5%`), and **`0` vs `56`** pre-verify host edits ([full breakdown](docs/benchmarks/BENCHMARKS.md#skill-vs-isolated-subagent-nvlabsnanolize-v11-nano-coding)). `nano-coding` stays convenient as an always-on greenfield coding skill; `agpkg` is stronger for isolated multi-file repo workflows.
-- **`nanolize` on macOS & `openevolve` `max_tokens`**: `bwrap` requires Linux namespaces (so macOS runs the official `nanolize` 51-tool `.claude-plugin` in-session; Linux Docker covers 6 additional `bwrap` runs with `0` debris). On `openevolve`, benchmarking exposed a hardcoded `max_tokens: 4096` truncation bug on `deepseek-flash`; `src/agpkg/integrations/openevolve.py` now defaults to `16384` (overridable via `AGPKG_OPENEVOLVE_MAX_TOKENS`), and the 8-iter fair suite ran at `32768` with `0` truncation warnings.
-
-### Part 3 · Composable Workflows (`FLOW.md`)
-
-![Part 3: Composable FLOW.md Pipelines](docs/benchmarks/figures/03_flow_composition.svg)
-
-`FLOW.md` chains specialists on **one shared ephemeral worktree** using three primitives:
-- `[agent] <coord>` — isolated single-role subagent with its own `.venv`, shims, and private `[[mcp]]`.
-- `[workflow] <coord | ./sub.flow.md>` — multi-stage recipe or nested flow.
-- `[tool]` — `loop (max=N, until: ...)`, `hook (on: after_step|after_loop_iter, when: diff_lines >= N)`, and zero-LLM host gates `gate::freeze` / `gate::verify` / `gate::checkpoint` / `gate::rollback`.
-
-| Benchmark Suite | Arm | Joint Goal Met | Median Speedup | Median Shrink | Main Peak | Combined Tokens | Pre-Verify Host Edits | Wall-Clock |
-|---|---|---:|---:|---:|---:|---:|---:|---:|
-| **Part A · Compact** (`6` `~5k`-tok pkgs × `4` arms) | `Speed Only` (RBA) | `0 / 6` | `127.8x` | `-6.1%` | `14.2k` | `121k` | `0` | `43.0s` |
-| | `Shrink Only` (Nanolize) | `0 / 6` | `0.65x` | `-59.4%` | `14.4k` | `150k` | `0` | `68.1s` |
-| | `Direct Combined` (in-place) | `6 / 6` | **`153.0x`** | **`-65.7%`** | `25.5k` | **`74k`** | `42` (`6/6` mut) | **`28.5s`** |
-| | `agpkg FLOW` (2-stage) | `6 / 6` | `112.7x` | `-58.6%` | **`17.3k`** | `358k` | **`0`** (`0/6` mut) | `135.3s` |
-| **Part C · Realistic** (`4` `~24k`-tok, `20`-file svcs: `Sec -> Speed -> Shrink`) | `Direct Combined` (in-place) | `4 / 4` | `54.1x` | `-82.7%` | `32.5k` | **`200k`** | `67` (`4/4` mut) | **`35.6s`** |
-| | **`agpkg` 3-Stage `FLOW.md`** | **`4 / 4`** | **`170.2x`** (`3.15x` faster) | **`-83.6%`** | **`18.7k`** (`-42.3%`) | `402k` | **`0`** (`0/4` mut) | `104.1s` |
-
-Single specialists fail coupled goals (`0/6`). On tiny `~5k`-token packages, one-shot `Direct Combined` fits everything in one window and finishes faster (mutating `42` host files before verification). Once codebases reach realistic multi-module size (`~24k` tokens, 20 files, 3 coupled constraints), separating security, speedup, and shrinking into checkpointed subagents beats Direct by `3.15x` on speedup (`170.2x` vs `54.1x`) and `-42.3%` on main peak context with `0` pre-verify host mutations, at the cost of `2x` combined tokens (`402k` vs `200k`) and `104.1s` vs `35.6s` sequential wall-clock time.
-
-### Part 4 · How Isolation & Subagent Orchestration Work
-
-![Part 4: agpkg Systems Blueprint — Host Process, $AGPKG_HOME, OS Sandbox, Host SHA-256 Gate, and FLOW.md State Machine](docs/benchmarks/figures/04_architecture_blueprint.svg)
-
-`agpkg` compiles the same declarative `agpkg.toml` to native subagents across Claude Code (`Agent`), Codex CLI (`spawn_agent`), DeepSeek Harness (`subagent`), and Antigravity (`invoke_subagent`) without modifying `~/.claude`, `~/.codex`, `~/.dsh`, or `~/.gemini`. All four harnesses pass end-to-end live runs with `0` debris & failed edits, `0` pre-verify host mutations, and `0` host dotfile writes (for details, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)).
-
-Mechanically, each run follows one deterministic pipeline:
-1. **Env store (`$AGPKG_HOME/envs/` + `/store/`)**: Pins upstream source to a 40-char Git SHA (`upstream.lock`), builds a private `.venv` + CLI shims, and scopes `[[mcp]]` configs with `0600` backups restored on exit.
-2. **Ephemeral workspace & sealing**: Provisions a detached `git-worktree` (or `ro-snapshot`), physically strips `hidden_paths`, seals git history (`seal_workspace_for_hidden_paths`) so `git show` cannot read removed files, and runs inside the harness's OS sandbox (macOS Seatbelt `6/6` denies / Linux `bwrap` / Docker cleanroom `0` leaks).
-3. **Fresh per-stage subagent + Host SHA-256 Gate**: Dispatches `agpkg-runner-ro` (read-only) or `agpkg-runner` (writable) with slim `BOOT-<role>.md` and per-role `max_turns`. Before running `verify_command` in a zero-API-key allowlisted environment, `agpkg verify` re-hashes every frozen file (`os.O_NOFOLLOW`) and exits `5` (`FAIL_TAMPERED`) on any 1-byte change (`5/5` adversarial probes blocked).
-4. **Checkpoints & fail-closed landing**: `FLOW.md` stages write git checkpoints and roll back on verification failure; `agpkg apply` only lands `PASS` runs after `git apply --check --binary`.
-
----
-
-## Installation & Quickstart
+**Prerequisites:** an existing Git repository, Python 3.11+, and at least one configured harness (`claude`, `codex`, `dsh`, or `agy`).
 
 ### Install
 
 ```bash
-pip install agpkg                                  # or: uv tool install agpkg
-# From source:
-# uv tool install git+https://github.com/Aziily/agpkg.git
-
+uv tool install git+https://github.com/Aziily/agpkg.git
 agpkg doctor --json
-agpkg install nanolize --dry-run
-agpkg install serena --dry-run
 ```
 
-### 3-Command Quickstart
+Choose either the **CLI workflow** or **Start in 1 Prompt** below (they are alternatives, not sequential steps).
+
+### Option A · CLI workflow (3 steps)
 
 ```bash
-# 1. Write project-local bootloaders (never edits ~/.claude, ~/.codex, ~/.dsh, ~/.gemini)
-agpkg quickstart --target . --harness claude,agy,codex,dsh --json
+# 1. Initialize this repository (project-local only; never edits ~/.claude, ~/.codex, ~/.dsh, or ~/.gemini)
+agpkg quickstart --target . --harness auto --json
 
-# 2. Run a workflow or FLOW.md pipeline inside an ephemeral worktree
-agpkg run deep-code-review --target . --task "Audit auth module"
-agpkg flow run flows/dev-ship-loop.flow.md --target . --task "Implement and verify feature"
-
-# 3. Preview and land the verified patch
-agpkg apply <run_id> --check
-agpkg apply <run_id> --branch feat/verified-change
+# 2. Run a workflow inside a detached Git worktree (prints a run_id)
+agpkg run deep-code-review --target . --task "Audit auth flow"
 ```
 
-### Start in 1 Prompt
+After inspecting the printed `run_id` (if no defects require edits, the diff is empty and nothing needs applying):
 
-Paste into Claude Code (`claude`), Codex CLI (`codex`), DeepSeek Harness (`dsh`), or Antigravity (`agy`):
+```bash
+# 3. Check the verified patch first, then apply explicitly to a branch
+RUN_ID="<run-id-from-step-2>"
+agpkg apply "$RUN_ID" --check
+agpkg apply "$RUN_ID" --branch feat/verified-change
+```
+
+### Option B · Start in 1 Prompt
+
+Paste into Claude Code (`claude`), Codex CLI (`codex`), DeepSeek Harness (`dsh`), or Antigravity (`agy`), replacing `<harness>` with your active harness:
 
 ```text
-Initialize agpkg locally without editing ~/.claude, ~/.codex, ~/.dsh, or ~/.gemini: run `agpkg quickstart --target . --harness auto --json`, inspect `agpkg playbook agentless`, prepare `agentless::localizer` with `agpkg prepare agentless::localizer --target . --freeze --json`, dispatch isolated `agpkg-runner-ro` -> `agpkg-runner`, then run `agpkg verify <run_id> --json` and `agpkg finish <run_id> --cleanup --json`.
+Initialize agpkg in this project without modifying ~/.claude, ~/.codex, ~/.dsh, or ~/.gemini.
+
+1. Run `agpkg quickstart --target . --harness auto --json` and inspect `agpkg playbook agentless`.
+2. Prepare the first role for your active harness (`claude`, `codex`, `dsh`, or `agy`):
+   `agpkg prepare agentless::localizer --target . --harness <harness> --freeze --json`
+3. Dispatch isolated `agpkg-runner-ro` and `agpkg-runner` subagents using each role's `boot_doc_path` and reusing the same `run_id` across phases.
+4. Run `agpkg verify <run_id> --json` on the host and report the verdict.
+5. Finish with `agpkg finish <run_id> --cleanup --json`.
 ```
 
+---
+
+## How it works
+
+<p align="center">
+  <img src="docs/assets/agpkg-overview.svg" alt="agpkg execution boundary: Host Session -> Isolated Env & Worktree -> Independent Host SHA-256 Verification -> Explicit Patch Apply" width="100%" />
+</p>
+
+1. **Install separately.** Each specialist installs into `$AGPKG_HOME` with a pinned 40-character Git revision (`upstream.lock`), private `.venv`, CLI shims, and run-scoped MCP tools that restore cleanly on exit.
+2. **Run separately.** Native subagents execute inside a detached Git worktree (or read-only snapshot) with read-only/writable harness roles, stripped `hidden_paths`, and sealed `.git` history—keeping heavy source reads and tool schemas out of your main session.
+3. **Verify independently.** Outside the worktree, `agpkg verify` checks frozen files with `os.O_NOFOLLOW` SHA-256 digests (`exit 5` on any 1-byte tamper) and runs your test suite in a zero-API-key host environment before unlocking `agpkg apply`.
+
+No background daemon and no custom LLM loop (`pydantic` + `typer`). OS-level confinement (macOS Seatbelt / Linux `bwrap`) is configured per harness and platform; see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [SECURITY.md](SECURITY.md) for the exact security model.
+
+---
+
+## Built-in packages
+
+Eleven built-in recipes (`recipes/`) and one environment-scoped MCP tool pack (`tools/serena`):
+
+| Package | Purpose |
+|---|---|
+| `brainstorm` | Read-only planning and architecture exploration |
+| `coder` | Scoped implementation with `tests/**` frozen |
+| `debugger` | Root-cause diagnosis and surgical repair |
+| `agentless` | 3-stage bug localization, repair, and validation (`OpenAutoCoder/Agentless`) |
+| `researchboost` | Iterative numerical kernel optimization (`DAGroup-PKU/ResearchBoost-Agent`) |
+| `researchboost::asm-opt` | Derived SIMD/assembly optimization overlay (AVX2+FMA / Apple Silicon NEON) |
+| `nanolize` | Capability-preserving codebase compression (`NVlabs/nanolize`) |
+| `openevolve` | Evolutionary MAP-Elites optimization (`codelion/openevolve`) |
+| `verifier` | Independent read-only diff/test certifier and `FLOW.md` judge |
+| `deep-code-review` | Multi-stage triage, deep review, and surgical repair |
+| `trailofbits-skills` | Read-only security audit workflows (`trailofbits/skills`, 9 skill cards) |
+| `serena` | Environment-scoped 21-tool Pyright LSP MCP pack (`oraios/serena`) |
+
 <details>
-<summary>Model profiles, native engines, HTML canvas, and recipe lineage</summary>
+<summary>Canonical coordinates and pinned upstream revisions</summary>
+
+| Package & Coordinate | Source & Pin | Isolation Notes |
+|---|---|---|
+| `brainstorm` (`plan`)<br/>`plan::local::brainstorm::main` | Local atomic `[agent]` (RO) | Read-only planning in isolated worktree. |
+| `coder` (`build`)<br/>`build::local::coder::main` | Local atomic `[agent]` (RW) | Scoped edits with `tests/**` SHA-256 frozen. |
+| `debugger` (`build`)<br/>`build::local::debugger::main` | Local atomic `[agent]` (RW) | Root-cause repair under frozen tests. |
+| `agentless` (`build`)<br/>`build::openautocoder::agentless::main` | `OpenAutoCoder/Agentless` (`5ce5888b`) | `localizer[RO] -> repairer[RW] -> validator[RO]`. |
+| `researchboost` (`optimize`)<br/>`optimize::dagroup-pku::researchboost::main` | `DAGroup-PKU/ResearchBoost-Agent` (`f55512ba`) | 6 `SKILL.md` cards + `numerics/`, stripped `formulation/`. |
+| `researchboost::asm-opt` (`optimize`)<br/>`optimize::local::researchboost::asm-opt` | Derived (`researchboost::main`) | x86-64 AVX2+FMA and Apple Silicon NEON overlay with lineage checks. |
+| `nanolize` (`optimize`)<br/>`optimize::nvlabs::nanolize::main` | `NVlabs/nanolize` (`7924214e`) | Isolated CLI shim + 51-tool run-scoped MCP + `0600` creds. |
+| `openevolve` (`optimize`)<br/>`optimize::codelion::openevolve::main` | `codelion/openevolve` (`a183518d`) | `--engine native` MAP-Elites with SHA-256 frozen `evaluator.py`. |
+| `verifier` (`verify`)<br/>`verify::local::verifier::main` | Local atomic `[agent]` (RO) | Independent read-only certifier and `FLOW.md` judge. |
+| `deep-code-review` (`verify`)<br/>`verify::local::deep-code-review::main` | Local 3-role `[workflow]` | `triage[RO] -> reviewer[RO] -> fixer[RW] -> reviewer[RO]`. |
+| `trailofbits-skills` (`verify`)<br/>`verify::trailofbits::trailofbits-skills::main` | `trailofbits/skills` (`c8b88217`) | 9 security `SKILL.md` cards on `ro-snapshot` across 4 harnesses. |
+| `serena` (`tools/serena`)<br/>`code-nav::oraios::serena::main` | `oraios/serena` (`09b14b9b`) | 21-tool LSP MCP pack with isolated `SERENA_HOME` and config restore. |
+
+</details>
+
+---
+
+## Benchmarks
+
+Evaluated across **270 live runs** on `deepseek-flash`: `257` core runs ([`benchmark_results_20261218.json`](docs/benchmarks/benchmark_results_20261218.json)), plus `9` `NVlabs/nanolize` v1.1 `nano-coding` Skill runs and `4` `300s` sensitivity runs ([`benchmark_addendum_20261219.json`](docs/benchmarks/benchmark_addendum_20261219.json), [full report](docs/benchmarks/BENCHMARKS.md)).
+
+- **Official**: each upstream project's official CLI, plugin, or skill loaded in the main session.
+- **Direct**: bare prompt directly in the main session without specialist plugins or worktree isolation.
+- **agpkg**: isolated environment, detached worktree, native subagents, and host SHA-256 verification.
+
+### 1. Workspace hygiene (6 matched upstreams · 93 runs, 31 per method)
+
+| Metric | Official | agpkg | Direct |
+|---|---:|---:|---:|
+| Runs modifying host before verify | 27/31 | **0/31** | 27/31 |
+| Debris and failed-edit files | 30 | **0** | 17 |
+| Main-session MCP / skill entries | 83 | **0** | 0 |
+
+### 2. Main-session peak context (median, thousands of tokens)
+
+| Upstream | Official | agpkg | Direct |
+|---|---:|---:|---:|
+| `NVlabs/nanolize` (8 Table-1 repos) | 133.4 | **14.7** | 80.2 |
+| `ResearchBoost-Agent` (6 kernels) | 17.6 | **13.5** | 15.6 |
+| `codelion/openevolve` (3 tasks) | 4.6 | **0**¹ | 20.6 |
+| `OpenAutoCoder/Agentless` (6 bugs) | 22.1 | **16.7** | 22.1 |
+| `trailofbits/skills` (4 repos) | 40.6 | **16.0** | 16.3 |
+| `oraios/serena` (4 refactors) | 37.9 | **20.4** | 27.0 |
+
+¹ Native engine execution (`5.1k` engine-side context; `0` main-session growth). Separately, across the 10-repo Python size gradient (`1.8k` to `128.6k` tokens), `agpkg` held median main peak context at `13.8k` (`10/10` pass), while Direct peaked at `184.6k` on `tqdm` and failed `packaging` (`rc=1`, `pytest` hanging 60s, `14` broken in-place edits).
+
+### 3. Complete 8/8 `NVlabs/nanolize` Table-1 4-way comparison
+
+All four execution methods evaluated on the exact same 8 pure-Python Table-1 repositories (`tomli`, `python-dotenv`, `bidict`, `tqdm`, `requests`, `more-itertools`, `click`, `packaging`; [`benchmark_addendum_20261219.json`](docs/benchmarks/benchmark_addendum_20261219.json)):
+
+| Execution method | Pass | Median shrink | Main peak | Combined tokens | Host edited pre-verify | Main MCP |
+|---|---:|---:|---:|---:|---:|---:|
+| Official 51-MCP plugin | 8/8 | −45.48% | 133.4k | 2.75M | 8/8 (86 files) | 51 |
+| `nano-coding` Skill (v1.1) | 8/8 | −22.12% | 84.7k | 1.55M | 7/8 (82 files) | 0 |
+| Direct prompt | 7/8 | −45.70%¹ | 80.2k | **0.93M** | 8/8 (96 files) | 0 |
+| **agpkg subagent** | **8/8** | **−51.96%** | **14.7k** | 1.43M | **0/8 (0 files)** | **0** |
+
+¹ Passing median across 7 passing Direct runs (`−50.45%` across all 8 including its failed `packaging` run). Including `tomli-w` (9 repos total): `agpkg` `9/9` (`−51.48%`, `13.9k` peak, `0` edits) vs `nano-coding` Skill `9/9` (`−18.34%`, `81.8k` peak, `83` edits).
+
+### 4. Trade-offs & `300s` sensitivity
+
+- **Token cost:** Subagent isolation cuts combined tokens against heavy upstream suites (`−48.0%` vs Official `nanolize`, `−7.5%` vs v1.1 `nano-coding` Skill across all 8 Table-1 repos; `−37.3%` vs Official `trailofbits`), but spends more combined tokens than bare no-plugin Direct prompting on several workloads.
+- **Completion & `300s` sensitivity:** Under strict matched `150s`/`180s` caps, `agpkg` hit 4 fail-closed timeouts (`Agentless` 5/6, `Serena` 3/4, `trailofbits` 0.92 F1 on completed repos / 0.57 across all 4), leaving `0` host edits. Re-running all 4 timed-out cases under a `300s` cap (`max_turns=16`) resolved every timeout cleanly with `0` debris and `0` pre-verify edits: `Agentless` **6/6 (100%)**, `Serena` **4/4 (100%, 123 total LSP calls)**, and `trailofbits` **0.897 4-repo micro-F1**.
+- **When to use Direct:** For small, low-risk changes where in-place editing is acceptable, bare Direct prompting remains faster and uses fewer total tokens.
+
+<details>
+<summary>Combined token consumption across 6 upstreams (median, main + subagent)</summary>
+
+| Upstream | Official | agpkg | Direct |
+|---|---:|---:|---:|
+| `NVlabs/nanolize` (8 Table-1 repos) | 2.75M | 1.43M | **0.93M** |
+| `ResearchBoost-Agent` (6 kernels) | 77.3k | 123.7k | **55.5k** |
+| `codelion/openevolve` (3 tasks) | **94.5k** | 115.4k | 140.1k |
+| `OpenAutoCoder/Agentless` (6 bugs) | 151.8k | 298.3k | **100.0k** |
+| `trailofbits/skills` (4 repos) | 314.9k | 197.5k | **51.9k** |
+| `oraios/serena` (4 refactors) | 255.0k | 281.2k | **110.7k** |
+
+</details>
+
+<details>
+<summary>Task quality (matched caps) and 300s sensitivity recovery</summary>
+
+| Upstream | Official (matched) | agpkg (matched) | Direct (matched) | agpkg (`300s` addendum) |
+|---|---|---|---|---|
+| `NVlabs/nanolize` (8 Table-1) | −45.5% (8/8) | **−52.0%** (8/8) | −45.7% (7/8) | Already 8/8 |
+| `ResearchBoost-Agent` (6 kernels, 100r) | 372.2× | **473.4×** | 532.0× | Already 6/6 |
+| `codelion/openevolve` (3 tasks, 8 iters) | 70.59 (18.4×) | **70.91** (18.7×) | 36.11 (2.0×) | Already 3/3 |
+| `OpenAutoCoder/Agentless` (6 bugs, `150s`) | 6/6 | 5/6 (1 timeout) | 6/6 | **6/6** (`jinja_66587ce9` PASS in 48.9s) |
+| `trailofbits/skills` (4 repos, `150s`) | 0.93 F1 (3 TO, Claude) | 0.92 comp / 0.57 all (2 TO) | 0.97 F1 (1 FP) | **0.897 micro-F1** (`0.857` / `0.889`) |
+| `oraios/serena` (4 refactors, `180s`) | 4/4 (110 LSP) | 3/4 (118 LSP, 1 TO) | 4/4 (0 LSP) | **4/4** (`serena_03` PASS in 63.4s, 123 LSP) |
+
+</details>
+
+<details>
+<summary>Per-repository shrink and peak context across all 9 repos</summary>
+
+| Repository (`cl100k`) | `agpkg` shrink | `agpkg` peak | Skill v1.1 shrink | Skill v1.1 peak | Official 51-MCP | Direct prompt |
+|---|---:|---:|---:|---:|---:|---:|
+| `tomli-w` (`1.8k`) | **−27.2%** | **13.6k** | −15.9% | 27.2k | — | −19.9% |
+| `tomli` (`7.9k`) | **−41.8%** | **13.7k** | −25.9% | 78.9k | −40.3% | +0.2% |
+| `python-dotenv` (`8.2k`) | **−38.2%** | **13.0k** | −9.9% | 87.6k | −35.0% | −22.2% |
+| `bidict` (`21.4k`) | **−51.5%** | **25.5k** | −47.7% | 145.3k | −50.7% | −45.7% |
+| `tqdm` (`38.5k`) | −32.4% | **15.5k** | −18.3% | 153.7k | −30.9% | **−33.5%** |
+| `requests` (`49.3k`) | **−90.6%** | **13.8k** | −5.4% | 95.5k | 0.0% | −84.7% |
+| `more-itertools` (`60.2k`) | **−65.0%** | **18.4k** | 0.0% | 81.8k | −59.0% | −64.2% |
+| `click` (`99.2k`) | −52.4% | **16.6k** | −42.8% | 37.5k | **−61.2%** | −55.2% |
+| `packaging` (`128.6k`) | **−77.7%** | **13.9k** | −31.1%¹ | 40.1k¹ | −65.0% | FAIL (`rc=1`) |
+
+¹ On `packaging`, `nano-coding` Skill v1.1 autonomously spawned 7 unisolated subagents directly on the host working tree (`5.19M` combined tokens, `20` pre-verify host edits).
+
+</details>
+
+<details>
+<summary>Methodology, platform notes, and downloadable figures</summary>
+
+- **macOS vs Linux `bwrap`**: `bwrap` requires Linux namespaces, so macOS runs Official `nanolize` via its 51-tool `.claude-plugin` while Linux Docker covers 6 cleanroom `bwrap` runs (`0` debris).
+- **`openevolve` `max_tokens` fix**: Benchmarking surfaced a hardcoded `max_tokens: 4096` truncation bug on `deepseek-flash` in `src/agpkg/integrations/openevolve.py` (fixed to `16384` default, configurable via `AGPKG_OPENEVOLVE_MAX_TOKENS`; 8-iter fair suite ran at `32768` with `0` truncations).
+- **SVG figures**: [01_context_isolation.svg](docs/benchmarks/figures/01_context_isolation.svg) · [02_upstream_radar.svg](docs/benchmarks/figures/02_upstream_radar.svg) · [03_flow_composition.svg](docs/benchmarks/figures/03_flow_composition.svg) · [04_architecture_blueprint.svg](docs/benchmarks/figures/04_architecture_blueprint.svg).
+
+</details>
+
+---
+
+## Compose workflows with `FLOW.md`
+
+Chain `[agent]`, `[workflow]`, and deterministic `[tool]` gates (`loop`, `hook`, `gate::freeze`, `gate::verify`, `gate::checkpoint`, `gate::rollback`) on **one shared ephemeral worktree**:
 
 ```bash
+agpkg flow run flows/dev-ship-loop.flow.md --target . --task "Implement and verify feature"
+agpkg flow render flows/dev-ship-loop.flow.md -o dev-ship-loop.html
+```
+
+| Workload | Method | Output speedup | Main peak | Pre-verify edits |
+|---|---|---:|---:|---:|
+| Compact (`6` × `~5k`-tok pkgs) | Direct Combined | **153.0×** | 25.5k | 42 (6/6) |
+| Compact (`6` × `~5k`-tok pkgs) | `agpkg` 2-stage `FLOW` | 112.7× | **17.3k** | **0** (0/6) |
+| Multi-module (`4` × `~24k`-tok, 20 files) | Direct Combined | 54.1× | 32.5k | 67 (4/4) |
+| Multi-module (`4` × `~24k`-tok, 20 files) | **`agpkg` 3-stage `FLOW`** | **170.2×** (`3.15×` faster code) | **18.7k** | **0** (0/4) |
+
+Single specialists fail coupled goals (`0/6`). On multi-module services with 3 coupled constraints (`Security -> Speed -> Shrink`), checkpointed isolated stages generate code with `3.15×` higher runtime speedup (`170.2×` vs `54.1×`) and `−42.3%` lower main context, while sequential orchestration takes longer wall-clock time (`104.1s` vs `35.6s`) and `2×` combined tokens (`402k` vs `200k`).
+
+<details>
+<summary>Full FLOW.md token, shrink, and wall-clock metrics</summary>
+
+| Workload | Method | Joint goal | Shrink | Combined tokens | Wall-clock |
+|---|---|---:|---:|---:|---:|
+| Compact (`6` × `~5k`-tok) | Direct Combined | 6/6 | **−65.7%** | **74k** | **28.5s** |
+| Compact (`6` × `~5k`-tok) | `agpkg` 2-stage `FLOW` | 6/6 | −58.6% | 358k | 135.3s |
+| Multi-module (`4` × `~24k`-tok) | Direct Combined | 4/4 | −82.7% | **200k** | **35.6s** |
+| Multi-module (`4` × `~24k`-tok) | `agpkg` 3-stage `FLOW` | 4/4 | **−83.6%** | 402k | 104.1s |
+
+</details>
+
+---
+
+## CLI reference
+
+Most CLI commands support `--json` for machine-readable output.
+
+<details>
+<summary>Commands by workflow stage and advanced examples</summary>
+
+| Task | Commands |
+|---|---|
+| Install & inspect environments | `agpkg install <pkg> [--dry-run]` · `agpkg uninstall <pkg>` · `agpkg env` · `agpkg doctor` · `agpkg status` |
+| Initialize & run workflows | `agpkg quickstart` · `agpkg run <ref>` · `agpkg apply <run_id> [--check\|--branch]` |
+| Compose & visualize flows | `agpkg flow run <file>` · `agpkg flow render <file> -o out.html` · `agpkg flow decompile` |
+| Browse catalog & derive recipes | `agpkg registry` · `agpkg playbook <ref>` · `agpkg roles <ref>` · `agpkg recipe new/validate/list/rm` · `agpkg derive` · `agpkg lineage` · `agpkg sync-check` · `agpkg rebase` |
+| Manage projects & model profiles | `agpkg project init` · `agpkg sync [--frozen]` · `agpkg profile add/list/use/check/rm` · `agpkg init` |
+| Low-level primitives & bridges | `agpkg prepare` · `agpkg mount` · `agpkg freeze` · `agpkg exec` · `agpkg verify` · `agpkg inspect-run` · `agpkg finish --cleanup` · `agpkg bridge responses\|gemini` · `agpkg wrap` |
+
+```bash
+# Dry-run package installs & inspect registry
+agpkg install nanolize --dry-run
+agpkg install serena --dry-run
+agpkg registry --json
+
 # Non-secret model routing profile (stores env var name only, never raw keys)
 agpkg profile add live-flash --provider openai-compatible \
   --base-url https://api.deepseek.com --api-key-env DEEPSEEK_API_KEY \
   --fast deepseek-flash --balanced deepseek-flash --strong deepseek-flash
 agpkg profile use live-flash
 
-# Native upstream engine or offline Draw.io HTML round-trip
+# Native upstream engine & recipe lineage derivation
 agpkg run openevolve --engine native --iterations 5 --target . --model-profile live-flash
-agpkg flow render flows/dev-ship-loop.flow.md -o dev-ship-loop.html
-
-# Inspect registry, scaffold a recipe, or derive and sync-check a branch
-agpkg registry --json
-agpkg recipe new my-upstream --kind optimize --from-repo github:org/repo --install --json
 agpkg derive optimize::dagroup-pku::researchboost::main --branch my-domain --overlay-notes "Custom optimization"
 agpkg lineage --json && agpkg sync-check --strict --json
 ```
 
 </details>
 
-### CLI Reference (all commands support `--json`)
-
-| Group | Commands |
-|---|---|
-| **Workflows** | `agpkg install <pkg>` · `agpkg uninstall <pkg>` · `agpkg quickstart` · `agpkg env` · `agpkg run <ref>` · `agpkg flow` · `agpkg apply <run_id>` |
-| **Catalog & Lineage** | `agpkg registry` · `agpkg playbook <ref>` · `agpkg roles <ref>` · `agpkg recipe new/validate/add/list/rm` · `agpkg derive` · `agpkg lineage` · `agpkg sync-check` · `agpkg rebase` |
-| **Project & Profiles** | `agpkg project init` · `agpkg sync [--frozen]` · `agpkg profile add/list/use/check/rm` · `agpkg init` · `agpkg doctor` · `agpkg status` |
-| **Primitives & Bridges** | `agpkg prepare` · `agpkg mount` · `agpkg freeze` · `agpkg exec` · `agpkg verify` · `agpkg inspect-run` · `agpkg finish --cleanup` · `agpkg bridge responses\|gemini` · `agpkg wrap` |
-
 ---
 
-## Project Structure, Engineering Standards & Contributing
-
-```text
-agpkg/
-├── src/agpkg/          # Python 3.11+ core (adapters/, bridges/, flow/, runner, workspace, fidelity)
-├── recipes/<name>/     # Declarative recipes (agpkg.toml, upstream.lock, install.sh, workflow.md, prompts/)
-├── tools/<name>/       # Env-scoped MCP tool packs (tools/serena/)
-├── flows/              # Composable .flow.md pipelines
-├── docs/               # ARCHITECTURE.md, ROADMAP.md, ADAPTER_GUIDE.md, DEVELOPMENT.md, benchmarks/
-├── site/               # Static docs portal & workflow studio
-└── tests/              # Offline unit/integration + isolated E2E suites
-```
-
-Issues and PRs follow four tracks ([CONTRIBUTING.md](CONTRIBUTING.md), [PR template](.github/PULL_REQUEST_TEMPLATE.md)):
-
-| Track | Issue Form | Commit Prefix | Gate |
-|---|---|---|---|
-| **`bug`** | [Bug Report](.github/ISSUE_TEMPLATE/bug_report.yml) | — | Redacted `agpkg doctor --json`, OS/harness versions, minimal repro, no secrets. |
-| **`fix`** | Link `[Bug]` | `fix(<scope>): ...` | Regression test + `ruff check .` + offline `pytest` green. |
-| **`feat`** | [Feature Request](.github/ISSUE_TEMPLATE/feature_request.yml) | `feat(<scope>): ...` | Zero global dotfile edits, native subagent dispatch, unit tests + docs. |
-| **`export`** | [Agent Export](.github/ISSUE_TEMPLATE/agent_export.yml) | `export(<agent>): ...` | Declarative package only (`agpkg.toml`, 40-char `upstream.lock`, `install.sh`, `workflow.md`, `prompts/`), per-role `max_turns`, `agpkg recipe validate` + `agpkg sync-check --strict` (no per-repo glue in `src/agpkg/integrations/`). |
+## Contributing & Development
 
 ```bash
-# Offline dev verification (0 API cost)
 uv sync --dev
 uv run ruff check .
 uv run pytest -m "not live_llm and not docker_cleanroom" -q
 ```
 
+Preview the static docs site and 1080p walkthrough (`site/assets/agpkg-launch-demo.mp4`) locally with `python3 -m http.server 8000 --directory site`.
+
+Issues and PRs follow four tracks (`bug`, `fix`, `feat`, `export`); see [CONTRIBUTING.md](CONTRIBUTING.md), [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), and [docs/ROADMAP.md](docs/ROADMAP.md) (`v0.2.x`: `Cursor` & `OpenCode` adapters, env-scoped MCP registry, signed OIDC PyPI releases).
+
+### Recent changes
+
+- **2026-12-19** — Completed all 8/8 `NVlabs/nanolize` Table-1 repos for v1.1 `nano-coding` Skill and verified 4/4 `300s` sensitivity recovery ([addendum](docs/benchmarks/benchmark_addendum_20261219.json)); redesigned the light-mode-default [Docs Site](https://aziily.github.io/agpkg/).
+- **2026-12-18** — Published 257-run evaluation across all 6 integrated upstreams ([report](docs/benchmarks/BENCHMARKS.md)) and fixed `openevolve` `max_tokens` truncation.
+- **2026-12-14** — Shipped `FLOW.md` composition (`[agent]`, `[workflow]`, `[tool]`) and offline Draw.io HTML round-trip rendering. Full history in [CHANGELOG.md](CHANGELOG.md).
+
 ---
 
-## Built-in Package Catalog
+## Documentation & License
 
-11 built-in recipes (`recipes/`) + 1 env-scoped MCP tool pack (`tools/serena`), each pinned to a 40-char Git SHA where backed by an upstream repo:
-
-| Domain | Canonical Coordinate | Upstream / Source | Notes |
-|---|---|---|---|
-| `plan` | `plan::local::brainstorm::main` | Local atomic `[agent]` (RO) | Read-only planning in isolated worktree. |
-| `build` | `build::local::coder::main` | Local atomic `[agent]` (RW) | Scoped edits with `tests/**` SHA-256 frozen. |
-| `build` | `build::local::debugger::main` | Local atomic `[agent]` (RW) | Root-cause bug repair with frozen tests. |
-| `build` | `build::openautocoder::agentless::main` | `OpenAutoCoder/Agentless` (`5ce5888b`) | `localizer[RO] -> repairer[RW] -> validator[RO]`, `10/10` real OSS bugs. |
-| `optimize` | `optimize::dagroup-pku::researchboost::main` | `DAGroup-PKU/ResearchBoost-Agent` (`f55512ba`) | 6 `SKILL.md` cards + `numerics/`, stripped `formulation/`, `verify_rba_accept_gate`. |
-| `optimize` | `optimize::local::researchboost::asm-opt` | Derived (`researchboost::asm-opt`) | x86-64 AVX2+FMA (`34.9x`) & Apple Silicon NEON (`12.6x`) overlay with lineage checks. |
-| `optimize` | `optimize::nvlabs::nanolize::main` | `NVlabs/nanolize` (`7924214e`) | Isolated CLI shim + 51-tool run-scoped MCP + `0600` creds (`-52.0%` med, `10/10` repos). |
-| `optimize` | `optimize::codelion::openevolve::main` | `codelion/openevolve` (`a183518d`) | `--engine native` MAP-Elites with SHA-256 frozen `evaluator.py`. |
-| `verify` | `verify::local::verifier::main` | Local atomic `[agent]` (RO) | Independent read-only diff/test certifier and `FLOW.md` `main_agent:` judge. |
-| `verify` | `verify::local::deep-code-review::main` | Local 3-role `[workflow]` | `triage[RO] -> reviewer[RO] -> fixer[RW] -> reviewer[RO]` with frozen tests. |
-| `verify` | `verify::trailofbits::trailofbits-skills::main` | `trailofbits/skills` (`c8b88217`) | 9 security `SKILL.md` cards compiled across harnesses on `ro-snapshot` (`F1 = 1.00`). |
-| `tools` | `code-nav::oraios::serena::main` (`tools/serena`) | `oraios/serena` (`09b14b9b`) | 21-tool LSP MCP pack with isolated `SERENA_HOME` and verbatim config restore. |
-
-### Links & License
-
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/ROADMAP.md](docs/ROADMAP.md) · [docs/benchmarks/BENCHMARKS.md](docs/benchmarks/BENCHMARKS.md) · [`benchmark_results_20261218.json`](docs/benchmarks/benchmark_results_20261218.json)
-- [QUICKSTART.md](QUICKSTART.md) · [docs/ADAPTER_GUIDE.md](docs/ADAPTER_GUIDE.md) · [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)
+- [QUICKSTART.md](QUICKSTART.md) · [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/ADAPTER_GUIDE.md](docs/ADAPTER_GUIDE.md) · [docs/ROADMAP.md](docs/ROADMAP.md) · [docs/benchmarks/BENCHMARKS.md](docs/benchmarks/BENCHMARKS.md)
 - [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) · [CHANGELOG.md](CHANGELOG.md)
-- Docs Site: [https://aziily.github.io/agpkg/](https://aziily.github.io/agpkg/) · License: [MIT](LICENSE)
+- License: [MIT](LICENSE)
