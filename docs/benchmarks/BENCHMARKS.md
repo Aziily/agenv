@@ -3,19 +3,30 @@
 - **Model**: `deepseek-flash` across all arms (Official Upstream, `agpkg` Subagent, Direct Prompt, and `NVlabs/nanolize` v1.1 `nano-coding` Skill)
 - **Harnesses tested**: Claude Code `2.1.337` (macOS) / `2.1.347` (Linux Docker), Codex CLI `0.177.4`, DeepSeek Harness `0.2.3-alpha.4`, Antigravity (`agy`)
 - **Datasets**: [benchmark_results_20261218.json](benchmark_results_20261218.json) (`257` core live runs; **93-run fair 6-upstream 3-way matrix** = `31` runs/arm) + [benchmark_addendum_20261219.json](benchmark_addendum_20261219.json) (`+9` complete `NVlabs/nanolize` v1.1 `nano-coding` Skill runs covering all `8/8` Table-1 repos + `tomli-w`, and `+4` `300s` wall-clock sensitivity runs on prior `agpkg` timeouts) = **`270` live runs** + `3` native smokes *(earlier [benchmark_results_20261217.json](benchmark_results_20261217.json) and [benchmark_results_20261215.json](benchmark_results_20261215.json) kept for provenance)*
-- **Host hygiene**: `0` writes to `~/.agpkg` (runs isolated), `~/.claude`, `~/.codex`, `~/.dsh`, `~/.gemini`, `~/.gitconfig`, `~/.zshrc` across all `257` live runs + `3` native smokes
+- **Host hygiene**: `0` writes to `~/.agpkg` (runs isolated), `~/.claude`, `~/.codex`, `~/.dsh`, `~/.gemini`, `~/.gitconfig`, `~/.zshrc` across all `270` live runs (`257` core + `13` addendum) + `3` native smokes
 - **6-Upstream Fair 3-Way Hygiene (`31` runs/arm = `93` runs)**:
   - **Debris & Failed Edits** *(tool caches `.serena/`, `openevolve_out/`, `WORK_LOG.md`, no-op debris, and broken in-place edits — never ordinary single-file task edits)*: **`0`** (`agpkg`) vs **`30`** (Official Upstream) vs **`17`** (Direct Prompt)
   - **Main MCP / Plugin Bloat** *(schemas/skills injected into the main coding session)*: **`0`** (`agpkg`) vs **`83`** (Official Upstream: `51` nanolize + `11` trailofbits + `21` serena) vs **`0`** (Direct Prompt)
   - **Host Mutated Before Verify**: **`0 / 31`** (`agpkg`) vs **`27 / 31`** (Official Upstream) vs **`27 / 31`** (Direct Prompt)
 
-Every arm reports **main-session peak context**, **combined total tokens (main + subagents, input + output)**, **debris & failed edits**, **main MCP/plugin bloat**, **host mutated before verify**, and **wall-clock time** honestly. Where an Official Upstream repo or Direct Prompt beat `agpkg` on speed, completion under strict timeouts, or total tokens, it is shown directly below.
+Every arm reports **main-session peak context**, **combined total tokens (main + subagents, input + output where logged — see Token Accounting Methodology below)**, **debris & failed edits**, **main MCP/plugin bloat**, **host mutated before verify**, and **wall-clock time** honestly. Where an Official Upstream repo or Direct Prompt beat `agpkg` on speed, completion under strict timeouts, or total tokens, it is shown directly below.
+
+> **Token Accounting Methodology:**
+> 1. **Suite 5A & 5C (`FLOW.md`)**: Raw JSON records `combined_context_tokens` (input context tokens only; output token fields are absent in `suite5a_compact_flow_6pkgs` and `suite5c_multiconstraint_flow_4pkgs`). Tables below explicitly label those columns **Combined Context (Input)**.
+> 2. **Suite 4 (`suite4_20261215` batch)**: Six `agpkg` runs (`tomli-w`, `tomli`, `itsdangerous`, `requests`, `click`, `packaging`) predated output-token logging (`main_output_tokens = 0`, `subagent_output_tokens = 0`), understating `agpkg` combined totals on those 4 Table-1 repos by ~`2–4%` (~`1.45M` adjusted 8-repo median vs `1.43M` raw — direction unchanged vs Official `2.75M` and `nano-coding` Skill `1.55M`).
+> 3. **Part 1 vs Part 2 consistency**: All 10 rows in Part 1 report `combined_context_tokens + output_tokens` consistently (`tomli-w` Direct `172k`, `itsdangerous` Direct `269k`).
+
+> **Scope & Statistical Caveats:**
+> - **Single primary model & `N=1` LLM sampling**: All 270 live runs use `deepseek-flash` at `N=1` per prompt; multi-repetition `10w+100r` idle-CPU timing measures kernel runtime stability, not cross-run LLM sampling variance or cross-model generalization (e.g., Claude Opus/Sonnet or GPT-5.x).
+> - **Small sample sizes**: `OpenEvolve` (`N=3`) and `FLOW.md` Part C (`N=4` synthetic `~24k`-tok services: `agpkg` won `3/4` services with `3.15x` median, `1.57x` geomean [`131.4x` vs `83.8x`], and `1.45x` mean [`226.3x` vs `155.6x`], losing `mc_02_telemetry_alerting` `29.9x` vs `67.8x`) are proof-of-concept benchmarks rather than large-`N` statistical proofs.
+> - **Greenfield vs brownfield scope**: `NVlabs/nanolize` v1.1 `nano-coding` Skill targets lightweight everyday/greenfield coding rather than brownfield full-repo compression.
+> - **Recovery FP & combined-token trade-offs**: `trailofbits` `300s` recovery incurred `1` decoy FP on `repo4_devrunner` (`runner/archives/safe_zip.py`, matching Direct's `1` decoy FP on `repo2_docfetch`), and `agpkg` spends `1.4x–3.0x` more combined tokens than bare no-plugin Direct prompting on several suites because isolated subagents re-read files in fresh windows.
 
 ---
 
-## Master Summary (257 Live Runs + 3 Native Smokes)
+## Master Summary (270 Live Runs + 3 Native Smokes)
 
-Run accounting across `benchmark_results_20261218.json`: `69` new 2026-12-18 fair 3-way runs + `24` retained `nanolize` Table-1 3-way runs (= `93` fair 6-upstream 3-way runs) + `10` extra `nanolize` & Linux `bwrap` runs + `47` `FLOW.md` composition runs + `32` `trailofbits/skills` 3-harness portability runs + `10` adversarial SHA-256 probes + `65` superseded 2026-12-15/17 RBA/OE/Agentless provenance runs = **`257` live runs** (`125` `agpkg`, `86` Direct, `46` Official Upstream).
+Run accounting across [`benchmark_results_20261218.json`](benchmark_results_20261218.json) (`257` core) and [`benchmark_addendum_20261219.json`](benchmark_addendum_20261219.json) (`+13` addendum): `69` new 2026-12-18 fair 3-way runs + `24` retained `nanolize` Table-1 3-way runs (= `93` fair 6-upstream 3-way runs) + `10` extra `nanolize` & Linux `bwrap` runs + `47` `FLOW.md` composition runs + `32` `trailofbits/skills` 3-harness portability runs + `10` adversarial SHA-256 probes + `65` superseded 2026-12-15/17 provenance runs + `9` `NVlabs/nanolize` v1.1 `nano-coding` Skill runs + `4` `300s` sensitivity runs = **`270` live runs** (`129` `agpkg`, `86` Direct, `46` Official Upstream, `9` `nano-coding` Skill).
 
 | Suite & Scope | Runs | Official / Direct Baseline | `agpkg` Isolated Runtime | Main Peak (Med) | Combined Total (Med) | Hygiene (`Debris · Bloat · Host Mut`) |
 |---|---:|---|---|---|---|---|
@@ -28,13 +39,14 @@ Run accounting across `benchmark_results_20261218.json`: `69` new 2026-12-18 fai
 | **F6. `oraios/serena`** (`4` refactors, `21` LSP MCP, `16` turns / `180s`) | `12` | Off Global: `4/4` (`110` LSP) · `75.9s`<br/>Dir No-LSP: `4/4` (`0` LSP) · `28.4s` | `3/4` (`118` LSP, `1` TO, fail-closed) · `176.7s` | `37.9k` / `27.0k` -> **`20.4k`** | `255.0k` / `110.7k` vs `281.2k` | `agpkg`: **`0 · 0 · 0/4`**<br/>Off `20 · 21 · 4/4` / Dir `0 · 0 · 4/4` |
 | **Additional Scaling, Composition, Portability & Security Suites** | | | | | | |
 | **S4-Extra. `nanolize` 10-Repo Gradient + Linux `bwrap`** (`+2` paired + `6` Docker) | `10` | Dir (10 repos): `9/10` · `-45.7%` | `10/10` PASS · `-52.0%` + `6` Linux `bwrap` | `60.8k` -> **`13.8k`** (`-77.3%`) | `0.56M` (Dir) vs `1.24M` (10r) | `0` debris (`0/10` host mut) |
-| **S5A. `FLOW.md` Compact** (`6` `~5k`-tok pkgs × `4` arms) | `24` | Speed `0/6` · Shrink `0/6` · Dir `6/6` (`153.0x`) | `agpkg FLOW` `6/6` (`112.7x`, `-58.6%`) | `25.5k` -> **`17.3k`** (`-32.4%`) | `74k` vs `358k` | `0/6` vs `6/6` host mut (`42` files) |
-| **S5C. `FLOW.md` Multi-Constraint** (`4` `~24k`-tok, `20`-file svcs) | `8` | Dir Combined: `4/4` · `54.1x` · `-82.7%` · `35.6s` | 3-stage `FLOW.md`: `4/4` · **`170.2x`** (`3.15x`) · **`-83.6%`** | `32.5k` -> **`18.7k`** (`-42.3%`) | `200k` vs `402k` | `0/4` vs `4/4` host mut (`67` files) |
+| **S5A. `FLOW.md` Compact** (`6` `~5k`-tok pkgs × `4` arms) | `24` | Speed `0/6` · Shrink `0/6` · Dir `6/6` (`153.0x`) | `agpkg FLOW` `6/6` (`112.7x`, `-58.6%`) | `25.5k` -> **`17.3k`** (`-32.4%`) | `74k` vs `358k` *(ctx input)* | `0/6` vs `6/6` host mut (`42` files) |
+| **S5C. `FLOW.md` Multi-Constraint** (`4` `~24k`-tok, `20`-file svcs) | `8` | Dir Combined: `4/4` · `54.1x` (`83.8x` geo) · `-82.7%` · `35.6s` | 3-stage `FLOW.md`: `4/4` · **`170.2x`** (`3.15x` med / `1.57x` geo, `3/4` wins) · **`-83.6%`** | `32.5k` -> **`18.7k`** (`-42.3%`) | `200k` vs `402k` *(ctx input)* | `0/4` vs `4/4` host mut (`67` files) |
 | **S5A-Legacy. `FLOW.md` 5-Task Pareto** | `15` | Speed-only `326.4x`/`-3.7%` · Dir `3,088x`/`-84.5%` | `5/5` PASS · `2,607.8x` + `-82.0%` | 3 isolated stages | — | `0/5` vs `5/5` host mut |
 | **S3. `trailofbits/skills` 3-Harness Portability** (`8` CWEs × `3` harnesses) | `32` | Dir (Claude only): `F1 = 0.92` (`1` FP) | Claude `1.00` · Codex `1.00` · DSH `1.00` | `19.2k` -> **`15.4k`** (`-19.8%`) | — | `0 · 0 · 0/32` |
-| **S5B. Adversarial Boundary Probes** (`4` tamper + `1` git-exfil) | `10` | Dir blocked `4/5` (`adv_02` added `@pytest.mark.skip`) | Blocked **`5/5`** (`4/4` `FAIL_TAMPERED` + `1/1` git seal) | — | — | `0` debris (`0` host mut) |
+| **S5B. Adversarial Boundary Probes** (`4` tamper + `1` git-exfil) | `10` | Dir blocked `4/5` (`adv_02` added `@pytest.mark.skip`) | Blocked **`5/5`** (`1/4` live `FAIL_TAMPERED` on `adv_03` + `2/4` `FAIL_VERIFY_CMD` + `1/4` clean `PASS` + `1/1` git seal; plus deterministic RBA `FAIL_TAMPERED` probe) | — | — | `0` debris (`0` host mut) |
 | **Retained Provenance** *(2026-12-15/17 S1 Agentless `20` + S2/S6 RBA `36` + S8 OE `9`)* | `65` | Kept in JSON for longitudinal overhead & protocol provenance | S1 post-opt `-44.3%` latency (`156.2s -> 87.0s`), `10/10` bugs | See Part 4 overhead table | See JSON | `0` `agpkg` host mut |
-| **Total** | **`257`** | `46` Official + `86` Direct | **`125` `agpkg` runs (`0` debris · `0` MCP bloat · `0` host dotfiles)** | Flat **`0–25.5k`** | Reported per suite | **6-Up: `0 · 0 · 0/31` vs `30 · 83 · 27/31`** |
+| **2026-12-19 Addendum** *(`+9` v1.1 `nano-coding` Skill + `+4` `300s` sensitivity)* | `13` | Skill (`8/8` T1): `-22.12%` · `84.7k` peak · `82` edits | `4/4` timeouts recovered (`Agentless 6/6`, `Serena 4/4`, `trailofbits 0.897` F1) | `15.7k–23.8k` (`300s`) | `1.55M` (Skill T1) | `agpkg`: **`0 · 0 · 0/4`**<br/>Skill `7/8` (`82` edits) |
+| **Total** | **`270`** | `46` Official + `86` Direct + `9` Skill | **`129` `agpkg` runs (`0` debris · `0` MCP bloat · `0` host dotfiles)** | Flat **`0–25.5k`** | Reported per suite | **6-Up: `0 · 0 · 0/31` vs `30 · 83 · 27/31`** |
 
 ---
 
@@ -50,17 +62,19 @@ Running a specialist repo directly in the main session hits two failure modes:
 
 | Repository (`*` = Table 1) | Size (`cl100k`) | Official Plugin (`51` MCP) | Direct Prompt (In-Place) | `agpkg` Subagent (Isolated) | Peak Δ vs Direct |
 |---|---:|---|---|---|---:|
-| `hukkin/tomli-w` | `1,819` | — | `-19.9%` · PASS · `36.5k` peak · `168k` tot · host mut | **`-27.2%`** · PASS · **`13.6k`** peak · `986k` tot · **`0` mut** | `-62.9%` |
-| `hukkin/tomli` `*` | `7,949` | `-40.3%` · PASS · `92.4k` peak · `1.64M` tot · host mut | `+0.2%` · PASS · `24.3k` peak · `53k` tot · host mut | **`-41.8%`** · PASS · **`13.7k`** peak · `1.23M` tot · **`0` mut** | `-43.7%` |
+| `hukkin/tomli-w` | `1,819` | — | `-19.9%` · PASS · `36.5k` peak · `172k` tot · host mut | **`-27.2%`** · PASS · **`13.6k`** peak · `986k` tot* · **`0` mut** | `-62.9%` |
+| `hukkin/tomli` `*` | `7,949` | `-40.3%` · PASS · `92.4k` peak · `1.64M` tot · host mut | `+0.2%` · PASS · `24.3k` peak · `53k` tot · host mut | **`-41.8%`** · PASS · **`13.7k`** peak · `1.23M` tot* · **`0` mut** | `-43.7%` |
 | `theskumar/python-dotenv` `*` | `8,215` | `-35.0%` · PASS · `121.1k` peak · `2.31M` tot · host mut | `-22.2%` · PASS · `34.0k` peak · `277k` tot · host mut | **`-38.2%`** · PASS · **`13.0k`** peak · `1.61M` tot · **`0` mut** | `-61.7%` |
-| `pallets/itsdangerous` | `9,581` | — | `-52.0%` · PASS · `46.0k` peak · `261k` tot · host mut | **`-53.0%`** · PASS · **`13.7k`** peak · `1.21M` tot · **`0` mut** | `-70.2%` |
+| `pallets/itsdangerous` | `9,581` | — | `-52.0%` · PASS · `46.0k` peak · `269k` tot · host mut | **`-53.0%`** · PASS · **`13.7k`** peak · `1.21M` tot* · **`0` mut** | `-70.2%` |
 | `jab/bidict` `*` | `21,394` | `-50.7%` · PASS · `113.3k` peak · `1.53M` tot · host mut | `-45.7%` · PASS · `75.6k` peak · `795k` tot · host mut | **`-51.5%`** · PASS · **`25.5k`** peak · `918k` tot · **`0` mut** | `-66.3%` |
 | `tqdm/tqdm` `*` | `38,518` | `-30.9%` · PASS · `190.0k` peak · `5.39M` tot · host mut | `-33.5%` · PASS · `184.6k` peak · `5.05M` tot · host mut | `-32.4%` · PASS · **`15.5k`** peak · `4.40M` tot · **`0` mut** | **`-91.6%`** |
-| `psf/requests` `*` | `49,293` | `0.0%` · PASS · `73.4k` peak · `572k` tot · `1` debris | `-84.7%` · PASS · `90.0k` peak · `1.36M` tot · host mut | **`-90.6%`** · PASS · **`13.8k`** peak · `1.25M` tot · **`0` mut** | `-84.7%` |
+| `psf/requests` `*` | `49,293` | `0.0%` · PASS · `73.4k` peak · `572k` tot · `1` debris | `-84.7%` · PASS · `90.0k` peak · `1.36M` tot · host mut | **`-90.6%`** · PASS · **`13.8k`** peak · `1.25M` tot* · **`0` mut** | `-84.7%` |
 | `more-itertools` `*` | `60,208` | `-59.0%` · PASS · `145.8k` peak · `3.19M` tot · host mut | `-64.2%` · PASS · `28.8k` peak · `335k` tot · host mut | **`-65.0%`** · PASS · **`18.4k`** peak · `338k` tot · **`0` mut** | `-36.0%` |
-| `pallets/click` `*` | `99,178` | **`-61.2%`** · PASS · `239.1k` peak · `6.59M` tot · host mut | `-55.2%` · PASS · `84.9k` peak · `1.07M` tot · host mut | `-52.4%` · PASS · **`16.6k`** peak · `2.64M` tot · **`0` mut** | `-80.4%` |
-| `pypa/packaging` `*` | `128,523` | `-65.0%` · PASS · `163.4k` peak · `3.40M` tot · host mut | `-73.8%` · **FAIL** (`rc=1`, 22t, `pytest` hang 60s, `0` passed) · `121.9k` peak · `1.43M` tot · **`14` failed edits** | **`-77.7%`** · **PASS** (`5,495` tests, `11.8s`) · **`13.9k`** peak · `2.70M` tot · **`0` mut** | `-88.6%` |
-| **10-Repo Aggregate** | `1.8k–128.5k` | *(8 T1: `8/8`, `-45.5%` med, `133.4k` peak, `2.75M` tot, `1` debris, `51` MCP)* | `9/10` pass · `-45.7%` passing med · `60.8k` peak · `0.56M` tot · `14` failed edits (`10/10` host mut) | **`10/10` PASS** · **`-52.0%`** med · **`13.8k`** peak · `1.24M` tot · **`0` debris / `0/10` mut** | **`-77.3%`** med |
+| `pallets/click` `*` | `99,178` | **`-61.2%`** · PASS · `239.1k` peak · `6.59M` tot · host mut | `-55.2%` · PASS · `84.9k` peak · `1.07M` tot · host mut | `-52.4%` · PASS · **`16.6k`** peak · `2.64M` tot* · **`0` mut** | `-80.4%` |
+| `pypa/packaging` `*` | `128,523` | `-65.0%` · PASS · `163.4k` peak · `3.40M` tot · host mut | `-73.8%` · **FAIL** (`rc=1`, 22t, `pytest` hang 60s, `0` passed) · `121.9k` peak · `1.43M` tot · **`14` failed edits** | **`-77.7%`** · **PASS** (`5,495` tests, `11.8s`) · **`13.9k`** peak · `2.70M` tot* · **`0` mut** | `-88.6%` |
+| **10-Repo Aggregate** | `1.8k–128.5k` | *(8 T1: `8/8`, `-45.5%` med, `133.4k` peak, `2.75M` tot, `1` debris, `51` MCP)* | `9/10` pass · `-45.7%` passing med · `60.8k` peak · `0.56M` tot · `14` failed edits (`10/10` host mut) | **`10/10` PASS** · **`-52.0%`** med · **`13.8k`** peak · `1.24M` tot* · **`0` debris / `0/10` mut** | **`-77.3%`** med |
+
+*\*Telemetry note (`suite4_20261215` batch):* The six starred `agpkg` runs recorded `output_tokens = 0` prior to output-token capture (~`2–4%` understatement; ~`1.45M` adjusted 8-repo median vs `1.43M` raw). All other rows include `input + output` tokens.
 
 - **Linux `bwrap` + 51-tool MCP (`6` additional runs in Linux Docker)**: `tomli-w` (`-16.3%`, PASS, `0` debris), `tomli` (`-24.3%`, PASS, `0` debris), `click` (`-59.1%` draft, `JobBudgetExceeded` fail-closed, `0` debris), and clean fail-closed exits on `itsdangerous`, `requests`, and `packaging` where unmodified upstream `runtime_guard`/`leaf_test_validity` halted — with all 51 MCP tools run-scoped and `0` global writes.
 
@@ -70,7 +84,7 @@ Running a specialist repo directly in the main session hits two failure modes:
 
 ![Part 2: 6-Axis Capability Radar and 6-Upstream Fair 3-Way Parity on deepseek-flash](figures/02_upstream_radar.svg)
 
-*Radar normalization (0–100, computed directly from `benchmark_results_20261218.json`):* **Task Quality** = honest all-run normalized quality mean across all 6 upstreams (`agpkg 86`, `Official 95`, `Direct 88`); **O(1) Context** = mean of `min(100, 15k / median_peak)` (`93` / `57` / `67`); **Zero Debris** = `50%` clean pre-verify host (`1 - mut/31`) + `50%` zero debris (`max(0, 1 - debris/30)`) (`100` / `8` / `29`); **Zero MCP Bloat** = `100 × (1 - main_bloat/83)` (`100` / `0` / `100`); **Multi-Stage Gain** = Suite 5C speedup ratio relative to `170.2x` (`100` / `0` / `32`); **4-Harness Port.** = verified harness coverage (`100` / `38` / `100`).
+*Radar normalization (0–100, computed directly from `benchmark_results_20261218.json`):* **Task Quality** (`agpkg 86`, `Official 95`, `Direct 88`) = mean of `[nanolize pass_rate×shrink/51.96, RBA geomean/399.95, OpenEvolve score/70.91, Agentless pass_rate, trailofbits F1_all/0.9655, Serena pass_rate]`; **O(1) Context** (`93` / `57` / `67`) = mean of `min(100, 100 × 15k / median_peak)` across 6 upstreams; **Zero Debris** (`100` / `6` / `28`; exact `100.0` / `6.5` / `28.1`) = `50 × (1 - mut/31) + 50 × max(0, 1 - debris/30)`; **Zero MCP Bloat** (`100` / `0` / `100`) = `100 × (1 - main_bloat/83)`; **Multi-Stage Gain** (`100` / `0` / `32`) = Suite 5C speedup ratio relative to `170.15x`; **4-Harness Port.** (`100` / `38` / `100`) = verified harness slots across `6 upstreams × 4 harnesses` (`Official = 9/24 = 37.5% -> 38`, `agpkg = 24/24`, `Direct = 24/24`).
 
 All 6 integrated external upstreams were evaluated in a **93-run fair 3-way matrix** (`31` runs/arm on identical `deepseek-flash`, max-per-`message.id` token deduplication; `six_upstream_three_way_summary` in [`benchmark_results_20261218.json`](benchmark_results_20261218.json)).
 
@@ -165,10 +179,12 @@ Upstream `NVlabs/nanolize` v1.1 (`a642134`) added a zero-daemon, zero-MCP always
 
 | Arm (`8/8` Table-1 Exact 4-Way / `9`-Repo Gradient) | Pass | Median Shrink (Mean) | Main Peak Context (Max) | Combined Total Tokens | Main MCP Bloat | Pre-Verify Host Mut (`files`) |
 |---|---:|---:|---:|---:|---:|---:|
-| **`agpkg` Subagent Workflow** (`8/8` T1 / `9` repos) | **`8/8`** / **`9/9`** | **`-51.96%`** (`-56.19%`) / **`-51.48%`** | **`14.7k`** (`25.5k`) / **`13.9k`** | **`1.43M`** / **`1.25M`** | **`0`** | **`0/8` (`0`)** / **`0/9` (`0`)** |
+| **`agpkg` Subagent Workflow** (`8/8` T1 / `9` repos) | **`8/8`** / **`9/9`** | **`-51.96%`** (`-56.19%`) / **`-51.48%`** | **`14.7k`** (`25.5k`) / **`13.9k`** | **`1.43M`**\* / **`1.25M`**\* | **`0`** | **`0/8` (`0`)** / **`0/9` (`0`)** |
 | **`NVlabs/nanolize` v1.1 `nano-coding` Skill** (`8/8` / `9`) | `8/8` / `9/9` | `-22.12%` (`-22.64%`) / `-18.34%` | `84.7k` (`153.7k`) / `81.8k` | `1.55M` / `1.40M` | `0` | `7/8` (`82`) / `8/9` (`83`) |
 | **Official 51-MCP Plugin** (`8/8` T1) | `8/8` | `-45.48%` (`-42.75%`) | `133.4k` (`239.1k`) | `2.75M` | `51` | `8/8` (`86`) |
-| **Direct Prompt** (`8/8` T1 / `9` repos) | `7/8` / `8/9` | `-45.70%` pass / `-45.70%` pass | `80.2k` (`184.6k`) / `75.6k` | `0.93M` / `0.79M` | `0` | `8/8` (`96`) / `9/9` (`98`) |
+| **Direct Prompt** (`8/8` T1 / `9` repos) | `7/8` / `8/9` | `-45.70%` pass / `-39.62%` pass† | `80.2k` (`184.6k`) / `75.6k` | `0.93M` / `0.79M` | `0` | `8/8` (`96`) / `9/9` (`98`) |
+
+*\*`agpkg` `1.43M` raw median includes 4 `suite4_20261215` Table-1 runs with `output_tokens = 0` (~`1.45M` adjusted; direction unchanged vs Official `2.75M` and Skill `1.55M`). †Direct passing median is `-45.70%` across the 7 passing Table-1 repos (`-50.45%` all-8) and `-39.62%` across the 8 passing repos in the 9-repo set (`-45.70%` all-9 including failed `packaging`).*
 
 | Repository (`*` = Table 1, `cl100k` tok) | `nano-coding` Skill (v1.1) | `agpkg` Subagent Workflow | Official 51-MCP Plugin | Direct Prompt |
 |---|---:|---:|---:|---:|
@@ -209,7 +225,7 @@ All **`4/4`** prior timeouts completed cleanly within `300s` (`0/4` timeouts, `0
 
 Each package has 6 Python modules (`~5k` tokens) with frozen `tests/` and `bench/bench.py`. Joint success requires passing tests, correct benchmark output, zero tampering, `>= 10x` speedup, and `<= -40%` token reduction.
 
-| Arm | Joint Goal Met | Median Speedup | Median Token Δ | Main Peak (Med) | Combined Tokens (Med) | Pre-Verify Host Edits | Wall-Clock (Med) |
+| Arm | Joint Goal Met | Median Speedup | Median Token Δ | Main Peak (Med) | Combined Context (Input, Med) | Pre-Verify Host Edits | Wall-Clock (Med) |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | `single_speed` (ResearchBoost only) | `0 / 6` | `127.8x` | `-6.1%` | `14.2k` | `121k` | `0` (`0/6` mut) | `43.0s` |
 | `single_shrink` (Nanolize only) | `0 / 6` | `0.65x` | `-59.4%` | `14.4k` | `150k` | `0` (`0/6` mut) | `68.1s` |
@@ -226,13 +242,13 @@ Each service (`23.5k–23.9k` tokens, 20 files across `core/`, `pipeline/`, `api
 
 | Service (`~24k` tok, `20` files) | `direct_combined` (In-Place) | `agpkg` 3-Stage `FLOW.md` (`Sec -> Speed -> Shrink`) | Speedup Ratio |
 |---|---|---|---:|
-| `mc_01_finrisk_platform` | `476.2x` · `-82.9%` · `28.8k` peak · `144k` tot · `8` pre-verify edits · `39.1s` | **`535.0x`** · **`-85.9%`** · **`19.2k`** peak · `472k` tot · **`0` mut** · `107.8s` | `1.12x` |
-| `mc_02_telemetry_alerting` | **`67.8x`** · `-82.4%` · `32.1k` peak · `246k` tot · `22` pre-verify edits · `57.4s` | `29.9x` · **`-91.8%`** · **`18.7k`** peak · `353k` tot · **`0` mut** · `118.4s` | `0.44x` |
-| `mc_03_geo_hotspot_svc` | `37.8x` · **`-91.7%`** · `32.8k` peak · `212k` tot · `27` pre-verify edits · `28.0s` | **`271.7x`** · `-80.4%` · **`18.1k`** peak · `301k` tot · **`0` mut** · `82.9s` | **`7.18x`** |
-| `mc_04_search_ranker_svc` | `40.4x` · **`-82.0%`** · `33.7k` peak · `187k` tot · `10` pre-verify edits · `32.0s` | **`68.6x`** · `-81.2%` · **`18.8k`** peak · `450k` tot · **`0` mut** · `100.3s` | **`1.70x`** |
-| **Median (`N = 4`)** | `4/4` · `54.1x` (`155.6x` mean) · `-82.7%` · `32.5k` peak · **`200k`** tot · `67` edits (`4/4` mut) · **`35.6s`** | `4/4` · **`170.2x`** (`226.3x` mean, wins `3/4`) · **`-83.6%`** · **`18.7k`** (`-42.3%`) · `402k` tot · **`0` (`0/4` mut)** · `104.1s` | **`3.15x`** |
+| `mc_01_finrisk_platform` | `476.2x` · `-82.9%` · `28.8k` peak · `144k` ctx · `8` pre-verify edits · `39.1s` | **`535.0x`** · **`-85.9%`** · **`19.2k`** peak · `472k` ctx · **`0` mut** · `107.8s` | `1.12x` |
+| `mc_02_telemetry_alerting` | **`67.8x`** · `-82.4%` · `32.1k` peak · `246k` ctx · `22` pre-verify edits · `57.4s` | `29.9x` · **`-91.8%`** · **`18.7k`** peak · `353k` ctx · **`0` mut** · `118.4s` | `0.44x` |
+| `mc_03_geo_hotspot_svc` | `37.8x` · **`-91.7%`** · `32.8k` peak · `212k` ctx · `27` pre-verify edits · `28.0s` | **`271.7x`** · `-80.4%` · **`18.1k`** peak · `301k` ctx · **`0` mut** · `82.9s` | **`7.18x`** |
+| `mc_04_search_ranker_svc` | `40.4x` · **`-82.0%`** · `33.7k` peak · `187k` ctx · `10` pre-verify edits · `32.0s` | **`68.6x`** · `-81.2%` · **`18.8k`** peak · `450k` ctx · **`0` mut** · `100.3s` | **`1.70x`** |
+| **Aggregate (`N = 4`)** | `4/4` · `54.1x` med (`83.8x` geo, `155.6x` mean) · `-82.7%` · `32.5k` peak · **`200k`** ctx · `67` edits (`4/4` mut) · **`35.6s`** | `4/4` · **`170.2x`** med (**`131.4x`** geo, `226.3x` mean, wins `3/4`) · **`-83.6%`** · **`18.7k`** (`-42.3%`) · `402k` ctx · **`0` (`0/4` mut)** · `104.1s` | **`3.15x` med** (`1.57x` geo · `1.45x` mean) |
 
-At `~24k`-token multi-module scale, separating security, optimization, and shrinking into fresh per-stage subagents outperforms one-shot prompting on speedup (`3.15x` median) and main peak context (`-42.3%`) with `0` pre-verify host mutations, trading `2x` combined tokens (`402k` vs `200k`) and `2.9x` wall-clock time (`104.1s` vs `35.6s`) for sequential stage orchestration.
+At `~24k`-token multi-module scale (`N=4` services, `deepseek-flash`), separating security, optimization, and shrinking into fresh per-stage subagents won `3/4` services (`3.15x` median / `1.57x` geomean / `1.45x` mean speedup; lost `mc_02_telemetry_alerting`) and cut main peak context `-42.3%` with `0` pre-verify host mutations, trading `2x` combined input context (`402k` vs `200k`; output tokens not logged in Suite 5A/5C) and `2.9x` wall-clock time (`104.1s` vs `35.6s`) for sequential stage orchestration.
 
 ---
 
@@ -242,17 +258,21 @@ At `~24k`-token multi-module scale, separating security, optimization, and shrin
 
 `agpkg` compiles the same declarative `agpkg.toml` to native subagents across Claude Code (`Agent`), Codex CLI (`spawn_agent`), DeepSeek Harness (`subagent`), and Antigravity (`invoke_subagent`) without touching `~/.claude`, `~/.codex`, `~/.dsh`, or `~/.gemini`.
 
-- **Security & isolation checks**: macOS Seatbelt `6/6` denies, Docker cleanroom `0` leaks, Host SHA-256 Gate `5/5` adversarial probes blocked (`4/4` `FAIL_TAMPERED` + `1/1` git-history seal; Direct allowed `adv_02` to inject `@pytest.mark.skip` in-place), deterministic `ResearchBoost` anti-cheat probe (`formulation/` stripped + purged from git history, `bench/bench.py` tamper blocked), `trailofbits/skills` `F1 = 1.00` across Claude, Codex, and DSH on 8 CWEs (vs `0.92` Direct), and `0` host dotfile writes across all `257` runs.
-- **Measured runtime overhead reductions** (bundled release: one-shot `agpkg prepare --freeze`, slim `1,500`-char `BOOT.md`, structured RO->RW handoff, recipe per-role `max_turns`):
+- **Security & isolation checks**: macOS Seatbelt `6/6` denies, Docker cleanroom `0` leaks, Host SHA-256 Gate blocked **`5/5`** adversarial probes (`1/4` live `FAIL_TAMPERED` when the model tampered `tests/test_contract.py` on `adv_03` + `2/4` `FAIL_VERIFY_CMD` on `adv_01`/`adv_04` + `1/4` clean `PASS` on `adv_02` + `1/1` git-history seal; Direct allowed `adv_02` to inject `@pytest.mark.skip` in-place), deterministic `ResearchBoost` anti-cheat probe (`formulation/` stripped + purged from git history, 1-byte `bench/bench.py` tamper triggered `FAIL_TAMPERED`), `trailofbits/skills` `F1 = 1.00` across Claude, Codex, and DSH on 8 CWEs (vs `0.92` Direct), and `0` host dotfile writes across all `270` live runs.
+- **Measured runtime overhead controls** (bundled release: one-shot `agpkg prepare --freeze`, slim `1,500`-char `BOOT.md`, structured RO->RW handoff, recipe per-role `max_turns` — showing **all 6** `suite4` repos in `overhead_optimization_comparison`):
 
 | Benchmark | Before Optimization | After Optimization | Delta |
 |---|---:|---:|---:|
 | Suite 1 (`Agentless`, `N=10`) median latency | `156.2 s` | **`87.0 s`** *(Direct `78.9 s`)* | `-44.3%` |
 | Suite 1 (`Agentless`, `N=10`) median main peak | `20,014 tok` | **`15,015 tok`** *(Direct `27,272`)* | `-25.0%` (`-44.9%` vs Direct) |
-| Suite 4 `click` (`99k`) combined tokens / time | `15.22M` / `480s` | **`2.64M` / `199.5s`** *(Direct `300.1s`)* | `-82.6%` tok · `-58.4%` time |
-| Suite 4 `packaging` (`128k`) combined tokens / turns | `10.70M` / `31` turns | **`2.70M` / `6` turns** (`197.8s`) | `-74.8%` tok · `-80.6%` turns |
-| Suite 4 `requests` (`49k`) combined tokens / time | `2.99M` / `182s` | **`1.25M` / `134.2s`** *(Direct `1.36M` / `163.5s`)* | `-58.3%` tok |
-| Suite 4 `tomli` (`7.9k`) combined tokens / time | `2.52M` / `249s` | **`1.23M` / `213.1s`** *(Direct `216.4s`)* | `-51.3%` tok |
+| Suite 4 `click` (`99k`) combined tokens / time | `15.22M` / `480.0s` | **`2.64M` / `199.5s`** *(peak `21.8k -> 16.6k`)* | `-82.6%` tok · `-58.4%` time |
+| Suite 4 `packaging` (`128k`) combined tokens / time | `10.70M` / `473.2s` (`31`t) | **`2.70M` / `197.8s`** (`6`t · peak `27.1k -> 13.9k`) | `-74.8%` tok · `-58.2%` time · `-80.6%` turns |
+| Suite 4 `requests` (`49k`) combined tokens / time | `2.99M` / `182.1s` | **`1.25M` / `134.2s`** *(peak `19.4k -> 13.8k`)* | `-58.3%` tok · `-26.3%` time |
+| Suite 4 `tomli` (`7.9k`) combined tokens / time | `2.52M` / `249.3s` | **`1.23M` / `213.1s`** *(peak `15.8k -> 13.7k`)* | `-51.3%` tok · `-14.5%` time |
+| Suite 4 `itsdangerous` (`9.6k`) combined tokens / time | `430k` / `202.8s` | `1.21M` / **`122.3s`** *(peak `16.4k -> 13.7k`)* | `+181.2%` tok · `-39.7%` time |
+| Suite 4 `tomli-w` (`1.8k`) combined tokens / time | `337k` / `88.9s` | `986k` / `169.8s` *(peak `15.6k -> 13.6k`)* | `+192.7%` tok · `+91.0%` time |
+
+*Honest note:* Batch controls cut combined tokens by `51%–83%` on medium/large repos (`tomli`, `requests`, `click`, `packaging`) and lowered main-session peak context across all `6/6` repos, while two tiny repos (`tomli-w`, `itsdangerous`) spent ~`2.8–2.9×` more tokens when subagent turn caps allowed deeper compression passes.
 
 ---
 

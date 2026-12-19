@@ -5,8 +5,90 @@
 
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
-  const reducedMotion = () =>
-    Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const reducedMotionQuery = window.matchMedia
+    ? window.matchMedia("(prefers-reduced-motion: reduce)")
+    : null;
+  const reducedMotion = () => Boolean(reducedMotionQuery && reducedMotionQuery.matches);
+
+  // =========================================================================
+  // 0. SHARED AMBIENT AUTO-CHOREOGRAPHY SCHEDULER (REDUCED-MOTION SAFE)
+  // =========================================================================
+  const ambientControllers = [];
+  function createAmbientCycle({ intervalMs, container, onStep, onPauseChange }) {
+    let timer = null;
+    let hovered = false;
+    let visible = true;
+
+    const isPaused = () => hovered || document.hidden || !visible || reducedMotion();
+
+    const notify = () => {
+      if (container) container.classList.toggle("is-paused", hovered || reducedMotion());
+      if (onPauseChange) onPauseChange(hovered, reducedMotion());
+    };
+
+    const stop = () => {
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+    };
+
+    const start = () => {
+      stop();
+      if (reducedMotion()) {
+        notify();
+        return;
+      }
+      timer = setInterval(() => {
+        if (!isPaused()) onStep();
+      }, intervalMs);
+      notify();
+    };
+
+    const reset = () => {
+      if (reducedMotion()) return;
+      start();
+    };
+
+    if (container) {
+      container.style.setProperty("--cycle-dur", `${(intervalMs / 1000).toFixed(2)}s`);
+      container.addEventListener("mouseenter", () => { hovered = true; notify(); });
+      container.addEventListener("mouseleave", () => { hovered = false; notify(); });
+      container.addEventListener("focusin", () => { hovered = true; notify(); });
+      container.addEventListener("focusout", () => { hovered = false; notify(); });
+
+      if ("IntersectionObserver" in window) {
+        const io = new IntersectionObserver((entries) => {
+          entries.forEach((en) => { visible = en.isIntersecting; });
+        }, { threshold: 0.08 });
+        io.observe(container);
+      }
+    }
+
+    const ctrl = { start, stop, reset, setHovered: (v) => { hovered = v; notify(); } };
+    ambientControllers.push(ctrl);
+    start();
+    return ctrl;
+  }
+
+  function restartPillProgress(root) {
+    if (!root || reducedMotion()) return;
+    const bar = root.querySelector(".active .pill-progress");
+    if (!bar) return;
+    bar.style.animation = "none";
+    void bar.offsetWidth;
+    bar.style.animation = "";
+  }
+
+  if (reducedMotionQuery && typeof reducedMotionQuery.addEventListener === "function") {
+    reducedMotionQuery.addEventListener("change", () => {
+      if (reducedMotion()) {
+        ambientControllers.forEach((c) => c.stop());
+      } else {
+        ambientControllers.forEach((c) => c.start());
+      }
+    });
+  }
 
   function esc(str) {
     return String(str)
@@ -145,12 +227,13 @@
       ringPct: 14,
       meta: "optimize::dagroup-pku::researchboost · formulation/ stripped & git sealed",
       result: "13.5k host peak · 473.4× median speedup · 0 host edits",
-      diffLines: ["+AVX2/NEON vector loop", "+473.4× A-B-A timing", "3σ numerics PASS"],
+      diffLines: ["+NumPy vectorized kernel", "+473.4× A-B-A timing", "3σ numerics PASS"],
       accent: "#D97706",
       podAccent: "#F59E0B",
     },
   };
 
+  const HERO_SPEC_ORDER = ["nanolize", "agentless", "serena", "researchboost"];
   let activeHeroSpec = "nanolize";
   let heroPulseEpoch = 0;
 
@@ -164,9 +247,10 @@
     const uid = `h${heroPulseEpoch}`;
 
     const motionOut1 = noAnim ? "" : `<animateMotion dur="2.6s" repeatCount="indefinite" begin="0s"><mpath href="#${uid}-outbound"/></animateMotion>`;
-    const motionOut2 = noAnim ? "" : `<animateMotion dur="2.6s" repeatCount="indefinite" begin="1.3s"><mpath href="#${uid}-outbound"/></animateMotion>`;
-    const motionRet1 = noAnim ? "" : `<animateMotion dur="3.0s" repeatCount="indefinite" begin="0.6s"><mpath href="#${uid}-return"/></animateMotion>`;
-    const motionRet2 = noAnim ? "" : `<animateMotion dur="3.0s" repeatCount="indefinite" begin="2.1s"><mpath href="#${uid}-return"/></animateMotion>`;
+    const motionOut2 = noAnim ? "" : `<animateMotion dur="2.6s" repeatCount="indefinite" begin="-1.3s"><mpath href="#${uid}-outbound"/></animateMotion>`;
+    const motionRet1 = noAnim ? "" : `<animateMotion dur="2.8s" repeatCount="indefinite" begin="-0.4s"><mpath href="#${uid}-return"/></animateMotion>`;
+    const motionRet2 = noAnim ? "" : `<animateMotion dur="2.8s" repeatCount="indefinite" begin="-1.8s"><mpath href="#${uid}-return"/></animateMotion>`;
+    const motionPatch = noAnim ? "" : `<animateMotion dur="1.8s" repeatCount="indefinite" begin="-0.6s"><mpath href="#${uid}-toPatch"/></animateMotion>`;
 
     host.innerHTML = `
       <svg viewBox="0 0 760 510" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Interactive illustration: Host Session isolated across a luminous mint membrane from the ${esc(s.label)} ephemeral worktree pod and verified by the Host SHA-256 Gate">
@@ -206,8 +290,8 @@
         <path id="${uid}-outbound" d="M 218 168 C 308 118, 374 118, 444 166" stroke="url(#${uid}-outGrad)" stroke-width="2.6" stroke-linecap="round" opacity="0.88"/>
         <path d="M 218 168 C 308 118, 374 118, 444 166" stroke="url(#${uid}-outGrad)" stroke-width="8" stroke-linecap="round" opacity="0.14"/>
 
-        <path id="${uid}-return" d="M 564 318 C 552 400, 434 416, 286 410" stroke="url(#${uid}-retGrad)" stroke-width="2.5" stroke-dasharray="6 5" class="${noAnim ? "" : "anim-dash"}" opacity="0.90"/>
-        <path d="M 286 410 L 382 410" stroke="#10B981" stroke-width="2.2" opacity="0.72"/>
+        <path id="${uid}-return" d="M 476 314 C 452 362, 368 402, 288 408" stroke="url(#${uid}-retGrad)" stroke-width="2.5" stroke-dasharray="6 5" class="${noAnim ? "" : "anim-dash"}" opacity="0.90"/>
+        <path id="${uid}-toPatch" d="M 288 408 H 384" stroke="#10B981" stroke-width="2.4" opacity="0.82"/>
 
         <!-- =======================================================
              OBJECT 1: HOST SESSION PLATFORM (LEFT · UNCHANGED)
@@ -352,12 +436,13 @@
         </g>
 
         <!-- =======================================================
-             ANIMATED TRAVELING PHOTON PACKETS
+             ANIMATED TRAVELING PHOTON PACKETS (NEGATIVE BEGIN = ZERO (0,0) ARTIFACTS)
              ======================================================= -->
         <circle r="5.5" fill="#6366F1" filter="url(#${uid}-glow)" ${noAnim ? 'cx="349" cy="122"' : ""}>${motionOut1}</circle>
         <circle r="4" fill="#38BDF8" filter="url(#${uid}-glow)" ${noAnim ? 'cx="286" cy="134"' : ""}>${motionOut2}</circle>
-        <circle r="5.5" fill="#10B981" filter="url(#${uid}-glow)" ${noAnim ? 'cx="444" cy="396"' : ""}>${motionRet1}</circle>
-        <circle r="3.8" fill="#26D9A3" filter="url(#${uid}-glow)" ${noAnim ? 'cx="330" cy="410"' : ""}>${motionRet2}</circle>
+        <circle r="5.2" fill="#10B981" filter="url(#${uid}-glow)" ${noAnim ? 'cx="396" cy="368"' : ""}>${motionRet1}</circle>
+        <circle r="3.6" fill="#26D9A3" filter="url(#${uid}-glow)" ${noAnim ? 'cx="332" cy="400"' : ""}>${motionRet2}</circle>
+        <circle r="4" fill="#10B981" filter="url(#${uid}-glow)" ${noAnim ? 'cx="336" cy="408"' : ""}>${motionPatch}</circle>
       </svg>
     `;
 
@@ -367,27 +452,43 @@
     if (resEl) resEl.textContent = s.result;
   }
 
+  function setHeroSpec(specKey) {
+    activeHeroSpec = specKey;
+    $$("[data-hero-spec]").forEach((b) => {
+      const on = b.getAttribute("data-hero-spec") === specKey;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    heroPulseEpoch++;
+    renderHeroStage(activeHeroSpec);
+    restartPillProgress($("#heroSpecPills"));
+  }
+
+  const heroStageCol = $("#heroStageCol");
+  const heroCycleBadge = $("#heroCycleBadge");
+  const heroCycle = createAmbientCycle({
+    intervalMs: 4500,
+    container: heroStageCol,
+    onStep: () => {
+      const idx = HERO_SPEC_ORDER.indexOf(activeHeroSpec);
+      setHeroSpec(HERO_SPEC_ORDER[(idx + 1) % HERO_SPEC_ORDER.length]);
+    },
+    onPauseChange: (paused, isReduced) => {
+      if (!heroCycleBadge) return;
+      const lbl = heroCycleBadge.querySelector("span:last-child");
+      if (lbl) lbl.textContent = isReduced ? "Static preview" : paused ? "Paused · inspecting" : "Auto-cycling";
+    },
+  });
+
   $$("[data-hero-spec]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      activeHeroSpec = btn.getAttribute("data-hero-spec");
-      $$("[data-hero-spec]").forEach((b) => {
-        const on = b === btn;
-        b.classList.toggle("active", on);
-        b.setAttribute("aria-selected", on ? "true" : "false");
-      });
-      heroPulseEpoch++;
-      renderHeroStage(activeHeroSpec);
+      setHeroSpec(btn.getAttribute("data-hero-spec"));
+      heroCycle.reset();
     });
   });
 
-  const heroReplayBtn = $("#heroReplayBtn");
-  if (heroReplayBtn) {
-    heroReplayBtn.addEventListener("click", () => {
-      heroPulseEpoch++;
-      renderHeroStage(activeHeroSpec);
-    });
-  }
   renderHeroStage(activeHeroSpec);
+  restartPillProgress($("#heroSpecPills"));
 
   // =========================================================================
   // 3. VISIBLE EMBEDDED 38s CINEMA WINDOW + CHAPTER JUMP PILLS
@@ -435,19 +536,59 @@
   });
 
   // =========================================================================
-  // 4. CHAPTER 2 · 4-TILE ASYMMETRIC VISUAL BENTO ILLUSTRATIONS
+  // 4. CHAPTER 2 · 4-TILE AMBIENT SELF-ANIMATING VISUAL BENTO (ZERO BUTTONS)
   // =========================================================================
 
-  // --- Bento Tile 1: $AGPKG_HOME Exploded 3D Capsule ---
-  let bentoDisposed = false;
+  // --- Bento Tile 1: $AGPKG_HOME Lifecycle Capsule (Provision -> Run -> Teardown) ---
+  const CAPSULE_PHASES = [
+    {
+      label: "01 · PROVISION WORKTREE",
+      pillClass: "is-indigo",
+      op: "0.94",
+      lift: "-5",
+      worktreeTitle: "git worktree --detach",
+      worktreeSub: "Clean clone · 0600 MCP",
+      worktreeTone: "#6366F1",
+      worktreeBorder: "var(--border-indigo)",
+      running: false,
+    },
+    {
+      label: "02 · ISOLATED EXECUTION",
+      pillClass: "",
+      op: "1",
+      lift: "0",
+      worktreeTitle: "runs/<run_id>/worktree",
+      worktreeSub: "Specialist active · host 0B touched",
+      worktreeTone: "#10B981",
+      worktreeBorder: "var(--border-verify)",
+      running: true,
+    },
+    {
+      label: "03 · TEARDOWN CLEAN",
+      pillClass: "",
+      op: "0.18",
+      lift: "-18",
+      worktreeTitle: "Worktree Reaped ✓",
+      worktreeSub: "0 debris · 0 host files altered",
+      worktreeTone: "#10B981",
+      worktreeBorder: "var(--border-verify)",
+      running: false,
+    },
+  ];
+  let capsulePhaseIdx = reducedMotion() ? 1 : 0;
+
   function renderBentoCapsule() {
     const host = $("#bentoCapsuleSvg");
-    const btn = $("#bentoDisposeBtn");
+    const phasePill = $("#bentoCapsulePhase");
     if (!host) return;
-    if (btn) btn.textContent = bentoDisposed ? "↻ Restore worktree" : "Dispose worktree";
+    const p = CAPSULE_PHASES[capsulePhaseIdx] || CAPSULE_PHASES[1];
+    const noAnim = reducedMotion();
 
-    const op = bentoDisposed ? "0.14" : "1";
-    const lift = bentoDisposed ? "-18" : "0";
+    if (phasePill) {
+      phasePill.textContent = p.label;
+      phasePill.className = `bento-phase-pill mono ${p.pillClass}`;
+    }
+
     host.innerHTML = `
       <svg viewBox="0 0 560 258" fill="none" xmlns="http://www.w3.org/2000/svg">
         <defs>
@@ -462,29 +603,29 @@
         </defs>
 
         <!-- Left Exploded Isometric Capsule Stack -->
-        <g transform="translate(26, 8)">
-          <!-- Ephemeral Upper Layers (Dissolve on Dispose!) -->
-          <g style="transition: opacity 0.45s ease, transform 0.45s ease; opacity: ${op}; transform: translateY(${lift}px);">
+        <g transform="translate(16, 4)">
+          <!-- Ephemeral Upper Layers (Smooth Lifecycle Transition) -->
+          <g class="${noAnim ? "" : "anim-breathe"}" style="transition: opacity 0.55s ease, transform 0.55s ease; opacity: ${p.op}; transform: translateY(${p.lift}px);">
             <!-- Layer 1: Ephemeral Worktree -->
-            <path d="M136 122 L248 86 L248 96 L136 132 L24 96 L24 86 Z" fill="url(#capIndigo)"/>
-            <path d="M136 122 L248 86 L136 50 L24 86 Z" fill="var(--tint-indigo)" stroke="#6366F1" stroke-width="1.6"/>
-            <text x="136" y="90" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.2" font-weight="700" fill="var(--accent-indigo)">EPHEMERAL GIT WORKTREE</text>
+            <path d="M136 126 L248 92 L248 100 L136 134 L24 100 L24 92 Z" fill="url(#capIndigo)"/>
+            <path d="M136 126 L248 92 L136 58 L24 92 Z" fill="var(--tint-indigo)" stroke="${p.running ? "#10B981" : "#6366F1"}" stroke-width="${p.running ? 2 : 1.6}"/>
+            <text x="136" y="96" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" font-weight="700" fill="${p.running ? "var(--accent-verify)" : "var(--accent-indigo)"}">${p.running ? "ISOLATED WORKTREE ACTIVE" : "EPHEMERAL GIT WORKTREE"}</text>
 
             <!-- Layer 2: Private .venv & Scoped Shims -->
-            <path d="M136 82 L248 46 L248 56 L136 92 L24 56 L24 46 Z" fill="url(#capMint)"/>
-            <path d="M136 82 L248 46 L136 10 L24 46 Z" fill="var(--tint-verify)" stroke="#10B981" stroke-width="1.6"/>
-            <text x="136" y="50" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.2" font-weight="700" fill="var(--accent-verify)">PRIVATE .VENV · 40-CHAR SHA</text>
+            <path d="M136 76 L248 42 L248 50 L136 84 L24 50 L24 42 Z" fill="url(#capMint)"/>
+            <path d="M136 76 L248 42 L136 8 L24 42 Z" fill="var(--tint-verify)" stroke="#10B981" stroke-width="1.6"/>
+            <text x="136" y="46" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" font-weight="700" fill="var(--accent-verify)">PRIVATE .VENV · 40-CHAR SHA</text>
 
             <!-- Registration Pins -->
-            <line x1="136" y1="92" x2="136" y2="152" stroke="#10B981" stroke-width="1.4" stroke-dasharray="3 3"/>
+            <line x1="136" y1="100" x2="136" y2="152" stroke="#10B981" stroke-width="1.4" stroke-dasharray="3 3" class="${noAnim ? "" : "anim-dash"}"/>
           </g>
 
           <!-- Permanent Zero-Touch Optical Shield Plane -->
-          <path d="M136 178 L256 138 L136 98 L16 138 Z" fill="var(--tint-verify)" stroke="#10B981" stroke-width="1.8" stroke-dasharray="5 3"/>
-          <text x="136" y="142" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="11.5" font-weight="800" fill="var(--accent-verify)">ZERO-TOUCH SHIELD</text>
+          <path d="M136 184 L254 146 L136 108 L18 146 Z" fill="var(--tint-verify)" stroke="#10B981" stroke-width="1.8" stroke-dasharray="5 3"/>
+          <text x="136" y="150" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="11.5" font-weight="800" fill="var(--accent-verify)">ZERO-TOUCH SHIELD</text>
 
           <!-- Host Global Dotfiles Protected Below -->
-          <g transform="translate(6, 198)">
+          <g transform="translate(6, 202)">
             ${["~/.claude", "~/.codex", "~/.dsh", "~/.gemini"].map((f, i) => `
               <rect x="${i * 66}" y="0" width="61" height="28" rx="9" fill="var(--svg-card-fill)" stroke="var(--border-verify)" stroke-width="1.2"/>
               <text x="${i * 66 + 30.5}" y="17.5" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.2" font-weight="700" fill="var(--ink-secondary)">${f}</text>
@@ -492,19 +633,19 @@
           </g>
         </g>
 
-        <!-- Right Callout Stack -->
-        <g transform="translate(318, 28)">
-          <rect x="0" y="0" width="224" height="54" rx="14" fill="var(--svg-card-fill)" stroke="var(--border)"/>
+        <!-- Right Callout Stack (Widened for generous >=14px clearance) -->
+        <g transform="translate(302, 26)">
+          <rect x="0" y="0" width="244" height="54" rx="14" fill="var(--svg-card-fill)" stroke="${capsulePhaseIdx === 0 ? "var(--border-verify)" : "var(--border)"}" stroke-width="${capsulePhaseIdx === 0 ? 1.6 : 1}"/>
           <circle cx="20" cy="27" r="5" fill="#10B981"/>
           <text x="34" y="23" font-family="Plus Jakarta Sans, sans-serif" font-size="12.5" font-weight="800" fill="var(--ink)">$AGPKG_HOME/store/</text>
           <text x="34" y="40" font-family="JetBrains Mono, monospace" font-size="10" fill="var(--ink-muted)">Pinned SHA + private venvs</text>
 
-          <rect x="0" y="68" width="224" height="54" rx="14" fill="var(--svg-card-fill)" stroke="${bentoDisposed ? "var(--border-verify)" : "var(--border-indigo)"}"/>
-          <circle cx="20" cy="95" r="5" fill="${bentoDisposed ? "#10B981" : "#6366F1"}"/>
-          <text x="34" y="91" font-family="Plus Jakarta Sans, sans-serif" font-size="12.5" font-weight="800" fill="var(--ink)">${bentoDisposed ? "Worktree Reaped ✓" : "runs/&lt;run_id&gt;/worktree"}</text>
-          <text x="34" y="108" font-family="JetBrains Mono, monospace" font-size="10" fill="${bentoDisposed ? "var(--accent-verify)" : "var(--ink-muted)"}">${bentoDisposed ? "0 debris · 0 host files altered" : "Detached clone + 0600 MCP"}</text>
+          <rect x="0" y="68" width="244" height="54" rx="14" fill="var(--svg-card-fill)" stroke="${p.worktreeBorder}" stroke-width="1.6"/>
+          <circle cx="20" cy="95" r="5" fill="${p.worktreeTone}"/>
+          <text x="34" y="91" font-family="Plus Jakarta Sans, sans-serif" font-size="12.5" font-weight="800" fill="var(--ink)">${esc(p.worktreeTitle)}</text>
+          <text x="34" y="108" font-family="JetBrains Mono, monospace" font-size="10" fill="${capsulePhaseIdx === 2 ? "var(--accent-verify)" : "var(--ink-muted)"}">${esc(p.worktreeSub)}</text>
 
-          <rect x="0" y="136" width="224" height="54" rx="14" fill="var(--tint-verify)" stroke="var(--border-verify)"/>
+          <rect x="0" y="136" width="244" height="54" rx="14" fill="var(--tint-verify)" stroke="var(--border-verify)"/>
           <circle cx="20" cy="163" r="5" fill="#00795D"/>
           <text x="34" y="159" font-family="Plus Jakarta Sans, sans-serif" font-size="12.5" font-weight="800" fill="var(--accent-verify)">Host Dotfiles Untouched</text>
           <text x="34" y="176" font-family="JetBrains Mono, monospace" font-size="10" fill="var(--ink-secondary)">0 global config edits verified</text>
@@ -512,21 +653,22 @@
       </svg>
     `;
   }
-  const bentoDisposeBtn = $("#bentoDisposeBtn");
-  if (bentoDisposeBtn) {
-    bentoDisposeBtn.addEventListener("click", () => {
-      bentoDisposed = !bentoDisposed;
-      renderBentoCapsule();
-    });
-  }
   renderBentoCapsule();
+  createAmbientCycle({
+    intervalMs: 3200,
+    container: $("#bentoCapsuleCard"),
+    onStep: () => {
+      capsulePhaseIdx = (capsulePhaseIdx + 1) % CAPSULE_PHASES.length;
+      renderBentoCapsule();
+    },
+  });
 
-  // --- Bento Tile 2: 4-Harness Native Subagent Fan-Out ---
+  // --- Bento Tile 2: 4-Harness Native Subagent Fan-Out (Staggered Ambient Pulses) ---
   const HARNESS_DOCKS = [
-    { id: "claude", name: "Claude Code", sub: ".claude/agents/ · RO/RW", color: "#D97706", y: 26 },
-    { id: "codex", name: "Codex CLI", sub: "native subagents · sandbox", color: "#10B981", y: 84 },
-    { id: "dsh", name: "DeepSeek Harness", sub: "agpkg-runner-ro · 0600 MCP", color: "#4F46E5", y: 142 },
-    { id: "agy", name: "Antigravity", sub: "native subagent adapter", color: "#0284C7", y: 200 },
+    { id: "claude", name: "Claude Code", sub: ".claude/agents/ · RO/RW", color: "#D97706", y: 26, delay: "0s" },
+    { id: "codex", name: "Codex CLI", sub: "native subagents · sandbox", color: "#10B981", y: 84, delay: "-0.55s" },
+    { id: "dsh", name: "DeepSeek Harness", sub: "runner-ro · 0600 MCP", color: "#4F46E5", y: 142, delay: "-1.1s" },
+    { id: "agy", name: "Antigravity", sub: "native subagent adapter", color: "#0284C7", y: 200, delay: "-1.65s" },
   ];
   let activeHarness = "claude";
 
@@ -540,40 +682,40 @@
 
     host.innerHTML = `
       <svg viewBox="0 0 420 264" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <!-- Curved Fiber-Optic Fan-Out Paths -->
+        <!-- Curved Fiber-Optic Fan-Out Paths (All 4 Carry Staggered Ambient Light Pulses) -->
         ${HARNESS_DOCKS.map((h) => {
           const on = h.id === activeHarness;
           const cy = h.y + 22;
           const pathId = `hpath-${h.id}`;
-          const pathD = `M 146 132 C 194 132, 198 ${cy}, 244 ${cy}`;
+          const pathD = `M 134 132 C 180 132, 184 ${cy}, 224 ${cy}`;
           return `
-            <path id="${pathId}" d="${pathD}" stroke="${on ? h.color : "var(--border)"}" stroke-width="${on ? 2.6 : 1.5}" opacity="${on ? 1 : 0.45}"/>
-            ${on && !noAnim ? `
-              <circle r="4" fill="${h.color}">
-                <animateMotion dur="1.6s" repeatCount="indefinite"><mpath href="#${pathId}"/></animateMotion>
+            <path id="${pathId}" d="${pathD}" stroke="${on ? h.color : "var(--border)"}" stroke-width="${on ? 2.6 : 1.7}" opacity="${on ? 1 : 0.72}"/>
+            ${!noAnim ? `
+              <circle r="${on ? 4.4 : 3.2}" fill="${h.color}" opacity="${on ? 1 : 0.78}">
+                <animateMotion dur="2.2s" repeatCount="indefinite" begin="${h.delay}"><mpath href="#${pathId}"/></animateMotion>
               </circle>` : ""}
           `;
         }).join("")}
 
         <!-- Central Machined agpkg.toml Optical Chip -->
-        <g transform="translate(18, 76)">
-          <rect x="0" y="0" width="128" height="112" rx="20" fill="var(--svg-card-fill)" stroke="var(--border-indigo)" stroke-width="1.6"/>
-          <rect x="12" y="12" width="104" height="32" rx="10" fill="var(--tint-indigo)"/>
-          <text x="64" y="32" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11.5" font-weight="800" fill="var(--accent-indigo)">agpkg.toml</text>
-          <text x="64" y="65" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="12" font-weight="800" fill="var(--ink)">Single</text>
-          <text x="64" y="81" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="12" font-weight="800" fill="var(--ink)">Manifest</text>
-          <text x="64" y="99" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" fill="var(--accent-verify)">RO + RW compiled</text>
+        <g transform="translate(10, 76)">
+          <rect x="0" y="0" width="124" height="112" rx="20" fill="var(--svg-card-fill)" stroke="var(--border-indigo)" stroke-width="1.6"/>
+          <rect x="10" y="12" width="104" height="32" rx="10" fill="var(--tint-indigo)"/>
+          <text x="62" y="32" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11.5" font-weight="800" fill="var(--accent-indigo)">agpkg.toml</text>
+          <text x="62" y="65" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="12" font-weight="800" fill="var(--ink)">Single</text>
+          <text x="62" y="81" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="12" font-weight="800" fill="var(--ink)">Manifest</text>
+          <text x="62" y="99" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" fill="var(--accent-verify)">RO + RW compiled</text>
         </g>
 
-        <!-- 4 Interactive Harness Docks -->
+        <!-- 4 Interactive Harness Docks (Widened to 186px for >=14px right clearance) -->
         ${HARNESS_DOCKS.map((h) => {
           const on = h.id === activeHarness;
           return `
-            <g class="harness-dock-node" data-harness-id="${h.id}" style="cursor:pointer;" transform="translate(244, ${h.y})">
-              <rect x="0" y="0" width="162" height="44" rx="12" fill="var(--svg-card-fill)" stroke="${on ? h.color : "var(--border)"}" stroke-width="${on ? 1.9 : 1.1}" opacity="${on ? 1 : 0.68}"/>
-              <circle cx="18" cy="22" r="5" fill="${h.color}"/>
-              <text x="32" y="19.5" font-family="Plus Jakarta Sans, sans-serif" font-size="12.5" font-weight="800" fill="var(--ink)">${esc(h.name)}</text>
-              <text x="32" y="33.5" font-family="JetBrains Mono, monospace" font-size="9" fill="var(--ink-muted)">${esc(h.sub)}</text>
+            <g class="harness-dock-node" data-harness-id="${h.id}" style="cursor:pointer;" transform="translate(224, ${h.y})">
+              <rect x="0" y="0" width="186" height="44" rx="12" fill="var(--svg-card-fill)" stroke="${on ? h.color : "var(--border)"}" stroke-width="${on ? 2 : 1.2}" opacity="${on ? 1 : 0.85}"/>
+              <circle cx="16" cy="22" r="4.5" fill="${h.color}"/>
+              <text x="29" y="19.5" font-family="Plus Jakarta Sans, sans-serif" font-size="12.5" font-weight="800" fill="var(--ink)">${esc(h.name)}</text>
+              <text x="29" y="34" font-family="JetBrains Mono, monospace" font-size="9.2" fill="var(--ink-muted)">${esc(h.sub)}</text>
             </g>
           `;
         }).join("")}
@@ -593,50 +735,108 @@
     });
   }
   renderBentoHarness();
+  createAmbientCycle({
+    intervalMs: 2800,
+    container: $("#bentoHarnessCard"),
+    onStep: () => {
+      const idx = HARNESS_DOCKS.findIndex((h) => h.id === activeHarness);
+      activeHarness = HARNESS_DOCKS[(idx + 1) % HARNESS_DOCKS.length].id;
+      renderBentoHarness();
+    },
+  });
 
-  // --- Bento Tile 3: Interactive Click-to-Tamper Host SHA-256 Vault ---
-  let vaultTampered = false;
+  // --- Bento Tile 3: Self-Animating Host SHA-256 Vault Story Loop (Click card to test tamper) ---
+  // Beats: 0=frozen calm, 1=1B tamper attempt, 2=EXIT 5 BLOCKED, 3=0B touched reset
+  const VAULT_BEATS = [
+    {
+      state: "calm",
+      badge: "HOST GATE · SHA-256 LOCKED",
+      hint: "Click card to test tamper",
+      title: "Host SHA-256 verification vault",
+      ringColor: "#10B981",
+      fillTint: "var(--tint-verify)",
+      hashText: "e3b0c44298fc · SHA-256 OK",
+      waferLabel: "test_core.py",
+      durMs: 2600,
+    },
+    {
+      state: "warning",
+      badge: "DETECTING · 1B TAMPER ATTEMPT",
+      hint: "O_NOFOLLOW diffing…",
+      title: "1-byte edit detected in worktree",
+      ringColor: "#F59E0B",
+      fillTint: "var(--tint-amber)",
+      hashText: "checking test_core.py (+1B)…",
+      waferLabel: "+1 byte ?",
+      durMs: 1600,
+    },
+    {
+      state: "tampered",
+      badge: "EXIT 5 · BLOCKED",
+      hint: "Fail-closed · Host 0B touched",
+      title: "Tamper blocked · Host repo 0B touched",
+      ringColor: "#F43F5E",
+      fillTint: "var(--tint-danger)",
+      hashText: "e3b0c4 ≠ 9f4a8d  [EXIT 5]",
+      waferLabel: "+1 byte !",
+      durMs: 2900,
+    },
+    {
+      state: "reset",
+      badge: "HOST: 0B TOUCHED · CLEAN RESET",
+      hint: "Worktree discarded safely",
+      title: "Host SHA-256 verification vault",
+      ringColor: "#10B981",
+      fillTint: "var(--tint-verify)",
+      hashText: "e3b0c44298fc · RESTORED ✓",
+      waferLabel: "test_core.py",
+      durMs: 1800,
+    },
+  ];
+  let vaultBeatIdx = 0;
+
   function renderBentoVault() {
     const host = $("#bentoVaultSvg");
     const card = $("#bentoVaultCard");
     const badge = $("#bentoVaultBadge");
-    const btn = $("#bentoTamperBtn");
+    const hint = $("#bentoVaultHint");
     const title = $("#bentoVaultTitle");
     if (!host) return;
     const noAnim = reducedMotion();
+    const b = VAULT_BEATS[vaultBeatIdx] || VAULT_BEATS[0];
+    const isTampered = b.state === "tampered";
+    const isWarning = b.state === "warning";
 
-    if (card) card.classList.toggle("is-tampered", vaultTampered);
+    if (card) {
+      card.classList.toggle("is-tampered", isTampered);
+      card.classList.toggle("is-warning", isWarning);
+    }
     if (badge) {
-      badge.textContent = vaultTampered ? "EXIT 5 · FAIL_TAMPERED" : "HOST GATE · SHA-256 LOCKED";
-      badge.style.color = vaultTampered ? "var(--accent-danger)" : "";
+      badge.textContent = b.badge;
+      badge.style.color = isTampered ? "var(--accent-danger)" : isWarning ? "var(--accent-amber)" : "var(--accent-verify)";
     }
-    if (btn) {
-      btn.textContent = vaultTampered ? "↻ Restore Clean" : "Tamper 1 Byte";
-      btn.classList.toggle("is-danger", !vaultTampered);
-      btn.classList.toggle("is-restore", vaultTampered);
+    if (hint) {
+      hint.textContent = b.hint;
+      hint.style.color = isTampered ? "var(--accent-danger)" : isWarning ? "var(--accent-amber)" : "";
     }
-    if (title) {
-      title.textContent = vaultTampered ? "Tamper blocked · Host repo 0 bytes modified" : "Host SHA-256 verification vault";
-    }
-
-    const ringColor = vaultTampered ? "#F43F5E" : "#10B981";
-    const fillTint = vaultTampered ? "var(--tint-danger)" : "var(--tint-verify)";
-    const hashText = vaultTampered ? "e3b0c4 ≠ 9f4a8d  [MISMATCH]" : "e3b0c44298fc · SHA-256 OK";
+    if (title) title.textContent = b.title;
 
     host.innerHTML = `
       <svg viewBox="0 0 420 254" fill="none" xmlns="http://www.w3.org/2000/svg">
         <!-- Concentric Precision Vault Rings -->
         <g transform="translate(210, 96)">
-          <circle cx="0" cy="0" r="68" fill="${fillTint}" opacity="0.68"/>
-          <circle cx="0" cy="0" r="56" stroke="${ringColor}" stroke-width="2" stroke-dasharray="8 6" class="${noAnim ? "" : "anim-spin"}"/>
-          <circle cx="0" cy="0" r="40" fill="var(--svg-card-fill)" stroke="${ringColor}" stroke-width="2.2"/>
-          <!-- Central Lock / Shield Icon -->
-          ${vaultTampered
+          <circle cx="0" cy="0" r="68" fill="${b.fillTint}" opacity="0.72" class="${isTampered && !noAnim ? "anim-ring-pulse" : ""}"/>
+          <circle cx="0" cy="0" r="56" stroke="${b.ringColor}" stroke-width="2" stroke-dasharray="8 6" class="${noAnim ? "" : "anim-spin"}"/>
+          <circle cx="0" cy="0" r="40" fill="var(--svg-card-fill)" stroke="${b.ringColor}" stroke-width="2.3"/>
+          <!-- Central Shield / Lock / Block Icon -->
+          ${isTampered
             ? `<path d="M-12 -12 L12 12 M12 -12 L-12 12" stroke="#BE123C" stroke-width="3.6" stroke-linecap="round"/>`
+            : isWarning
+            ? `<path d="M0 -14 L14 11 H-14 Z" fill="var(--tint-amber)" stroke="#D97706" stroke-width="2.4" stroke-linejoin="round"/><line x1="0" y1="-4" x2="0" y2="3" stroke="#D97706" stroke-width="2.4" stroke-linecap="round"/><circle cx="0" cy="7.5" r="1.5" fill="#D97706"/>`
             : `<rect x="-12" y="-3" width="24" height="18" rx="5" fill="#10B981"/>
                <path d="M-7 -3 V-10 C-7 -14 7 -14 7 -10 V-3" stroke="#00795D" stroke-width="2.8" stroke-linecap="round"/>
                <circle cx="0" cy="6" r="2.6" fill="#FFFFFF"/>`}
-          ${!vaultTampered && !noAnim ? `<line x1="-46" y1="0" x2="46" y2="0" stroke="#10B981" stroke-width="1.8" opacity="0.7" class="anim-scan"/>` : ""}
+          ${!isTampered && !noAnim ? `<line x1="-46" y1="0" x2="46" y2="0" stroke="${b.ringColor}" stroke-width="1.8" opacity="0.75" class="anim-scan"/>` : ""}
         </g>
 
         <!-- Frozen Test Wafers Below Vault -->
@@ -644,11 +844,11 @@
           <rect x="0" y="0" width="102" height="32" rx="9" fill="var(--tint-amber)" stroke="var(--border-amber)"/>
           <text x="51" y="19.5" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="700" fill="var(--accent-amber)">test_auth.py</text>
 
-          <!-- Middle Wafer (Fractures in Crimson when Tampered!) -->
-          <g transform="${vaultTampered ? "translate(114, -7) rotate(-3)" : "translate(114, 0)"}">
-            <rect x="0" y="0" width="104" height="32" rx="9" fill="${vaultTampered ? "var(--tint-danger)" : "var(--tint-amber)"}" stroke="${vaultTampered ? "#F43F5E" : "var(--border-amber)"}" stroke-width="${vaultTampered ? 2 : 1}"/>
-            ${vaultTampered ? `<path d="M46 0 L54 11 L47 21 L56 32" stroke="#BE123C" stroke-width="2.2" stroke-linecap="round"/>` : ""}
-            <text x="52" y="19.5" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="700" fill="${vaultTampered ? "var(--accent-danger)" : "var(--accent-amber)"}">${vaultTampered ? "+1 byte !" : "test_core.py"}</text>
+          <!-- Middle Wafer (Spikes Amber -> Fractures Crimson -> Resets Clean) -->
+          <g transform="${isTampered ? "translate(114, -7) rotate(-3)" : isWarning ? "translate(114, -3)" : "translate(114, 0)"}">
+            <rect x="0" y="0" width="104" height="32" rx="9" fill="${isTampered ? "var(--tint-danger)" : "var(--tint-amber)"}" stroke="${isTampered ? "#F43F5E" : isWarning ? "#D97706" : "var(--border-amber)"}" stroke-width="${isTampered || isWarning ? 2 : 1}"/>
+            ${isTampered ? `<path d="M46 0 L54 11 L47 21 L56 32" stroke="#BE123C" stroke-width="2.2" stroke-linecap="round"/>` : ""}
+            <text x="52" y="19.5" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="700" fill="${isTampered ? "var(--accent-danger)" : "var(--accent-amber)"}">${esc(b.waferLabel)}</text>
           </g>
 
           <rect x="228" y="0" width="100" height="32" rx="9" fill="var(--tint-amber)" stroke="var(--border-amber)"/>
@@ -657,27 +857,44 @@
 
         <!-- Live Hash / Host Protection Bar -->
         <g transform="translate(32, 218)">
-          <rect x="0" y="0" width="356" height="28" rx="10" fill="var(--svg-card-fill)" stroke="${vaultTampered ? "var(--border-danger)" : "var(--border-verify)"}"/>
-          <text x="14" y="17.5" font-family="JetBrains Mono, monospace" font-size="9.6" font-weight="700" fill="${vaultTampered ? "var(--accent-danger)" : "var(--accent-verify)"}">${esc(hashText)}</text>
-          <text x="342" y="17.5" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="9.6" font-weight="800" fill="var(--accent-verify)">Host Repo: 0B changed</text>
+          <rect x="0" y="0" width="356" height="28" rx="10" fill="var(--svg-card-fill)" stroke="${isTampered ? "var(--border-danger)" : isWarning ? "var(--border-amber)" : "var(--border-verify)"}"/>
+          <text x="14" y="17.5" font-family="JetBrains Mono, monospace" font-size="9.6" font-weight="700" fill="${isTampered ? "var(--accent-danger)" : isWarning ? "var(--accent-amber)" : "var(--accent-verify)"}">${esc(b.hashText)}</text>
+          <text x="342" y="17.5" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="9.6" font-weight="800" fill="var(--accent-verify)">Host: 0B touched</text>
         </g>
       </svg>
     `;
   }
-  const bentoTamperBtn = $("#bentoTamperBtn");
-  if (bentoTamperBtn) {
-    bentoTamperBtn.addEventListener("click", () => {
-      vaultTampered = !vaultTampered;
-      renderBentoVault();
-    });
-  }
   renderBentoVault();
 
-  // --- Bento Tile 4: FLOW.md Multi-Stage Particle Pipeline ---
+  const bentoVaultCard = $("#bentoVaultCard");
+  const vaultCycle = createAmbientCycle({
+    intervalMs: 2500,
+    container: bentoVaultCard,
+    onStep: () => {
+      vaultBeatIdx = (vaultBeatIdx + 1) % VAULT_BEATS.length;
+      renderBentoVault();
+    },
+  });
+  if (bentoVaultCard) {
+    const triggerTamperPulse = () => {
+      vaultBeatIdx = vaultBeatIdx === 2 ? 0 : 2;
+      renderBentoVault();
+      vaultCycle.reset();
+    };
+    bentoVaultCard.addEventListener("click", triggerTamperPulse);
+    bentoVaultCard.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        triggerTamperPulse();
+      }
+    });
+  }
+
+  // --- Bento Tile 4: FLOW.md Multi-Stage Particle Pipeline (Auto-Choreographed) ---
   const BENTO_FLOW_STAGES = [
-    { id: "sec", label: "Security", role: "[RO] audit", x: 18, color: "#6366F1", code: "step 01 · trailofbits [ro-snapshot] → 0 vulns" },
-    { id: "spd", label: "Speedup", role: "[RW] kernel", x: 242, color: "#0284C7", code: "step 02 · researchboost → ckpt #1 (170.2×)" },
-    { id: "shr", label: "Shrink", role: "[RW] compress", x: 466, color: "#10B981", code: "step 03 · nanolize → ckpt #2 (−42.3% ctx)" },
+    { id: "sec", label: "Security", role: "[RW] fix", x: 18, color: "#6366F1", code: "step 01 · security fix [RW] → 0 vulns · ckpt #1" },
+    { id: "spd", label: "Speedup", role: "[RW] kernel", x: 242, color: "#0284C7", code: "step 02 · researchboost → ckpt #2 (170.2×)" },
+    { id: "shr", label: "Shrink", role: "[RW] compress", x: 466, color: "#10B981", code: "step 03 · nanolize → verify (−42.3% ctx)" },
   ];
   let activeBentoFlow = "spd";
 
@@ -703,23 +920,26 @@
         <path id="bfMainPath" d="M 54 98 H 546" stroke="url(#bfPipe)" stroke-width="3" stroke-linecap="round" opacity="0.72"/>
         <path d="M 54 98 H 546" stroke="url(#bfPipe)" stroke-width="14" stroke-linecap="round" opacity="0.10"/>
 
-        <!-- Automatic Rollback Arc -->
-        <path d="M 524 144 C 524 196, 300 196, 300 144" stroke="#F43F5E" stroke-width="1.6" stroke-dasharray="5 4" opacity="0.65"/>
+        <!-- Automatic Rollback Guard Arc -->
+        <path id="bfRollbackPath" d="M 524 144 C 524 196, 300 196, 300 144" stroke="#F43F5E" stroke-width="1.6" stroke-dasharray="5 4" class="${noAnim ? "" : "anim-dash"}" opacity="0.68"/>
         <rect x="356" y="174" width="112" height="22" rx="11" fill="var(--svg-card-fill)" stroke="var(--border-danger)"/>
-        <text x="412" y="188.5" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" font-weight="700" fill="var(--accent-danger)">↺ auto-rollback</text>
+        <text x="412" y="188.5" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" font-weight="700" fill="var(--accent-danger)">↺ rollback guard</text>
 
-        <!-- Traveling Particles -->
+        <!-- Continuous Flowing Luminous Particles (Negative begin = zero (0,0) artifacts) -->
         ${!noAnim ? `
-          <circle r="5" fill="#6366F1"><animateMotion dur="2.8s" repeatCount="indefinite"><mpath href="#bfMainPath"/></animateMotion></circle>
-          <circle r="4.5" fill="#10B981"><animateMotion dur="2.8s" repeatCount="indefinite" begin="1.4s"><mpath href="#bfMainPath"/></animateMotion></circle>
+          <circle r="5" fill="#6366F1"><animateMotion dur="2.6s" repeatCount="indefinite" begin="0s"><mpath href="#bfMainPath"/></animateMotion></circle>
+          <circle r="4.5" fill="#38BDF8"><animateMotion dur="2.6s" repeatCount="indefinite" begin="-0.85s"><mpath href="#bfMainPath"/></animateMotion></circle>
+          <circle r="4.5" fill="#10B981"><animateMotion dur="2.6s" repeatCount="indefinite" begin="-1.7s"><mpath href="#bfMainPath"/></animateMotion></circle>
         ` : ""}
 
-        <!-- Checkpoint Diamonds Centered Cleanly in Gaps -->
+        <!-- Glowing Checkpoint Diamonds Centered Cleanly in Gaps -->
         <g transform="translate(188, 98)">
+          <circle cx="0" cy="0" r="18" fill="#10B981" opacity="0.16" class="${noAnim ? "" : "anim-ring-pulse"}"/>
           <rect x="-10" y="-10" width="20" height="20" rx="5" transform="rotate(45)" fill="var(--svg-card-fill)" stroke="#10B981" stroke-width="1.8"/>
           <text x="0" y="32" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" font-weight="700" fill="var(--accent-verify)">ckpt #1</text>
         </g>
         <g transform="translate(412, 98)">
+          <circle cx="0" cy="0" r="18" fill="#10B981" opacity="0.16" class="${noAnim ? "" : "anim-ring-pulse"}"/>
           <rect x="-10" y="-10" width="20" height="20" rx="5" transform="rotate(45)" fill="var(--svg-card-fill)" stroke="#10B981" stroke-width="1.8"/>
           <text x="0" y="32" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" font-weight="700" fill="var(--accent-verify)">ckpt #2</text>
         </g>
@@ -729,6 +949,7 @@
           const on = st.id === activeBentoFlow;
           return `
             <g class="bf-node" data-bf-id="${st.id}" style="cursor:pointer;" transform="translate(${st.x}, 50)">
+              ${on ? `<rect x="-4" y="-4" width="124" height="100" rx="20" fill="${st.color}" opacity="0.10"/>` : ""}
               <rect x="0" y="0" width="116" height="92" rx="16" fill="var(--svg-card-fill)" stroke="${on ? st.color : "var(--border)"}" stroke-width="${on ? 2.2 : 1.3}"/>
               <rect x="10" y="10" width="96" height="22" rx="7" fill="${st.color}" opacity="0.14"/>
               <text x="58" y="24.5" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.2" font-weight="700" fill="${st.color}">${esc(st.role)}</text>
@@ -759,10 +980,20 @@
     });
   }
   renderBentoFlow();
+  createAmbientCycle({
+    intervalMs: 3000,
+    container: $("#bentoFlowCard"),
+    onStep: () => {
+      const idx = BENTO_FLOW_STAGES.findIndex((s) => s.id === activeBentoFlow);
+      activeBentoFlow = BENTO_FLOW_STAGES[(idx + 1) % BENTO_FLOW_STAGES.length].id;
+      renderBentoFlow();
+    },
+  });
 
   // =========================================================================
-  // 5. CHAPTER 3 · LIVE ANIMATED CONTEXT-ISOLATION ARENA (pypa/packaging)
+  // 5. CHAPTER 3 · AMBIENT AUTO-CHOREOGRAPHED CONTEXT-ISOLATION ARENA
   // =========================================================================
+  const ARENA_ARM_ORDER = ["official", "skill", "direct", "tamper"];
   const ARENA_ARMS = {
     official: {
       name: "Official 51-MCP Plugin",
@@ -788,14 +1019,14 @@
     skill: {
       name: "nano-coding Skill (v1.1)",
       dotClass: "is-indigo",
-      verdict: "PASS · 20 host edits · −31.1%",
+      verdict: "PASS · 20 host edits · 5.19M",
       verdictClass: "is-warn",
-      peakK: 84.7,
-      peakLabel: "84.7k med (40.1k pkg)",
+      peakK: 40.1,
+      peakLabel: "40.1k (+7 subagents)",
       shrink: "−31.1%",
       combined: "5.19M",
       hostEdits: "20 files",
-      mcpCount: "0 MCP (in-session)",
+      mcpCount: "7 subagents · 5.19M",
       color: "#6366F1",
       tint: "var(--tint-indigo)",
       files: [
@@ -803,7 +1034,7 @@
         { name: "src/packaging/specifiers.py", state: "modified", tag: "M host" },
         { name: "src/packaging/markers.py", state: "modified", tag: "M host" },
         { name: "tests/test_version.py", state: "unfrozen", tag: "unfrozen" },
-        { name: "SKILL.md in main ctx", state: "bloat", tag: "5.19M tok" },
+        { name: "7 unisolated subagents", state: "bloat", tag: "5.19M tok" },
       ],
     },
     direct: {
@@ -827,13 +1058,34 @@
         { name: "Host checkout", state: "broken", tag: "14 dirty" },
       ],
     },
+    tamper: {
+      name: "Unfrozen In-Session (No Gate)",
+      dotClass: "is-danger",
+      verdict: "FALSE PASS · test silently edited",
+      verdictClass: "is-danger",
+      peakK: 121.9,
+      peakLabel: "No SHA-256 test freeze",
+      shrink: "UNVERIFIED",
+      combined: "1.43M",
+      hostEdits: "tests/ M",
+      mcpCount: "0 hash verification",
+      color: "#F43F5E",
+      tint: "var(--tint-danger)",
+      files: [
+        { name: "src/packaging/version.py", state: "modified", tag: "M host" },
+        { name: "src/packaging/specifiers.py", state: "modified", tag: "M host" },
+        { name: "tests/test_version.py", state: "tamper", tag: "EDITED !" },
+        { name: "pytest (self-modified)", state: "tamper", tag: "FALSE OK" },
+        { name: "Host checkout", state: "broken", tag: "POISONED" },
+      ],
+    },
   };
 
   let activeArenaArm = "official";
-  let arenaTamperMode = false;
 
   function buildReservoirAndTreeSvg(opts) {
     const { isAgpkg, peakK, peakLabel, color, files, tampered } = opts;
+    const noAnim = reducedMotion();
     const fillPct = Math.min(100, Math.max(8, (peakK / 128) * 100));
     const tankH = 122;
     const fillH = (tankH * fillPct) / 100;
@@ -842,7 +1094,7 @@
     const activeColor = tampered ? "#F43F5E" : color;
 
     return `
-      <svg viewBox="0 0 520 248" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <svg viewBox="0 0 520 248" fill="none" xmlns="http://www.w3.org/2000/svg" class="${noAnim ? "" : "stage-fade-in"}">
         <!-- Left: Cutaway Context Reservoir Tank with Dedicated External Axis Gutter -->
         <g transform="translate(4, 6)">
           <text x="34" y="13" font-family="JetBrains Mono, monospace" font-size="9.6" font-weight="700" fill="var(--ink-secondary)">CONTEXT TANK</text>
@@ -859,17 +1111,19 @@
           <line x1="42" y1="88" x2="168" y2="88" stroke="var(--hairline)" stroke-dasharray="3 3"/>
           <line x1="42" y1="120" x2="168" y2="120" stroke="var(--hairline)" stroke-dasharray="3 3"/>
 
-          <!-- Translucent Liquid Token Fill -->
-          <rect x="38" y="${fillY.toFixed(1)}" width="134" height="${(fillH - 2).toFixed(1)}" rx="11" fill="${activeColor}" opacity="${isAgpkg ? 0.28 : 0.24}"/>
-          <line x1="42" y1="${fillY.toFixed(1)}" x2="168" y2="${fillY.toFixed(1)}" stroke="${activeColor}" stroke-width="2.6" stroke-linecap="round"/>
+          <!-- Animated Translucent Liquid Token Fill -->
+          <g class="${noAnim ? "" : "tank-liquid-fill"}">
+            <rect x="38" y="${fillY.toFixed(1)}" width="134" height="${Math.max(6, fillH - 2).toFixed(1)}" rx="11" fill="${activeColor}" opacity="${isAgpkg ? 0.28 : 0.24}"/>
+            <line x1="42" y1="${fillY.toFixed(1)}" x2="168" y2="${fillY.toFixed(1)}" stroke="${activeColor}" stroke-width="2.6" stroke-linecap="round"/>
+          </g>
 
-          <!-- Large Readout inside Tank -->
+          <!-- Large Readout inside Tank (High-contrast AA semantic labels) -->
           <text x="105" y="90" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="24" font-weight="800" fill="var(--ink)">${peakK}k</text>
-          <text x="105" y="108" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" font-weight="700" fill="${activeColor}">${overflow ? "OVERFLOW > 128k" : isAgpkg ? "FLAT &amp; CALM" : "HIGH LOAD"}</text>
+          <text x="105" y="109" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.4" font-weight="800" fill="${tampered ? "var(--accent-danger)" : overflow ? "var(--accent-amber)" : isAgpkg ? "var(--accent-verify)" : "var(--ink-secondary)"}">${tampered ? "EXIT 5 · SEALED" : overflow ? "+35.4k OVER 128k" : isAgpkg ? "FLAT &amp; CALM" : peakK <= 60 ? "7 SUBAGENTS" : "HIGH LOAD"}</text>
 
           <!-- Bottom Status Pill under Tank -->
           <rect x="34" y="160" width="142" height="62" rx="12" fill="var(--svg-card-fill)" stroke="${isAgpkg ? (tampered ? "var(--border-danger)" : "var(--border-verify)") : "var(--border)"}"/>
-          <text x="45" y="179" font-family="JetBrains Mono, monospace" font-size="9.2" font-weight="700" fill="${activeColor}">${isAgpkg ? (tampered ? "EXIT 5 · BLOCKED" : "WORKTREE POD") : "IN-SESSION"}</text>
+          <text x="45" y="179" font-family="JetBrains Mono, monospace" font-size="9.2" font-weight="800" fill="${tampered ? "var(--accent-danger)" : isAgpkg ? "var(--accent-verify)" : "var(--ink-secondary)"}">${isAgpkg ? (tampered ? "EXIT 5 · BLOCKED" : "WORKTREE POD") : "IN-SESSION"}</text>
           <text x="45" y="196" font-family="Plus Jakarta Sans, sans-serif" font-size="11.5" font-weight="800" fill="var(--ink)">${isAgpkg ? (tampered ? "Tamper rejected" : "Detached clone") : "Mutates host"}</text>
           <text x="45" y="212" font-family="JetBrains Mono, monospace" font-size="8.8" fill="var(--ink-secondary)">${esc(peakLabel)}</text>
         </g>
@@ -918,15 +1172,16 @@
     const rightVerdict = $("#arenaRightVerdict");
     if (!leftSvg || !rightSvg) return;
 
+    const isTamper = activeArenaArm === "tamper";
     const comp = ARENA_ARMS[activeArenaArm] || ARENA_ARMS.official;
 
-    if (leftPane) leftPane.classList.toggle("is-tampered", arenaTamperMode);
+    if (leftPane) leftPane.classList.toggle("is-tampered", isTamper);
     if (leftVerdict) {
-      leftVerdict.textContent = arenaTamperMode ? "EXIT 5 · FAIL_TAMPERED" : "PASS · 5,495 tests (11.8s)";
-      leftVerdict.className = `arena-verdict-pill mono ${arenaTamperMode ? "is-danger" : "is-verify"}`;
+      leftVerdict.textContent = isTamper ? "EXIT 5 · FAIL_TAMPERED" : "PASS · 5,495 tests (11.8s)";
+      leftVerdict.className = `arena-verdict-pill mono ${isTamper ? "is-danger" : "is-verify"}`;
     }
 
-    const agFiles = arenaTamperMode
+    const agFiles = isTamper
       ? [
           { name: "src/packaging/version.py", state: "clean", tag: "0B host" },
           { name: "src/packaging/specifiers.py", state: "clean", tag: "0B host" },
@@ -948,14 +1203,14 @@
       peakLabel: "13,861 tok recorded",
       color: "#10B981",
       files: agFiles,
-      tampered: arenaTamperMode,
+      tampered: isTamper,
     });
 
     if (leftMetrics) {
       leftMetrics.innerHTML = `
         <div class="arena-m-box"><span class="arena-m-k">Main Peak</span><span class="arena-m-v is-verify">13.9k</span></div>
         <div class="arena-m-box"><span class="arena-m-k">Pre-Verify Edits</span><span class="arena-m-v is-verify">0 files</span></div>
-        <div class="arena-m-box"><span class="arena-m-k">${arenaTamperMode ? "Gate Verdict" : "Token Shrink"}</span><span class="arena-m-v ${arenaTamperMode ? "is-danger" : "is-verify"}">${arenaTamperMode ? "EXIT 5" : "−77.7%"}</span></div>
+        <div class="arena-m-box"><span class="arena-m-k">${isTamper ? "Gate Verdict" : "Token Shrink"}</span><span class="arena-m-v ${isTamper ? "is-danger" : "is-verify"}">${isTamper ? "EXIT 5" : "−77.7%"}</span></div>
       `;
     }
 
@@ -979,45 +1234,41 @@
       rightMetrics.innerHTML = `
         <div class="arena-m-box"><span class="arena-m-k">Main Peak</span><span class="arena-m-v is-warn">${comp.peakK}k</span></div>
         <div class="arena-m-box"><span class="arena-m-k">Host Edits</span><span class="arena-m-v is-danger">${esc(comp.hostEdits)}</span></div>
-        <div class="arena-m-box"><span class="arena-m-k">Token Shrink</span><span class="arena-m-v ${activeArenaArm === "direct" ? "is-danger" : ""}">${esc(comp.shrink)}</span></div>
+        <div class="arena-m-box"><span class="arena-m-k">${isTamper ? "Test Integrity" : "Token Shrink"}</span><span class="arena-m-v ${activeArenaArm === "direct" || isTamper ? "is-danger" : ""}">${esc(comp.shrink)}</span></div>
       `;
     }
   }
 
+  function setArenaArm(arm) {
+    activeArenaArm = arm;
+    $$("[data-arena-arm]").forEach((b) => {
+      const on = b.getAttribute("data-arena-arm") === arm;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    renderArena();
+    restartPillProgress($("#arenaCompareTabs"));
+  }
+
+  const arenaSection = $("#mental-model");
+  const arenaCycle = createAmbientCycle({
+    intervalMs: 5500,
+    container: arenaSection,
+    onStep: () => {
+      const idx = ARENA_ARM_ORDER.indexOf(activeArenaArm);
+      setArenaArm(ARENA_ARM_ORDER[(idx + 1) % ARENA_ARM_ORDER.length]);
+    },
+  });
+
   $$("[data-arena-arm]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      activeArenaArm = btn.getAttribute("data-arena-arm");
-      $$("[data-arena-arm]").forEach((b) => {
-        const on = b === btn;
-        b.classList.toggle("active", on);
-        b.setAttribute("aria-selected", on ? "true" : "false");
-      });
-      renderArena();
+      setArenaArm(btn.getAttribute("data-arena-arm"));
+      arenaCycle.reset();
     });
   });
 
-  const arenaTamperBtn = $("#arenaTamperBtn");
-  if (arenaTamperBtn) {
-    arenaTamperBtn.addEventListener("click", () => {
-      arenaTamperMode = !arenaTamperMode;
-      arenaTamperBtn.classList.toggle("is-active-danger", arenaTamperMode);
-      arenaTamperBtn.textContent = arenaTamperMode ? "↻ Exit Tamper Mode" : "Simulate Tamper (Exit 5)";
-      renderArena();
-    });
-  }
-
-  const arenaReplayBtn = $("#arenaReplayBtn");
-  if (arenaReplayBtn) {
-    arenaReplayBtn.addEventListener("click", () => {
-      arenaTamperMode = false;
-      if (arenaTamperBtn) {
-        arenaTamperBtn.classList.remove("is-active-danger");
-        arenaTamperBtn.textContent = "Simulate Tamper (Exit 5)";
-      }
-      renderArena();
-    });
-  }
   renderArena();
+  restartPillProgress($("#arenaCompareTabs"));
 
   // =========================================================================
   // 6. CHAPTER 4 · INTERACTIVE VISUAL BENCHMARKS
@@ -1183,8 +1434,9 @@
     });
   }
 
-  // --- 4A Tab 2: 8-Repo Connected Lollipop Range Plot ---
+  let activeBenchView = "quadrant";
   let activeLolliMetric = "peak";
+  let activeLolliRowIdx = 7; // Default to pypa/packaging (largest 128.6k repo)
   const LOLLI_META = {
     peak: { title: "Main-Session Peak Context (k tokens · lower is better)", unit: "k", max: 250, fmt: (v) => `${v}k`, abs: false },
     totM: { title: "Combined Total Tokens (M tokens · lower is cheaper)", unit: "M", max: 7.0, fmt: (v) => `${v}M`, abs: false },
@@ -1192,9 +1444,18 @@
     dirty: { title: "Pre-Verify Host Files Modified (0 is isolated)", unit: " files", max: 30, fmt: (v) => `${v}`, abs: false },
   };
 
+  function updateLolliReadout(r) {
+    const hoverBar = $("#lollipopHoverBar");
+    if (!r || !hoverBar) return;
+    hoverBar.innerHTML = `<strong>${esc(r.repo)}</strong> (${r.origK}k orig) — `
+      + `<span style="color:var(--accent-verify);font-weight:700;">agpkg: ${r.ag.peak}k peak · ${r.ag.totM}M · ${r.ag.shrink}% · 0 edits</span> | `
+      + `Skill: ${r.sk.peak}k · ${r.sk.totM}M · ${r.sk.shrink}% · ${r.sk.dirty} edits | `
+      + `Official: ${r.of.peak}k · ${r.of.totM}M · ${r.of.shrink}% | `
+      + `Direct: ${r.di.peak}k · ${r.di.totM}M · ${r.di.pass ? r.di.shrink + "%" : "FAIL (rc=1)"}`;
+  }
+
   function renderLollipop() {
     const host = $("#lollipopSvgHost");
-    const hoverBar = $("#lollipopHoverBar");
     if (!host) return;
     const repos = DATA.benchmarks.table1Repos8 || [];
     const cfg = LOLLI_META[activeLolliMetric] || LOLLI_META.peak;
@@ -1223,6 +1484,7 @@
 
         ${repos.map((r, i) => {
           const y = padT + i * rowH + rowH / 2;
+          const on = i === activeLolliRowIdx;
           const vals = [valOf(r.ag), valOf(r.sk), valOf(r.of), valOf(r.di)];
           const minX = sx(Math.min(...vals));
           const maxX = sx(Math.max(...vals));
@@ -1232,9 +1494,9 @@
           const xDi = sx(valOf(r.di));
           return `
             <g class="lolli-row" data-repo-idx="${i}" style="cursor:pointer;">
-              <rect x="4" y="${y - 18}" width="${W - 8}" height="36" rx="10" fill="transparent" class="lolli-row-bg"/>
-              <text x="${padL - 14}" y="${y + 4}" text-anchor="end" font-family="Plus Jakarta Sans, sans-serif" font-size="13" font-weight="700" fill="var(--ink)">${esc(r.repo)}</text>
-              <line x1="${minX.toFixed(1)}" y1="${y}" x2="${maxX.toFixed(1)}" y2="${y}" stroke="var(--border)" stroke-width="3.5" stroke-linecap="round"/>
+              <rect x="4" y="${y - 18}" width="${W - 8}" height="36" rx="10" fill="${on ? "var(--tint-verify)" : "transparent"}" opacity="${on ? 0.42 : 0}"/>
+              <text x="${padL - 14}" y="${y + 4}" text-anchor="end" font-family="Plus Jakarta Sans, sans-serif" font-size="13" font-weight="${on ? 800 : 700}" fill="${on ? "var(--accent-verify)" : "var(--ink)"}">${esc(r.repo)}</text>
+              <line x1="${minX.toFixed(1)}" y1="${y}" x2="${maxX.toFixed(1)}" y2="${y}" stroke="${on ? "var(--border-verify)" : "var(--border)"}" stroke-width="${on ? 4.2 : 3.5}" stroke-linecap="round"/>
 
               <!-- Official (Amber Triangle) -->
               <polygon points="${xOf},${y - 7.5} ${xOf + 7},${y + 6} ${xOf - 7},${y + 6}" fill="#F59E0B" stroke="var(--surface)" stroke-width="1.6"/>
@@ -1243,26 +1505,190 @@
               <!-- Skill (Indigo Ring) -->
               <circle cx="${xSk}" cy="${y}" r="6.5" fill="var(--surface)" stroke="#6366F1" stroke-width="3.2"/>
               <!-- agpkg (Emerald Circle on top) -->
-              <circle cx="${xAg}" cy="${y}" r="7.5" fill="#10B981" stroke="var(--surface)" stroke-width="2"/>
+              <circle cx="${xAg}" cy="${y}" r="${on ? 8.8 : 7.5}" fill="#10B981" stroke="var(--surface)" stroke-width="2"/>
             </g>
           `;
         }).join("")}
       </svg>
     `;
 
+    if (repos[activeLolliRowIdx]) updateLolliReadout(repos[activeLolliRowIdx]);
+
     $$(".lolli-row", host).forEach((row) => {
       const show = () => {
-        const idx = Number(row.getAttribute("data-repo-idx"));
-        const r = repos[idx];
-        if (!r || !hoverBar) return;
-        hoverBar.innerHTML = `<strong>${esc(r.repo)}</strong> (${r.origK}k orig) — `
-          + `<span style="color:var(--accent-verify);font-weight:700;">agpkg: ${r.ag.peak}k peak · ${r.ag.totM}M · ${r.ag.shrink}% · 0 edits</span> | `
-          + `Skill: ${r.sk.peak}k · ${r.sk.totM}M · ${r.sk.shrink}% · ${r.sk.dirty} edits | `
-          + `Official: ${r.of.peak}k · ${r.of.totM}M · ${r.of.shrink}% | `
-          + `Direct: ${r.di.peak}k · ${r.di.totM}M · ${r.di.pass ? r.di.shrink + "%" : "FAIL (rc=1)"}`;
+        activeLolliRowIdx = Number(row.getAttribute("data-repo-idx"));
+        renderLollipop();
       };
       row.addEventListener("mouseenter", show);
       row.addEventListener("click", show);
+    });
+  }
+
+  // --- 4A Tab 3: NEW 100% Native FLOW.md Multi-Constraint Frontier ---
+  let selectedFlowPtId = "agpkg_flow";
+
+  function renderFlowFrontier() {
+    const svgHost = $("#flowFrontierSvgHost");
+    const insightHost = $("#flowFrontierInsight");
+    if (!svgHost || !insightHost || !DATA.benchmarks.flowFrontier) return;
+    const { points, runs } = DATA.benchmarks.flowFrontier;
+    const noAnim = reducedMotion();
+    const sel = points.find((p) => p.id === selectedFlowPtId) || points[0];
+
+    const W = 700, H = 436;
+    const padL = 70, padR = 26, padT = 68, padB = 64;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const logMin = Math.log10(0.35), logMax = Math.log10(700);
+    const sx = (spd) => padL + ((Math.log10(Math.max(0.35, spd)) - logMin) / (logMax - logMin)) * plotW;
+    // Domain -12% to 108% so Speed Only bubble (6%) never touches the bottom axis!
+    const sy = (sh) => padT + plotH - ((Math.min(108, Math.max(-12, sh)) + 12) / 120) * plotH;
+    const bubbleR = (peakK) => Math.max(14, Math.min(26, 9 + peakK * 0.5));
+
+    const directPt = points.find((p) => p.id === "direct_24k");
+    const agPt = points.find((p) => p.id === "agpkg_flow");
+    const dx1 = sx(directPt.speedup), dy1 = sy(directPt.shrinkPct);
+    const dx2 = sx(agPt.speedup), dy2 = sy(agPt.shrinkPct);
+
+    const pipeNodes = [
+      { x: 0, w: 98, lbl: "Security [RW]", fill: "var(--tint-indigo)", stroke: "var(--border-indigo)", fg: "var(--accent-indigo)" },
+      { x: 114, w: 60, lbl: "ckpt #1", fill: "var(--canvas)", stroke: "var(--border)", fg: "var(--ink-secondary)" },
+      { x: 190, w: 94, lbl: "Speedup", fill: "var(--tint-sky)", stroke: "var(--border-sky)", fg: "var(--accent-blue)" },
+      { x: 300, w: 60, lbl: "ckpt #2", fill: "var(--canvas)", stroke: "var(--border)", fg: "var(--ink-secondary)" },
+      { x: 376, w: 86, lbl: "Shrink", fill: "var(--tint-verify)", stroke: "var(--border-verify)", fg: "var(--accent-verify)" },
+      { x: 478, w: 114, lbl: "Host SHA-256", fill: "#059669", stroke: "#059669", fg: "#FFFFFF" },
+    ];
+
+    svgHost.innerHTML = `
+      <svg viewBox="0 0 ${W} ${H}" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="FLOW.md Multi-Constraint Frontier: Output Speedup vs Code Shrink Reduction with Peak Context Bubbles">
+        <defs>
+          <linearGradient id="ffGoalGrad" x1="0" y1="1" x2="1" y2="0">
+            <stop offset="0%" stop-color="#10B981" stop-opacity="0.05"/>
+            <stop offset="100%" stop-color="#10B981" stop-opacity="0.18"/>
+          </linearGradient>
+          <marker id="ffArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+            <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#10B981"/>
+          </marker>
+        </defs>
+
+        <!-- Top Inline FLOW.md Pipeline Micro-Ribbon (Gap-only connectors + opaque dark-safe pills!) -->
+        <g transform="translate(${padL}, 12)">
+          ${pipeNodes.slice(0, -1).map((n, idx) => {
+            const nxt = pipeNodes[idx + 1];
+            const gx1 = n.x + n.w + 2;
+            const gx2 = nxt.x - 2;
+            return `<line x1="${gx1}" y1="16" x2="${gx2}" y2="16" stroke="var(--accent-verify)" stroke-width="1.8" stroke-dasharray="3 2.5" opacity="0.85"/>`;
+          }).join("")}
+          ${pipeNodes.map((n) => `
+            <rect x="${n.x}" y="4" width="${n.w}" height="24" rx="12" fill="var(--svg-card-fill)"/>
+            <rect x="${n.x}" y="4" width="${n.w}" height="24" rx="12" fill="${n.fill}" stroke="${n.stroke}" stroke-width="1.3"/>
+            <text x="${n.x + n.w / 2}" y="19.5" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="700" fill="${n.fg}">${n.lbl}</text>
+          `).join("")}
+        </g>
+
+        <!-- Shaded Joint Goal Frontier (≥15x & ≥40% Shrink) -->
+        <rect x="${sx(15).toFixed(1)}" y="${padT}" width="${(W - padR - sx(15)).toFixed(1)}" height="${(sy(40) - padT).toFixed(1)}" rx="10" fill="url(#ffGoalGrad)"/>
+        <line x1="${sx(15).toFixed(1)}" y1="${padT}" x2="${sx(15).toFixed(1)}" y2="${H - padB}" stroke="var(--border-verify)" stroke-width="1.5" stroke-dasharray="5 4"/>
+        <line x1="${padL}" y1="${sy(40).toFixed(1)}" x2="${W - padR}" y2="${sy(40).toFixed(1)}" stroke="var(--border-verify)" stroke-width="1.5" stroke-dasharray="5 4"/>
+        <!-- Frontier Label cleanly in lower-right open space of shaded region (zero collision with 3.15x pill!) -->
+        <rect x="${W - padR - 236}" y="${(sy(40) - 30).toFixed(1)}" width="228" height="22" rx="8" fill="var(--svg-card-fill)" stroke="var(--border-verify)" opacity="0.94"/>
+        <text x="${W - padR - 122}" y="${(sy(40) - 15.5).toFixed(1)}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.2" font-weight="800" fill="var(--accent-verify)">JOINT GOAL (≥15× · ≥40% SHRINK)</text>
+
+        <!-- Y Grid (Code Shrink Reduction % upward 0% -> 100%) -->
+        ${[0, 20, 40, 60, 80, 100].map((v) => `
+          <line x1="${padL}" y1="${sy(v).toFixed(1)}" x2="${W - padR}" y2="${sy(v).toFixed(1)}" stroke="var(--hairline)" stroke-dasharray="${v === 0 ? "" : "3 4"}"/>
+          <text x="${padL - 10}" y="${(sy(v) + 4).toFixed(1)}" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="10.5" fill="var(--ink-quiet)">${v}%</text>
+        `).join("")}
+
+        <!-- X Grid (Log Speedup) -->
+        ${[0.5, 1, 5, 15, 50, 150, 500].map((v) => `
+          <line x1="${sx(v).toFixed(1)}" y1="${padT}" x2="${sx(v).toFixed(1)}" y2="${H - padB}" stroke="var(--hairline)" stroke-dasharray="3 4"/>
+          <text x="${sx(v).toFixed(1)}" y="${H - padB + 20}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" fill="var(--ink-quiet)">${v}×</text>
+        `).join("")}
+
+        <!-- Axis Titles -->
+        <text x="${padL + plotW / 2}" y="${H - 14}" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="12" font-weight="700" fill="var(--ink-secondary)">Output Speedup (×, log scale · Suite 5A &amp; 5C · N=4 services) →</text>
+        <text x="18" y="${padT + plotH / 2}" text-anchor="middle" transform="rotate(-90 18 ${padT + plotH / 2})" font-family="Plus Jakarta Sans, sans-serif" font-size="12" font-weight="700" fill="var(--ink-secondary)">Code Shrink Reduction (%) ↑</text>
+
+        <!-- Individual Recorded Suite 5C Runs (crisp outlines for dark + light legibility) -->
+        ${runs.map((r) => `
+          <circle cx="${sx(r.speedup).toFixed(1)}" cy="${sy(r.shrinkPct).toFixed(1)}" r="4.5" fill="${r.arm === "agpkg" ? "#10B981" : "#F43F5E"}" fill-opacity="0.46" stroke="${r.arm === "agpkg" ? "#059669" : "#E11D48"}" stroke-width="1"/>
+        `).join("")}
+
+        <!-- Improvement Vector Arrow (Direct 24k -> agpkg FLOW.md: 3.15x faster) -->
+        <line x1="${(dx1 + 27).toFixed(1)}" y1="${dy1.toFixed(1)}" x2="${(dx2 - 24).toFixed(1)}" y2="${dy2.toFixed(1)}" stroke="#10B981" stroke-width="2.4" stroke-dasharray="5 4" class="${noAnim ? "" : "anim-dash"}" marker-end="url(#ffArrow)"/>
+        <rect x="${((dx1 + dx2) / 2 - 46).toFixed(1)}" y="${(Math.min(dy1, dy2) - 44).toFixed(1)}" width="92" height="23" rx="11.5" fill="var(--svg-card-fill)" stroke="var(--border-verify)" stroke-width="1.3"/>
+        <text x="${((dx1 + dx2) / 2).toFixed(1)}" y="${(Math.min(dy1, dy2) - 29).toFixed(1)}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" font-weight="800" fill="var(--accent-verify)">3.15× faster</text>
+
+        <!-- Peak Context Bubble-Size Legend (Bottom-Left inside plot, zero collision) -->
+        <g transform="translate(${padL + 12}, ${H - padB - 66})">
+          <rect x="0" y="0" width="166" height="54" rx="11" fill="var(--svg-card-fill)" stroke="var(--border)" opacity="0.94"/>
+          <text x="10" y="16" font-family="JetBrains Mono, monospace" font-size="8.6" font-weight="700" fill="var(--ink-muted)">BUBBLE SIZE = PEAK CTX</text>
+          <circle cx="24" cy="36" r="7" fill="var(--surface-inset)" stroke="var(--ink-muted)" stroke-width="1.4"/>
+          <text x="36" y="39.5" font-family="JetBrains Mono, monospace" font-size="8.8" fill="var(--ink-secondary)">14k</text>
+          <circle cx="74" cy="36" r="10" fill="var(--surface-inset)" stroke="var(--ink-muted)" stroke-width="1.4"/>
+          <text x="89" y="39.5" font-family="JetBrains Mono, monospace" font-size="8.8" fill="var(--ink-secondary)">20k</text>
+          <circle cx="128" cy="35" r="13" fill="var(--surface-inset)" stroke="var(--ink-muted)" stroke-width="1.4"/>
+          <text x="145" y="39.5" font-family="JetBrains Mono, monospace" font-size="8.8" fill="var(--ink-secondary)">32k</text>
+        </g>
+
+        <!-- Method Bubbles (Area reflects Peak Context · Opaque Label Masks prevent grid strikes!) -->
+        ${points.map((p) => {
+          const cx = sx(p.speedup), cy = sy(p.shrinkPct);
+          const r = bubbleR(p.peakK);
+          const on = p.id === selectedFlowPtId;
+          const isAg = p.id === "agpkg_flow";
+          const isDir = p.id === "direct_24k";
+          const fill = isAg ? "#059669" : isDir ? "rgba(244,63,94,0.22)" : "var(--surface-inset)";
+          const stroke = isAg ? "#FFFFFF" : p.color;
+          const lblY = p.id === "speed_only" ? cy - r - 22 : p.id === "shrink_only" ? cy - 2 : isAg ? cy + r + 20 : cy - 2;
+          const lblX = p.id === "shrink_only" ? cx + r + 12 : isDir ? cx - r - 12 : cx;
+          const anchor = p.id === "shrink_only" ? "start" : isDir ? "end" : "middle";
+          const maskW = isDir ? 114 : isAg ? 118 : 112;
+          const maskX = anchor === "start" ? lblX - 5 : anchor === "end" ? lblX - maskW + 5 : lblX - maskW / 2;
+          return `
+            <g class="ff-point" data-ff-id="${p.id}" style="cursor:pointer;">
+              ${on ? `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${(r + 9).toFixed(1)}" fill="${p.color}" opacity="0.20" class="${noAnim ? "" : "anim-ring-pulse"}"/>` : ""}
+              <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" fill="${fill}" stroke="${stroke}" stroke-width="${on ? 2.8 : 2.1}" stroke-dasharray="${isDir ? "4 2.5" : ""}"/>
+              <text x="${cx.toFixed(1)}" y="${(cy + 3.5).toFixed(1)}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.2" font-weight="800" fill="${isAg ? "#FFFFFF" : isDir ? "var(--accent-danger)" : "var(--ink)"}">${p.peakK}k</text>
+              <rect x="${maskX.toFixed(1)}" y="${(lblY - 12).toFixed(1)}" width="${maskW}" height="32" rx="7" fill="var(--svg-card-fill)" opacity="0.90"/>
+              <text x="${lblX.toFixed(1)}" y="${lblY.toFixed(1)}" text-anchor="${anchor}" font-family="Plus Jakarta Sans, sans-serif" font-size="11.5" font-weight="800" fill="${isAg ? "var(--accent-verify)" : isDir ? "var(--accent-danger)" : "var(--ink)"}">${esc(p.short)}</text>
+              <text x="${lblX.toFixed(1)}" y="${(lblY + 14).toFixed(1)}" text-anchor="${anchor}" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="700" fill="${isAg ? "var(--accent-verify)" : "var(--ink-secondary)"}">${p.speedup}× · ${p.shrinkPct}%</text>
+            </g>
+          `;
+        }).join("")}
+      </svg>
+    `;
+
+    insightHost.innerHTML = `
+      <div class="flow-kpi-strip mono">
+        <div class="flow-kpi-box"><strong>3.15×</strong><span>Faster Output</span></div>
+        <div class="flow-kpi-box"><strong>−42.3%</strong><span>Peak Context</span></div>
+        <div class="flow-kpi-box"><strong>0 vs 67</strong><span>Host Edits</span></div>
+      </div>
+      <span class="qi-badge mono is-${esc(sel.tone)}">${esc(sel.jointPass)}</span>
+      <h4 class="qi-title">${esc(sel.label)}</h4>
+      <p class="qi-desc">${esc(sel.desc)}</p>
+      <div class="qi-stats mono">
+        <div class="qi-stat"><span>Speedup</span><strong class="${sel.id === "agpkg_flow" ? "is-verify" : ""}">${sel.speedup}×</strong></div>
+        <div class="qi-stat"><span>Code Shrink</span><strong>−${sel.shrinkPct}%</strong></div>
+        <div class="qi-stat"><span>Peak Context</span><strong>${sel.peakK}k</strong></div>
+        <div class="qi-stat"><span>Pre-Verify Edits</span><strong class="${sel.hostEdits === 0 ? "is-verify" : "is-danger"}">${sel.hostEdits} files</strong></div>
+      </div>
+      <div class="qi-picker">
+        ${points.map((p) => `
+          <button class="mini-pill ${p.id === selectedFlowPtId ? "active" : ""}" data-ff-pick="${p.id}" type="button">${esc(p.short)}</button>
+        `).join("")}
+      </div>
+    `;
+
+    $$(".ff-point", svgHost).forEach((el) => {
+      const pick = () => { selectedFlowPtId = el.getAttribute("data-ff-id"); renderFlowFrontier(); };
+      el.addEventListener("mouseenter", pick);
+      el.addEventListener("click", pick);
+    });
+    $$("[data-ff-pick]", insightHost).forEach((btn) => {
+      btn.addEventListener("click", () => { selectedFlowPtId = btn.getAttribute("data-ff-pick"); renderFlowFrontier(); });
     });
   }
 
@@ -1311,18 +1737,18 @@
     `;
   }
 
-  // Wire Benchmark View Tabs
+  // Wire Benchmark View Tabs + Ambient Auto-Cycling inside Active Chart
   const lolliControls = $("#lollipopMetricPills");
   $$("[data-bench-view]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const view = btn.getAttribute("data-bench-view");
+      activeBenchView = btn.getAttribute("data-bench-view");
       $$("[data-bench-view]").forEach((b) => {
         const on = b === btn;
         b.classList.toggle("active", on);
         b.setAttribute("aria-selected", on ? "true" : "false");
       });
-      $$("[data-bench-pane]").forEach((p) => p.classList.toggle("active", p.getAttribute("data-bench-pane") === view));
-      if (lolliControls) lolliControls.hidden = view !== "lollipop";
+      $$("[data-bench-pane]").forEach((p) => p.classList.toggle("active", p.getAttribute("data-bench-pane") === activeBenchView));
+      if (lolliControls) lolliControls.hidden = activeBenchView !== "lollipop";
     });
   });
 
@@ -1336,12 +1762,42 @@
 
   renderQuadrant();
   renderLollipop();
+  renderFlowFrontier();
   renderRecoveryTimeline();
 
-  // --- 4B. Interactive Morphing 6-Axis Capability Radar + 6-Upstream Meters ---
-  let activeRadarArm = "all";
+  createAmbientCycle({
+    intervalMs: 3800,
+    container: $("#benchmarkObservatory"),
+    onStep: () => {
+      if (activeBenchView === "quadrant") {
+        const order = ["agpkg", "skill", "official", "direct"];
+        const idx = order.indexOf(selectedQuadId);
+        selectedQuadId = order[(idx + 1) % order.length];
+        renderQuadrant();
+      } else if (activeBenchView === "lollipop") {
+        const repos = DATA.benchmarks.table1Repos8 || [];
+        if (repos.length) {
+          activeLolliRowIdx = (activeLolliRowIdx + 1) % repos.length;
+          renderLollipop();
+        }
+      } else if (activeBenchView === "flow") {
+        const pts = (DATA.benchmarks.flowFrontier && DATA.benchmarks.flowFrontier.points) || [];
+        if (pts.length) {
+          const idx = pts.findIndex((p) => p.id === selectedFlowPtId);
+          selectedFlowPtId = pts[(idx + 1) % pts.length].id;
+          renderFlowFrontier();
+        }
+      }
+    },
+  });
 
-  function renderRadar() {
+  // --- 4B. Smooth Auto-Morphing 6-Axis Capability Radar + 6-Upstream Meters ---
+  const RADAR_ARM_ORDER = ["all", "agpkg", "official", "direct"];
+  let activeRadarArm = "all";
+  let radarMorphRaf = null;
+  let radarDisplayedVals = null;
+
+  function renderRadar(animateMorph = false) {
     const host = $("#radarSvgHost");
     const summaryEl = $("#radarArmSummary");
     const formulaGrid = $("#radarFormulaGrid");
@@ -1355,42 +1811,94 @@
       return [cx + Math.cos(a) * r, cy + Math.sin(a) * r];
     };
     const polyPath = (vals) => vals.map((v, i) => pt(i, v).map((n) => n.toFixed(1)).join(",")).join(" ");
-
-    const armList = activeRadarArm === "all"
-      ? [arms.official, arms.direct, arms.agpkg]
-      : [arms[activeRadarArm] || arms.agpkg];
-
     const armColors = { agpkg: "#10B981", official: "#F59E0B", direct: "#2563EB" };
 
-    host.innerHTML = `
-      <svg viewBox="0 0 460 390" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="6-axis capability radar across 93 matched runs">
-        ${[20, 40, 60, 80, 100].map((lvl) => `
-          <polygon points="${polyPath(axes.map(() => lvl))}" fill="${lvl === 100 ? "var(--canvas)" : "none"}" stroke="var(--hairline)" stroke-width="1.1"/>
-        `).join("")}
+    // Build static SVG grid once, then smoothly morph polygons/vertices!
+    if (!host.dataset.svgInit) {
+      host.dataset.svgInit = "1";
+      host.innerHTML = `
+        <svg viewBox="0 0 460 390" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="6-axis capability radar across 93 matched runs">
+          ${[20, 40, 60, 80, 100].map((lvl) => `
+            <polygon points="${polyPath(axes.map(() => lvl))}" fill="${lvl === 100 ? "var(--canvas)" : "none"}" stroke="var(--hairline)" stroke-width="1.1"/>
+          `).join("")}
 
-        ${axes.map((ax, i) => {
-          const [x2, y2] = pt(i, 100);
-          const [lx, ly] = pt(i, 121);
-          const anchor = Math.abs(lx - cx) < 16 ? "middle" : lx > cx ? "start" : "end";
-          return `
-            <line x1="${cx}" y1="${cy}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="var(--hairline)"/>
-            <text x="${lx.toFixed(1)}" y="${(ly + 4).toFixed(1)}" text-anchor="${anchor}" font-family="Plus Jakarta Sans, sans-serif" font-size="11.5" font-weight="700" fill="var(--ink-secondary)">${esc(ax.label)}</text>
-          `;
-        }).join("")}
+          ${axes.map((ax, i) => {
+            const [x2, y2] = pt(i, 100);
+            const [lx, ly] = pt(i, 121);
+            const anchor = Math.abs(lx - cx) < 16 ? "middle" : lx > cx ? "start" : "end";
+            return `
+              <line x1="${cx}" y1="${cy}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="var(--hairline)"/>
+              <text x="${lx.toFixed(1)}" y="${(ly + 4).toFixed(1)}" text-anchor="${anchor}" font-family="Plus Jakarta Sans, sans-serif" font-size="11.5" font-weight="700" fill="var(--ink-secondary)">${esc(ax.label)}</text>
+            `;
+          }).join("")}
 
-        ${armList.map((arm) => {
-          const c = armColors[arm.id] || arm.color;
-          const pts = polyPath(arm.values);
-          return `
-            <polygon points="${pts}" fill="${c}" fill-opacity="${arm.id === "agpkg" ? 0.22 : 0.12}" stroke="${c}" stroke-width="${arm.id === "agpkg" ? 2.8 : 2}" stroke-dasharray="${arm.dash || ""}"/>
-            ${arm.values.map((v, i) => {
-              const [vx, vy] = pt(i, v);
-              return `<circle cx="${vx.toFixed(1)}" cy="${vy.toFixed(1)}" r="${arm.id === "agpkg" ? 4.8 : 3.5}" fill="${c}" stroke="var(--surface)" stroke-width="1.8"/>`;
-            }).join("")}
-          `;
+          <g id="radarDynamicLayer"></g>
+        </svg>
+      `;
+    }
+
+    const layer = $("#radarDynamicLayer", host);
+    const drawAllArms = () => {
+      if (!layer) return;
+      const list = [arms.official, arms.direct, arms.agpkg];
+      layer.innerHTML = list.map((arm) => {
+        const c = armColors[arm.id] || arm.color;
+        const pts = polyPath(arm.values);
+        return `
+          <polygon points="${pts}" fill="${c}" fill-opacity="${arm.id === "agpkg" ? 0.22 : 0.12}" stroke="${c}" stroke-width="${arm.id === "agpkg" ? 2.8 : 2}" stroke-dasharray="${arm.dash || ""}"/>
+          ${arm.values.map((v, i) => {
+            const [vx, vy] = pt(i, v);
+            return `<circle cx="${vx.toFixed(1)}" cy="${vy.toFixed(1)}" r="${arm.id === "agpkg" ? 4.8 : 3.5}" fill="${c}" stroke="var(--surface)" stroke-width="1.8"/>`;
+          }).join("")}
+        `;
+      }).join("");
+      radarDisplayedVals = [...arms.agpkg.values];
+    };
+
+    const drawSingleMorph = (vals, arm) => {
+      if (!layer) return;
+      const c = armColors[arm.id] || arm.color;
+      layer.innerHTML = `
+        <polygon points="${polyPath(vals)}" fill="${c}" fill-opacity="0.22" stroke="${c}" stroke-width="2.8" stroke-dasharray="${arm.dash || ""}"/>
+        ${vals.map((v, i) => {
+          const [vx, vy] = pt(i, v);
+          return `<circle cx="${vx.toFixed(1)}" cy="${vy.toFixed(1)}" r="4.8" fill="${c}" stroke="var(--surface)" stroke-width="1.8"/>`;
         }).join("")}
-      </svg>
-    `;
+      `;
+    };
+
+    if (radarMorphRaf) {
+      cancelAnimationFrame(radarMorphRaf);
+      radarMorphRaf = null;
+    }
+
+    if (activeRadarArm === "all") {
+      drawAllArms();
+    } else {
+      const targetArm = arms[activeRadarArm] || arms.agpkg;
+      const targetVals = targetArm.values;
+      if (!animateMorph || reducedMotion() || !radarDisplayedVals) {
+        radarDisplayedVals = [...targetVals];
+        drawSingleMorph(targetVals, targetArm);
+      } else {
+        const fromVals = [...radarDisplayedVals];
+        const startTs = performance.now();
+        const dur = 440;
+        const tick = (now) => {
+          const rawT = Math.min(1, (now - startTs) / dur);
+          const ease = 1 - Math.pow(1 - rawT, 3);
+          const cur = fromVals.map((fv, i) => fv + (targetVals[i] - fv) * ease);
+          radarDisplayedVals = cur;
+          drawSingleMorph(cur, targetArm);
+          if (rawT < 1) {
+            radarMorphRaf = requestAnimationFrame(tick);
+          } else {
+            radarMorphRaf = null;
+          }
+        };
+        radarMorphRaf = requestAnimationFrame(tick);
+      }
+    }
 
     if (summaryEl) {
       summaryEl.textContent = activeRadarArm === "all"
@@ -1421,7 +1929,7 @@
       return `
         <div class="up-card">
           <div class="up-card-head">
-            <span class="up-card-name">${esc(r.upstream.split("/").pop())}</span>
+            <span class="up-card-name">${esc(r.upstream.includes("trailofbits") ? "trailofbits" : r.upstream.split("/").pop())}</span>
             <span class="up-card-tag mono">${esc(r.mutAg)} edits</span>
           </div>
           <div class="up-meter-row mono">
@@ -1444,14 +1952,31 @@
     }).join("");
   }
 
+  function setRadarArm(arm, animateMorph = true) {
+    activeRadarArm = arm;
+    $$("[data-arm]").forEach((b) => b.classList.toggle("active", b.getAttribute("data-arm") === arm));
+    renderRadar(animateMorph);
+    restartPillProgress($("#radarArmPills"));
+  }
+
+  const radarExplorer = $("#radar-explorer");
+  const radarCycle = createAmbientCycle({
+    intervalMs: 4500,
+    container: radarExplorer,
+    onStep: () => {
+      const idx = RADAR_ARM_ORDER.indexOf(activeRadarArm);
+      setRadarArm(RADAR_ARM_ORDER[(idx + 1) % RADAR_ARM_ORDER.length], true);
+    },
+  });
+
   $$("[data-arm]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      activeRadarArm = btn.getAttribute("data-arm");
-      $$("[data-arm]").forEach((b) => b.classList.toggle("active", b === btn));
-      renderRadar();
+      setRadarArm(btn.getAttribute("data-arm"), true);
+      radarCycle.reset();
     });
   });
-  renderRadar();
+  renderRadar(false);
+  restartPillProgress($("#radarArmPills"));
   renderUpstreamMeters();
 
   // --- 4D. Collapsible Raw Numeric Tables ---
@@ -1500,6 +2025,20 @@
           `).join("")}
         </tbody>`;
       if (note) note.textContent = "93 matched 3-way runs across 6 upstreams on deepseek-flash.";
+    } else if (tab === "flow5c") {
+      const pts = (DATA.benchmarks.flowFrontier && DATA.benchmarks.flowFrontier.points) || [];
+      tbl.innerHTML = `
+        <thead><tr><th>Approach</th><th>Joint Pass</th><th>Output Speedup</th><th>Code Shrink</th><th>Peak Context</th><th>Pre-Verify Edits</th><th>Wall Time</th></tr></thead>
+        <tbody>
+          ${pts.map((p) => `
+            <tr class="${p.id === "agpkg_flow" ? "is-highlight" : ""}">
+              <td><strong>${esc(p.label)}</strong></td><td class="mono">${esc(p.jointPass)}</td>
+              <td class="mono">${p.speedup}×</td><td class="mono">−${p.shrinkPct}%</td>
+              <td class="mono">${p.peakK}k</td><td class="mono">${p.hostEdits} files</td><td class="mono">${esc(p.wallSec)}</td>
+            </tr>
+          `).join("")}
+        </tbody>`;
+      if (note) note.textContent = "Speed Only / Shrink Only are Suite 5A baselines (6 compact ~5k-tok pkgs, 0/6 joint pass). agpkg 3-Stage FLOW.md vs Direct 24k are Suite 5C (N=4 24k-tok 20-file services): 3/4 wins, 3.15× median (1.57× geomean) faster output at −42.3% peak context and 0 host edits.";
     } else if (tab === "sens300") {
       tbl.innerHTML = `
         <thead><tr><th>Case</th><th>Suite</th><th>Prior Tight Cap</th><th>300s Outcome</th><th>Peak</th><th>Duration</th><th>Host Edits</th></tr></thead>
@@ -1603,13 +2142,16 @@
           <rect x="242" y="20" width="378" height="222" rx="22" fill="var(--tint-indigo)" opacity="0.28" stroke="var(--border-indigo)" stroke-width="1.6" stroke-dasharray="6 4"/>
           <text x="260" y="42" font-family="JetBrains Mono, monospace" font-size="10" font-weight="700" fill="var(--accent-indigo)">EPHEMERAL ISOLATION BOUNDARY (WORKTREE + SANDBOX)</text>
 
-          <!-- Orthogonal Circuit Paths -->
+          <!-- Orthogonal Circuit Paths (Clean vertical port into Gate + Sandbox<->FLOW connector) -->
           <path id="bpPath1" d="M 192 92 H 264" stroke="#6366F1" stroke-width="2.2"/>
           <path id="bpPath2" d="M 110 140 V 188" stroke="#0284C7" stroke-width="2"/>
-          <path id="bpPath3" d="M 432 224 V 274 H 204" stroke="${flowTamperState ? "#F43F5E" : "#10B981"}" stroke-width="2.2" stroke-dasharray="5 4" class="${noAnim ? "" : "anim-dash"}"/>
+          <path id="bpPathSync" d="M 436 140 H 452" stroke="#38BDF8" stroke-width="2.2"/>
+          <path id="bpPath3" d="M 350 222 V 274" stroke="${flowTamperState ? "#F43F5E" : "#10B981"}" stroke-width="2.4" stroke-dasharray="5 4" class="${noAnim ? "" : "anim-dash"}"/>
+          <circle cx="350" cy="274" r="4" fill="${flowTamperState ? "#F43F5E" : "#10B981"}"/>
           <path d="M 110 274 V 248" stroke="#10B981" stroke-width="2"/>
-          ${!noAnim ? `<circle r="4.5" fill="#6366F1"><animateMotion dur="1.8s" repeatCount="indefinite"><mpath href="#bpPath1"/></animateMotion></circle>` : ""}
-          ${!noAnim ? `<circle r="4.5" fill="${flowTamperState ? "#F43F5E" : "#10B981"}"><animateMotion dur="2.2s" repeatCount="indefinite"><mpath href="#bpPath3"/></animateMotion></circle>` : ""}
+          <circle cx="110" cy="274" r="4" fill="#10B981"/>
+          ${!noAnim ? `<circle r="4.2" fill="#6366F1"><animateMotion dur="1.8s" repeatCount="indefinite" begin="-0.4s"><mpath href="#bpPath1"/></animateMotion></circle>` : ""}
+          ${!noAnim ? `<circle r="4.2" fill="${flowTamperState ? "#F43F5E" : "#10B981"}"><animateMotion dur="1.6s" repeatCount="indefinite" begin="-0.8s"><mpath href="#bpPath3"/></animateMotion></circle>` : ""}
 
           <!-- Node 1: Host Process -->
           <g class="bp-node" data-bp-click="host" style="cursor:pointer;" transform="translate(22, 46)">
@@ -1664,11 +2206,13 @@
       `;
 
       $$(".bp-node", svgHost).forEach((el) => {
-        el.addEventListener("click", () => {
+        const pickLayer = () => {
           activeBpLayer = el.getAttribute("data-bp-click");
           $$("[data-bp-layer]").forEach((b) => b.classList.toggle("active", b.getAttribute("data-bp-layer") === activeBpLayer));
           renderBlueprintAndFlow();
-        });
+        };
+        el.addEventListener("mouseenter", pickLayer);
+        el.addEventListener("click", pickLayer);
       });
     }
 
@@ -1690,11 +2234,15 @@
       }).join("");
 
       $$(".flow-line", linesHost).forEach((li) => {
-        li.addEventListener("click", () => {
+        const pickLine = () => {
           flowTamperState = false;
+          activeBpLayer = "all";
+          $$("[data-bp-layer]").forEach((b) => b.classList.toggle("active", b.getAttribute("data-bp-layer") === "all"));
           activeFlowStage = Number(li.getAttribute("data-flow-stage") || 0);
           renderBlueprintAndFlow();
-        });
+        };
+        li.addEventListener("mouseenter", pickLine);
+        li.addEventListener("click", pickLine);
       });
     }
 
@@ -1715,20 +2263,38 @@
     }
   }
 
+  const archStudioEl = $("#architectureStudio");
+  const studioCycleBadge = $("#studioCycleBadge");
+  const studioCycle = createAmbientCycle({
+    intervalMs: 3400,
+    container: archStudioEl,
+    onStep: () => {
+      flowTamperState = false;
+      activeFlowStage = (activeFlowStage + 1) % FLOW_STAGES.length;
+      if (activeBpLayer !== "all") {
+        activeBpLayer = "all";
+        $$("[data-bp-layer]").forEach((b) => b.classList.toggle("active", b.getAttribute("data-bp-layer") === "all"));
+      }
+      renderBlueprintAndFlow();
+    },
+    onPauseChange: (paused, isReduced) => {
+      if (!studioCycleBadge) return;
+      const lbl = studioCycleBadge.querySelector("span:last-child");
+      if (lbl) lbl.textContent = isReduced ? "Static blueprint" : paused ? "Paused · inspecting" : "Live stage sync";
+    },
+  });
+
   $$("[data-bp-layer]").forEach((btn) => {
-    btn.addEventListener("click", () => {
+    const activateLayer = () => {
       activeBpLayer = btn.getAttribute("data-bp-layer");
       $$("[data-bp-layer]").forEach((b) => b.classList.toggle("active", b === btn));
       renderBlueprintAndFlow();
-    });
+      studioCycle.reset();
+    };
+    btn.addEventListener("click", activateLayer);
+    btn.addEventListener("mouseenter", activateLayer);
   });
 
-  const fp = $("#flowSimPrevBtn"), fn = $("#flowSimNextBtn"), fh = $("#flowSimHookBtn"), frb = $("#flowSimRollbackBtn"), frs = $("#flowSimResetBtn");
-  if (fp) fp.addEventListener("click", () => { flowTamperState = false; activeFlowStage = (activeFlowStage + FLOW_STAGES.length - 1) % FLOW_STAGES.length; renderBlueprintAndFlow(); });
-  if (fn) fn.addEventListener("click", () => { flowTamperState = false; activeFlowStage = (activeFlowStage + 1) % FLOW_STAGES.length; renderBlueprintAndFlow(); });
-  if (fh) fh.addEventListener("click", () => { flowTamperState = false; activeFlowStage = 3; activeBpLayer = "flow"; renderBlueprintAndFlow(); });
-  if (frb) frb.addEventListener("click", () => { flowTamperState = true; activeFlowStage = 5; activeBpLayer = "gate"; renderBlueprintAndFlow(); });
-  if (frs) frs.addEventListener("click", () => { flowTamperState = false; activeFlowStage = 2; activeBpLayer = "all"; $$("[data-bp-layer]").forEach((b) => b.classList.toggle("active", b.getAttribute("data-bp-layer") === "all")); renderBlueprintAndFlow(); });
   renderBlueprintAndFlow();
 
   // =========================================================================
@@ -1831,7 +2397,7 @@
         const pid = `wf-${isAgLane ? "a" : "u"}-${i}`;
         out += `<path id="${pid}" d="M ${x1} ${ym} C ${x1 + 10} ${ym}, ${x2 - 10} ${ym}, ${x2} ${ym}" stroke="${isAgLane ? "#10B981" : "var(--border)"}" stroke-width="2" opacity="0.78"/>`;
         if (!noAnim && isAgLane) {
-          out += `<circle r="3.6" fill="#10B981"><animateMotion dur="1.7s" repeatCount="indefinite" begin="${(i * 0.45).toFixed(2)}s"><mpath href="#${pid}"/></animateMotion></circle>`;
+          out += `<circle r="3.6" fill="#10B981"><animateMotion dur="1.7s" repeatCount="indefinite" begin="${(-i * 0.45).toFixed(2)}s"><mpath href="#${pid}"/></animateMotion></circle>`;
         }
       }
 
@@ -1842,6 +2408,7 @@
         const c = toneFor(st.type);
         out += `
           <g class="wf-stage-node" data-wf-idx="${i}" style="cursor:pointer;" transform="translate(${x}, ${yTop})">
+            ${on ? `<rect x="-4" y="-4" width="${cardW + 8}" height="96" rx="18" fill="${c}" opacity="0.12"/>` : ""}
             <rect x="0" y="0" width="${cardW}" height="88" rx="14" fill="var(--svg-card-fill)" stroke="${on ? c : "var(--border)"}" stroke-width="${on ? 2.4 : 1.2}"/>
             <rect x="10" y="10" width="56" height="18" rx="6" fill="${c}" opacity="0.14"/>
             <text x="38" y="22.5" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="8.6" font-weight="700" fill="${c}">${esc(st.type.toUpperCase())}</text>
@@ -1987,17 +2554,21 @@
     });
   });
 
-  const wfStepBtn = $("#wfStepBtn"), wfResetBtn = $("#wfResetBtn");
-  if (wfStepBtn) wfStepBtn.addEventListener("click", () => {
-    const agent = DATA.agents.find((a) => a.id === activePkgId) || DATA.agents[0];
-    const len = activeWfMode === "upstream" ? agent.upstreamFlow.length : agent.agpkgFlow.length;
-    activeWfStep = (activeWfStep + 1) % len;
-    renderWorkflowGraphSvg(agent);
-  });
-  if (wfResetBtn) wfResetBtn.addEventListener("click", () => {
-    activeWfStep = 0;
-    const agent = DATA.agents.find((a) => a.id === activePkgId) || DATA.agents[0];
-    renderWorkflowGraphSvg(agent);
+  const pkgSpotlightPanel = $("#workflowStudioPanel");
+  const wfStageCycle = createAmbientCycle({
+    intervalMs: 3200,
+    container: pkgSpotlightPanel,
+    onStep: () => {
+      const wfPane = $('[data-pkg-pane="workflow"]');
+      if (!wfPane || !wfPane.classList.contains("active")) return;
+      const agent = DATA.agents.find((a) => a.id === activePkgId) || DATA.agents[0];
+      if (!agent) return;
+      const len = activeWfMode === "upstream" ? agent.upstreamFlow.length : agent.agpkgFlow.length;
+      if (len > 1) {
+        activeWfStep = (activeWfStep + 1) % len;
+        renderWorkflowGraphSvg(agent);
+      }
+    },
   });
 
   renderPackageCards();
@@ -2031,38 +2602,22 @@
   });
 
   // =========================================================================
-  // 10. FIGURE LIGHTBOX & CMD+K SEARCH MODAL
+  // 10. CMD+K SEARCH MODAL
   // =========================================================================
-  const figLightbox = $("#figLightbox");
-  const figLightboxImg = $("#figLightboxImg");
-  const figLightboxClose = $("#figLightboxClose");
   const searchModal = $("#searchModal");
   const searchInput = $("#searchInput");
   const searchResults = $("#searchResults");
 
   const closeModals = () => {
-    if (figLightbox) figLightbox.classList.remove("open");
     if (searchModal) searchModal.classList.remove("open");
     document.body.classList.remove("modal-open");
   };
-
-  $$("[data-lightbox-src]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      if (!figLightbox || !figLightboxImg) return;
-      figLightboxImg.src = btn.getAttribute("data-lightbox-src");
-      figLightboxImg.alt = btn.getAttribute("data-lightbox-alt") || "";
-      figLightbox.classList.add("open");
-      document.body.classList.add("modal-open");
-    });
-  });
-  if (figLightboxClose) figLightboxClose.addEventListener("click", closeModals);
-  if (figLightbox) figLightbox.addEventListener("click", (e) => { if (e.target === figLightbox) closeModals(); });
 
   // Search Catalog
   const SEARCH_INDEX = [
     { title: "Visual Capabilities (Bento)", sub: "$AGPKG_HOME, 4-Harness Hub, SHA-256 Vault, FLOW.md", kind: "Section", action: () => { location.hash = "#capabilities"; } },
     { title: "Context-Isolation Arena", sub: "pypa/packaging 128k live comparison", kind: "Section", action: () => { location.hash = "#mental-model"; } },
-    { title: "Benchmarks (270 live runs)", sub: "Quadrant, 8-Repo Lollipop, 300s Recovery, Radar, 5 SVGs", kind: "Section", action: () => { location.hash = "#benchmarks"; } },
+    { title: "Benchmarks (270 live runs)", sub: "Quadrant, 8-Repo Lollipop, FLOW.md Frontier, 300s Recovery, Radar", kind: "Section", action: () => { location.hash = "#benchmarks"; } },
     { title: "Luminous Architecture Blueprint", sub: "Host, $AGPKG_HOME, OS Sandbox, SHA-256 Gate, FLOW.md", kind: "Section", action: () => { location.hash = "#architecture"; } },
     { title: "Quickstart (3 steps or 1 prompt)", sub: "agpkg quickstart · zero global dotfile edits", kind: "Section", action: () => { location.hash = "#quickstart"; } },
     ...DATA.agents.map((a) => ({

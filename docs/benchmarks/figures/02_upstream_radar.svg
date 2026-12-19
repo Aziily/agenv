@@ -45,18 +45,18 @@
 <line x1="326.0" y1="298.0" x2="182.2" y2="215.0" stroke="#EAE7DF" stroke-width="1.1"/>
 <text x="166.2" y="211.0" text-anchor="end" class="lbl" font-size="13">4-Harness Port.</text>
 <text x="166.2" y="227.0" text-anchor="end" class="mono-sm" font-size="11" fill="#047857">100</text>
-<polygon points="326.0,152.0 422.5,242.3 367.7,322.1 326.0,464.0 280.3,324.4 182.2,215.0" fill="#F43F5E" fill-opacity="0.08" stroke="#E11D48" stroke-width="2.0" stroke-linejoin="round"/>
-<polygon points="326.0,140.3 407.7,250.9 337.6,304.7 326.0,298.0 326.0,298.0 272.1,266.9" fill="#F59E0B" fill-opacity="0.10" stroke="#D97706" stroke-width="2.2" stroke-dasharray="6 4" stroke-linejoin="round"/>
+<polygon points="326.0,152.0 422.5,242.3 366.4,321.3 326.0,464.0 280.3,324.4 182.2,215.0" fill="#F43F5E" fill-opacity="0.08" stroke="#E11D48" stroke-width="2.0" stroke-linejoin="round"/>
+<polygon points="326.0,140.3 407.7,250.9 335.3,303.4 326.0,298.0 326.0,298.0 272.1,266.9" fill="#F59E0B" fill-opacity="0.10" stroke="#D97706" stroke-width="2.2" stroke-dasharray="6 4" stroke-linejoin="round"/>
 <polygon points="326.0,155.2 459.4,221.0 469.8,381.0 326.0,464.0 182.2,381.0 182.2,215.0" fill="#10B981" fill-opacity="0.22" stroke="#059669" stroke-width="3.2" stroke-linejoin="round"/>
 <circle cx="326.0" cy="152.0" r="3.8" fill="#E11D48" stroke="#FFFFFF" stroke-width="1.2"/>
 <circle cx="422.5" cy="242.3" r="3.8" fill="#E11D48" stroke="#FFFFFF" stroke-width="1.2"/>
-<circle cx="367.7" cy="322.1" r="3.8" fill="#E11D48" stroke="#FFFFFF" stroke-width="1.2"/>
+<circle cx="366.4" cy="321.3" r="3.8" fill="#E11D48" stroke="#FFFFFF" stroke-width="1.2"/>
 <circle cx="326.0" cy="464.0" r="3.8" fill="#E11D48" stroke="#FFFFFF" stroke-width="1.2"/>
 <circle cx="280.3" cy="324.4" r="3.8" fill="#E11D48" stroke="#FFFFFF" stroke-width="1.2"/>
 <circle cx="182.2" cy="215.0" r="3.8" fill="#E11D48" stroke="#FFFFFF" stroke-width="1.2"/>
 <rect x="322.2" y="136.5" width="7.6" height="7.6" rx="1.8" fill="#D97706" stroke="#FFFFFF" stroke-width="1.2"/>
 <rect x="403.9" y="247.1" width="7.6" height="7.6" rx="1.8" fill="#D97706" stroke="#FFFFFF" stroke-width="1.2"/>
-<rect x="333.8" y="300.9" width="7.6" height="7.6" rx="1.8" fill="#D97706" stroke="#FFFFFF" stroke-width="1.2"/>
+<rect x="331.5" y="299.6" width="7.6" height="7.6" rx="1.8" fill="#D97706" stroke="#FFFFFF" stroke-width="1.2"/>
 <rect x="322.2" y="294.2" width="7.6" height="7.6" rx="1.8" fill="#D97706" stroke="#FFFFFF" stroke-width="1.2"/>
 <rect x="322.2" y="294.2" width="7.6" height="7.6" rx="1.8" fill="#D97706" stroke="#FFFFFF" stroke-width="1.2"/>
 <rect x="268.3" y="263.1" width="7.6" height="7.6" rx="1.8" fill="#D97706" stroke="#FFFFFF" stroke-width="1.2"/>

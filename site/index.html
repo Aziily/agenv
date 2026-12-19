@@ -148,27 +148,31 @@
             </div>
           </div>
 
-          <!-- Right Column: Open Floating Interactive Isolation Architecture Stage (NO flat box!) -->
-          <div class="hero-stage-col" aria-label="Interactive Isolation Architecture Stage">
+          <!-- Right Column: Open Floating Ambient Auto-Choreographed Isolation Stage -->
+          <div class="hero-stage-col" id="heroStageCol" aria-label="Interactive Isolation Architecture Stage">
             <div class="stage-toolbar">
               <div class="specialist-pills" id="heroSpecPills" role="tablist" aria-label="Select specialist workflow">
                 <button class="spec-pill active" data-hero-spec="nanolize" role="tab" aria-selected="true" type="button">
-                  <span class="spec-dot is-emerald"></span>nanolize
+                  <span class="spec-dot is-emerald"></span><span>nanolize</span>
+                  <span class="pill-progress" aria-hidden="true"></span>
                 </button>
                 <button class="spec-pill" data-hero-spec="agentless" role="tab" aria-selected="false" type="button">
-                  <span class="spec-dot is-indigo"></span>agentless
+                  <span class="spec-dot is-indigo"></span><span>agentless</span>
+                  <span class="pill-progress" aria-hidden="true"></span>
                 </button>
                 <button class="spec-pill" data-hero-spec="serena" role="tab" aria-selected="false" type="button">
-                  <span class="spec-dot is-sky"></span>serena
+                  <span class="spec-dot is-sky"></span><span>serena</span>
+                  <span class="pill-progress" aria-hidden="true"></span>
                 </button>
                 <button class="spec-pill" data-hero-spec="researchboost" role="tab" aria-selected="false" type="button">
-                  <span class="spec-dot is-amber"></span>researchboost
+                  <span class="spec-dot is-amber"></span><span>researchboost</span>
+                  <span class="pill-progress" aria-hidden="true"></span>
                 </button>
               </div>
-              <button class="replay-pill mono" id="heroReplayBtn" type="button" title="Replay isolation pulse">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
-                <span>Replay</span>
-              </button>
+              <span class="ambient-pill mono" id="heroCycleBadge" aria-live="polite">
+                <span class="ambient-dot" aria-hidden="true"></span>
+                <span>Auto-cycling</span>
+              </span>
             </div>
 
             <div class="hero-svg-stage" id="heroIsolationStage">
@@ -312,13 +316,13 @@
         </div>
 
         <div class="bento-grid">
-          <!-- Tile 1 (7 cols): $AGPKG_HOME Isolated Envs (Exploded 3D Capsule) -->
+          <!-- Tile 1 (7 cols): $AGPKG_HOME Isolated Envs (Self-Animating Lifecycle Capsule) -->
           <article class="bento-card bento-wide bento-tone-mint" id="bentoCapsuleCard">
             <div class="bento-canvas-head">
               <span class="bento-badge mono">$AGPKG_HOME · CONDA FOR AGENTS</span>
-              <button class="bento-action-pill mono" id="bentoDisposeBtn" type="button">Dispose worktree</button>
+              <span class="bento-phase-pill mono" id="bentoCapsulePhase">01 · PROVISION WORKTREE</span>
             </div>
-            <div class="bento-art" id="bentoCapsuleSvg" aria-label="Exploded 3D capsule showing pinned upstream SHA, private venv, ephemeral worktree, and zero-touch shield over global dotfiles">
+            <div class="bento-art" id="bentoCapsuleSvg" aria-label="Animated exploded 3D capsule cycling through provision worktree, isolated execution, and clean teardown above untouched global dotfiles">
               <!-- Bespoke animated SVG rendered by app.js -->
             </div>
             <div class="bento-copy">
@@ -331,9 +335,9 @@
           <article class="bento-card bento-narrow bento-tone-indigo" id="bentoHarnessCard">
             <div class="bento-canvas-head">
               <span class="bento-badge mono">CROSS-HARNESS · 4 ADAPTERS</span>
-              <span class="bento-status mono" id="bentoHarnessNote">Hover a harness</span>
+              <span class="bento-status mono" id="bentoHarnessNote">.claude/agents/ · RO/RW</span>
             </div>
-            <div class="bento-art" id="bentoHarnessSvg" aria-label="Optical hub diagram fanning out from one agpkg.toml to Claude Code, Codex CLI, DeepSeek Harness, and Antigravity">
+            <div class="bento-art" id="bentoHarnessSvg" aria-label="Optical hub diagram with staggered light pulses fanning out from one agpkg.toml to Claude Code, Codex CLI, DeepSeek Harness, and Antigravity">
               <!-- Bespoke animated SVG rendered by app.js -->
             </div>
             <div class="bento-copy">
@@ -342,18 +346,18 @@
             </div>
           </article>
 
-          <!-- Tile 3 (5 cols): Interactive Host SHA-256 Vault (Click-to-Tamper!) -->
-          <article class="bento-card bento-narrow bento-tone-vault" id="bentoVaultCard">
+          <!-- Tile 3 (5 cols): Self-Animating Host SHA-256 Vault (Click card to trigger tamper pulse) -->
+          <article class="bento-card bento-narrow bento-tone-vault is-clickable-card" id="bentoVaultCard" tabindex="0" role="button" aria-label="Host SHA-256 verification vault — click to trigger an immediate tamper check pulse">
             <div class="bento-canvas-head">
               <span class="bento-badge mono" id="bentoVaultBadge">HOST GATE · SHA-256 LOCKED</span>
-              <button class="bento-action-pill is-danger mono" id="bentoTamperBtn" type="button">Tamper 1 Byte</button>
+              <span class="bento-status mono" id="bentoVaultHint">Click to test tamper</span>
             </div>
-            <div class="bento-art" id="bentoVaultSvg" aria-label="Interactive Host SHA-256 Verification Vault demo">
-              <!-- Bespoke interactive SVG rendered by app.js -->
+            <div class="bento-art" id="bentoVaultSvg" aria-label="Animated Host SHA-256 Verification Vault story loop">
+              <!-- Bespoke animated SVG rendered by app.js -->
             </div>
             <div class="bento-copy">
               <h3 id="bentoVaultTitle">Host SHA-256 verification vault</h3>
-              <p id="bentoVaultDesc">Frozen <code>tests/</code> are hashed with <code>O_NOFOLLOW</code> on the host. Click <strong>Tamper 1 Byte</strong> to watch <code>agpkg verify</code> fail closed with <code>EXIT 5</code> while your host repo stays untouched.</p>
+              <p id="bentoVaultDesc">Frozen <code>tests/</code> are hashed with <code>O_NOFOLLOW</code> on the host. Any 1-byte mutation triggers an instant crimson <code>EXIT 5 · BLOCKED</code> verdict while your host repo stays <code>0B</code> touched.</p>
             </div>
           </article>
 
@@ -363,7 +367,7 @@
               <span class="bento-badge mono">FLOW.MD · 3.15× OUTPUT SPEEDUP</span>
               <span class="bento-status mono" id="bentoFlowBadge">Suite 5C · 170.2× vs 54.1×</span>
             </div>
-            <div class="bento-art" id="bentoFlowSvg" aria-label="Animated multi-stage FLOW.md particle pipeline with checkpoints and rollback arc">
+            <div class="bento-art" id="bentoFlowSvg" aria-label="Animated multi-stage FLOW.md particle pipeline with checkpoints and rollback guard">
               <!-- Bespoke animated SVG rendered by app.js -->
             </div>
             <div class="bento-copy">
@@ -393,14 +397,19 @@
           </div>
 
           <div class="arena-controls-wrap">
-            <div class="seg-pills" id="arenaCompareTabs" role="tablist" aria-label="Compare agpkg against">
-              <button class="seg-pill active" data-arena-arm="official" role="tab" aria-selected="true" type="button">Official 51-MCP</button>
-              <button class="seg-pill" data-arena-arm="skill" role="tab" aria-selected="false" type="button">nano-coding Skill v1.1</button>
-              <button class="seg-pill" data-arena-arm="direct" role="tab" aria-selected="false" type="button">Direct (In-Session)</button>
-            </div>
-            <div class="arena-action-row">
-              <button class="btn-mini" id="arenaReplayBtn" type="button">↻ Replay run</button>
-              <button class="btn-mini is-danger-ghost" id="arenaTamperBtn" type="button">Simulate Tamper (Exit 5)</button>
+            <div class="seg-pills has-progress" id="arenaCompareTabs" role="tablist" aria-label="Compare agpkg against">
+              <button class="seg-pill active" data-arena-arm="official" role="tab" aria-selected="true" type="button">
+                <span>Official MCP</span><span class="pill-progress" aria-hidden="true"></span>
+              </button>
+              <button class="seg-pill" data-arena-arm="skill" role="tab" aria-selected="false" type="button">
+                <span>nano-coding Skill</span><span class="pill-progress" aria-hidden="true"></span>
+              </button>
+              <button class="seg-pill" data-arena-arm="direct" role="tab" aria-selected="false" type="button">
+                <span>Direct</span><span class="pill-progress" aria-hidden="true"></span>
+              </button>
+              <button class="seg-pill is-tamper-tab" data-arena-arm="tamper" role="tab" aria-selected="false" type="button">
+                <span>Tamper (Exit 5)</span><span class="pill-progress is-danger" aria-hidden="true"></span>
+              </button>
             </div>
           </div>
         </div>
@@ -473,17 +482,19 @@
           </div>
           <div class="chapter-links mono">
             <a href="https://github.com/Aziily/agpkg/blob/main/docs/benchmarks/BENCHMARKS.md" target="_blank" rel="noopener">Full Report ↗</a>
+            <a href="https://github.com/Aziily/agpkg/blob/main/docs/PRIOR_ART.md" target="_blank" rel="noopener">Prior Art ↗</a>
             <a href="https://github.com/Aziily/agpkg/blob/main/docs/benchmarks/benchmark_results_20261218.json" target="_blank" rel="noopener">Core JSON ↗</a>
             <a href="https://github.com/Aziily/agpkg/blob/main/docs/benchmarks/benchmark_addendum_20261219.json" target="_blank" rel="noopener">Addendum JSON ↗</a>
           </div>
         </div>
 
-        <!-- 4A. Signature Visual Data Explorer (Quadrant / 8-Repo Lollipop / 300s Recovery) -->
-        <div class="bench-exhibit-card">
+        <!-- 4A. Unified Native Benchmark Observatory (Quadrant / 8-Repo Lollipop / FLOW.md Frontier / 300s Recovery) -->
+        <div class="bench-exhibit-card" id="benchmarkObservatory">
           <div class="exhibit-bar">
             <div class="seg-pills" id="benchViewTabs" role="tablist" aria-label="Benchmark visualization view">
               <button class="seg-pill active" data-bench-view="quadrant" role="tab" aria-selected="true" type="button">Efficiency Quadrant (8/8)</button>
-              <button class="seg-pill" data-bench-view="lollipop" role="tab" aria-selected="false" type="button">8-Repo Lollipop Plot</button>
+              <button class="seg-pill" data-bench-view="lollipop" role="tab" aria-selected="false" type="button">8-Repo Lollipop</button>
+              <button class="seg-pill" data-bench-view="flow" role="tab" aria-selected="false" type="button">FLOW.md Frontier</button>
               <button class="seg-pill" data-bench-view="recovery" role="tab" aria-selected="false" type="button">300s Recovery (4/4)</button>
             </div>
 
@@ -517,7 +528,17 @@
             <div class="lollipop-hover-bar mono" id="lollipopHoverBar">Hover or click any repository row to inspect all 4 recorded arms.</div>
           </div>
 
-          <!-- Pane 3: 300s Sensitivity Recovery Paired Timeline -->
+          <!-- Pane 3: FLOW.md Multi-Constraint Pareto Frontier (100% Native Drawn) -->
+          <div class="bench-view-pane" data-bench-pane="flow">
+            <div class="quadrant-layout">
+              <div class="quadrant-svg-wrap" id="flowFrontierSvgHost"></div>
+              <aside class="quadrant-insight" id="flowFrontierInsight">
+                <!-- Dynamic FLOW.md frontier KPI & point insight rendered by app.js -->
+              </aside>
+            </div>
+          </div>
+
+          <!-- Pane 4: 300s Sensitivity Recovery Paired Timeline -->
           <div class="bench-view-pane" data-bench-pane="recovery">
             <div class="recovery-intro">
               <p>Under matched <code>150s</code>/<code>180s</code> caps, 4 isolated runs timed out fail-closed. Under a relaxed <code>300s</code> cap (separate sensitivity addendum), <strong>all 4 recovered cleanly with 0 debris and 0 pre-verify host edits</strong>.</p>
@@ -526,18 +547,18 @@
           </div>
         </div>
 
-        <!-- 4B. Interactive Morphing 6-Axis Capability Radar + 6-Upstream Live Meters -->
+        <!-- 4B. Auto-Morphing 6-Axis Capability Radar + 6-Upstream Live Meters -->
         <div class="radar-showcase-card" id="radar-explorer">
           <div class="exhibit-bar">
             <div>
               <h3 class="card-sub-title">6-Upstream Capability Profile (93 Matched 3-Way Runs)</h3>
-              <p class="card-sub-desc">Normalized 0–100 profile across all 6 upstreams — hover any axis or switch arms to compare polygons.</p>
+              <p class="card-sub-desc">Normalized 0–100 profile across all 6 upstreams — smoothly morphing across arms (hover or click to pin).</p>
             </div>
-            <div class="seg-pills" id="radarArmPills" role="tablist" aria-label="Select radar arm">
-              <button class="seg-pill active" data-arm="all" type="button">All 3 Arms</button>
-              <button class="seg-pill" data-arm="agpkg" type="button"><span class="arm-dot is-emerald"></span>agpkg</button>
-              <button class="seg-pill" data-arm="official" type="button"><span class="arm-dot is-amber"></span>Official</button>
-              <button class="seg-pill" data-arm="direct" type="button"><span class="arm-dot is-blue"></span>Direct</button>
+            <div class="seg-pills has-progress" id="radarArmPills" role="tablist" aria-label="Select radar arm">
+              <button class="seg-pill active" data-arm="all" type="button"><span>All 3 Arms</span><span class="pill-progress" aria-hidden="true"></span></button>
+              <button class="seg-pill" data-arm="agpkg" type="button"><span class="arm-dot is-emerald"></span><span>agpkg</span><span class="pill-progress" aria-hidden="true"></span></button>
+              <button class="seg-pill" data-arm="official" type="button"><span class="arm-dot is-amber"></span><span>Official</span><span class="pill-progress" aria-hidden="true"></span></button>
+              <button class="seg-pill" data-arm="direct" type="button"><span class="arm-dot is-blue"></span><span>Direct</span><span class="pill-progress" aria-hidden="true"></span></button>
             </div>
           </div>
 
@@ -557,90 +578,7 @@
           </details>
         </div>
 
-        <!-- 4C. Framed Publication Figure Gallery (All 5 Bespoke SVGs + Lightbox) -->
-        <div class="gallery-block" id="benchmarkObservatory">
-          <div class="sub-section-head">
-            <div>
-              <h3>Publication-Grade SVG Figure Plates</h3>
-              <p>Click any plate to inspect full-resolution in the lightbox or open the standalone SVG.</p>
-            </div>
-            <span class="mono count-pill">5 SVG Plates</span>
-          </div>
-
-          <div class="figures-gallery">
-            <article class="figure-plate is-featured">
-              <button class="figure-matte" type="button" data-lightbox-src="./assets/figures/05_skill_vs_subagent.svg" data-lightbox-alt="8/8 Table-1 4-Way Comparison and 300s Sensitivity Recovery">
-                <img src="./assets/figures/05_skill_vs_subagent.svg" alt="8/8 Table-1 4-way comparison: agpkg vs nano-coding v1.1 Skill vs Official 51-MCP vs Direct plus 300s sensitivity recovery" loading="lazy" />
-                <span class="zoom-badge mono">Zoom ⤢</span>
-              </button>
-              <div class="figure-caption">
-                <div>
-                  <strong>05 · Skill vs Subagent (8/8 Table-1 + 300s Recovery)</strong>
-                  <span class="mono">Complete 4-way evaluation · 14.7k vs 84.7k Skill vs 133.4k Official</span>
-                </div>
-                <a class="mono" href="./assets/figures/05_skill_vs_subagent.svg" target="_blank" rel="noopener">SVG ↗</a>
-              </div>
-            </article>
-
-            <article class="figure-plate">
-              <button class="figure-matte" type="button" data-lightbox-src="./assets/figures/01_context_isolation.svg" data-lightbox-alt="Context Envelope and Bloat-to-Zero Lollipops">
-                <img src="./assets/figures/01_context_isolation.svg" alt="Context envelope across 10 Python repos and MCP bloat reduction" loading="lazy" />
-                <span class="zoom-badge mono">Zoom ⤢</span>
-              </button>
-              <div class="figure-caption">
-                <div>
-                  <strong>01 · Context Envelope &amp; Bloat-to-Zero</strong>
-                  <span class="mono">10 Python repos · 13.8k flat host peak</span>
-                </div>
-                <a class="mono" href="./assets/figures/01_context_isolation.svg" target="_blank" rel="noopener">SVG ↗</a>
-              </div>
-            </article>
-
-            <article class="figure-plate">
-              <button class="figure-matte" type="button" data-lightbox-src="./assets/figures/02_upstream_radar.svg" data-lightbox-alt="6-Upstream Fair 3-Way Parity">
-                <img src="./assets/figures/02_upstream_radar.svg" alt="6-Upstream matched 3-way evaluation figure" loading="lazy" />
-                <span class="zoom-badge mono">Zoom ⤢</span>
-              </button>
-              <div class="figure-caption">
-                <div>
-                  <strong>02 · 6-Upstream 3-Way Parity</strong>
-                  <span class="mono">93 matched runs · 0/31 pre-verify edits</span>
-                </div>
-                <a class="mono" href="./assets/figures/02_upstream_radar.svg" target="_blank" rel="noopener">SVG ↗</a>
-              </div>
-            </article>
-
-            <article class="figure-plate">
-              <button class="figure-matte" type="button" data-lightbox-src="./assets/figures/03_flow_composition.svg" data-lightbox-alt="FLOW.md Pareto Frontier">
-                <img src="./assets/figures/03_flow_composition.svg" alt="FLOW.md multi-constraint Pareto frontier" loading="lazy" />
-                <span class="zoom-badge mono">Zoom ⤢</span>
-              </button>
-              <div class="figure-caption">
-                <div>
-                  <strong>03 · FLOW.md Multi-Constraint Frontier</strong>
-                  <span class="mono">Suite 5A &amp; 5C · 3.15× output speedup</span>
-                </div>
-                <a class="mono" href="./assets/figures/03_flow_composition.svg" target="_blank" rel="noopener">SVG ↗</a>
-              </div>
-            </article>
-
-            <article class="figure-plate">
-              <button class="figure-matte" type="button" data-lightbox-src="./assets/figures/04_architecture_blueprint.svg" data-lightbox-alt="agpkg Systems Blueprint">
-                <img src="./assets/figures/04_architecture_blueprint.svg" alt="agpkg trust boundary architecture blueprint" loading="lazy" />
-                <span class="zoom-badge mono">Zoom ⤢</span>
-              </button>
-              <div class="figure-caption">
-                <div>
-                  <strong>04 · Systems Trust-Boundary Blueprint</strong>
-                  <span class="mono">Host · $AGPKG_HOME · Sandbox · SHA-256 Gate</span>
-                </div>
-                <a class="mono" href="./assets/figures/04_architecture_blueprint.svg" target="_blank" rel="noopener">SVG ↗</a>
-              </div>
-            </article>
-          </div>
-        </div>
-
-        <!-- 4D. Transparent Costs & Trade-offs + Collapsible Raw Numeric Tables -->
+        <!-- 4C. Transparent Costs & Trade-offs + Collapsible Raw Numeric Tables -->
         <div class="tradeoffs-card" aria-label="Measured costs and trade-offs">
           <div class="tradeoffs-head">
             <span class="kicker-icon is-amber" aria-hidden="true">△</span>
@@ -652,12 +590,12 @@
               <p>Fresh subagents cut combined tokens <code>−48.0%</code> vs Official <code>nanolize</code> and <code>−7.5%</code> vs v1.1 Skill, but spend more combined tokens than bare Direct on smaller suites (<code>Agentless</code> 298.3k vs 100.0k; <code>ResearchBoost</code> 123.7k vs 55.5k).</p>
             </div>
             <div class="tradeoff-item">
-              <h4>Wall-clock time vs output speedup</h4>
-              <p>On 3-constraint services (Suite 5C), <code>FLOW.md</code> delivered <strong>3.15× faster output code</strong> (<code>170.2×</code> vs <code>54.1×</code>) at <code>−42.3%</code> main context, taking longer sequential wall-clock time (<code>104.1s</code> vs <code>35.6s</code>).</p>
+              <h4>Wall-clock time &amp; Suite 5C scope (N=4)</h4>
+              <p>Across the <code>N=4</code> realistic 24k-token services (Suite 5C), <code>FLOW.md</code> won <code>3/4</code> services with <strong>3.15× median</strong> (<code>1.57×</code> geomean) faster output (<code>170.2×</code> vs <code>54.1×</code>) at <code>−42.3%</code> main context, taking longer sequential wall-clock time (<code>104.1s</code> vs <code>35.6s</code>).</p>
             </div>
             <div class="tradeoff-item">
-              <h4>Tight caps &amp; 300s recovery</h4>
-              <p>4 isolated runs hit fail-closed timeouts under strict <code>150s</code>/<code>180s</code> caps; under <code>300s</code> all 4 completed cleanly with <code>0</code> host edits: <code>Agentless 6/6</code>, <code>Serena 4/4</code>, <code>trailofbits 0.897 F1</code>.</p>
+              <h4>Single-model &amp; Skill scope caveats</h4>
+              <p>All 270 live runs use <code>deepseek-flash</code> at <code>N=1</code>/prompt (4 tight-cap timeouts recovered cleanly under <code>300s</code>: <code>Agentless 6/6</code>, <code>Serena 4/4</code>, <code>trailofbits 0.897 F1</code> with <code>1</code> decoy FP on <code>repo4</code>). <code>nano-coding</code> Skill v1.1 targets greenfield/general coding rather than brownfield token compression.</p>
             </div>
             <div class="tradeoff-item">
               <h4>Platform sandbox coverage</h4>
@@ -666,13 +604,14 @@
           </div>
 
           <details class="clean-disclosure raw-tables-disclosure">
-            <summary class="mono">Inspect complete raw numeric benchmark tables (8/8 Table-1 · 9-repo · 6-upstream · 300s)</summary>
+            <summary class="mono">Inspect complete raw numeric benchmark tables (8/8 Table-1 · 9-repo · 6-upstream · FLOW.md · 300s)</summary>
             <div class="raw-tables-body">
               <div class="raw-table-tabs" id="rawTableTabs" role="tablist">
                 <button class="mini-pill active" data-raw-tab="overlap8" type="button">8 Table-1 (4-way)</button>
                 <button class="mini-pill" data-raw-tab="study9" type="button">9 Repos (+tomli-w)</button>
                 <button class="mini-pill" data-raw-tab="perrepo" type="button">Per-Repo (9)</button>
                 <button class="mini-pill" data-raw-tab="sixup" type="button">6 Upstreams (93 runs)</button>
+                <button class="mini-pill" data-raw-tab="flow5c" type="button">FLOW.md (Suite 5C)</button>
                 <button class="mini-pill" data-raw-tab="sens300" type="button">300s Sensitivity (4)</button>
               </div>
               <div class="table-scroll">
@@ -698,7 +637,7 @@
             </div>
             <h2 class="chapter-title">A trust boundary you can inspect</h2>
             <p class="chapter-lead">
-              Click any architectural layer or step through <code>flows/dev-ship-loop.flow.md</code> to watch execution, checkpoints, hooks, and host-side SHA-256 verification stay strictly synchronized.
+              Watch <code>flows/dev-ship-loop.flow.md</code> auto-choreograph across all 6 stages in sync with glowing architectural halos — hover any layer or line to pause and inspect.
             </p>
           </div>
           <div class="chapter-links mono">
@@ -717,13 +656,10 @@
               <button class="seg-pill" data-bp-layer="flow" type="button">FLOW.md Engine</button>
             </div>
 
-            <div class="studio-flow-controls">
-              <button class="btn-mini" id="flowSimPrevBtn" type="button">← Prev</button>
-              <button class="btn-mini is-primary" id="flowSimNextBtn" type="button">Next stage →</button>
-              <button class="btn-mini" id="flowSimHookBtn" type="button">Diff Hook</button>
-              <button class="btn-mini is-danger-ghost" id="flowSimRollbackBtn" type="button">Tamper Rollback</button>
-              <button class="btn-mini" id="flowSimResetBtn" type="button">Reset</button>
-            </div>
+            <span class="ambient-pill mono" id="studioCycleBadge" aria-live="polite">
+              <span class="ambient-dot" aria-hidden="true"></span>
+              <span>Live stage sync</span>
+            </span>
           </div>
 
           <div class="studio-split">
@@ -839,8 +775,6 @@
                 <button class="seg-pill" data-mode="upstream" type="button">Upstream</button>
                 <button class="seg-pill" data-mode="agpkg" type="button">agpkg</button>
               </div>
-              <button class="btn-mini is-primary" id="wfStepBtn" type="button">Next step →</button>
-              <button class="btn-mini" id="wfResetBtn" type="button">Reset</button>
             </div>
           </div>
 
@@ -1059,6 +993,7 @@ agpkg run deep-code-review --target . --task "Audit auth flow"</pre>
           <a href="https://github.com/Aziily/agpkg/blob/main/README.md" target="_blank" rel="noopener">README ↗</a>
           <a href="https://github.com/Aziily/agpkg/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noopener">Architecture ↗</a>
           <a href="https://github.com/Aziily/agpkg/blob/main/docs/benchmarks/BENCHMARKS.md" target="_blank" rel="noopener">Benchmark Report ↗</a>
+          <a href="https://github.com/Aziily/agpkg/blob/main/docs/PRIOR_ART.md" target="_blank" rel="noopener">Prior Art ↗</a>
           <a href="https://github.com/Aziily/agpkg/blob/main/docs/ROADMAP.md" target="_blank" rel="noopener">Roadmap ↗</a>
         </div>
         <div class="footer-col">
@@ -1071,12 +1006,6 @@ agpkg run deep-code-review --target . --task "Audit auth flow"</pre>
       </div>
     </div>
   </footer>
-
-  <!-- Figure Lightbox -->
-  <div class="fig-lightbox" id="figLightbox" role="dialog" aria-modal="true" aria-label="Enlarged benchmark figure">
-    <button class="lightbox-close" id="figLightboxClose" type="button" aria-label="Close enlarged figure">✕</button>
-    <img id="figLightboxImg" alt="" />
-  </div>
 
   <!-- Cmd+K Search Modal -->
   <div class="modal-backdrop" id="searchModal" role="dialog" aria-modal="true" aria-label="Search packages and sections">
