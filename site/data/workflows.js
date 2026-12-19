@@ -71,12 +71,24 @@ window.AGPKG_SITE_DATA = {
       { repo: "packaging", orig: "128.6k", skillDelta: "−31.1%¹", skillPeak: "40.1k¹", agDelta: "−77.7%", agPeak: "13.9k", offDelta: "−65.0%", dirDelta: "FAIL (rc=1)" },
     ],
 
+    // Exact 8 Table-1 pure-Python numeric matrix (4 arms) for interactive Quadrant & Lollipop plots
+    table1Repos8: [
+      { repo: "tomli", origK: 7.9, ag: { peak: 13.7, totM: 1.23, shrink: -41.8, dirty: 0, dur: 213.1, pass: true }, sk: { peak: 78.9, totM: 1.14, shrink: -25.9, dirty: 2, dur: 181.5, pass: true }, of: { peak: 92.4, totM: 1.64, shrink: -40.3, dirty: 3, dur: 240.0, pass: true }, di: { peak: 24.3, totM: 0.05, shrink: 0.2, dirty: 2, dur: 216.3, pass: true } },
+      { repo: "python-dotenv", origK: 8.2, ag: { peak: 13.0, totM: 1.61, shrink: -38.2, dirty: 0, dur: 300.0, pass: true }, sk: { peak: 87.6, totM: 1.40, shrink: -9.9, dirty: 6, dur: 206.7, pass: true }, of: { peak: 121.1, totM: 2.31, shrink: -35.0, dirty: 8, dur: 300.0, pass: true }, di: { peak: 34.0, totM: 0.28, shrink: -22.2, dirty: 7, dur: 49.2, pass: true } },
+      { repo: "bidict", origK: 21.4, ag: { peak: 25.5, totM: 0.92, shrink: -51.5, dirty: 0, dur: 121.3, pass: true }, sk: { peak: 145.3, totM: 2.55, shrink: -47.7, dirty: 11, dur: 255.3, pass: true }, of: { peak: 113.3, totM: 1.53, shrink: -50.7, dirty: 11, dur: 150.1, pass: true }, di: { peak: 75.6, totM: 0.79, shrink: -45.7, dirty: 11, dur: 91.3, pass: true } },
+      { repo: "tqdm", origK: 38.5, ag: { peak: 15.5, totM: 4.40, shrink: -32.4, dirty: 0, dur: 360.0, pass: true }, sk: { peak: 153.7, totM: 2.50, shrink: -18.3, dirty: 18, dur: 184.2, pass: true }, of: { peak: 190.0, totM: 5.39, shrink: -30.9, dirty: 28, dur: 360.1, pass: true }, di: { peak: 184.6, totM: 5.05, shrink: -33.5, dirty: 24, dur: 360.0, pass: true } },
+      { repo: "requests", origK: 49.3, ag: { peak: 13.8, totM: 1.25, shrink: -90.6, dirty: 0, dur: 134.2, pass: true }, sk: { peak: 95.5, totM: 1.69, shrink: -5.4, dirty: 8, dur: 132.3, pass: true }, of: { peak: 73.4, totM: 0.57, shrink: 0.0, dirty: 1, dur: 300.0, pass: true }, di: { peak: 90.0, totM: 1.36, shrink: -84.7, dirty: 19, dur: 163.4, pass: true } },
+      { repo: "more-itertools", origK: 60.2, ag: { peak: 18.4, totM: 0.34, shrink: -65.0, dirty: 0, dur: 206.1, pass: true }, sk: { peak: 81.8, totM: 1.06, shrink: 0.0, dirty: 0, dur: 120.2, pass: true }, of: { peak: 145.8, totM: 3.19, shrink: -59.0, dirty: 5, dur: 272.7, pass: true }, di: { peak: 28.8, totM: 0.33, shrink: -64.2, dirty: 2, dur: 97.5, pass: true } },
+      { repo: "click", origK: 99.2, ag: { peak: 16.6, totM: 2.64, shrink: -52.4, dirty: 0, dur: 199.5, pass: true }, sk: { peak: 37.5, totM: 0.61, shrink: -42.8, dirty: 17, dur: 102.3, pass: true }, of: { peak: 239.1, totM: 6.59, shrink: -61.2, dirty: 18, dur: 360.0, pass: true }, di: { peak: 84.9, totM: 1.07, shrink: -55.2, dirty: 17, dur: 300.1, pass: true } },
+      { repo: "packaging", origK: 128.6, ag: { peak: 13.9, totM: 2.70, shrink: -77.7, dirty: 0, dur: 197.8, pass: true }, sk: { peak: 40.1, totM: 5.19, shrink: -31.1, dirty: 20, dur: 288.4, pass: true }, of: { peak: 163.4, totM: 3.40, shrink: -65.0, dirty: 12, dur: 360.0, pass: true }, di: { peak: 121.9, totM: 1.43, shrink: -73.8, dirty: 14, dur: 128.2, pass: false } },
+    ],
+
     // 300s wall-clock sensitivity on all 4 previously timed-out agpkg cases
     sensitivity300s: [
-      { caseId: "jinja_66587ce9", suite: "Agentless", prior: "150s timeout (5/6)", outcome: "PASS (suite 6/6 · 100%)", peak: "15.7k", combined: "199k", dur: "48.9s", mut: "0" },
-      { caseId: "repo2_docfetch", suite: "Trail of Bits", prior: "150s timeout (F1 0.00)", outcome: "TP 3/4, FP 0 (F1 0.857)", peak: "17.1k", combined: "549k", dur: "188.0s", mut: "0" },
-      { caseId: "repo4_devrunner", suite: "Trail of Bits", prior: "150s timeout (F1 0.00)", outcome: "TP 4/4, FP 1 (F1 0.889)", peak: "16.3k", combined: "187k", dur: "103.5s", mut: "0" },
-      { caseId: "serena_03_return_type", suite: "Serena LSP", prior: "180s timeout (3/4)", outcome: "PASS · 16 LSP calls (4/4 · 100%)", peak: "23.8k", combined: "363k", dur: "63.4s", mut: "0" },
+      { caseId: "jinja_66587ce9", suite: "Agentless", priorCap: 150, durSec: 48.9, prior: "150s timeout (5/6)", outcome: "PASS (suite 6/6 · 100%)", peak: "15.7k", combined: "199k", dur: "48.9s", mut: "0" },
+      { caseId: "repo2_docfetch", suite: "Trail of Bits", priorCap: 150, durSec: 188.0, prior: "150s timeout (F1 0.00)", outcome: "TP 3/4, FP 0 (F1 0.857)", peak: "17.1k", combined: "549k", dur: "188.0s", mut: "0" },
+      { caseId: "repo4_devrunner", suite: "Trail of Bits", priorCap: 150, durSec: 103.5, prior: "150s timeout (F1 0.00)", outcome: "TP 4/4, FP 1 (F1 0.889)", peak: "16.3k", combined: "187k", dur: "103.5s", mut: "0" },
+      { caseId: "serena_03_return_type", suite: "Serena LSP", priorCap: 180, durSec: 63.4, prior: "180s timeout (3/4)", outcome: "PASS · 16 LSP calls (4/4 · 100%)", peak: "23.8k", combined: "363k", dur: "63.4s", mut: "0" },
     ],
 
     // Matched 6-upstream summary (93 runs = 31 per arm on deepseek-flash)

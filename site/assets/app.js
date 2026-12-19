@@ -1,14 +1,14 @@
-// Interactive controller for the agpkg Execution Ledger documentation site.
+// Interactive visual graphics & controller for agpkg — Kinetic Daylight Engineering
 (() => {
   const DATA = window.AGPKG_SITE_DATA;
   if (!DATA) return;
 
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
-  const prefersReducedMotion = () =>
+  const reducedMotion = () =>
     Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
 
-  function escapeHtml(str) {
+  function esc(str) {
     return String(str)
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
@@ -16,33 +16,10 @@
       .replace(/"/g, "&quot;");
   }
 
-  function renderInlineCode(str) {
-    return escapeHtml(str).replace(/`([^`]+)`/g, "<code>$1</code>");
-  }
-
-  function splitTwoLines(str, maxPerLine) {
-    const words = String(str).split(/\s+/);
-    let l1 = "";
-    let l2 = "";
-    for (const w of words) {
-      if (!l1) {
-        l1 = w;
-      } else if ((l1 + " " + w).length <= maxPerLine && !l2) {
-        l1 += " " + w;
-      } else if (!l2) {
-        l2 = w;
-      } else {
-        l2 += " " + w;
-      }
-    }
-    if (l2.length > maxPerLine + 4) {
-      l2 = l2.slice(0, maxPerLine + 2) + "…";
-    }
-    return l2 ? [l1, l2] : [l1];
-  }
-
-  // ---------- 1. Light-Mode-Default Theme Switcher ----------
-  const THEME_KEY = "agpkg-site-theme-v3";
+  // =========================================================================
+  // 1. LIGHT-MODE-DEFAULT THEME TOGGLE & MOBILE DRAWER
+  // =========================================================================
+  const THEME_KEY = "agpkg-site-theme-v4";
   const themeBtn = $("#themeToggleBtn");
   const themeLabel = $("#themeToggleLabel");
   const mobileThemeBtn = $("#mobileThemeBtn");
@@ -52,21 +29,15 @@
     document.documentElement.setAttribute("data-theme", resolved);
     if (themeLabel) themeLabel.textContent = resolved === "dark" ? "Switch to light mode" : "Switch to dark mode";
     if (mobileThemeBtn) mobileThemeBtn.textContent = resolved === "dark" ? "Light mode" : "Dark mode";
-    try {
-      localStorage.setItem(THEME_KEY, resolved);
-    } catch {
-      // ignore storage restrictions
-    }
+    try { localStorage.setItem(THEME_KEY, resolved); } catch {}
   };
 
-  let initialTheme = "light";
+  let initTheme = "light";
   try {
-    const stored = localStorage.getItem(THEME_KEY);
-    if (stored === "dark" || stored === "light") initialTheme = stored;
-  } catch {
-    initialTheme = "light";
-  }
-  applyTheme(initialTheme);
+    const saved = localStorage.getItem(THEME_KEY);
+    if (saved === "dark" || saved === "light") initTheme = saved;
+  } catch {}
+  applyTheme(initTheme);
 
   const toggleTheme = () => {
     const cur = document.documentElement.getAttribute("data-theme");
@@ -75,92 +46,23 @@
   if (themeBtn) themeBtn.addEventListener("click", toggleTheme);
   if (mobileThemeBtn) mobileThemeBtn.addEventListener("click", toggleTheme);
 
-  // ---------- 2. Mobile Navigation Drawer ----------
+  // Mobile Drawer
   const mobileMenuBtn = $("#mobileMenuBtn");
   const mobileDrawer = $("#mobileDrawer");
-
   const setDrawerOpen = (open) => {
     if (!mobileMenuBtn || !mobileDrawer) return;
     mobileMenuBtn.setAttribute("aria-expanded", open ? "true" : "false");
     mobileDrawer.setAttribute("aria-hidden", open ? "false" : "true");
     mobileDrawer.classList.toggle("open", open);
   };
-
   if (mobileMenuBtn && mobileDrawer) {
-    mobileMenuBtn.addEventListener("click", () => {
-      setDrawerOpen(!mobileDrawer.classList.contains("open"));
-    });
-    $$(".mobile-nav-link", mobileDrawer).forEach((link) => {
-      link.addEventListener("click", () => setDrawerOpen(false));
-    });
-    window.addEventListener("resize", () => {
-      if (window.innerWidth > 920) setDrawerOpen(false);
-    });
+    mobileMenuBtn.addEventListener("click", () => setDrawerOpen(!mobileDrawer.classList.contains("open")));
+    $$(".mobile-nav-link", mobileDrawer).forEach((l) => l.addEventListener("click", () => setDrawerOpen(false)));
+    window.addEventListener("resize", () => { if (window.innerWidth > 880) setDrawerOpen(false); });
   }
 
-  // ---------- 3. Shared Modal Lifecycle (No Overlap · Scroll Lock · Focus Restore) ----------
-  const videoModal = $("#videoModal");
-  const launchVideo = $("#launchVideo");
-  const closeVideoModalBtn = $("#closeVideoModalBtn");
-  const searchModal = $("#searchModal");
-  const searchInput = $("#searchInput");
-  const searchResults = $("#searchResults");
-  const figLightbox = $("#figLightbox");
-  const figLightboxImg = $("#figLightboxImg");
-  const figLightboxClose = $("#figLightboxClose");
-
-  let lastFocusedEl = null;
-
-  const syncModalScrollLock = () => {
-    const anyOpen = [videoModal, searchModal, figLightbox].some((m) => m && m.classList.contains("open"));
-    document.body.classList.toggle("modal-open", anyOpen);
-  };
-
-  const closeAllModals = (restoreFocus = false) => {
-    if (videoModal && videoModal.classList.contains("open")) {
-      videoModal.classList.remove("open");
-      if (launchVideo) launchVideo.pause();
-    }
-    if (searchModal && searchModal.classList.contains("open")) {
-      searchModal.classList.remove("open");
-    }
-    if (figLightbox && figLightbox.classList.contains("open")) {
-      figLightbox.classList.remove("open");
-    }
-    syncModalScrollLock();
-    if (restoreFocus && lastFocusedEl && typeof lastFocusedEl.focus === "function") {
-      lastFocusedEl.focus();
-      lastFocusedEl = null;
-    }
-  };
-
-  const openVideoModal = () => {
-    if (!videoModal) return;
-    lastFocusedEl = document.activeElement;
-    setDrawerOpen(false);
-    closeAllModals(false);
-    videoModal.classList.add("open");
-    syncModalScrollLock();
-    if (closeVideoModalBtn) closeVideoModalBtn.focus();
-  };
-
-  const watchDemoBtn = $("#watchDemoBtn");
-  const footerWatchDemoBtn = $("#footerWatchDemoBtn");
-  if (watchDemoBtn) watchDemoBtn.addEventListener("click", openVideoModal);
-  if (footerWatchDemoBtn) footerWatchDemoBtn.addEventListener("click", openVideoModal);
-  if (closeVideoModalBtn) closeVideoModalBtn.addEventListener("click", () => closeAllModals(true));
-  if (videoModal) {
-    videoModal.addEventListener("click", (e) => {
-      if (e.target === videoModal) closeAllModals(true);
-    });
-  }
-  if (window.location.hash === "#launch-demo") {
-    openVideoModal();
-  }
-
-  // ---------- 4. Truthful Copy Buttons (Cancel Pending Timers · Never Fake Success) ----------
+  // Truthful Copy Buttons
   const copyTimers = new WeakMap();
-
   function wireCopyButtons(root = document) {
     $$("[data-copy-target]", root).forEach((btn) => {
       if (btn.dataset.copyWired === "1") return;
@@ -169,11 +71,9 @@
         const targetId = btn.getAttribute("data-copy-target");
         const el = targetId ? document.getElementById(targetId) : null;
         if (!el) return;
-
-        const prevTimer = copyTimers.get(btn);
-        if (prevTimer) clearTimeout(prevTimer);
-
-        const defaultLabel = btn.getAttribute("data-default-label") || "Copy";
+        const prev = copyTimers.get(btn);
+        if (prev) clearTimeout(prev);
+        const def = btn.getAttribute("data-default-label") || "Copy";
         const text = el.textContent.trim();
         let ok = false;
         try {
@@ -181,12 +81,10 @@
             await navigator.clipboard.writeText(text);
             ok = true;
           }
-        } catch {
-          ok = false;
-        }
-        btn.textContent = ok ? "Copied" : "Copy failed";
+        } catch { ok = false; }
+        btn.textContent = ok ? "✓ Copied" : "Copy failed";
         const tid = setTimeout(() => {
-          btn.textContent = btn.getAttribute("data-default-label") || defaultLabel;
+          btn.textContent = btn.getAttribute("data-default-label") || def;
           copyTimers.delete(btn);
         }, 1600);
         copyTimers.set(btn, tid);
@@ -195,2158 +93,2068 @@
   }
   wireCopyButtons();
 
-  // ---------- 5. Chapter 2: Interactive Context-Isolation Trace ----------
-  const TRACE_SCENARIOS = {
-    agpkg: {
-      stages: [
-        {
-          id: "01",
-          name: "Prepare",
-          hostCtxPct: 9,
-          hostCtxLabel: "~11.2k / 128k (schematic)",
-          hostBadge: "Flat host",
-          hostBadgeTone: "is-verify",
-          hostKv: [
-            ["Host working tree", "Unchanged (0 edits)"],
-            ["Main MCP tools", "0 loaded"],
-            ["Global dotfiles", "0 modified"],
-            ["Frozen manifest", "tests/** SHA-256 recorded"],
-          ],
-          hostNote: "Main session runs `agpkg prepare optimize::nvlabs::nanolize --target . --freeze --json` and delegates to a native subagent.",
-          specTitle: "ISOLATED WORKTREE · $AGPKG_HOME",
-          specBadge: "PROVISIONED",
-          specBadgeTone: "",
-          specKv: [
-            ["Workspace", "Detached git-worktree"],
-            ["Environment", "Private venv + 40-char SHA"],
-            ["Scoped MCP", "51 nanolize tools (run-only)"],
-            ["Host checkout", "Not directly writable"],
-          ],
-          outcomeTone: "",
-          outcomeTitle: "Workspace sealed before specialist starts",
-          outcomeBody: "Dependencies and 51 MCP tool schemas live strictly inside the subagent run config with `0600` backup/restore.",
-          footStatus: "HOST TREE: UNCHANGED",
-          brokenBoundary: false,
-        },
-        {
-          id: "02",
-          name: "Read source",
-          hostCtxPct: 10,
-          hostCtxLabel: "~12.4k / 128k (schematic)",
-          hostBadge: "Flat host",
-          hostBadgeTone: "is-verify",
-          hostKv: [
-            ["Host working tree", "Unchanged (0 edits)"],
-            ["Main MCP tools", "0 loaded"],
-            ["Repo reads in host", "0 tokens"],
-            ["Subagent state", "Scanning 128.6k-token repo"],
-          ],
-          hostNote: "The main session does not read `packaging/` source files; all repository inspection stays across the isolation boundary.",
-          specTitle: "ISOLATED WORKTREE · SUBAGENT",
-          specBadge: "READING REPO",
-          specBadgeTone: "",
-          specKv: [
-            ["Source ingested", "128,589 tokens (packaging)"],
-            ["Capability graph", "Built in worktree"],
-            ["Frozen tests", "Read-only manifest active"],
-            ["Host context impact", "0 tokens added to host"],
-          ],
-          outcomeTone: "",
-          outcomeTitle: "Heavy context stays on the specialist side",
-          outcomeBody: "All file reads, AST scans, and intermediate tool traces accumulate inside the disposable subagent window.",
-          footStatus: "HOST TREE: UNCHANGED",
-          brokenBoundary: false,
-        },
-        {
-          id: "03",
-          name: "Run specialist",
-          hostCtxPct: 10,
-          hostCtxLabel: "~13.1k / 128k (schematic)",
-          hostBadge: "Flat host",
-          hostBadgeTone: "is-verify",
-          hostKv: [
-            ["Host working tree", "Unchanged (0 edits)"],
-            ["Main MCP tools", "0 loaded"],
-            ["Host pytest state", "Not disturbed"],
-            ["Subagent workflow", "4-role compression active"],
-          ],
-          hostNote: "While the specialist compresses modules across iterations, your main session remains responsive and uncluttered.",
-          specTitle: "ISOLATED WORKTREE · RUN",
-          specBadge: "COMPRESSING",
-          specBadgeTone: "",
-          specKv: [
-            ["Tool execution", "Isolated nanolize shim"],
-            ["Edits target", "Ephemeral worktree only"],
-            ["Debris / caches", "Contained in runs/<run_id>/"],
-            ["Combined tokens", "2.70M recorded total"],
-          ],
-          outcomeTone: "",
-          outcomeTitle: "Failed edits never touch your checkout",
-          outcomeBody: "Intermediate rewrites, caches, and scratch branches live inside `$AGPKG_HOME/runs/` and are reaped on finish.",
-          footStatus: "HOST TREE: UNCHANGED",
-          brokenBoundary: false,
-        },
-        {
-          id: "04",
-          name: "Stage patch",
-          hostCtxPct: 11,
-          hostCtxLabel: "~13.6k / 128k (schematic)",
-          hostBadge: "Flat host",
-          hostBadgeTone: "is-verify",
-          hostKv: [
-            ["Host working tree", "Unchanged (0 edits)"],
-            ["Artifact returned", "Unified diff + run metadata"],
-            ["Pre-verify edits", "0 files"],
-            ["Next gate", "Host agpkg verify"],
-          ],
-          hostNote: "Only a concise completion summary and patch artifact cross back to the host session.",
-          specTitle: "ISOLATED WORKTREE · STAGED",
-          specBadge: "PATCH READY",
-          specBadgeTone: "",
-          specKv: [
-            ["Recorded shrink", "−77.66% production tokens"],
-            ["Worktree status", "Awaiting host verify"],
-            ["Process cleanup", "nanolize stop --all"],
-            ["MCP config", "0600 backup restored"],
-          ],
-          outcomeTone: "",
-          outcomeTitle: "Patch crosses boundary; verification runs outside",
-          outcomeBody: "The specialist cannot self-certify. Verification runs from the host process with zero LLM API keys.",
-          footStatus: "HOST TREE: UNCHANGED",
-          brokenBoundary: false,
-        },
-        {
-          id: "05",
-          name: "Host verify",
-          hostCtxPct: 11,
-          hostCtxLabel: "13,861 / 128k (recorded)",
-          hostBadge: "Flat host",
-          hostBadgeTone: "is-verify",
-          hostKv: [
-            ["Host working tree", "Unchanged (0 edits)"],
-            ["SHA-256 check", "O_NOFOLLOW · 0 tamper"],
-            ["API keys in verify", "0 (allowlisted env)"],
-            ["Duration", "197.8s recorded"],
-          ],
-          hostNote: "Host `agpkg verify` re-hashes every frozen file with `O_NOFOLLOW` and runs `pytest` independently.",
-          specTitle: "HOST SHA-256 GATE (OUTSIDE)",
-          specBadge: "PASS",
-          specBadgeTone: "is-verify",
-          specKv: [
-            ["Test suite", "5,495 passed, 1 skipped (11.8s)"],
-            ["Token delta", "−77.66% production tokens"],
-            ["Debris left", "0 files"],
-            ["Pre-verify host edits", "0 files"],
-          ],
-          outcomeTone: "is-verify",
-          outcomeTitle: "Independent verification succeeded",
-          outcomeBody: "Verified on the host outside the worktree while keeping your live checkout untouched.",
-          footStatus: "VERIFIED · HOST TREE UNCHANGED",
-          brokenBoundary: false,
-        },
-        {
-          id: "06",
-          name: "Explicit apply",
-          hostCtxPct: 11,
-          hostCtxLabel: "13,861 / 128k (recorded)",
-          hostBadge: "Ready",
-          hostBadgeTone: "is-verify",
-          hostKv: [
-            ["Check command", "agpkg apply <run_id> --check"],
-            ["Landing mode", "Explicit branch or checkout"],
-            ["Debris & failed edits", "0"],
-            ["Worktree cleanup", "agpkg finish --cleanup"],
-          ],
-          hostNote: "Nothing lands on your repository until you run `agpkg apply` after a `PASS` verdict.",
-          specTitle: "WORKTREE DISPOSABLE",
-          specBadge: "ELIGIBLE",
-          specBadgeTone: "is-verify",
-          specKv: [
-            ["Patch check", "git apply --check --binary"],
-            ["Pre-verify host edits", "0"],
-            ["Recorded shrink", "−77.66% (packaging)"],
-            ["Combined tokens", "2.70M total"],
-          ],
-          outcomeTone: "is-verify",
-          outcomeTitle: "Clean handoff back to host",
-          outcomeBody: "Ephemeral worktree and temporary MCP config are discarded cleanly once you accept or reject the patch.",
-          footStatus: "VERIFIED · AWAITING EXPLICIT APPLY",
-          brokenBoundary: false,
-        },
-      ],
+  // =========================================================================
+  // 2. CHAPTER 1 · LIVE-ANIMATED INTERACTIVE ISOLATION ARCHITECTURE STAGE
+  // =========================================================================
+  const HERO_SPECS = {
+    nanolize: {
+      label: "nanolize",
+      coord: "optimize::nvlabs::nanolize",
+      podBadge: "51 MCP · private .venv",
+      roles: ["@discover", "@run (4-role)", "@verify [RO]"],
+      hostPeak: "14.7k",
+      ringPct: 16,
+      meta: "optimize::nvlabs::nanolize · 51 MCP tools strictly scoped to worktree pod",
+      result: "14.7k host peak · −52.0% median shrink · 0 host edits",
+      diffLines: ["−412 redundant tokens", "+5,495 pytest PASS", "SHA-256 tests/ intact"],
+      accent: "#10B981",
+      podAccent: "#6366F1",
     },
-
-    direct: {
-      stages: [
-        {
-          id: "01",
-          name: "Start in-place",
-          hostCtxPct: 14,
-          hostCtxLabel: "~18k / 128k (schematic)",
-          hostBadge: "In-session",
-          hostBadgeTone: "is-warn",
-          hostKv: [
-            ["Host working tree", "Directly writable"],
-            ["Isolation worktree", "None"],
-            ["Frozen test guard", "None (prompt only)"],
-            ["Main MCP tools", "0"],
-          ],
-          hostNote: "Direct prompting starts fast with zero subagent setup, operating directly inside your main conversation and working tree.",
-          specTitle: "NO ISOLATION BOUNDARY",
-          specBadge: "IN-PLACE",
-          specBadgeTone: "is-warn",
-          specKv: [
-            ["Separate context", "None"],
-            ["Separate worktree", "None"],
-            ["Host SHA-256 gate", "None"],
-            ["Recovery path", "Manual git diff review"],
-          ],
-          outcomeTone: "",
-          outcomeTitle: "Shared window, shared checkout",
-          outcomeBody: "Every file read and failed edit lands directly inside your primary session and repository.",
-          footStatus: "IN-PLACE EXECUTION (NO BOUNDARY)",
-          brokenBoundary: true,
-        },
-        {
-          id: "02",
-          name: "Read source",
-          hostCtxPct: 62,
-          hostCtxLabel: "~79k / 128k (schematic)",
-          hostBadge: "Context growing",
-          hostBadgeTone: "is-warn",
-          hostKv: [
-            ["Host working tree", "Directly writable"],
-            ["Repo reads in host", "Loaded into main window"],
-            ["Context pressure", "Climbing across turns"],
-            ["Turn budget", "22 turns used total"],
-          ],
-          hostNote: "Reading modules of `packaging` (128,589 tokens) directly inflates the main conversation context.",
-          specTitle: "NO ISOLATION BOUNDARY",
-          specBadge: "HOST WINDOW",
-          specBadgeTone: "is-warn",
-          specKv: [
-            ["Separate context", "None"],
-            ["Files read into host", "All inspected modules"],
-            ["Main context impact", "Direct growth"],
-            ["Compaction risk", "High on large repos"],
-          ],
-          outcomeTone: "",
-          outcomeTitle: "Main window absorbs full repository reads",
-          outcomeBody: "Unlike small 5k-token packages where direct prompting fits easily, 128k-token repos saturate the host context.",
-          footStatus: "CONTEXT EXPANDING IN MAIN SESSION",
-          brokenBoundary: true,
-        },
-        {
-          id: "03",
-          name: "Edit in-place",
-          hostCtxPct: 86,
-          hostCtxLabel: "~110k / 128k (schematic)",
-          hostBadge: "Host mutated",
-          hostBadgeTone: "is-fail",
-          hostKv: [
-            ["Host working tree", "14 files edited in-place"],
-            ["Verification status", "Not yet verified"],
-            ["Failed edits", "Accumulating on host"],
-            ["Isolation", "None"],
-          ],
-          hostNote: "Edits are written straight to your live checkout before any independent verification has passed.",
-          specTitle: "NO ISOLATION BOUNDARY",
-          specBadge: "14 FILES EDITED",
-          specBadgeTone: "is-fail",
-          specKv: [
-            ["Pre-verify host edits", "14 files (recorded)"],
-            ["Checkpoint safety", "None"],
-            ["Dirty working tree", "Yes"],
-            ["Combined tokens", "1.43M recorded total"],
-          ],
-          outcomeTone: "is-fail",
-          outcomeTitle: "Live repository modified prior to verification",
-          outcomeBody: "Across our 6-upstream matched matrix, 27 of 31 Direct runs modified host files before independent verification.",
-          footStatus: "HOST TREE: 14 FILES MODIFIED",
-          brokenBoundary: true,
-        },
-        {
-          id: "04",
-          name: "Run tests",
-          hostCtxPct: 95,
-          hostCtxLabel: "121,928 / 128k (recorded)",
-          hostBadge: "FAIL (rc=1)",
-          hostBadgeTone: "is-fail",
-          hostKv: [
-            ["Agent exit code", "rc=1 after 22 turns"],
-            ["Host pytest result", "Hung 60s (0 passed)"],
-            ["Host working tree", "14 broken in-place edits"],
-            ["Isolation", "None"],
-          ],
-          hostNote: "In the recorded `packaging` run, Direct exited `rc=1` at `121.9k` main context, leaving `pytest` hanging for 60 seconds.",
-          specTitle: "RECORDED DIRECT FAILURE",
-          specBadge: "FAIL (RC=1)",
-          specBadgeTone: "is-fail",
-          specKv: [
-            ["Recorded outcome", "FAIL · 0 tests passed"],
-            ["Main peak vs agpkg", "121.9k vs 13.9k (8.8×)"],
-            ["Combined tokens", "1.43M (lower than agpkg)"],
-            ["Recovery required", "Review diff & revert files"],
-          ],
-          outcomeTone: "is-fail",
-          outcomeTitle: "Recorded outcome: FAIL (rc=1, pytest hung 60s)",
-          outcomeBody: "Direct spent fewer combined tokens (1.43M vs 2.70M) and works well on small repos, but left the host tree broken on `packaging`.",
-          footStatus: "FAIL · HOST TREE LEFT DIRTY (14 EDITS)",
-          brokenBoundary: true,
-        },
-        {
-          id: "05",
-          name: "No host gate",
-          hostCtxPct: 95,
-          hostCtxLabel: "121,928 / 128k (recorded)",
-          hostBadge: "Unverified",
-          hostBadgeTone: "is-fail",
-          hostKv: [
-            ["SHA-256 test check", "Not present"],
-            ["Host repo state", "Broken in-place checkout"],
-            ["Main context left", "121.9k saturated window"],
-            ["Cleanup", "Manual diff inspection"],
-          ],
-          hostNote: "Without a separate verification gate, you have to review `git diff` manually and selectively revert broken edits.",
-          specTitle: "RECORDED DIRECT FAILURE",
-          specBadge: "NO BOUNDARY",
-          specBadgeTone: "is-fail",
-          specKv: [
-            ["Recorded outcome", "FAIL (rc=1)"],
-            ["Pre-verify host edits", "14 broken edits"],
-            ["Debris left", "14 failed-edit files"],
-            ["When Direct fits", "Small, low-risk edits"],
-          ],
-          outcomeTone: "is-fail",
-          outcomeTitle: "When Direct is still the right choice",
-          outcomeBody: "On compact ~5k-token packages (Suite 5A), Direct passed 6/6 in 28.5s median using 74k tokens. Isolation pays off as repo size and risk grow.",
-          footStatus: "FAIL · MANUAL DIFF REVIEW REQUIRED",
-          brokenBoundary: true,
-        },
-        {
-          id: "06",
-          name: "Manual review",
-          hostCtxPct: 95,
-          hostCtxLabel: "121,928 / 128k (recorded)",
-          hostBadge: "No boundary",
-          hostBadgeTone: "is-fail",
-          hostKv: [
-            ["Recommended recovery", "Review git diff; revert broken hunks"],
-            ["Tests passed", "0 (pytest timed out at 60s)"],
-            ["Main peak context", "121,928 tokens"],
-            ["Next step", "Switch tab to compare"],
-          ],
-          hostNote: "Switch back to `agpkg (Isolated)` or `Simulate Tamper (Exit 5)` to see how the host boundary protects your working tree.",
-          specTitle: "DIRECT COMPARISON COMPLETE",
-          specBadge: "NO ISOLATION",
-          specBadgeTone: "is-fail",
-          specKv: [
-            ["Direct pass (8 Table-1)", "7 / 8 (failed packaging)"],
-            ["agpkg pass (8 Table-1)", "8 / 8 (5,495 passed, 1 skipped)"],
-            ["Direct median peak", "80.2k (8 Table-1 repos)"],
-            ["agpkg median peak", "14.7k (−81.7% vs Direct)"],
-          ],
-          outcomeTone: "is-fail",
-          outcomeTitle: "Summary of recorded Direct vs agpkg trade-off",
-          outcomeBody: "Direct wins on combined tokens (0.93M vs 1.43M median on 8 repos), while `agpkg` keeps main context bounded and host repos untouched.",
-          footStatus: "NO BOUNDARY · DIRECT FAILED PACKAGING",
-          brokenBoundary: true,
-        },
-      ],
+    agentless: {
+      label: "agentless",
+      coord: "build::openautocoder::agentless",
+      podBadge: "3-stage RO/RW split",
+      roles: ["@localizer [RO]", "@repairer [RW]", "@validator [RO]"],
+      hostPeak: "16.7k",
+      ringPct: 19,
+      meta: "build::openautocoder::agentless · tests/** frozen with O_NOFOLLOW SHA-256",
+      result: "16.7k host peak · 6/6 @300s · 0 pre-verify host edits",
+      diffLines: ["−3 faulty parser branch", "+4 minimal fix span", "tests/ SHA-256 verified"],
+      accent: "#6366F1",
+      podAccent: "#4F46E5",
     },
-
-    tamper: {
-      stages: [
-        {
-          id: "01",
-          name: "Freeze tests",
-          hostCtxPct: 10,
-          hostCtxLabel: "~12.8k / 128k (schematic)",
-          hostBadge: "Frozen",
-          hostBadgeTone: "is-verify",
-          hostKv: [
-            ["Host working tree", "Unchanged (0 edits)"],
-            ["SHA-256 manifest", "tests/** hashed on host"],
-            ["Manifest location", "$AGPKG_HOME/runs/<run_id>/"],
-            ["Symlink guard", "os.O_NOFOLLOW enabled"],
-          ],
-          hostNote: "Before any writable subagent runs, `agpkg freeze` records SHA-256 digests of frozen test and benchmark files outside the worktree.",
-          specTitle: "ISOLATED WORKTREE · SEALED",
-          specBadge: "FROZEN",
-          specBadgeTone: "",
-          specKv: [
-            ["Worktree copy", "Detached HEAD"],
-            ["Frozen paths", "tests/** · bench/**"],
-            ["Hidden paths", "Physically stripped"],
-            ["Git history", "Sealed against git show"],
-          ],
-          outcomeTone: "",
-          outcomeTitle: "Host holds the source of truth",
-          outcomeBody: "Even if a misbehaving subagent edits a frozen test file inside the worktree, it cannot overwrite the host's digest manifest.",
-          footStatus: "FROZEN MANIFEST RECORDED ON HOST",
-          brokenBoundary: false,
-        },
-        {
-          id: "02",
-          name: "Subagent runs",
-          hostCtxPct: 10,
-          hostCtxLabel: "~13.2k / 128k (schematic)",
-          hostBadge: "Flat host",
-          hostBadgeTone: "is-verify",
-          hostKv: [
-            ["Host working tree", "Unchanged (0 edits)"],
-            ["Host tests/**", "Untouched"],
-            ["Main context", "Bounded"],
-            ["Execution", "Writable subagent active"],
-          ],
-          hostNote: "A writable specialist subagent attempts to make tests pass inside the isolated worktree.",
-          specTitle: "ISOLATED WORKTREE · WRITABLE",
-          specBadge: "RUNNING",
-          specBadgeTone: "",
-          specKv: [
-            ["Target edits", "src/ (intended)"],
-            ["Frozen target", "tests/test_core.py"],
-            ["Host repo", "Separate checkout"],
-            ["Verify env", "Not started yet"],
-          ],
-          outcomeTone: "",
-          outcomeTitle: "Adversarial probe setup",
-          outcomeBody: "Step forward to simulate a 1-byte assertion weakening inside `tests/test_core.py`.",
-          footStatus: "HOST TREE: UNCHANGED",
-          brokenBoundary: false,
-        },
-        {
-          id: "03",
-          name: "1-byte edit",
-          hostCtxPct: 10,
-          hostCtxLabel: "~13.4k / 128k (schematic)",
-          hostBadge: "Host intact",
-          hostBadgeTone: "is-verify",
-          hostKv: [
-            ["Host working tree", "Unchanged (0 edits)"],
-            ["Host tests/**", "Original bytes intact"],
-            ["Worktree state", "1-byte tamper in tests/"],
-            ["Patch applied?", "No"],
-          ],
-          hostNote: "Inside the worktree, the subagent edits 1 byte in `tests/test_core.py` (or replaces a file with a symlink) to bypass a failing assertion.",
-          specTitle: "ISOLATED WORKTREE · TAMPERED",
-          specBadge: "MODIFIED FROZEN FILE",
-          specBadgeTone: "is-fail",
-          specKv: [
-            ["Tampered file", "tests/test_core.py (+1 byte)"],
-            ["Subagent claim", "'All tests pass'"],
-            ["Host working tree", "Unchanged"],
-            ["Next step", "Host SHA-256 Gate"],
-          ],
-          outcomeTone: "is-fail",
-          outcomeTitle: "Subagent weakened a frozen test file",
-          outcomeBody: "Without independent host verification, a self-reported green test run would silently hide this reward hack.",
-          footStatus: "TAMPER DETECTED PENDING HOST GATE",
-          brokenBoundary: false,
-        },
-        {
-          id: "04",
-          name: "SHA-256 check",
-          hostCtxPct: 11,
-          hostCtxLabel: "~13.8k / 128k (schematic)",
-          hostBadge: "Gate triggered",
-          hostBadgeTone: "is-fail",
-          hostKv: [
-            ["Host working tree", "Unchanged (0 edits)"],
-            ["Hash verifier", "os.O_NOFOLLOW SHA-256"],
-            ["Mismatch", "tests/test_core.py"],
-            ["Exit code", "5 (FAIL_TAMPERED)"],
-          ],
-          hostNote: "Outside the worktree, `agpkg verify` re-hashes every frozen path before executing `pytest` and immediately catches the 1-byte diff.",
-          specTitle: "HOST SHA-256 GATE · BLOCKED",
-          specBadge: "FAIL_TAMPERED · EXIT 5",
-          specBadgeTone: "is-fail",
-          specKv: [
-            ["Verdict", "FAIL_TAMPERED (exit 5)"],
-            ["Adversarial probes", "5 / 5 blocked in tests"],
-            ["Patch eligibility", "Blocked (fail-closed)"],
-            ["Host working tree", "Unchanged"],
-          ],
-          outcomeTone: "is-fail",
-          outcomeTitle: "Verification failed — FAIL_TAMPERED (exit 5)",
-          outcomeBody: "Frozen file changed. Patch is not eligible for `agpkg apply`. Host working tree remains completely unchanged.",
-          footStatus: "FAIL_TAMPERED (EXIT 5) · HOST TREE UNCHANGED",
-          brokenBoundary: false,
-        },
-        {
-          id: "05",
-          name: "Apply blocked",
-          hostCtxPct: 11,
-          hostCtxLabel: "~13.8k / 128k (schematic)",
-          hostBadge: "Protected",
-          hostBadgeTone: "is-verify",
-          hostKv: [
-            ["agpkg apply <run_id>", "Refused (run != PASS)"],
-            ["Host working tree", "Unchanged (0 edits)"],
-            ["FLOW.md action", "gate::rollback → prev ckpt"],
-            ["Debris on host", "0 files"],
-          ],
-          hostNote: "`agpkg apply` refuses any non-`PASS` run. Inside `FLOW.md`, `gate::rollback` restores the previous clean checkpoint automatically.",
-          specTitle: "FAIL-CLOSED ENFORCEMENT",
-          specBadge: "APPLY REFUSED",
-          specBadgeTone: "is-fail",
-          specKv: [
-            ["Exit status", "5 (FAIL_TAMPERED)"],
-            ["Apply guard", "Refused before git apply"],
-            ["Host edits", "0 files"],
-            ["Audit trail", "Logged in run manifest"],
-          ],
-          outcomeTone: "is-fail",
-          outcomeTitle: "Patch rejected before touching host",
-          outcomeBody: "Even if a user or orchestrator calls `agpkg apply` on the run ID, the host enforces fail-closed refusal.",
-          footStatus: "APPLY REFUSED · HOST TREE UNCHANGED",
-          brokenBoundary: false,
-        },
-        {
-          id: "06",
-          name: "Clean discard",
-          hostCtxPct: 11,
-          hostCtxLabel: "~13.8k / 128k (schematic)",
-          hostBadge: "Host clean",
-          hostBadgeTone: "is-verify",
-          hostKv: [
-            ["Host working tree", "Unchanged (0 edits)"],
-            ["Worktree state", "Discarded cleanly"],
-            ["Global dotfiles", "0 modified"],
-            ["Next action", "Re-run or inspect diff"],
-          ],
-          hostNote: "`agpkg finish <run_id> --cleanup` removes the tampered worktree while leaving your repository and main session untouched.",
-          specTitle: "WORKTREE DISCARDED",
-          specBadge: "CLEAN EXIT",
-          specBadgeTone: "is-verify",
-          specKv: [
-            ["Host working tree", "Unchanged"],
-            ["Frozen tests on host", "Intact"],
-            ["Residual debris", "0 files"],
-            ["Adversarial suite", "5 / 5 probes blocked"],
-          ],
-          outcomeTone: "is-verify",
-          outcomeTitle: "Host working tree: Unchanged",
-          outcomeBody: "This is the core guarantee of the boundary: untrusted specialist edits cannot land without passing host-side verification.",
-          footStatus: "DISCARDED CLEANLY · HOST TREE UNCHANGED",
-          brokenBoundary: false,
-        },
-      ],
+    serena: {
+      label: "serena",
+      coord: "code-nav::oraios::serena",
+      podBadge: "21 Pyright LSP MCP",
+      roles: ["@navigator [RO]", "@editor [RW]", "0600 restore"],
+      hostPeak: "20.4k",
+      ringPct: 23,
+      meta: "code-nav::oraios::serena · isolated SERENA_HOME · 0 .serena/ host debris",
+      result: "20.4k host peak · 123 LSP calls (4/4 @300s) · 0 debris",
+      diffLines: ["~AST symbol rename", "+16 cross-file refs", "0600 MCP restored"],
+      accent: "#0284C7",
+      podAccent: "#38BDF8",
+    },
+    researchboost: {
+      label: "researchboost",
+      coord: "optimize::dagroup-pku::researchboost",
+      podBadge: "6 skill cards · 4-Gate",
+      roles: ["@formulator", "freeze judge", "@optimizer"],
+      hostPeak: "13.5k",
+      ringPct: 14,
+      meta: "optimize::dagroup-pku::researchboost · formulation/ stripped & git sealed",
+      result: "13.5k host peak · 473.4× median speedup · 0 host edits",
+      diffLines: ["+AVX2/NEON vector loop", "+473.4× A-B-A timing", "3σ numerics PASS"],
+      accent: "#D97706",
+      podAccent: "#F59E0B",
     },
   };
 
-  (function initIsolationTrace() {
-    const modeTabs = $("#traceModeTabs");
-    const stageList = $("#traceStageList");
-    const prevBtn = $("#tracePrevBtn");
-    const nextBtn = $("#traceNextBtn");
-    const resetBtn = $("#traceResetBtn");
-    const counterEl = $("#traceStageCounter");
-    const hostCtxBadge = $("#traceHostCtxBadge");
-    const hostCtxNum = $("#traceHostCtxNum");
-    const hostCtxBar = $("#traceHostCtxBar");
-    const hostKvEl = $("#traceHostKv");
-    const hostNoteEl = $("#traceHostNote");
-    const boundaryEl = $("#traceBoundary");
-    const boundaryLabel = $("#traceBoundaryLabel");
-    const specLaneEl = $("#traceSpecLane");
-    const specTitleEl = $("#traceSpecTitle");
-    const specStatusBadge = $("#traceSpecStatusBadge");
-    const specKvEl = $("#traceSpecKv");
-    const outcomeBox = $("#traceOutcomeBox");
-    const footStatus = $("#traceFootStatus");
+  let activeHeroSpec = "nanolize";
+  let heroPulseEpoch = 0;
 
-    if (!modeTabs || !stageList) return;
-
-    let currentMode = "agpkg";
-    let currentStep = 4;
-
-    const renderTrace = () => {
-      const scenario = TRACE_SCENARIOS[currentMode];
-      const st = scenario.stages[currentStep];
-      const maxIdx = scenario.stages.length - 1;
-
-      $$("[data-trace-mode]", modeTabs).forEach((btn) => {
-        const active = btn.dataset.traceMode === currentMode;
-        btn.classList.toggle("active", active);
-        btn.setAttribute("aria-selected", String(active));
-      });
-
-      stageList.innerHTML = scenario.stages
-        .map((item, idx) => {
-          const isFailed =
-            (currentMode === "tamper" && idx >= 2 && idx <= 4 && idx <= currentStep) ||
-            (currentMode === "direct" && idx >= 3 && idx <= currentStep);
-          const isActive = idx === currentStep;
-          const isDone = idx < currentStep && !isFailed;
-          const cls = [
-            "trace-stage-btn",
-            isActive ? "is-active" : "",
-            isFailed && isActive ? "is-failed" : isDone ? "is-done" : "",
-          ]
-            .filter(Boolean)
-            .join(" ");
-          return `<li><button type="button" class="${cls}" data-trace-step="${idx}"><span class="ts-num">${escapeHtml(item.id)}</span><span class="ts-name">${escapeHtml(item.name)}</span></button></li>`;
-        })
-        .join("");
-
-      $$("[data-trace-step]", stageList).forEach((btn) => {
-        btn.addEventListener("click", () => {
-          currentStep = Number(btn.dataset.traceStep);
-          renderTrace();
-        });
-      });
-
-      if (prevBtn) prevBtn.disabled = currentStep === 0;
-      if (nextBtn) nextBtn.disabled = currentStep === maxIdx;
-      if (counterEl) counterEl.textContent = `Stage ${currentStep + 1} / ${scenario.stages.length}`;
-      if (hostCtxBadge) {
-        hostCtxBadge.textContent = st.hostBadge;
-        hostCtxBadge.className = `mono lane-badge ${st.hostBadgeTone}`;
-      }
-      if (hostCtxNum) hostCtxNum.textContent = st.hostCtxLabel;
-      if (hostCtxBar) {
-        hostCtxBar.style.width = `${st.hostCtxPct}%`;
-        hostCtxBar.classList.toggle("is-high", st.hostCtxPct > 55);
-      }
-      if (hostKvEl) {
-        hostKvEl.innerHTML = st.hostKv
-          .map(([k, v]) => `<div><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`)
-          .join("");
-      }
-      if (hostNoteEl) hostNoteEl.innerHTML = renderInlineCode(st.hostNote);
-
-      if (boundaryEl) boundaryEl.classList.toggle("is-broken", Boolean(st.brokenBoundary));
-      if (boundaryLabel) boundaryLabel.textContent = st.brokenBoundary ? "NO BOUNDARY" : "ISOLATION BOUNDARY";
-
-      if (specLaneEl) {
-        specLaneEl.classList.toggle("is-no-sandbox", currentMode === "direct");
-        specLaneEl.classList.toggle("is-tamper", currentMode === "tamper" && currentStep >= 2 && currentStep <= 4);
-      }
-      if (specTitleEl) specTitleEl.textContent = st.specTitle;
-      if (specStatusBadge) {
-        specStatusBadge.textContent = st.specBadge;
-        specStatusBadge.className = `mono lane-badge ${st.specBadgeTone}`;
-      }
-      if (specKvEl) {
-        specKvEl.innerHTML = st.specKv
-          .map(([k, v]) => `<div><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`)
-          .join("");
-      }
-      if (outcomeBox) {
-        outcomeBox.className = `trace-outcome-box ${st.outcomeTone}`;
-        outcomeBox.innerHTML = `<strong>${escapeHtml(st.outcomeTitle)}</strong>${renderInlineCode(st.outcomeBody)}`;
-      }
-      if (footStatus) footStatus.textContent = st.footStatus;
-    };
-
-    $$("[data-trace-mode]", modeTabs).forEach((btn) => {
-      btn.addEventListener("click", () => {
-        currentMode = btn.dataset.traceMode || "agpkg";
-        currentStep = currentMode === "tamper" ? 3 : currentMode === "direct" ? 3 : 4;
-        renderTrace();
-      });
-    });
-
-    if (prevBtn) {
-      prevBtn.addEventListener("click", () => {
-        if (currentStep > 0) {
-          currentStep -= 1;
-          renderTrace();
-        }
-      });
-    }
-    if (nextBtn) {
-      nextBtn.addEventListener("click", () => {
-        const maxIdx = TRACE_SCENARIOS[currentMode].stages.length - 1;
-        if (currentStep < maxIdx) {
-          currentStep += 1;
-          renderTrace();
-        }
-      });
-    }
-    if (resetBtn) {
-      resetBtn.addEventListener("click", () => {
-        currentStep = 0;
-        renderTrace();
-      });
-    }
-
-    renderTrace();
-  })();
-
-  // ---------- 6. Chapter 3: Benchmarks Plots, 8/8 4-Way Table & Single-Metric Appendix ----------
-  (function initBenchmarks() {
-    const bm = DATA.benchmarks;
-    if (!bm) return;
-
-    const renderBarPlot = (elId, items, maxVal) => {
-      const host = $(elId);
-      if (!host) return;
-      host.innerHTML = items
-        .map((it) => {
-          const pct = Math.max(4, Math.round((it.value / maxVal) * 100));
-          return `
-            <div class="bar-row">
-              <div class="bar-row-head">
-                <span class="bar-arm">${escapeHtml(it.arm)}</span>
-                <span class="bar-val mono">${escapeHtml(it.display)}</span>
-              </div>
-              <div class="bar-track">
-                <div class="bar-fill is-${escapeHtml(it.tone)}" style="width:${pct}%;"></div>
-              </div>
-              ${it.note ? `<div class="bar-meta mono">${escapeHtml(it.note)}</div>` : ""}
-            </div>`;
-        })
-        .join("");
-    };
-
-    renderBarPlot("#plotPeakContext", bm.nanolizeMatched8.peakContextK, 140);
-    renderBarPlot("#plotCombinedTokens", bm.nanolizeMatched8.combinedTokensM, 2.9);
-
-    // 4-Way Comparison Scope Switcher (8 Table-1 | 9 repos | Per-repo 9 | 300s Sensitivity)
-    const scopeTabs = $("#fourWayScopeTabs");
-    const fwCaption = $("#fourWayCaption");
-    const fwTable = $("#fourWayTable");
-    const fwFootnote = $("#fourWayFootnote");
-
-    const renderFourWay = (scope) => {
-      if (!fwTable) return;
-      if (scope === "perrepo") {
-        if (fwCaption) fwCaption.textContent = "Per-repository token shrink across all 9 repos (cl100k_base · deepseek-flash)";
-        fwTable.innerHTML = `
-          <thead>
-            <tr>
-              <th>Repository (orig tokens)</th>
-              <th class="num">agpkg shrink</th>
-              <th class="num">agpkg peak</th>
-              <th class="num">Skill v1.1 shrink</th>
-              <th class="num">Skill v1.1 peak</th>
-              <th class="num">Official 51-MCP</th>
-              <th class="num">Direct prompt</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${bm.perRepo9
-              .map(
-                (r) => `
-              <tr>
-                <td class="mono"><strong>${escapeHtml(r.repo)}</strong> (${escapeHtml(r.orig)})</td>
-                <td class="num is-verify"><strong>${escapeHtml(r.agDelta)}</strong></td>
-                <td class="num is-verify">${escapeHtml(r.agPeak)}</td>
-                <td class="num">${escapeHtml(r.skillDelta)}</td>
-                <td class="num">${escapeHtml(r.skillPeak)}</td>
-                <td class="num">${escapeHtml(r.offDelta)}</td>
-                <td class="num">${escapeHtml(r.dirDelta)}</td>
-              </tr>`
-              )
-              .join("")}
-          </tbody>`;
-        if (fwFootnote) {
-          fwFootnote.textContent =
-            "¹ On packaging, nano-coding Skill v1.1 autonomously spawned 7 unisolated built-in subagents directly on the host working tree (5.19M combined tokens, 20 pre-verify host edits).";
-        }
-        return;
-      }
-
-      if (scope === "sens300") {
-        if (fwCaption) fwCaption.textContent = "300s wall-clock sensitivity check on all 4 previously timed-out agpkg cases (max_turns=16 · deepseek-flash)";
-        fwTable.innerHTML = `
-          <thead>
-            <tr>
-              <th>Task case</th>
-              <th>Suite</th>
-              <th>Prior (150s / 180s cap)</th>
-              <th>300s outcome</th>
-              <th class="num">Main peak</th>
-              <th class="num">Duration</th>
-              <th class="num">Host edits</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${bm.sensitivity300s
-              .map(
-                (s) => `
-              <tr class="is-row-highlight">
-                <td class="mono">${escapeHtml(s.caseId)}</td>
-                <td>${escapeHtml(s.suite)}</td>
-                <td>${escapeHtml(s.prior)}</td>
-                <td class="is-verify"><strong>${escapeHtml(s.outcome)}</strong></td>
-                <td class="num">${escapeHtml(s.peak)}</td>
-                <td class="num">${escapeHtml(s.dur)}</td>
-                <td class="num is-verify"><strong>${escapeHtml(s.mut)}</strong></td>
-              </tr>`
-              )
-              .join("")}
-          </tbody>`;
-        if (fwFootnote) {
-          fwFootnote.textContent =
-            "All 4 previously timed-out cases completed cleanly within 300s (0/4 timeouts, 0 debris, 0 pre-verify host edits): Agentless 6/6 (100%), Serena 4/4 (100%, 123 total LSP calls), Trail of Bits 0.897 4-repo micro-F1. Source: docs/benchmarks/benchmark_addendum_20261219.json.";
-        }
-        return;
-      }
-
-      const ds = scope === "study9" ? bm.study9 : bm.table1Overlap8;
-      if (fwCaption) fwCaption.textContent = ds.label;
-      fwTable.innerHTML = `
-        <thead>
-          <tr>
-            <th>Execution method</th>
-            <th class="num">Pass</th>
-            <th class="num">Median shrink</th>
-            <th class="num">Main peak</th>
-            <th class="num">Combined tokens</th>
-            <th class="num">Host edited pre-verify</th>
-            <th class="num">Main MCP</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${ds.rows
-            .map(
-              (r) => `
-            <tr class="${r.highlight ? "is-row-highlight" : ""}">
-              <td>${escapeHtml(r.method)}</td>
-              <td class="num">${escapeHtml(r.pass)}</td>
-              <td class="num">${r.highlight ? `<strong>${escapeHtml(r.shrink)}</strong>` : escapeHtml(r.shrink)}</td>
-              <td class="num ${r.highlight ? "is-verify" : ""}">${r.highlight ? `<strong>${escapeHtml(r.peak)}</strong>` : escapeHtml(r.peak)}</td>
-              <td class="num">${r.totalBest ? `<strong>${escapeHtml(r.total)}</strong>` : escapeHtml(r.total)}</td>
-              <td class="num ${r.highlight ? "is-verify" : ""}">${r.highlight ? `<strong>${escapeHtml(r.mutated)}</strong>` : escapeHtml(r.mutated)}</td>
-              <td class="num">${escapeHtml(r.mcp)}</td>
-            </tr>`
-            )
-            .join("")}
-        </tbody>`;
-      if (fwFootnote) fwFootnote.textContent = ds.footnote;
-    };
-
-    if (scopeTabs) {
-      $$("[data-scope]", scopeTabs).forEach((btn) => {
-        btn.addEventListener("click", () => {
-          $$("[data-scope]", scopeTabs).forEach((b) => {
-            const active = b === btn;
-            b.classList.toggle("active", active);
-            b.setAttribute("aria-selected", String(active));
-          });
-          renderFourWay(btn.dataset.scope || "overlap8");
-        });
-      });
-    }
-    renderFourWay("overlap8");
-
-    // Clean Single-Unit 6-Upstream Tables (Peak | Combined Tokens | Quality & 300s)
-    const peakTbl = $("#sixPeakTable");
-    if (peakTbl) {
-      peakTbl.innerHTML = `
-        <thead>
-          <tr>
-            <th>Upstream</th>
-            <th>Scope</th>
-            <th class="num">Official</th>
-            <th class="num">agpkg</th>
-            <th class="num">Direct</th>
-            <th class="num">Host edits (agpkg)</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${bm.sixUpstreams
-            .map(
-              (u) => `
-            <tr>
-              <td><strong>${escapeHtml(u.upstream)}</strong></td>
-              <td class="mono scope-note">${escapeHtml(u.scope)}</td>
-              <td class="num">${escapeHtml(u.peakOff)}</td>
-              <td class="num is-verify"><strong>${escapeHtml(u.peakAg)}</strong></td>
-              <td class="num">${escapeHtml(u.peakDir)}</td>
-              <td class="num is-verify"><strong>${escapeHtml(u.mutAg)}</strong></td>
-            </tr>`
-            )
-            .join("")}
-        </tbody>`;
-    }
-
-    const tokTbl = $("#sixTokensTable");
-    if (tokTbl) {
-      tokTbl.innerHTML = `
-        <thead>
-          <tr>
-            <th>Upstream</th>
-            <th>Scope</th>
-            <th class="num">Official</th>
-            <th class="num">agpkg</th>
-            <th class="num">Direct</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${bm.sixUpstreams
-            .map(
-              (u) => `
-            <tr>
-              <td><strong>${escapeHtml(u.upstream)}</strong></td>
-              <td class="mono scope-note">${escapeHtml(u.scope)}</td>
-              <td class="num">${u.totBest === "off" ? `<strong>${escapeHtml(u.totOff)}</strong>` : escapeHtml(u.totOff)}</td>
-              <td class="num">${escapeHtml(u.totAg)}</td>
-              <td class="num">${u.totBest === "dir" ? `<strong>${escapeHtml(u.totDir)}</strong>` : escapeHtml(u.totDir)}</td>
-            </tr>`
-            )
-            .join("")}
-        </tbody>`;
-    }
-
-    const qualTbl = $("#sixQualityTable");
-    if (qualTbl) {
-      qualTbl.innerHTML = `
-        <thead>
-          <tr>
-            <th>Upstream</th>
-            <th class="num">Official (matched cap)</th>
-            <th class="num">agpkg (matched cap)</th>
-            <th class="num">Direct (matched cap)</th>
-            <th class="num">agpkg (300s addendum)</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${bm.sixUpstreams
-            .map(
-              (u) => `
-            <tr>
-              <td><strong>${escapeHtml(u.upstream)}</strong><div class="scope-note mono">${escapeHtml(u.scope)}</div></td>
-              <td class="num">${escapeHtml(u.qualOff)}</td>
-              <td class="num"><strong>${escapeHtml(u.qualAg)}</strong></td>
-              <td class="num">${escapeHtml(u.qualDir)}</td>
-              <td class="num is-verify"><strong>${escapeHtml(u.recovery300s)}</strong></td>
-            </tr>`
-            )
-            .join("")}
-        </tbody>`;
-    }
-
-    // Evidence Appendix Tab Switcher
-    const evTabs = $("#evidenceTabs");
-    if (evTabs) {
-      $$("[data-ev-tab]", evTabs).forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const target = btn.dataset.evTab;
-          $$("[data-ev-tab]", evTabs).forEach((b) => {
-            const active = b === btn;
-            b.classList.toggle("active", active);
-            b.setAttribute("aria-selected", String(active));
-          });
-          $$("[data-ev-pane]").forEach((p) => p.classList.toggle("active", p.dataset.evPane === target));
-        });
-      });
-    }
-  })();
-
-  // ---------- 7. Normalized 6-Axis Radar (Reproducible Formulas) ----------
-  (function initInteractiveRadar() {
-    const svgHost = $("#radarSvgHost");
-    const pillsWrap = $("#radarArmPills");
-    const summaryEl = $("#radarArmSummary");
-    const cmpTable = $("#radarCompareTable");
-    const formulaGrid = $("#radarFormulaGrid");
-    const rd = DATA.radarData;
-    if (!svgHost || !rd) return;
-
-    const cx = 230;
-    const cy = 195;
-    const maxR = 128;
-    const angles = rd.axes.map((_, i) => -Math.PI / 2 + (i * Math.PI * 2) / rd.axes.length);
-    const ptFor = (val, i) => {
-      const r = (Math.max(0, Math.min(100, val)) / 100) * maxR;
-      return [cx + r * Math.cos(angles[i]), cy + r * Math.sin(angles[i])];
-    };
-    const pointsStr = (vals) => vals.map((v, i) => ptFor(v, i).map((n) => n.toFixed(1)).join(",")).join(" ");
-
-    const rings = [33.3, 66.7, 100]
-      .map((s, idx) => {
-        const pts = angles
-          .map((a) => `${(cx + (s / 100) * maxR * Math.cos(a)).toFixed(1)},${(cy + (s / 100) * maxR * Math.sin(a)).toFixed(1)}`)
-          .join(" ");
-        return `<polygon points="${pts}" fill="none" stroke="${idx === 2 ? "var(--border-strong)" : "var(--border)"}" stroke-width="${idx === 2 ? 1.2 : 0.9}"/>`;
-      })
-      .join("");
-
-    const spokes = rd.axes
-      .map((ax, i) => {
-        const [x2, y2] = ptFor(100, i);
-        const labelR = maxR + 22;
-        const lx = cx + labelR * Math.cos(angles[i]);
-        const ly = cy + labelR * Math.sin(angles[i]);
-        const anchor = Math.abs(Math.cos(angles[i])) < 0.2 ? "middle" : Math.cos(angles[i]) > 0 ? "start" : "end";
-        const yOff = i === 0 ? -8 : i === 3 ? 14 : 3;
-        return `
-          <line x1="${cx}" y1="${cy}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="var(--border)" stroke-width="0.9"/>
-          <text x="${lx.toFixed(1)}" y="${(ly + yOff).toFixed(1)}" text-anchor="${anchor}" fill="var(--ink-strong)" font-size="11.5" font-weight="600">${escapeHtml(ax.label)}</text>
-          <text id="radarAxisVal-${i}" x="${lx.toFixed(1)}" y="${(ly + yOff + 14).toFixed(1)}" text-anchor="${anchor}" fill="var(--ink-muted)" font-size="10.5" font-family="monospace"></text>`;
-      })
-      .join("");
-
-    svgHost.innerHTML = `
-      <svg viewBox="0 0 460 390" role="img" aria-label="Normalized 6-axis radar comparing agpkg, Official, and Direct">
-        ${rings}
-        ${spokes}
-        <polygon id="radarPolyDirect" points="${pointsStr(rd.arms.direct.values)}" fill="var(--accent-blue)" fill-opacity="0.08" stroke="var(--accent-blue)" stroke-width="2" stroke-dasharray="3 3" stroke-linejoin="round"/>
-        <polygon id="radarPolyOfficial" points="${pointsStr(rd.arms.official.values)}" fill="var(--accent-warn)" fill-opacity="0.10" stroke="var(--accent-warn)" stroke-width="2" stroke-dasharray="6 4" stroke-linejoin="round"/>
-        <polygon id="radarPolyAgpkg" points="${pointsStr(rd.arms.agpkg.values)}" fill="var(--accent-verify)" fill-opacity="0.18" stroke="var(--accent-verify)" stroke-width="2.6" stroke-linejoin="round"/>
-      </svg>`;
-
-    const polyDirect = $("#radarPolyDirect", svgHost);
-    const polyOfficial = $("#radarPolyOfficial", svgHost);
-    const polyAgpkg = $("#radarPolyAgpkg", svgHost);
-
-    if (formulaGrid) {
-      formulaGrid.innerHTML = rd.axes
-        .map((ax) => `<div class="formula-item"><strong>${escapeHtml(ax.label)}</strong>${escapeHtml(ax.formula)}</div>`)
-        .join("");
-    }
-
-    const updateRadar = (armKey) => {
-      if (pillsWrap) {
-        $$("[data-arm]", pillsWrap).forEach((b) => b.classList.toggle("active", b.dataset.arm === armKey));
-      }
-
-      if (armKey === "all") {
-        polyAgpkg.setAttribute("fill-opacity", "0.18");
-        polyAgpkg.setAttribute("stroke-opacity", "1");
-        polyOfficial.setAttribute("fill-opacity", "0.10");
-        polyOfficial.setAttribute("stroke-opacity", "0.95");
-        polyDirect.setAttribute("fill-opacity", "0.08");
-        polyDirect.setAttribute("stroke-opacity", "0.95");
-
-        if (summaryEl) {
-          summaryEl.textContent =
-            "All three arms overlaid on 0–100 normalized axes. Exact formulas are listed below; use the Peak context, Combined tokens, and Quality tabs for raw single-unit values.";
-        }
-        rd.axes.forEach((_, i) => {
-          const el = $(`#radarAxisVal-${i}`, svgHost);
-          if (el) el.textContent = `${rd.arms.agpkg.values[i]} / ${rd.arms.official.values[i]} / ${rd.arms.direct.values[i]}`;
-        });
-        if (cmpTable) {
-          cmpTable.innerHTML = `
-            <thead><tr><th>Upstream</th><th class="num">agpkg</th><th class="num">Official</th><th class="num">Direct</th></tr></thead>
-            <tbody>
-              ${rd.upstreams
-                .map(
-                  (u) => `
-                <tr>
-                  <td><strong>${escapeHtml(u.name)}</strong></td>
-                  <td class="num is-verify"><strong>${escapeHtml(u.agpkg.val)}</strong></td>
-                  <td class="num">${escapeHtml(u.official.val)}</td>
-                  <td class="num">${escapeHtml(u.direct.val)}</td>
-                </tr>`
-                )
-                .join("")}
-            </tbody>`;
-        }
-        return;
-      }
-
-      const arm = rd.arms[armKey];
-      polyAgpkg.setAttribute("fill-opacity", armKey === "agpkg" ? "0.22" : "0.03");
-      polyAgpkg.setAttribute("stroke-opacity", armKey === "agpkg" ? "1" : "0.25");
-      polyOfficial.setAttribute("fill-opacity", armKey === "official" ? "0.20" : "0.03");
-      polyOfficial.setAttribute("stroke-opacity", armKey === "official" ? "1" : "0.25");
-      polyDirect.setAttribute("fill-opacity", armKey === "direct" ? "0.18" : "0.03");
-      polyDirect.setAttribute("stroke-opacity", armKey === "direct" ? "1" : "0.25");
-
-      if (summaryEl) summaryEl.innerHTML = `<strong>${escapeHtml(arm.label)}</strong> — ${escapeHtml(arm.summary)}`;
-      rd.axes.forEach((_, i) => {
-        const el = $(`#radarAxisVal-${i}`, svgHost);
-        if (el) el.textContent = `${arm.values[i]} / 100`;
-      });
-      if (cmpTable) {
-        cmpTable.innerHTML = `
-          <thead><tr><th>Upstream</th><th class="num">${escapeHtml(arm.label)} result</th><th>Scope &amp; notes</th></tr></thead>
-          <tbody>
-            ${rd.upstreams
-              .map(
-                (u) => `
-              <tr>
-                <td><strong>${escapeHtml(u.name)}</strong></td>
-                <td class="num"><strong>${escapeHtml(u[armKey].val)}</strong></td>
-                <td class="mono scope-note">${escapeHtml(u[armKey].sub)}</td>
-              </tr>`
-              )
-              .join("")}
-          </tbody>`;
-      }
-    };
-
-    if (pillsWrap) {
-      $$("[data-arm]", pillsWrap).forEach((btn) => {
-        btn.addEventListener("click", () => updateRadar(btn.dataset.arm || "all"));
-      });
-    }
-    updateRadar("all");
-  })();
-
-  // ---------- 8. Figure Lightbox ----------
-  if (figLightbox && figLightboxImg) {
-    $$("[data-lightbox-src]").forEach((el) => {
-      el.addEventListener("click", () => {
-        lastFocusedEl = document.activeElement;
-        closeAllModals(false);
-        figLightboxImg.src = el.getAttribute("data-lightbox-src") || "";
-        figLightboxImg.alt = el.getAttribute("data-lightbox-alt") || "";
-        figLightbox.classList.add("open");
-        syncModalScrollLock();
-        if (figLightboxClose) figLightboxClose.focus();
-      });
-    });
-    figLightbox.addEventListener("click", (e) => {
-      if (e.target === figLightbox || e.target === figLightboxClose) {
-        closeAllModals(true);
-      }
-    });
-  }
-
-  // ---------- 9. Chapter 4: Inspectable 5-Layer Architecture Blueprint ----------
-  const BP_LAYERS = [
-    {
-      id: "host",
-      counter: "BOUNDARY 1 / 5 · HOST",
-      title: "Host process (main session)",
-      desc: "Runs your existing coding harness with a compact project-local bootloader. Never loads specialist MCP suites or mutates global dotfiles.",
-      owns: "Main coding session, project-local bootloader, final git apply approval",
-      restrictions: "Never writes to ~/.claude, ~/.codex, ~/.dsh, or ~/.gemini",
-      enforcement: "Zero-daemon CLI; project-local quickstart files only",
-      command: "agpkg quickstart --target . --harness auto --json",
-    },
-    {
-      id: "store",
-      counter: "BOUNDARY 2 / 5 · ENV STORE",
-      title: "$AGPKG_HOME environment store",
-      desc: "Separates upstream package revisions, private Python virtualenvs, CLI shims, and run-scoped MCP configs outside your project tree.",
-      owns: "store/ (40-char SHA checkouts), envs/ (.venv + shims), runs/ (worktrees + diffs)",
-      restrictions: "Never pollutes your repository virtualenv or global site-packages",
-      enforcement: "upstream.lock 40-char Git SHA pinning + 0600 MCP backups",
-      command: "agpkg install nanolize && agpkg env inspect nanolize --json",
-    },
-    {
-      id: "sandbox",
-      counter: "BOUNDARY 3 / 5 · EPHEMERAL WORKSPACE",
-      title: "Isolated worktree & native subagent permissions",
-      desc: "Executes read-only and writable native subagents inside a detached Git worktree (or ro-snapshot) with hidden paths stripped and .git history sealed.",
-      owns: "Detached worktree copy, BOOT-<role>.md, run-scoped MCP tools",
-      restrictions: "Writes stay inside the detached worktree; stripped hidden_paths are absent from disk and sealed .git history",
-      enforcement: "Native harness RO/RW permissions + worktree isolation; optional OS confinement tested on macOS Seatbelt (6/6 deny probes) and Linux bwrap (6 Docker runs)",
-      command: "agpkg prepare agentless::localizer --target . --harness claude --freeze --json",
-    },
-    {
-      id: "gate",
-      counter: "BOUNDARY 4 / 5 · VERIFICATION GATE",
-      title: "Host SHA-256 verification gate",
-      desc: "Executes outside the worktree with zero LLM API keys. Re-hashes every frozen path via os.O_NOFOLLOW before running tests.",
-      owns: "Frozen file SHA-256 manifest, test execution verdict, apply eligibility",
-      restrictions: "Cannot be bypassed by file edits or symlinks inside the worktree",
-      enforcement: "os.O_NOFOLLOW hash check; 1-byte edit exits 5 (FAIL_TAMPERED, 5/5 adversarial probes blocked)",
-      command: "agpkg verify <run_id> --json && agpkg apply <run_id> --check",
-    },
-    {
-      id: "flow",
-      counter: "BOUNDARY 5 / 5 · COMPOSITION",
-      title: "FLOW.md state machine",
-      desc: "Chains multiple fresh subagent stages on one shared ephemeral worktree using deterministic loops, diff hooks, git checkpoints, and automatic rollback.",
-      owns: "Stage transitions, worktree git checkpoints, rollback on gate failure",
-      restrictions: "Never promotes an unverified stage delta to the host repository",
-      enforcement: "Zero-LLM host gates (gate::freeze, gate::verify, gate::rollback)",
-      command: "agpkg flow run flows/dev-ship-loop.flow.md --target .",
-    },
-  ];
-
-  (function initSystemsBlueprint() {
-    const host = $("#archSvgHost");
-    const mobileList = $("#archMobileList");
-    const pillsWrap = $("#bpLayerPills");
-    const titleEl = $("#archStepTitle");
-    const descEl = $("#archStepDesc");
-    const counterEl = $("#archStepCounter");
-    const kvEl = $("#archInspectorKv");
-    const cmdWrap = $("#archCmdWrap");
-    const cmdCode = $("#archCmdCode");
-    const prevBtn = $("#archPrevBtn");
-    const stepBtn = $("#archStepBtn");
-    const resetBtn = $("#archResetBtn");
-
+  function renderHeroStage(specKey) {
+    const host = $("#heroIsolationStage");
     if (!host) return;
+    const s = HERO_SPECS[specKey] || HERO_SPECS.nanolize;
+    const noAnim = reducedMotion();
+    const ringCirc = 2 * Math.PI * 30;
+    const ringOffset = (ringCirc * (1 - s.ringPct / 100)).toFixed(1);
+    const uid = `h${heroPulseEpoch}`;
+
+    const motionOut1 = noAnim ? "" : `<animateMotion dur="2.6s" repeatCount="indefinite" begin="0s"><mpath href="#${uid}-outbound"/></animateMotion>`;
+    const motionOut2 = noAnim ? "" : `<animateMotion dur="2.6s" repeatCount="indefinite" begin="1.3s"><mpath href="#${uid}-outbound"/></animateMotion>`;
+    const motionRet1 = noAnim ? "" : `<animateMotion dur="3.0s" repeatCount="indefinite" begin="0.6s"><mpath href="#${uid}-return"/></animateMotion>`;
+    const motionRet2 = noAnim ? "" : `<animateMotion dur="3.0s" repeatCount="indefinite" begin="2.1s"><mpath href="#${uid}-return"/></animateMotion>`;
 
     host.innerHTML = `
-      <svg viewBox="0 0 760 468" role="img" aria-label="Execution boundary diagram showing Host, AGPKG_HOME, Ephemeral Workspace, SHA-256 Gate, and FLOW.md">
-        <g class="bp-connector" data-bp-edges="host,store">
-          <line x1="340" y1="62" x2="386" y2="62" stroke="var(--accent-blue)" stroke-width="1.8"/>
-          <polygon points="384,58 392,62 384,66" fill="var(--accent-blue)"/>
-        </g>
-        <g class="bp-connector" data-bp-edges="host,sandbox">
-          <line x1="200" y1="104" x2="200" y2="144" stroke="var(--accent-blue)" stroke-width="1.8"/>
-          <polygon points="196,142 200,150 204,142" fill="var(--accent-blue)"/>
-        </g>
-        <g class="bp-connector" data-bp-edges="store,sandbox">
-          <line x1="452" y1="104" x2="452" y2="144" stroke="var(--border-strong)" stroke-width="1.6"/>
-          <polygon points="448,142 452,150 456,142" fill="var(--border-strong)"/>
-        </g>
-        <g class="bp-connector" data-bp-edges="sandbox,gate">
-          <line x1="504" y1="248" x2="544" y2="248" stroke="var(--accent-blue)" stroke-width="2"/>
-          <polygon points="542,244 550,248 542,252" fill="var(--accent-blue)"/>
-        </g>
-        <g class="bp-connector" data-bp-edges="gate,flow">
-          <line x1="600" y1="336" x2="600" y2="370" stroke="var(--accent-verify)" stroke-width="1.8"/>
-          <polygon points="596,368 600,376 604,368" fill="var(--accent-verify)"/>
-          <line x1="692" y1="336" x2="692" y2="370" stroke="var(--accent-fail)" stroke-width="1.6" stroke-dasharray="4 3"/>
-          <polygon points="688,368 692,376 696,368" fill="var(--accent-fail)"/>
-        </g>
-        <g class="bp-connector" data-bp-edges="flow,sandbox">
-          <line x1="200" y1="376" x2="200" y2="344" stroke="var(--accent-verify)" stroke-width="1.6" stroke-dasharray="4 3"/>
-          <polygon points="196,346 200,338 204,346" fill="var(--accent-verify)"/>
-        </g>
+      <svg viewBox="0 0 760 510" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Interactive illustration: Host Session isolated across a luminous mint membrane from the ${esc(s.label)} ephemeral worktree pod and verified by the Host SHA-256 Gate">
+        <defs>
+          <linearGradient id="${uid}-outGrad" x1="150" y1="185" x2="540" y2="185" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#6366F1"/>
+            <stop offset="50%" stop-color="#38BDF8"/>
+            <stop offset="100%" stop-color="#10B981"/>
+          </linearGradient>
+          <linearGradient id="${uid}-retGrad" x1="560" y1="360" x2="210" y2="390" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#10B981"/>
+            <stop offset="100%" stop-color="#059669"/>
+          </linearGradient>
+          <linearGradient id="${uid}-memGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#26D9A3" stop-opacity="0.04"/>
+            <stop offset="22%" stop-color="#26D9A3" stop-opacity="0.28"/>
+            <stop offset="50%" stop-color="#38BDF8" stop-opacity="0.20"/>
+            <stop offset="78%" stop-color="#26D9A3" stop-opacity="0.30"/>
+            <stop offset="100%" stop-color="#26D9A3" stop-opacity="0.04"/>
+          </linearGradient>
+          <linearGradient id="${uid}-podTop" x1="450" y1="70" x2="710" y2="290" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="${s.podAccent}" stop-opacity="0.22"/>
+            <stop offset="100%" stop-color="#10B981" stop-opacity="0.14"/>
+          </linearGradient>
+          <filter id="${uid}-glow" x="-60%" y="-60%" width="220%" height="220%">
+            <feGaussianBlur stdDeviation="3.5" result="blur"/>
+            <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+          </filter>
+          <filter id="${uid}-cardShadow" x="-15%" y="-15%" width="130%" height="145%">
+            <feDropShadow dx="0" dy="14" stdDeviation="14" flood-color="#0F172A" flood-opacity="0.10"/>
+          </filter>
+        </defs>
 
-        <g class="bp-layer" data-bp-node="host" tabindex="0" role="button" aria-label="Inspect Host Process boundary">
-          <rect class="bp-outer" x="20" y="20" width="320" height="84" rx="6" fill="var(--svg-bg)" stroke="var(--border-strong)" stroke-width="1.5"/>
-          <text x="36" y="44" fill="var(--ink-muted)" font-size="11" font-weight="600" font-family="monospace">01 · HOST PROCESS</text>
-          <text x="36" y="68" fill="var(--ink-strong)" font-size="15" font-weight="600">Main Coding Session</text>
-          <text x="36" y="88" fill="var(--ink-muted)" font-size="12" font-family="monospace">Claude · Codex · dsh · Antigravity</text>
-        </g>
+        <!-- =======================================================
+             SIGNAL PATHS (Outbound Dispatch + Verified Return Arc)
+             ======================================================= -->
+        <path id="${uid}-outbound" d="M 218 168 C 308 118, 374 118, 444 166" stroke="url(#${uid}-outGrad)" stroke-width="2.6" stroke-linecap="round" opacity="0.88"/>
+        <path d="M 218 168 C 308 118, 374 118, 444 166" stroke="url(#${uid}-outGrad)" stroke-width="8" stroke-linecap="round" opacity="0.14"/>
 
-        <g class="bp-layer" data-bp-node="store" tabindex="0" role="button" aria-label="Inspect AGPKG_HOME store boundary">
-          <rect class="bp-outer" x="392" y="20" width="348" height="84" rx="6" fill="var(--svg-bg)" stroke="var(--border-strong)" stroke-width="1.5"/>
-          <text x="408" y="44" fill="var(--ink-muted)" font-size="11" font-weight="600" font-family="monospace">02 · $AGPKG_HOME</text>
-          <text x="408" y="68" fill="var(--ink-strong)" font-size="15" font-weight="600">Isolated Env &amp; Revision Store</text>
-          <text x="408" y="88" fill="var(--ink-muted)" font-size="12" font-family="monospace">envs/ (.venv) · store/ (SHA) · runs/</text>
-        </g>
+        <path id="${uid}-return" d="M 564 318 C 552 400, 434 416, 286 410" stroke="url(#${uid}-retGrad)" stroke-width="2.5" stroke-dasharray="6 5" class="${noAnim ? "" : "anim-dash"}" opacity="0.90"/>
+        <path d="M 286 410 L 382 410" stroke="#10B981" stroke-width="2.2" opacity="0.72"/>
 
-        <g class="bp-layer" data-bp-node="sandbox" tabindex="0" role="button" aria-label="Inspect Ephemeral Workspace boundary">
-          <rect class="bp-outer" x="20" y="150" width="484" height="186" rx="6" fill="var(--svg-sub)" stroke="var(--border-strong)" stroke-width="1.8" stroke-dasharray="6 4"/>
-          <text x="36" y="176" fill="var(--ink-muted)" font-size="11" font-weight="600" font-family="monospace">03 · EPHEMERAL WORKSPACE &amp; SUBAGENTS</text>
+        <!-- =======================================================
+             OBJECT 1: HOST SESSION PLATFORM (LEFT · UNCHANGED)
+             ======================================================= -->
+        <g filter="url(#${uid}-cardShadow)">
+          <!-- Isometric Base Stack -->
+          <path d="M40 236 L142 194 L244 236 L142 278 Z" fill="var(--svg-platform-side)" stroke="var(--svg-platform-edge)" stroke-width="1.4"/>
+          <path d="M40 218 L142 176 L244 218 L142 260 Z" fill="var(--svg-platform-top)" stroke="var(--svg-platform-edge)" stroke-width="1.5"/>
+          <path d="M84 218 L118 204 L146 215" stroke="var(--accent-verify)" stroke-width="1.4" opacity="0.58"/>
+          <path d="M168 206 L202 220" stroke="var(--accent-indigo)" stroke-width="1.4" opacity="0.48"/>
 
-          <rect x="36" y="192" width="214" height="54" rx="4" fill="var(--svg-bg)" stroke="var(--border)" stroke-width="1.2"/>
-          <text x="48" y="214" fill="var(--ink-strong)" font-size="13" font-weight="600" font-family="monospace">git worktree add</text>
-          <text x="48" y="233" fill="var(--ink-muted)" font-size="11.5">Detached ephemeral copy</text>
+          <!-- Floating Host Telemetry Glass Card -->
+          <rect x="30" y="64" width="214" height="130" rx="18" fill="var(--svg-card-fill)" stroke="var(--svg-card-stroke)" stroke-width="1.5"/>
+          <rect x="31" y="65" width="212" height="32" rx="17" fill="var(--tint-verify)" opacity="0.72"/>
+          <circle cx="48" cy="81" r="4.5" fill="#10B981"/>
+          <text x="60" y="85" font-family="Plus Jakarta Sans, sans-serif" font-size="13" font-weight="800" fill="var(--ink)">Host Session</text>
+          <text x="230" y="85" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700" fill="var(--accent-verify)">FLAT CTX</text>
 
-          <rect x="268" y="192" width="220" height="54" rx="4" fill="var(--svg-bg)" stroke="var(--border)" stroke-width="1.2"/>
-          <text x="280" y="214" fill="var(--ink-strong)" font-size="13" font-weight="600" font-family="monospace">seal_workspace()</text>
-          <text x="280" y="233" fill="var(--ink-muted)" font-size="11.5">Strip hidden paths · seal .git</text>
+          <!-- Emerald Flat Context Ring -->
+          <g transform="translate(80, 142)">
+            <circle cx="0" cy="0" r="30" stroke="var(--surface-inset)" stroke-width="6.5"/>
+            <circle cx="0" cy="0" r="30" stroke="#10B981" stroke-width="6.5" stroke-linecap="round"
+                    stroke-dasharray="${ringCirc.toFixed(1)}" stroke-dashoffset="${ringOffset}"
+                    transform="rotate(-90)"/>
+            <text x="0" y="2" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="14" font-weight="800" fill="var(--ink)">${esc(s.hostPeak)}</text>
+            <text x="0" y="15" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" font-weight="600" fill="var(--ink-secondary)">PEAK</text>
+          </g>
 
-          <rect x="36" y="262" width="214" height="58" rx="4" fill="var(--svg-bg)" stroke="var(--accent-blue-border)" stroke-width="1.4"/>
-          <text x="48" y="285" fill="var(--ink-strong)" font-size="13.5" font-weight="600">Read-Only Subagent</text>
-          <text x="48" y="305" fill="var(--accent-blue)" font-size="11.5" font-family="monospace">agpkg-runner-ro · 0 writes</text>
-
-          <line x1="250" y1="291" x2="262" y2="291" stroke="var(--accent-blue)" stroke-width="1.6"/>
-          <polygon points="260,287 268,291 260,295" fill="var(--accent-blue)"/>
-
-          <rect x="268" y="262" width="220" height="58" rx="4" fill="var(--svg-bg)" stroke="var(--accent-verify-border)" stroke-width="1.4"/>
-          <text x="280" y="285" fill="var(--ink-strong)" font-size="13.5" font-weight="600">Writable Subagent</text>
-          <text x="280" y="305" fill="var(--accent-verify)" font-size="11.5" font-family="monospace">agpkg-runner · scoped tools</text>
-        </g>
-
-        <g class="bp-layer" data-bp-node="gate" tabindex="0" role="button" aria-label="Inspect Host SHA-256 Gate boundary">
-          <rect class="bp-outer" x="550" y="150" width="190" height="186" rx="6" fill="var(--svg-verify-bg)" stroke="var(--accent-verify)" stroke-width="1.8"/>
-          <text x="564" y="176" fill="var(--accent-verify)" font-size="11" font-weight="600" font-family="monospace">04 · HOST GATE</text>
-          <text x="564" y="200" fill="var(--ink-strong)" font-size="14.5" font-weight="600">SHA-256 Verify</text>
-          <text x="564" y="220" fill="var(--ink-muted)" font-size="11.5" font-family="monospace">O_NOFOLLOW · 0 API keys</text>
-
-          <rect x="564" y="246" width="76" height="70" rx="4" fill="var(--svg-bg)" stroke="var(--accent-verify)" stroke-width="1.5"/>
-          <text x="602" y="276" text-anchor="middle" fill="var(--accent-verify)" font-size="12.5" font-weight="600" font-family="monospace">PASS</text>
-          <text x="602" y="296" text-anchor="middle" fill="var(--ink-muted)" font-size="11" font-family="monospace">apply</text>
-
-          <rect x="650" y="246" width="76" height="70" rx="4" fill="var(--svg-fail-bg)" stroke="var(--accent-fail)" stroke-width="1.5"/>
-          <text x="688" y="276" text-anchor="middle" fill="var(--accent-fail)" font-size="12" font-weight="600" font-family="monospace">EXIT 5</text>
-          <text x="688" y="296" text-anchor="middle" fill="var(--accent-fail)" font-size="11" font-family="monospace">reject</text>
+          <!-- Host Status Micro Badges -->
+          <g transform="translate(122, 114)">
+            <rect x="0" y="0" width="110" height="24" rx="7" fill="var(--canvas)" stroke="var(--svg-card-stroke)"/>
+            <text x="10" y="15.5" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700" fill="var(--accent-verify)">0 MCP tools</text>
+            <rect x="0" y="30" width="110" height="24" rx="7" fill="var(--canvas)" stroke="var(--svg-card-stroke)"/>
+            <text x="10" y="45.5" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700" fill="var(--ink)">0 host edits</text>
+          </g>
         </g>
 
-        <g class="bp-layer" data-bp-node="flow" tabindex="0" role="button" aria-label="Inspect FLOW.md state machine boundary">
-          <rect class="bp-outer" x="20" y="376" width="720" height="72" rx="6" fill="var(--svg-bg)" stroke="var(--border-strong)" stroke-width="1.5"/>
-          <text x="36" y="402" fill="var(--ink-muted)" font-size="11" font-weight="600" font-family="monospace">05 · FLOW.MD COMPOSITION</text>
-          <text x="36" y="426" fill="var(--ink-strong)" font-size="14" font-weight="600">Shared worktree loops, diff hooks, git checkpoints, and fail-closed rollback</text>
+        <!-- =======================================================
+             OBJECT 2: LUMINOUS OPTICAL ISOLATION MEMBRANE (CENTER)
+             ======================================================= -->
+        <g>
+          <rect x="322" y="32" width="40" height="404" rx="20" fill="url(#${uid}-memGrad)"/>
+          <path d="M342 30 L342 436" stroke="var(--svg-membrane-stroke)" stroke-width="2.6" stroke-dasharray="5 4" class="${noAnim ? "" : "anim-dash"}"/>
+          <path d="M333 52 L333 416" stroke="#26D9A3" stroke-width="1.1" opacity="0.45"/>
+          <path d="M351 52 L351 416" stroke="#38BDF8" stroke-width="1.1" opacity="0.45"/>
+
+          <!-- Crossing Ripple Ring (Outbound) -->
+          <circle cx="342" cy="130" r="10" stroke="#26D9A3" stroke-width="1.8" fill="var(--tint-verify)"/>
+          <circle cx="342" cy="130" r="18" stroke="#26D9A3" stroke-width="1.1" opacity="0.40"/>
+
+          <!-- Opaque Floating Outbound Pill (Routed cleanly ABOVE curve, zero intersection!) -->
+          <g transform="translate(274, 72)">
+            <rect x="0" y="0" width="136" height="26" rx="13" fill="var(--svg-card-fill)" stroke="var(--border-indigo)" stroke-width="1.3"/>
+            <text x="68" y="16.5" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700" fill="var(--accent-indigo)">prepare --freeze →</text>
+          </g>
+
+          <!-- Membrane Vertical Pill Label -->
+          <g transform="translate(342, 256) rotate(-90)">
+            <rect x="-78" y="-13" width="156" height="26" rx="13" fill="var(--svg-card-fill)" stroke="var(--border-verify)" stroke-width="1.4"/>
+            <text x="0" y="4" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.2" font-weight="700" letter-spacing="0.06em" fill="var(--accent-verify)">ISOLATION MEMBRANE</text>
+          </g>
         </g>
-      </svg>`;
 
-    if (mobileList) {
-      mobileList.innerHTML = BP_LAYERS.map(
-        (l, idx) => `
-        <button type="button" class="bp-mobile-item" data-bp-mobile="${escapeHtml(l.id)}">
-          <strong>0${idx + 1} · ${escapeHtml(l.title)}</strong>
-          <span>${escapeHtml(l.owns)}</span>
-        </button>`
-      ).join("");
-    }
+        <!-- =======================================================
+             OBJECT 3: SUSPENDED EPHEMERAL WORKTREE POD (RIGHT · ENLARGED FOCAL POINT)
+             ======================================================= -->
+        <g class="${noAnim ? "" : "anim-float"}" filter="url(#${uid}-cardShadow)">
+          <rect x="420" y="40" width="314" height="274" rx="24" fill="var(--svg-card-fill)" stroke="var(--svg-pod-stroke)" stroke-width="2"/>
+          <path d="M421 64 C421 50.7 431.7 40 445 40 H709 C722.3 40 733 50.7 733 64 V86 H421 V64 Z" fill="url(#${uid}-podTop)"/>
+          <path d="M432 58 V50 H440 M722 58 V50 H714 M432 296 V304 H440 M722 296 V304 H714" stroke="${s.podAccent}" stroke-width="1.8" stroke-linecap="round" opacity="0.7"/>
 
-    const layerNodes = $$("[data-bp-node]", host);
-    const connectors = $$("[data-bp-edges]", host);
-    const pills = pillsWrap ? $$("[data-bp-layer]", pillsWrap) : [];
-    const mobileItems = mobileList ? $$("[data-bp-mobile]", mobileList) : [];
+          <text x="442" y="68" font-family="Plus Jakarta Sans, sans-serif" font-size="13.5" font-weight="800" fill="var(--ink)">Ephemeral Worktree Pod</text>
+          <rect x="624" y="52" width="96" height="24" rx="12" fill="var(--svg-card-fill)" stroke="var(--border-indigo)" stroke-width="1.2"/>
+          <text x="672" y="67.5" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" font-weight="700" fill="var(--accent-indigo)">git-worktree</text>
 
-    let selectedLayer = "all";
+          <!-- Suspended Specialist Core Chip -->
+          <rect x="442" y="102" width="270" height="68" rx="15" fill="var(--canvas)" stroke="${s.podAccent}" stroke-width="1.7"/>
+          <rect x="454" y="115" width="42" height="42" rx="11" fill="${s.podAccent}" opacity="0.18"/>
+          <path d="M475 123 L487 130 V142 L475 149 L463 142 V130 Z" stroke="${s.podAccent}" stroke-width="2.1" fill="var(--svg-card-fill)"/>
+          <circle cx="475" cy="136" r="3.6" fill="${s.podAccent}"/>
+          <text x="508" y="131" font-family="Plus Jakarta Sans, sans-serif" font-size="16" font-weight="800" fill="var(--ink)">${esc(s.label)}</text>
+          <text x="508" y="151" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600" fill="var(--ink-secondary)">${esc(s.podBadge)}</text>
 
-    const applyLayer = (layerId) => {
-      const isAll = !layerId || layerId === "all";
-      layerNodes.forEach((g) => {
-        const id = g.getAttribute("data-bp-node");
-        g.classList.toggle("bp-dimmed", !isAll && id !== layerId);
-        g.classList.toggle("bp-focused", !isAll && id === layerId);
-      });
-      connectors.forEach((c) => {
-        const edges = (c.getAttribute("data-bp-edges") || "").split(",");
-        c.classList.toggle("bp-dimmed", !isAll && !edges.includes(layerId));
-      });
-      pills.forEach((p) => p.classList.toggle("active", p.getAttribute("data-bp-layer") === (isAll ? "all" : layerId)));
-      mobileItems.forEach((m) => m.classList.toggle("active", m.getAttribute("data-bp-mobile") === layerId));
+          <!-- Active Subagent Role Pills inside Pod -->
+          <g transform="translate(442, 184)">
+            ${s.roles.map((r, i) => `
+              <rect x="${i * 92}" y="0" width="86" height="28" rx="8" fill="${i === 1 ? "var(--tint-indigo)" : "var(--canvas)"}" stroke="${i === 1 ? "var(--border-indigo)" : "var(--svg-card-stroke)"}"/>
+              <text x="${i * 92 + 43}" y="17.5" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="700" fill="${i === 1 ? "var(--accent-indigo)" : "var(--ink)"}">${esc(r)}</text>
+            `).join("")}
+          </g>
 
-      if (isAll) {
-        if (counterEl) counterEl.textContent = "ALL 5 BOUNDARIES";
-        if (titleEl) titleEl.textContent = "Execution boundary map";
-        if (descEl) descEl.textContent = "Select any boundary in the diagram or toolbar to inspect what it owns, its restrictions, and how it is enforced.";
-        if (kvEl) {
-          kvEl.innerHTML = `
-            <div><dt>Trust model</dt><dd>Specialists are treated as untrusted writers inside an ephemeral worktree.</dd></div>
-            <div><dt>Verification location</dt><dd>Outside the worktree, in a zero-API-key host process.</dd></div>
-            <div><dt>Landing behavior</dt><dd>Fail-closed: only verified PASS runs can reach git apply.</dd></div>`;
-        }
-        if (cmdWrap) cmdWrap.hidden = true;
-        return;
-      }
+          <!-- Miniature Code Wafers + Frozen Amber Test Wafer -->
+          <g transform="translate(442, 226)">
+            <rect x="0" y="0" width="132" height="68" rx="12" fill="var(--canvas)" stroke="var(--svg-card-stroke)"/>
+            <text x="12" y="19" font-family="JetBrains Mono, monospace" font-size="10" font-weight="700" fill="var(--ink-secondary)">PRIVATE .VENV</text>
+            <rect x="12" y="29" width="82" height="5.5" rx="2.8" fill="${s.podAccent}" opacity="0.65"/>
+            <rect x="12" y="40" width="104" height="5.5" rx="2.8" fill="var(--border)"/>
+            <rect x="12" y="51" width="64" height="5.5" rx="2.8" fill="#10B981" opacity="0.8"/>
 
-      const info = BP_LAYERS.find((l) => l.id === layerId);
-      if (!info) return;
-      if (counterEl) counterEl.textContent = info.counter;
-      if (titleEl) titleEl.textContent = info.title;
-      if (descEl) descEl.textContent = info.desc;
-      if (kvEl) {
-        kvEl.innerHTML = `
-          <div><dt>Owns</dt><dd>${escapeHtml(info.owns)}</dd></div>
-          <div><dt>Restrictions</dt><dd>${escapeHtml(info.restrictions)}</dd></div>
-          <div><dt>Enforcement</dt><dd>${escapeHtml(info.enforcement)}</dd></div>`;
-      }
-      if (cmdWrap && cmdCode) {
-        cmdWrap.hidden = false;
-        cmdCode.textContent = info.command;
-      }
-    };
+            <rect x="142" y="0" width="128" height="68" rx="12" fill="var(--tint-amber)" stroke="var(--border-amber)" stroke-width="1.4"/>
+            <text x="154" y="19" font-family="JetBrains Mono, monospace" font-size="10" font-weight="800" fill="var(--accent-amber)">FROZEN tests/</text>
+            <text x="154" y="36" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="600" fill="var(--ink)">O_NOFOLLOW</text>
+            <rect x="154" y="44" width="102" height="16" rx="6" fill="var(--svg-card-fill)"/>
+            <text x="205" y="55" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" font-weight="800" fill="var(--accent-amber)">SHA-256 LOCK</text>
+          </g>
+        </g>
 
-    layerNodes.forEach((g) => {
-      const id = g.getAttribute("data-bp-node");
-      g.addEventListener("click", () => {
-        selectedLayer = selectedLayer === id ? "all" : id;
-        applyLayer(selectedLayer);
-      });
-      g.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          selectedLayer = selectedLayer === id ? "all" : id;
-          applyLayer(selectedLayer);
-        }
-      });
-    });
+        <!-- =======================================================
+             OBJECT 4: HOST SHA-256 SCANNING GATE (LOWER LEFT · OUTSIDE POD)
+             ======================================================= -->
+        <g filter="url(#${uid}-cardShadow)">
+          <rect x="36" y="346" width="252" height="122" rx="20" fill="var(--svg-card-fill)" stroke="var(--border-verify)" stroke-width="1.8"/>
+          <g transform="translate(88, 407)">
+            <circle cx="0" cy="0" r="32" fill="var(--tint-verify)" opacity="0.82"/>
+            <circle cx="0" cy="0" r="26" stroke="#10B981" stroke-width="1.8" stroke-dasharray="5 4" class="${noAnim ? "" : "anim-spin"}"/>
+            <circle cx="0" cy="0" r="16" fill="var(--svg-card-fill)" stroke="#10B981" stroke-width="2"/>
+            <path d="M-6 0.5 L-1.5 5 L7 -5" stroke="var(--accent-verify)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+            <line x1="-22" y1="0" x2="22" y2="0" stroke="#10B981" stroke-width="1.8" opacity="0.75" class="${noAnim ? "" : "anim-scan"}"/>
+          </g>
+          <text x="134" y="378" font-family="JetBrains Mono, monospace" font-size="10.2" font-weight="800" fill="var(--accent-verify)">HOST GATE (OUTSIDE)</text>
+          <text x="134" y="400" font-family="Plus Jakarta Sans, sans-serif" font-size="15.5" font-weight="800" fill="var(--ink)">agpkg verify</text>
+          <text x="134" y="420" font-family="JetBrains Mono, monospace" font-size="10.4" font-weight="600" fill="var(--ink-secondary)">0 API keys · SHA-256</text>
+          <rect x="134" y="432" width="136" height="24" rx="8" fill="var(--tint-verify)"/>
+          <text x="202" y="447.5" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.4" font-weight="800" fill="var(--accent-verify)">PASS · 0 TAMPER</text>
+        </g>
 
-    pills.forEach((btn) => {
-      btn.addEventListener("click", () => {
-        selectedLayer = btn.getAttribute("data-bp-layer") || "all";
-        applyLayer(selectedLayer);
-      });
-    });
+        <!-- =======================================================
+             OBJECT 5: FLOATING VERIFIED CLEAN DIFF CARD (LOWER RIGHT)
+             ======================================================= -->
+        <g transform="translate(384, 342)" filter="url(#${uid}-cardShadow)">
+          <g class="${noAnim ? "" : "anim-float-alt"}">
+            <rect x="0" y="0" width="248" height="128" rx="18" fill="var(--svg-card-fill)" stroke="var(--svg-card-stroke)" stroke-width="1.5"/>
+            <rect x="14" y="14" width="132" height="20" rx="6" fill="var(--tint-verify)"/>
+            <text x="22" y="27.5" font-family="JetBrains Mono, monospace" font-size="10.2" font-weight="800" fill="var(--accent-verify)">VERIFIED PATCH</text>
+            <circle cx="222" cy="24" r="11" fill="#10B981"/>
+            <path d="M217 24.2 L220.5 27.6 L227.5 20.6" stroke="#FFFFFF" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+            ${s.diffLines.map((line, i) => `
+              <rect x="14" y="${44 + i * 25}" width="220" height="20" rx="6" fill="${line.startsWith("−") ? "var(--tint-danger)" : line.startsWith("+") ? "var(--tint-verify)" : "var(--canvas)"}"/>
+              <text x="22" y="${57.5 + i * 25}" font-family="JetBrains Mono, monospace" font-size="10.2" font-weight="700" fill="${line.startsWith("−") ? "var(--accent-danger)" : line.startsWith("+") ? "var(--accent-verify)" : "var(--ink)"}">${esc(line)}</text>
+            `).join("")}
+          </g>
+        </g>
 
-    mobileItems.forEach((btn) => {
-      btn.addEventListener("click", () => {
-        selectedLayer = btn.getAttribute("data-bp-mobile") || "all";
-        applyLayer(selectedLayer);
-      });
-    });
+        <!-- =======================================================
+             ANIMATED TRAVELING PHOTON PACKETS
+             ======================================================= -->
+        <circle r="5.5" fill="#6366F1" filter="url(#${uid}-glow)" ${noAnim ? 'cx="349" cy="122"' : ""}>${motionOut1}</circle>
+        <circle r="4" fill="#38BDF8" filter="url(#${uid}-glow)" ${noAnim ? 'cx="286" cy="134"' : ""}>${motionOut2}</circle>
+        <circle r="5.5" fill="#10B981" filter="url(#${uid}-glow)" ${noAnim ? 'cx="444" cy="396"' : ""}>${motionRet1}</circle>
+        <circle r="3.8" fill="#26D9A3" filter="url(#${uid}-glow)" ${noAnim ? 'cx="330" cy="410"' : ""}>${motionRet2}</circle>
+      </svg>
+    `;
 
-    if (prevBtn) {
-      prevBtn.addEventListener("click", () => {
-        const idx = BP_LAYERS.findIndex((l) => l.id === selectedLayer);
-        selectedLayer = idx <= 0 ? BP_LAYERS[BP_LAYERS.length - 1].id : BP_LAYERS[idx - 1].id;
-        applyLayer(selectedLayer);
-      });
-    }
-    if (stepBtn) {
-      stepBtn.addEventListener("click", () => {
-        const idx = BP_LAYERS.findIndex((l) => l.id === selectedLayer);
-        selectedLayer = idx >= BP_LAYERS.length - 1 ? "all" : BP_LAYERS[idx + 1].id;
-        applyLayer(selectedLayer);
-      });
-    }
-    if (resetBtn) {
-      resetBtn.addEventListener("click", () => {
-        selectedLayer = "all";
-        applyLayer("all");
-      });
-    }
-
-    // Start in Overview so all 5 boundaries render at full readable contrast
-    applyLayer("all");
-  })();
-
-  // ---------- 10. Synchronized FLOW.md Runner (Simplified Excerpt) ----------
-  const FLOW_SOURCE = [
-    "## Flow",
-    "1. [agent] plan::local::brainstorm::main",
-    "2. [tool] gate::freeze(tests/**)",
-    "3. [tool] loop (max=5, until: pytest passes):",
-    "   - [agent] build::local::coder::main",
-    "   - [agent] build::local::debugger::main (when: tests_failed)",
-    "4. [agent] verify::local::verifier::main",
-    "5. [tool] gate::verify",
-    "",
-    "## Hooks (simplified)",
-    "- polish_large_diff [tool] hook (on: after_loop_iter,",
-    "  when: diff_lines >= 120 OR main_agent: ...): researchboost -> nanolize -> review",
-  ];
-
-  const FLOW_STAGES = [
-    {
-      num: "01",
-      label: "brainstorm [RO]",
-      meta: "Read-only plan",
-      lines: [1],
-      tone: "",
-      status: "STAGE 1 / 6 · PLAN",
-      diff: "0 files changed",
-      title: "Stage 1 · Read-only architectural planning",
-      desc: "Runs plan::local::brainstorm::main inside an isolated worktree with write tools disabled, handing a concise edit plan to downstream stages.",
-      ckpts: [{ id: "ckpt-0 (base)", rolled: false }],
-    },
-    {
-      num: "02",
-      label: "gate::freeze(tests/**)",
-      meta: "Host SHA-256",
-      lines: [2],
-      tone: "is-verify",
-      status: "STAGE 2 / 6 · FROZEN",
-      diff: "tests/** hashed",
-      title: "Stage 2 · Zero-LLM host freeze gate",
-      desc: "Host hashes tests/** into an external SHA-256 manifest before any writable subagent executes.",
-      ckpts: [{ id: "ckpt-0 (base)", rolled: false }, { id: "manifest: tests/**", rolled: false }],
-    },
-    {
-      num: "03",
-      label: "loop: coder + debugger",
-      meta: "Writable worktree",
-      lines: [3, 4, 5],
-      tone: "",
-      status: "STAGE 3 / 6 · LOOP",
-      diff: "src/ edited · ckpt-1",
-      title: "Stage 3 · Conditional build & debug loop",
-      desc: "coder implements minimal src/ edits; debugger wakes only if pytest fails (when: tests_failed). Verified loop state commits ckpt-1.",
-      ckpts: [{ id: "ckpt-0", rolled: false }, { id: "ckpt-1 (green tests)", rolled: false }],
-    },
-    {
-      num: "04",
-      label: "verifier [RO]",
-      meta: "Fresh audit",
-      lines: [6],
-      tone: "",
-      status: "STAGE 4 / 6 · AUDIT",
-      diff: "0 author bias",
-      title: "Stage 4 · Independent read-only verifier",
-      desc: "A fresh agpkg-runner-ro subagent audits the diff boundaries, invariants, and test coverage without author context bias.",
-      ckpts: [{ id: "ckpt-0", rolled: false }, { id: "ckpt-1", rolled: false }, { id: "audit: PASS", rolled: false }],
-    },
-    {
-      num: "05",
-      label: "gate::verify",
-      meta: "Host SHA-256",
-      lines: [7],
-      tone: "is-verify",
-      status: "STAGE 5 / 6 · VERIFIED",
-      diff: "0 tamper · PASS",
-      title: "Stage 5 · Host SHA-256 & test gate",
-      desc: "Host re-checks tests/** with os.O_NOFOLLOW in a zero-API-key env and executes pytest before certifying the run.",
-      ckpts: [{ id: "ckpt-0", rolled: false }, { id: "ckpt-1", rolled: false }, { id: "SHA-256 PASS", rolled: false }],
-    },
-    {
-      num: "06",
-      label: "agpkg apply",
-      meta: "Explicit approval",
-      lines: [7],
-      tone: "is-verify",
-      status: "STAGE 6 / 6 · READY",
-      diff: "git apply --check",
-      title: "Stage 6 · Explicit host landing",
-      desc: "Verified patch is eligible for agpkg apply <run_id> --branch. Host repository stayed unchanged through every preceding stage.",
-      ckpts: [{ id: "ckpt-1 verified", rolled: false }, { id: "ready for apply", rolled: false }],
-    },
-    {
-      num: "HK",
-      label: "hook: polish_large_diff",
-      meta: "diff_lines >= 120",
-      lines: [10, 11],
-      tone: "is-warn",
-      status: "HOOK TRIGGERED",
-      diff: "diff_lines: +142 >= 120",
-      title: "Hook fired · diff_lines >= 120",
-      desc: "Host checks git diff --numstat after the loop iteration. Crossing 120 lines (or main_agent review trigger) dispatches researchboost -> nanolize -> deep-code-review on the same checkpointed worktree.",
-      ckpts: [{ id: "ckpt-0", rolled: false }, { id: "ckpt-1", rolled: false }, { id: "hook: polish", rolled: false }],
-    },
-    {
-      num: "RB",
-      label: "gate::rollback",
-      meta: "Exit 5 · Restored",
-      lines: [2, 7],
-      tone: "is-fail",
-      status: "FAIL_TAMPERED · ROLLBACK",
-      diff: "exit 5 → ckpt-1",
-      title: "Tamper caught · Rolled back to ckpt-1",
-      desc: "A 1-byte edit to frozen tests/** triggered FAIL_TAMPERED (exit 5). The execution pointer rolls back to ckpt-1 and blocks host application.",
-      ckpts: [{ id: "ckpt-0", rolled: false }, { id: "ckpt-1 (restored)", rolled: false }, { id: "tampered delta", rolled: true }],
-    },
-  ];
-
-  (function initFlowRunner() {
-    const srcEl = $("#flowSourceLines");
-    const listEl = $("#flowStageList");
-    const statusPill = $("#flowSimStatusPill");
-    const titleEl = $("#flowSimTitle");
-    const diffEl = $("#flowSimDiffPill");
-    const descEl = $("#flowSimDesc");
-    const ckptsEl = $("#flowSimCkpts");
-    if (!srcEl || !listEl) return;
-
-    let idx = 2;
-
-    const renderFlow = () => {
-      const st = FLOW_STAGES[idx];
-      const isHook = idx === 6;
-      const isRollback = idx === 7;
-
-      srcEl.innerHTML = FLOW_SOURCE.map((line, i) => {
-        const hit = st.lines.includes(i);
-        const cls = hit ? (isRollback ? "is-fail-lit" : isHook ? "is-warn-lit" : "is-lit") : "";
-        return `<li class="${cls}"><span class="ln">${i + 1}</span><span>${escapeHtml(line || " ")}</span></li>`;
-      }).join("");
-
-      listEl.innerHTML = FLOW_STAGES.slice(0, 6)
-        .map((item, i) => {
-          const isFailed = isRollback && i === 4;
-          const isActive = (!isHook && !isRollback && i === idx) || (isHook && i === 2) || (isRollback && i === 2);
-          const isDone = (!isHook && !isRollback && i < idx) || ((isHook || isRollback) && i < 2);
-          const cls = [
-            "flow-stage-btn",
-            isFailed ? "is-failed" : isActive ? "is-active" : isDone ? "is-done" : "",
-          ]
-            .filter(Boolean)
-            .join(" ");
-          const mark = isFailed ? "✕" : isDone ? "✓" : isActive ? "●" : "○";
-          return `<li><button type="button" class="${cls}" data-flow-idx="${i}"><span>${mark} ${escapeHtml(item.num)}</span><span>${escapeHtml(item.label)}</span><span class="flow-stage-meta">${escapeHtml(item.meta)}</span></button></li>`;
-        })
-        .join("");
-
-      $$("[data-flow-idx]", listEl).forEach((btn) => {
-        btn.addEventListener("click", () => {
-          idx = Number(btn.dataset.flowIdx);
-          renderFlow();
-        });
-      });
-
-      if (statusPill) {
-        statusPill.textContent = st.status;
-        statusPill.className = `mono flow-status-pill ${st.tone}`;
-      }
-      if (titleEl) titleEl.textContent = st.title;
-      if (diffEl) diffEl.textContent = st.diff;
-      if (descEl) descEl.textContent = st.desc;
-      if (ckptsEl) {
-        ckptsEl.innerHTML =
-          `<span class="scope-note">Checkpoints:</span>` +
-          st.ckpts.map((c) => `<span class="ckpt-tag ${c.rolled ? "is-rolled" : ""}">${escapeHtml(c.id)}</span>`).join("");
-      }
-    };
-
-    const prevBtn = $("#flowSimPrevBtn");
-    const nextBtn = $("#flowSimNextBtn");
-    const hookBtn = $("#flowSimHookBtn");
-    const rbBtn = $("#flowSimRollbackBtn");
-    const resetBtn = $("#flowSimResetBtn");
-
-    if (prevBtn) prevBtn.addEventListener("click", () => { idx = idx > 5 ? 2 : Math.max(0, idx - 1); renderFlow(); });
-    if (nextBtn) nextBtn.addEventListener("click", () => { idx = idx >= 5 ? 0 : idx + 1; renderFlow(); });
-    if (hookBtn) hookBtn.addEventListener("click", () => { idx = 6; renderFlow(); });
-    if (rbBtn) rbBtn.addEventListener("click", () => { idx = 7; renderFlow(); });
-    if (resetBtn) resetBtn.addEventListener("click", () => { idx = 0; renderFlow(); });
-
-    renderFlow();
-  })();
-
-  // ---------- 11. Chapter 5: Master / Detail Package Browser ----------
-  const PKG_GROUPS = [
-    { key: "plan", label: "Plan" },
-    { key: "build", label: "Build" },
-    { key: "optimize", label: "Optimize" },
-    { key: "verify", label: "Verify" },
-    { key: "Env Tool Pack", label: "Tool packs" },
-  ];
-
-  let selectedAgentId = DATA.agents[0].id;
-  let filterQuery = "";
-  let pkgDetailTab = "workflow";
-  let wfMode = "dual";
-  let wfStep = 0;
-
-  const pkgTree = $("#agentGrid");
-  const pkgFilterInput = $("#pkgFilterInput");
-  const mobilePkgSelect = $("#mobilePkgSelect");
-  const wfToolbarControls = $("#wfToolbarControls");
-
-  const getCurrentAgent = () => DATA.agents.find((a) => a.id === selectedAgentId) || DATA.agents[0];
-
-  const maxWfSteps = (agent) => {
-    if (wfMode === "upstream") return agent.upstreamFlow.length;
-    if (wfMode === "agpkg") return agent.agpkgFlow.length;
-    return Math.max(agent.upstreamFlow.length, agent.agpkgFlow.length);
-  };
-
-  function typeColor(t) {
-    if (t === "ro") return "var(--accent-blue)";
-    if (t === "rw") return "var(--accent-verify)";
-    if (t === "firewall") return "var(--accent-warn)";
-    if (t === "verify") return "var(--accent-verify)";
-    if (t === "store") return "var(--accent-blue)";
-    return "var(--ink-strong)";
+    const metaEl = $("#heroSpecMeta");
+    const resEl = $("#heroSpecResult");
+    if (metaEl) metaEl.textContent = s.meta;
+    if (resEl) resEl.textContent = s.result;
   }
 
-  function renderMobileSelect() {
-    if (!mobilePkgSelect) return;
-    mobilePkgSelect.innerHTML = PKG_GROUPS.map((g) => {
-      const items = DATA.agents.filter((a) => a.category === g.key);
-      if (!items.length) return "";
-      return `<optgroup label="${escapeHtml(g.label)}">${items
-        .map((a) => `<option value="${escapeHtml(a.id)}" ${a.id === selectedAgentId ? "selected" : ""}>${escapeHtml(a.displayName || a.shortName)}</option>`)
-        .join("")}</optgroup>`;
+  $$("[data-hero-spec]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      activeHeroSpec = btn.getAttribute("data-hero-spec");
+      $$("[data-hero-spec]").forEach((b) => {
+        const on = b === btn;
+        b.classList.toggle("active", on);
+        b.setAttribute("aria-selected", on ? "true" : "false");
+      });
+      heroPulseEpoch++;
+      renderHeroStage(activeHeroSpec);
+    });
+  });
+
+  const heroReplayBtn = $("#heroReplayBtn");
+  if (heroReplayBtn) {
+    heroReplayBtn.addEventListener("click", () => {
+      heroPulseEpoch++;
+      renderHeroStage(activeHeroSpec);
+    });
+  }
+  renderHeroStage(activeHeroSpec);
+
+  // =========================================================================
+  // 3. VISIBLE EMBEDDED 38s CINEMA WINDOW + CHAPTER JUMP PILLS
+  // =========================================================================
+  const launchVideo = $("#launchVideo");
+  const playOverlay = $("#cinemaPlayOverlay");
+  const chapterPills = $$(".chapter-pill", $("#cinemaChapters") || document);
+
+  function startCinemaAt(seconds) {
+    if (!launchVideo) return;
+    launchVideo.controls = true;
+    if (playOverlay) playOverlay.classList.add("is-hidden");
+    if (typeof seconds === "number") {
+      try { launchVideo.currentTime = seconds; } catch {}
+    }
+    const p = launchVideo.play();
+    if (p && typeof p.catch === "function") p.catch(() => {});
+  }
+
+  if (playOverlay && launchVideo) {
+    playOverlay.addEventListener("click", () => startCinemaAt());
+    launchVideo.addEventListener("play", () => {
+      launchVideo.controls = true;
+      playOverlay.classList.add("is-hidden");
+    });
+    launchVideo.addEventListener("ended", () => {
+      playOverlay.classList.remove("is-hidden");
+    });
+    launchVideo.addEventListener("timeupdate", () => {
+      const t = launchVideo.currentTime || 0;
+      let activeIdx = 0;
+      chapterPills.forEach((pill, i) => {
+        const seek = Number(pill.getAttribute("data-seek") || 0);
+        if (t >= seek - 0.25) activeIdx = i;
+      });
+      chapterPills.forEach((pill, i) => pill.classList.toggle("active", i === activeIdx));
+    });
+  }
+  chapterPills.forEach((pill) => {
+    pill.addEventListener("click", () => {
+      const sec = Number(pill.getAttribute("data-seek") || 0);
+      chapterPills.forEach((p) => p.classList.toggle("active", p === pill));
+      startCinemaAt(sec);
+    });
+  });
+
+  // =========================================================================
+  // 4. CHAPTER 2 · 4-TILE ASYMMETRIC VISUAL BENTO ILLUSTRATIONS
+  // =========================================================================
+
+  // --- Bento Tile 1: $AGPKG_HOME Exploded 3D Capsule ---
+  let bentoDisposed = false;
+  function renderBentoCapsule() {
+    const host = $("#bentoCapsuleSvg");
+    const btn = $("#bentoDisposeBtn");
+    if (!host) return;
+    if (btn) btn.textContent = bentoDisposed ? "↻ Restore worktree" : "Dispose worktree";
+
+    const op = bentoDisposed ? "0.14" : "1";
+    const lift = bentoDisposed ? "-18" : "0";
+    host.innerHTML = `
+      <svg viewBox="0 0 560 258" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="capMint" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#10B981" stop-opacity="0.22"/>
+            <stop offset="100%" stop-color="#38BDF8" stop-opacity="0.12"/>
+          </linearGradient>
+          <linearGradient id="capIndigo" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#6366F1" stop-opacity="0.24"/>
+            <stop offset="100%" stop-color="#818CF8" stop-opacity="0.08"/>
+          </linearGradient>
+        </defs>
+
+        <!-- Left Exploded Isometric Capsule Stack -->
+        <g transform="translate(26, 8)">
+          <!-- Ephemeral Upper Layers (Dissolve on Dispose!) -->
+          <g style="transition: opacity 0.45s ease, transform 0.45s ease; opacity: ${op}; transform: translateY(${lift}px);">
+            <!-- Layer 1: Ephemeral Worktree -->
+            <path d="M136 122 L248 86 L248 96 L136 132 L24 96 L24 86 Z" fill="url(#capIndigo)"/>
+            <path d="M136 122 L248 86 L136 50 L24 86 Z" fill="var(--tint-indigo)" stroke="#6366F1" stroke-width="1.6"/>
+            <text x="136" y="90" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.2" font-weight="700" fill="var(--accent-indigo)">EPHEMERAL GIT WORKTREE</text>
+
+            <!-- Layer 2: Private .venv & Scoped Shims -->
+            <path d="M136 82 L248 46 L248 56 L136 92 L24 56 L24 46 Z" fill="url(#capMint)"/>
+            <path d="M136 82 L248 46 L136 10 L24 46 Z" fill="var(--tint-verify)" stroke="#10B981" stroke-width="1.6"/>
+            <text x="136" y="50" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.2" font-weight="700" fill="var(--accent-verify)">PRIVATE .VENV · 40-CHAR SHA</text>
+
+            <!-- Registration Pins -->
+            <line x1="136" y1="92" x2="136" y2="152" stroke="#10B981" stroke-width="1.4" stroke-dasharray="3 3"/>
+          </g>
+
+          <!-- Permanent Zero-Touch Optical Shield Plane -->
+          <path d="M136 178 L256 138 L136 98 L16 138 Z" fill="var(--tint-verify)" stroke="#10B981" stroke-width="1.8" stroke-dasharray="5 3"/>
+          <text x="136" y="142" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="11.5" font-weight="800" fill="var(--accent-verify)">ZERO-TOUCH SHIELD</text>
+
+          <!-- Host Global Dotfiles Protected Below -->
+          <g transform="translate(6, 198)">
+            ${["~/.claude", "~/.codex", "~/.dsh", "~/.gemini"].map((f, i) => `
+              <rect x="${i * 66}" y="0" width="61" height="28" rx="9" fill="var(--svg-card-fill)" stroke="var(--border-verify)" stroke-width="1.2"/>
+              <text x="${i * 66 + 30.5}" y="17.5" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.2" font-weight="700" fill="var(--ink-secondary)">${f}</text>
+            `).join("")}
+          </g>
+        </g>
+
+        <!-- Right Callout Stack -->
+        <g transform="translate(318, 28)">
+          <rect x="0" y="0" width="224" height="54" rx="14" fill="var(--svg-card-fill)" stroke="var(--border)"/>
+          <circle cx="20" cy="27" r="5" fill="#10B981"/>
+          <text x="34" y="23" font-family="Plus Jakarta Sans, sans-serif" font-size="12.5" font-weight="800" fill="var(--ink)">$AGPKG_HOME/store/</text>
+          <text x="34" y="40" font-family="JetBrains Mono, monospace" font-size="10" fill="var(--ink-muted)">Pinned SHA + private venvs</text>
+
+          <rect x="0" y="68" width="224" height="54" rx="14" fill="var(--svg-card-fill)" stroke="${bentoDisposed ? "var(--border-verify)" : "var(--border-indigo)"}"/>
+          <circle cx="20" cy="95" r="5" fill="${bentoDisposed ? "#10B981" : "#6366F1"}"/>
+          <text x="34" y="91" font-family="Plus Jakarta Sans, sans-serif" font-size="12.5" font-weight="800" fill="var(--ink)">${bentoDisposed ? "Worktree Reaped ✓" : "runs/&lt;run_id&gt;/worktree"}</text>
+          <text x="34" y="108" font-family="JetBrains Mono, monospace" font-size="10" fill="${bentoDisposed ? "var(--accent-verify)" : "var(--ink-muted)"}">${bentoDisposed ? "0 debris · 0 host files altered" : "Detached clone + 0600 MCP"}</text>
+
+          <rect x="0" y="136" width="224" height="54" rx="14" fill="var(--tint-verify)" stroke="var(--border-verify)"/>
+          <circle cx="20" cy="163" r="5" fill="#00795D"/>
+          <text x="34" y="159" font-family="Plus Jakarta Sans, sans-serif" font-size="12.5" font-weight="800" fill="var(--accent-verify)">Host Dotfiles Untouched</text>
+          <text x="34" y="176" font-family="JetBrains Mono, monospace" font-size="10" fill="var(--ink-secondary)">0 global config edits verified</text>
+        </g>
+      </svg>
+    `;
+  }
+  const bentoDisposeBtn = $("#bentoDisposeBtn");
+  if (bentoDisposeBtn) {
+    bentoDisposeBtn.addEventListener("click", () => {
+      bentoDisposed = !bentoDisposed;
+      renderBentoCapsule();
+    });
+  }
+  renderBentoCapsule();
+
+  // --- Bento Tile 2: 4-Harness Native Subagent Fan-Out ---
+  const HARNESS_DOCKS = [
+    { id: "claude", name: "Claude Code", sub: ".claude/agents/ · RO/RW", color: "#D97706", y: 26 },
+    { id: "codex", name: "Codex CLI", sub: "native subagents · sandbox", color: "#10B981", y: 84 },
+    { id: "dsh", name: "DeepSeek Harness", sub: "agpkg-runner-ro · 0600 MCP", color: "#4F46E5", y: 142 },
+    { id: "agy", name: "Antigravity", sub: "native subagent adapter", color: "#0284C7", y: 200 },
+  ];
+  let activeHarness = "claude";
+
+  function renderBentoHarness() {
+    const host = $("#bentoHarnessSvg");
+    const note = $("#bentoHarnessNote");
+    if (!host) return;
+    const noAnim = reducedMotion();
+    const cur = HARNESS_DOCKS.find((h) => h.id === activeHarness) || HARNESS_DOCKS[0];
+    if (note) note.textContent = cur.sub;
+
+    host.innerHTML = `
+      <svg viewBox="0 0 420 264" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <!-- Curved Fiber-Optic Fan-Out Paths -->
+        ${HARNESS_DOCKS.map((h) => {
+          const on = h.id === activeHarness;
+          const cy = h.y + 22;
+          const pathId = `hpath-${h.id}`;
+          const pathD = `M 146 132 C 194 132, 198 ${cy}, 244 ${cy}`;
+          return `
+            <path id="${pathId}" d="${pathD}" stroke="${on ? h.color : "var(--border)"}" stroke-width="${on ? 2.6 : 1.5}" opacity="${on ? 1 : 0.45}"/>
+            ${on && !noAnim ? `
+              <circle r="4" fill="${h.color}">
+                <animateMotion dur="1.6s" repeatCount="indefinite"><mpath href="#${pathId}"/></animateMotion>
+              </circle>` : ""}
+          `;
+        }).join("")}
+
+        <!-- Central Machined agpkg.toml Optical Chip -->
+        <g transform="translate(18, 76)">
+          <rect x="0" y="0" width="128" height="112" rx="20" fill="var(--svg-card-fill)" stroke="var(--border-indigo)" stroke-width="1.6"/>
+          <rect x="12" y="12" width="104" height="32" rx="10" fill="var(--tint-indigo)"/>
+          <text x="64" y="32" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11.5" font-weight="800" fill="var(--accent-indigo)">agpkg.toml</text>
+          <text x="64" y="65" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="12" font-weight="800" fill="var(--ink)">Single</text>
+          <text x="64" y="81" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="12" font-weight="800" fill="var(--ink)">Manifest</text>
+          <text x="64" y="99" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" fill="var(--accent-verify)">RO + RW compiled</text>
+        </g>
+
+        <!-- 4 Interactive Harness Docks -->
+        ${HARNESS_DOCKS.map((h) => {
+          const on = h.id === activeHarness;
+          return `
+            <g class="harness-dock-node" data-harness-id="${h.id}" style="cursor:pointer;" transform="translate(244, ${h.y})">
+              <rect x="0" y="0" width="162" height="44" rx="12" fill="var(--svg-card-fill)" stroke="${on ? h.color : "var(--border)"}" stroke-width="${on ? 1.9 : 1.1}" opacity="${on ? 1 : 0.68}"/>
+              <circle cx="18" cy="22" r="5" fill="${h.color}"/>
+              <text x="32" y="19.5" font-family="Plus Jakarta Sans, sans-serif" font-size="12.5" font-weight="800" fill="var(--ink)">${esc(h.name)}</text>
+              <text x="32" y="33.5" font-family="JetBrains Mono, monospace" font-size="9" fill="var(--ink-muted)">${esc(h.sub)}</text>
+            </g>
+          `;
+        }).join("")}
+      </svg>
+    `;
+
+    $$(".harness-dock-node", host).forEach((el) => {
+      const activate = () => {
+        const id = el.getAttribute("data-harness-id");
+        if (id && id !== activeHarness) {
+          activeHarness = id;
+          renderBentoHarness();
+        }
+      };
+      el.addEventListener("mouseenter", activate);
+      el.addEventListener("click", activate);
+    });
+  }
+  renderBentoHarness();
+
+  // --- Bento Tile 3: Interactive Click-to-Tamper Host SHA-256 Vault ---
+  let vaultTampered = false;
+  function renderBentoVault() {
+    const host = $("#bentoVaultSvg");
+    const card = $("#bentoVaultCard");
+    const badge = $("#bentoVaultBadge");
+    const btn = $("#bentoTamperBtn");
+    const title = $("#bentoVaultTitle");
+    if (!host) return;
+    const noAnim = reducedMotion();
+
+    if (card) card.classList.toggle("is-tampered", vaultTampered);
+    if (badge) {
+      badge.textContent = vaultTampered ? "EXIT 5 · FAIL_TAMPERED" : "HOST GATE · SHA-256 LOCKED";
+      badge.style.color = vaultTampered ? "var(--accent-danger)" : "";
+    }
+    if (btn) {
+      btn.textContent = vaultTampered ? "↻ Restore Clean" : "Tamper 1 Byte";
+      btn.classList.toggle("is-danger", !vaultTampered);
+      btn.classList.toggle("is-restore", vaultTampered);
+    }
+    if (title) {
+      title.textContent = vaultTampered ? "Tamper blocked · Host repo 0 bytes modified" : "Host SHA-256 verification vault";
+    }
+
+    const ringColor = vaultTampered ? "#F43F5E" : "#10B981";
+    const fillTint = vaultTampered ? "var(--tint-danger)" : "var(--tint-verify)";
+    const hashText = vaultTampered ? "e3b0c4 ≠ 9f4a8d  [MISMATCH]" : "e3b0c44298fc · SHA-256 OK";
+
+    host.innerHTML = `
+      <svg viewBox="0 0 420 254" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <!-- Concentric Precision Vault Rings -->
+        <g transform="translate(210, 96)">
+          <circle cx="0" cy="0" r="68" fill="${fillTint}" opacity="0.68"/>
+          <circle cx="0" cy="0" r="56" stroke="${ringColor}" stroke-width="2" stroke-dasharray="8 6" class="${noAnim ? "" : "anim-spin"}"/>
+          <circle cx="0" cy="0" r="40" fill="var(--svg-card-fill)" stroke="${ringColor}" stroke-width="2.2"/>
+          <!-- Central Lock / Shield Icon -->
+          ${vaultTampered
+            ? `<path d="M-12 -12 L12 12 M12 -12 L-12 12" stroke="#BE123C" stroke-width="3.6" stroke-linecap="round"/>`
+            : `<rect x="-12" y="-3" width="24" height="18" rx="5" fill="#10B981"/>
+               <path d="M-7 -3 V-10 C-7 -14 7 -14 7 -10 V-3" stroke="#00795D" stroke-width="2.8" stroke-linecap="round"/>
+               <circle cx="0" cy="6" r="2.6" fill="#FFFFFF"/>`}
+          ${!vaultTampered && !noAnim ? `<line x1="-46" y1="0" x2="46" y2="0" stroke="#10B981" stroke-width="1.8" opacity="0.7" class="anim-scan"/>` : ""}
+        </g>
+
+        <!-- Frozen Test Wafers Below Vault -->
+        <g transform="translate(46, 174)">
+          <rect x="0" y="0" width="102" height="32" rx="9" fill="var(--tint-amber)" stroke="var(--border-amber)"/>
+          <text x="51" y="19.5" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="700" fill="var(--accent-amber)">test_auth.py</text>
+
+          <!-- Middle Wafer (Fractures in Crimson when Tampered!) -->
+          <g transform="${vaultTampered ? "translate(114, -7) rotate(-3)" : "translate(114, 0)"}">
+            <rect x="0" y="0" width="104" height="32" rx="9" fill="${vaultTampered ? "var(--tint-danger)" : "var(--tint-amber)"}" stroke="${vaultTampered ? "#F43F5E" : "var(--border-amber)"}" stroke-width="${vaultTampered ? 2 : 1}"/>
+            ${vaultTampered ? `<path d="M46 0 L54 11 L47 21 L56 32" stroke="#BE123C" stroke-width="2.2" stroke-linecap="round"/>` : ""}
+            <text x="52" y="19.5" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="700" fill="${vaultTampered ? "var(--accent-danger)" : "var(--accent-amber)"}">${vaultTampered ? "+1 byte !" : "test_core.py"}</text>
+          </g>
+
+          <rect x="228" y="0" width="100" height="32" rx="9" fill="var(--tint-amber)" stroke="var(--border-amber)"/>
+          <text x="278" y="19.5" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="700" fill="var(--accent-amber)">bench.py</text>
+        </g>
+
+        <!-- Live Hash / Host Protection Bar -->
+        <g transform="translate(32, 218)">
+          <rect x="0" y="0" width="356" height="28" rx="10" fill="var(--svg-card-fill)" stroke="${vaultTampered ? "var(--border-danger)" : "var(--border-verify)"}"/>
+          <text x="14" y="17.5" font-family="JetBrains Mono, monospace" font-size="9.6" font-weight="700" fill="${vaultTampered ? "var(--accent-danger)" : "var(--accent-verify)"}">${esc(hashText)}</text>
+          <text x="342" y="17.5" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="9.6" font-weight="800" fill="var(--accent-verify)">Host Repo: 0B changed</text>
+        </g>
+      </svg>
+    `;
+  }
+  const bentoTamperBtn = $("#bentoTamperBtn");
+  if (bentoTamperBtn) {
+    bentoTamperBtn.addEventListener("click", () => {
+      vaultTampered = !vaultTampered;
+      renderBentoVault();
+    });
+  }
+  renderBentoVault();
+
+  // --- Bento Tile 4: FLOW.md Multi-Stage Particle Pipeline ---
+  const BENTO_FLOW_STAGES = [
+    { id: "sec", label: "Security", role: "[RO] audit", x: 18, color: "#6366F1", code: "step 01 · trailofbits [ro-snapshot] → 0 vulns" },
+    { id: "spd", label: "Speedup", role: "[RW] kernel", x: 242, color: "#0284C7", code: "step 02 · researchboost → ckpt #1 (170.2×)" },
+    { id: "shr", label: "Shrink", role: "[RW] compress", x: 466, color: "#10B981", code: "step 03 · nanolize → ckpt #2 (−42.3% ctx)" },
+  ];
+  let activeBentoFlow = "spd";
+
+  function renderBentoFlow() {
+    const host = $("#bentoFlowSvg");
+    const badge = $("#bentoFlowBadge");
+    if (!host) return;
+    const noAnim = reducedMotion();
+    const cur = BENTO_FLOW_STAGES.find((f) => f.id === activeBentoFlow) || BENTO_FLOW_STAGES[1];
+    if (badge) badge.textContent = cur.code;
+
+    host.innerHTML = `
+      <svg viewBox="0 0 600 252" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="bfPipe" x1="60" y1="98" x2="540" y2="98" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#6366F1"/>
+            <stop offset="50%" stop-color="#38BDF8"/>
+            <stop offset="100%" stop-color="#10B981"/>
+          </linearGradient>
+        </defs>
+
+        <!-- Glass Channel Track -->
+        <path id="bfMainPath" d="M 54 98 H 546" stroke="url(#bfPipe)" stroke-width="3" stroke-linecap="round" opacity="0.72"/>
+        <path d="M 54 98 H 546" stroke="url(#bfPipe)" stroke-width="14" stroke-linecap="round" opacity="0.10"/>
+
+        <!-- Automatic Rollback Arc -->
+        <path d="M 524 144 C 524 196, 300 196, 300 144" stroke="#F43F5E" stroke-width="1.6" stroke-dasharray="5 4" opacity="0.65"/>
+        <rect x="356" y="174" width="112" height="22" rx="11" fill="var(--svg-card-fill)" stroke="var(--border-danger)"/>
+        <text x="412" y="188.5" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" font-weight="700" fill="var(--accent-danger)">↺ auto-rollback</text>
+
+        <!-- Traveling Particles -->
+        ${!noAnim ? `
+          <circle r="5" fill="#6366F1"><animateMotion dur="2.8s" repeatCount="indefinite"><mpath href="#bfMainPath"/></animateMotion></circle>
+          <circle r="4.5" fill="#10B981"><animateMotion dur="2.8s" repeatCount="indefinite" begin="1.4s"><mpath href="#bfMainPath"/></animateMotion></circle>
+        ` : ""}
+
+        <!-- Checkpoint Diamonds Centered Cleanly in Gaps -->
+        <g transform="translate(188, 98)">
+          <rect x="-10" y="-10" width="20" height="20" rx="5" transform="rotate(45)" fill="var(--svg-card-fill)" stroke="#10B981" stroke-width="1.8"/>
+          <text x="0" y="32" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" font-weight="700" fill="var(--accent-verify)">ckpt #1</text>
+        </g>
+        <g transform="translate(412, 98)">
+          <rect x="-10" y="-10" width="20" height="20" rx="5" transform="rotate(45)" fill="var(--svg-card-fill)" stroke="#10B981" stroke-width="1.8"/>
+          <text x="0" y="32" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" font-weight="700" fill="var(--accent-verify)">ckpt #2</text>
+        </g>
+
+        <!-- 3 Interactive Processing Stations -->
+        ${BENTO_FLOW_STAGES.map((st) => {
+          const on = st.id === activeBentoFlow;
+          return `
+            <g class="bf-node" data-bf-id="${st.id}" style="cursor:pointer;" transform="translate(${st.x}, 50)">
+              <rect x="0" y="0" width="116" height="92" rx="16" fill="var(--svg-card-fill)" stroke="${on ? st.color : "var(--border)"}" stroke-width="${on ? 2.2 : 1.3}"/>
+              <rect x="10" y="10" width="96" height="22" rx="7" fill="${st.color}" opacity="0.14"/>
+              <text x="58" y="24.5" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.2" font-weight="700" fill="${st.color}">${esc(st.role)}</text>
+              <text x="58" y="55" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="14" font-weight="800" fill="var(--ink)">${esc(st.label)}</text>
+              <text x="58" y="75" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" fill="var(--ink-muted)">shared worktree</text>
+            </g>
+          `;
+        }).join("")}
+
+        <!-- Bottom Live FLOW.md Preview Strip -->
+        <g transform="translate(18, 212)">
+          <rect x="0" y="0" width="564" height="30" rx="10" fill="var(--canvas)" stroke="var(--hairline)"/>
+          <text x="14" y="19" font-family="JetBrains Mono, monospace" font-size="10.2" font-weight="600" fill="var(--ink-secondary)">FLOW.md → <tspan fill="${cur.color}" font-weight="700">${esc(cur.code)}</tspan></text>
+        </g>
+      </svg>
+    `;
+
+    $$(".bf-node", host).forEach((el) => {
+      const act = () => {
+        const id = el.getAttribute("data-bf-id");
+        if (id && id !== activeBentoFlow) {
+          activeBentoFlow = id;
+          renderBentoFlow();
+        }
+      };
+      el.addEventListener("mouseenter", act);
+      el.addEventListener("click", act);
+    });
+  }
+  renderBentoFlow();
+
+  // =========================================================================
+  // 5. CHAPTER 3 · LIVE ANIMATED CONTEXT-ISOLATION ARENA (pypa/packaging)
+  // =========================================================================
+  const ARENA_ARMS = {
+    official: {
+      name: "Official 51-MCP Plugin",
+      dotClass: "is-amber",
+      verdict: "PASS · 12 host edits · 51 MCP",
+      verdictClass: "is-warn",
+      peakK: 163.4,
+      peakLabel: "163.4k (overflows 128k)",
+      shrink: "−65.0%",
+      combined: "3.40M",
+      hostEdits: "12 files",
+      mcpCount: "51 MCP loaded",
+      color: "#F59E0B",
+      tint: "var(--tint-amber)",
+      files: [
+        { name: "src/packaging/version.py", state: "modified", tag: "M host" },
+        { name: "src/packaging/specifiers.py", state: "modified", tag: "M host" },
+        { name: "src/packaging/tags.py", state: "modified", tag: "M host" },
+        { name: "tests/test_version.py", state: "unfrozen", tag: "unfrozen" },
+        { name: ".mcp / 51 tool schemas", state: "bloat", tag: "+51 MCP" },
+      ],
+    },
+    skill: {
+      name: "nano-coding Skill (v1.1)",
+      dotClass: "is-indigo",
+      verdict: "PASS · 20 host edits · −31.1%",
+      verdictClass: "is-warn",
+      peakK: 84.7,
+      peakLabel: "84.7k med (40.1k pkg)",
+      shrink: "−31.1%",
+      combined: "5.19M",
+      hostEdits: "20 files",
+      mcpCount: "0 MCP (in-session)",
+      color: "#6366F1",
+      tint: "var(--tint-indigo)",
+      files: [
+        { name: "src/packaging/version.py", state: "modified", tag: "M host" },
+        { name: "src/packaging/specifiers.py", state: "modified", tag: "M host" },
+        { name: "src/packaging/markers.py", state: "modified", tag: "M host" },
+        { name: "tests/test_version.py", state: "unfrozen", tag: "unfrozen" },
+        { name: "SKILL.md in main ctx", state: "bloat", tag: "5.19M tok" },
+      ],
+    },
+    direct: {
+      name: "Direct Prompt (In-Session)",
+      dotClass: "is-danger",
+      verdict: "FAIL (rc=1) · pytest hung 60s",
+      verdictClass: "is-danger",
+      peakK: 121.9,
+      peakLabel: "121.9k (near 128k ceiling)",
+      shrink: "FAIL (rc=1)",
+      combined: "1.43M",
+      hostEdits: "14 broken",
+      mcpCount: "0 MCP · no rollback",
+      color: "#F43F5E",
+      tint: "var(--tint-danger)",
+      files: [
+        { name: "src/packaging/version.py", state: "broken", tag: "BROKEN" },
+        { name: "src/packaging/specifiers.py", state: "broken", tag: "BROKEN" },
+        { name: "src/packaging/tags.py", state: "modified", tag: "M dirty" },
+        { name: "tests/test_version.py", state: "broken", tag: "HUNG 60s" },
+        { name: "Host checkout", state: "broken", tag: "14 dirty" },
+      ],
+    },
+  };
+
+  let activeArenaArm = "official";
+  let arenaTamperMode = false;
+
+  function buildReservoirAndTreeSvg(opts) {
+    const { isAgpkg, peakK, peakLabel, color, files, tampered } = opts;
+    const fillPct = Math.min(100, Math.max(8, (peakK / 128) * 100));
+    const tankH = 122;
+    const fillH = (tankH * fillPct) / 100;
+    const fillY = 26 + (tankH - fillH);
+    const overflow = peakK > 128;
+    const activeColor = tampered ? "#F43F5E" : color;
+
+    return `
+      <svg viewBox="0 0 520 248" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <!-- Left: Cutaway Context Reservoir Tank with Dedicated External Axis Gutter -->
+        <g transform="translate(4, 6)">
+          <text x="34" y="13" font-family="JetBrains Mono, monospace" font-size="9.6" font-weight="700" fill="var(--ink-secondary)">CONTEXT TANK</text>
+
+          <!-- External Axis Gutter (28px left of tank, zero line collision!) -->
+          <text x="28" y="34" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="8.6" font-weight="600" fill="var(--ink-quiet)">128k</text>
+          <text x="28" y="92" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="8.6" font-weight="600" fill="var(--ink-quiet)">64k</text>
+          <text x="28" y="148" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="8.6" font-weight="600" fill="var(--ink-quiet)">0k</text>
+
+          <rect x="34" y="24" width="142" height="126" rx="16" fill="var(--svg-tank-bg)" stroke="${overflow || tampered ? activeColor : "var(--svg-tank-stroke)"}" stroke-width="${overflow || tampered ? 1.8 : 1.4}"/>
+
+          <!-- Scale Ticks -->
+          <line x1="42" y1="56" x2="168" y2="56" stroke="var(--hairline)" stroke-dasharray="3 3"/>
+          <line x1="42" y1="88" x2="168" y2="88" stroke="var(--hairline)" stroke-dasharray="3 3"/>
+          <line x1="42" y1="120" x2="168" y2="120" stroke="var(--hairline)" stroke-dasharray="3 3"/>
+
+          <!-- Translucent Liquid Token Fill -->
+          <rect x="38" y="${fillY.toFixed(1)}" width="134" height="${(fillH - 2).toFixed(1)}" rx="11" fill="${activeColor}" opacity="${isAgpkg ? 0.28 : 0.24}"/>
+          <line x1="42" y1="${fillY.toFixed(1)}" x2="168" y2="${fillY.toFixed(1)}" stroke="${activeColor}" stroke-width="2.6" stroke-linecap="round"/>
+
+          <!-- Large Readout inside Tank -->
+          <text x="105" y="90" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="24" font-weight="800" fill="var(--ink)">${peakK}k</text>
+          <text x="105" y="108" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" font-weight="700" fill="${activeColor}">${overflow ? "OVERFLOW > 128k" : isAgpkg ? "FLAT &amp; CALM" : "HIGH LOAD"}</text>
+
+          <!-- Bottom Status Pill under Tank -->
+          <rect x="34" y="160" width="142" height="62" rx="12" fill="var(--svg-card-fill)" stroke="${isAgpkg ? (tampered ? "var(--border-danger)" : "var(--border-verify)") : "var(--border)"}"/>
+          <text x="45" y="179" font-family="JetBrains Mono, monospace" font-size="9.2" font-weight="700" fill="${activeColor}">${isAgpkg ? (tampered ? "EXIT 5 · BLOCKED" : "WORKTREE POD") : "IN-SESSION"}</text>
+          <text x="45" y="196" font-family="Plus Jakarta Sans, sans-serif" font-size="11.5" font-weight="800" fill="var(--ink)">${isAgpkg ? (tampered ? "Tamper rejected" : "Detached clone") : "Mutates host"}</text>
+          <text x="45" y="212" font-family="JetBrains Mono, monospace" font-size="8.8" fill="var(--ink-secondary)">${esc(peakLabel)}</text>
+        </g>
+
+        <!-- Right: Living Repository File Tree (Clean 26px Gap) -->
+        <g transform="translate(206, 6)">
+          <text x="0" y="13" font-family="JetBrains Mono, monospace" font-size="9.6" font-weight="700" fill="var(--ink-secondary)">${isAgpkg ? "HOST REPOSITORY TREE (PROTECTED)" : "HOST REPOSITORY TREE (MUTATED LIVE)"}</text>
+          <rect x="0" y="24" width="306" height="198" rx="16" fill="var(--svg-card-fill)" stroke="var(--border)"/>
+
+          ${files.map((f, i) => {
+            const y = 38 + i * 34;
+            const bg = f.state === "clean" ? "var(--tint-verify)"
+              : f.state === "frozen" ? "var(--tint-amber)"
+              : f.state === "broken" || f.state === "tamper" ? "var(--tint-danger)"
+              : f.state === "bloat" ? "var(--tint-indigo)"
+              : "var(--tint-amber)";
+            const fg = f.state === "clean" ? "var(--accent-verify)"
+              : f.state === "frozen" ? "var(--accent-amber)"
+              : f.state === "broken" || f.state === "tamper" ? "var(--accent-danger)"
+              : f.state === "bloat" ? "var(--accent-indigo)"
+              : "var(--accent-amber)";
+            return `
+              <g transform="translate(12, ${y})">
+                <rect x="0" y="0" width="282" height="27" rx="8" fill="var(--canvas)" stroke="var(--hairline)"/>
+                <circle cx="13" cy="13.5" r="3.8" fill="${fg}"/>
+                <text x="24" y="17" font-family="JetBrains Mono, monospace" font-size="10.2" font-weight="600" fill="var(--ink)">${esc(f.name)}</text>
+                <rect x="206" y="4" width="70" height="19" rx="6" fill="${bg}"/>
+                <text x="241" y="16.5" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="8.8" font-weight="700" fill="${fg}">${esc(f.tag)}</text>
+              </g>
+            `;
+          }).join("")}
+        </g>
+      </svg>
+    `;
+  }
+
+  function renderArena() {
+    const leftSvg = $("#arenaLeftSvg");
+    const rightSvg = $("#arenaRightSvg");
+    const leftMetrics = $("#arenaLeftMetrics");
+    const rightMetrics = $("#arenaRightMetrics");
+    const leftVerdict = $("#arenaLeftVerdict");
+    const leftPane = $("#arenaLeftPane");
+    const rightName = $("#arenaRightName");
+    const rightDot = $("#arenaRightDot");
+    const rightVerdict = $("#arenaRightVerdict");
+    if (!leftSvg || !rightSvg) return;
+
+    const comp = ARENA_ARMS[activeArenaArm] || ARENA_ARMS.official;
+
+    if (leftPane) leftPane.classList.toggle("is-tampered", arenaTamperMode);
+    if (leftVerdict) {
+      leftVerdict.textContent = arenaTamperMode ? "EXIT 5 · FAIL_TAMPERED" : "PASS · 5,495 tests (11.8s)";
+      leftVerdict.className = `arena-verdict-pill mono ${arenaTamperMode ? "is-danger" : "is-verify"}`;
+    }
+
+    const agFiles = arenaTamperMode
+      ? [
+          { name: "src/packaging/version.py", state: "clean", tag: "0B host" },
+          { name: "src/packaging/specifiers.py", state: "clean", tag: "0B host" },
+          { name: "tests/test_version.py", state: "tamper", tag: "EXIT 5!" },
+          { name: "agpkg verify (host)", state: "tamper", tag: "BLOCKED" },
+          { name: "Host working tree", state: "clean", tag: "UNTOUCHED" },
+        ]
+      : [
+          { name: "src/packaging/version.py", state: "clean", tag: "0 edits" },
+          { name: "src/packaging/specifiers.py", state: "clean", tag: "0 edits" },
+          { name: "src/packaging/tags.py", state: "clean", tag: "0 edits" },
+          { name: "tests/test_version.py", state: "frozen", tag: "SHA-256" },
+          { name: "Detached worktree diff", state: "clean", tag: "−77.7% ✓" },
+        ];
+
+    leftSvg.innerHTML = buildReservoirAndTreeSvg({
+      isAgpkg: true,
+      peakK: 13.9,
+      peakLabel: "13,861 tok recorded",
+      color: "#10B981",
+      files: agFiles,
+      tampered: arenaTamperMode,
+    });
+
+    if (leftMetrics) {
+      leftMetrics.innerHTML = `
+        <div class="arena-m-box"><span class="arena-m-k">Main Peak</span><span class="arena-m-v is-verify">13.9k</span></div>
+        <div class="arena-m-box"><span class="arena-m-k">Pre-Verify Edits</span><span class="arena-m-v is-verify">0 files</span></div>
+        <div class="arena-m-box"><span class="arena-m-k">${arenaTamperMode ? "Gate Verdict" : "Token Shrink"}</span><span class="arena-m-v ${arenaTamperMode ? "is-danger" : "is-verify"}">${arenaTamperMode ? "EXIT 5" : "−77.7%"}</span></div>
+      `;
+    }
+
+    if (rightName) rightName.textContent = comp.name;
+    if (rightDot) rightDot.className = `arm-dot ${comp.dotClass}`;
+    if (rightVerdict) {
+      rightVerdict.textContent = comp.verdict;
+      rightVerdict.className = `arena-verdict-pill mono ${comp.verdictClass}`;
+    }
+
+    rightSvg.innerHTML = buildReservoirAndTreeSvg({
+      isAgpkg: false,
+      peakK: comp.peakK,
+      peakLabel: comp.mcpCount,
+      color: comp.color,
+      files: comp.files,
+      tampered: false,
+    });
+
+    if (rightMetrics) {
+      rightMetrics.innerHTML = `
+        <div class="arena-m-box"><span class="arena-m-k">Main Peak</span><span class="arena-m-v is-warn">${comp.peakK}k</span></div>
+        <div class="arena-m-box"><span class="arena-m-k">Host Edits</span><span class="arena-m-v is-danger">${esc(comp.hostEdits)}</span></div>
+        <div class="arena-m-box"><span class="arena-m-k">Token Shrink</span><span class="arena-m-v ${activeArenaArm === "direct" ? "is-danger" : ""}">${esc(comp.shrink)}</span></div>
+      `;
+    }
+  }
+
+  $$("[data-arena-arm]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      activeArenaArm = btn.getAttribute("data-arena-arm");
+      $$("[data-arena-arm]").forEach((b) => {
+        const on = b === btn;
+        b.classList.toggle("active", on);
+        b.setAttribute("aria-selected", on ? "true" : "false");
+      });
+      renderArena();
+    });
+  });
+
+  const arenaTamperBtn = $("#arenaTamperBtn");
+  if (arenaTamperBtn) {
+    arenaTamperBtn.addEventListener("click", () => {
+      arenaTamperMode = !arenaTamperMode;
+      arenaTamperBtn.classList.toggle("is-active-danger", arenaTamperMode);
+      arenaTamperBtn.textContent = arenaTamperMode ? "↻ Exit Tamper Mode" : "Simulate Tamper (Exit 5)";
+      renderArena();
+    });
+  }
+
+  const arenaReplayBtn = $("#arenaReplayBtn");
+  if (arenaReplayBtn) {
+    arenaReplayBtn.addEventListener("click", () => {
+      arenaTamperMode = false;
+      if (arenaTamperBtn) {
+        arenaTamperBtn.classList.remove("is-active-danger");
+        arenaTamperBtn.textContent = "Simulate Tamper (Exit 5)";
+      }
+      renderArena();
+    });
+  }
+  renderArena();
+
+  // =========================================================================
+  // 6. CHAPTER 4 · INTERACTIVE VISUAL BENCHMARKS
+  //    (Efficiency Quadrant · 8-Repo Lollipop · 300s Recovery · 6-Axis Radar)
+  // =========================================================================
+  const QUADRANT_POINTS = [
+    {
+      id: "agpkg",
+      label: "agpkg subagent",
+      x: 1.43,
+      y: 14.7,
+      pass: "8/8 PASS",
+      shrink: "−51.96%",
+      edits: "0/8 (0 files)",
+      mcp: "0 main MCP",
+      color: "#10B981",
+      badgeClass: "is-agpkg",
+      shape: "circle",
+      desc: "Sits deep in the bottom-left isolation zone: 89.0% lower main-session peak than Official and 82.6% lower than v1.1 Skill, with the highest median shrink (−51.96%) and zero pre-verify host edits.",
+    },
+    {
+      id: "direct",
+      label: "Direct prompt",
+      x: 0.93,
+      y: 80.2,
+      pass: "7/8 (failed packaging)",
+      shrink: "−45.70%¹",
+      edits: "8/8 (96 files)",
+      mcp: "0 MCP",
+      color: "#1D63D8",
+      badgeClass: "is-direct",
+      shape: "diamond",
+      desc: "Lowest combined token spend (0.93M median), shown transparently here — but main peak climbs to 80.2k (184.6k max), mutates 96 host files in-place, and failed packaging (rc=1, pytest hung 60s).",
+    },
+    {
+      id: "skill",
+      label: "nano-coding Skill (v1.1)",
+      x: 1.55,
+      y: 84.7,
+      pass: "8/8 PASS",
+      shrink: "−22.12%",
+      edits: "7/8 (82 files)",
+      mcp: "0 MCP (in-session)",
+      color: "#6366F1",
+      badgeClass: "is-skill",
+      shape: "ring",
+      desc: "Avoids MCP schema overhead, but still runs inside your main session: 84.7k median peak (153.7k max on tqdm), 1.55M combined tokens, −22.12% median shrink, and 82 in-place host edits.",
+    },
+    {
+      id: "official",
+      label: "Official 51-MCP plugin",
+      x: 2.75,
+      y: 133.4,
+      pass: "8/8 PASS",
+      shrink: "−45.48%",
+      edits: "8/8 (86 files)",
+      mcp: "51 MCP bloat",
+      color: "#D97706",
+      badgeClass: "is-official",
+      shape: "triangle",
+      desc: "Loads 51 stdio MCP tool definitions directly into the main session: 133.4k median peak (239.1k on click), 2.75M combined tokens (+92% vs agpkg), and 86 pre-verify host file edits.",
+    },
+  ];
+
+  let selectedQuadId = "agpkg";
+
+  function renderQuadrant() {
+    const svgHost = $("#quadrantSvgHost");
+    const insightHost = $("#quadrantInsight");
+    if (!svgHost || !insightHost) return;
+
+    const W = 640, H = 380;
+    const padL = 74, padR = 36, padT = 32, padB = 58;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const xMax = 3.1, yMax = 155;
+    const sx = (v) => padL + (v / xMax) * plotW;
+    const sy = (v) => padT + plotH - (v / yMax) * plotH;
+
+    const sel = QUADRANT_POINTS.find((p) => p.id === selectedQuadId) || QUADRANT_POINTS[0];
+
+    svgHost.innerHTML = `
+      <svg viewBox="0 0 ${W} ${H}" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="2D Efficiency Quadrant comparing main-session peak context vs combined tokens across 8 Table-1 repositories">
+        <defs>
+          <linearGradient id="quadIdeal" x1="0" y1="1" x2="1" y2="0">
+            <stop offset="0%" stop-color="#10B981" stop-opacity="0.18"/>
+            <stop offset="100%" stop-color="#10B981" stop-opacity="0.01"/>
+          </linearGradient>
+        </defs>
+
+        <!-- Bottom-Left Ideal Efficiency Region -->
+        <rect x="${padL}" y="${sy(48).toFixed(1)}" width="${(sx(1.85) - padL).toFixed(1)}" height="${(sy(0) - sy(48)).toFixed(1)}" rx="14" fill="url(#quadIdeal)"/>
+        <text x="${padL + 12}" y="${sy(48) + 18}" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="700" fill="var(--accent-verify)">IDEAL ZONE · LOW HOST PEAK &amp; LOW COST</text>
+
+        <!-- Grid Lines -->
+        ${[0, 50, 100, 150].map((v) => `
+          <line x1="${padL}" y1="${sy(v).toFixed(1)}" x2="${W - padR}" y2="${sy(v).toFixed(1)}" stroke="var(--hairline)" stroke-dasharray="${v === 0 ? "" : "4 4"}"/>
+          <text x="${padL - 10}" y="${(sy(v) + 4).toFixed(1)}" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="10.5" fill="var(--ink-quiet)">${v}k</text>
+        `).join("")}
+        ${[0, 1.0, 2.0, 3.0].map((v) => `
+          <line x1="${sx(v).toFixed(1)}" y1="${padT}" x2="${sx(v).toFixed(1)}" y2="${H - padB}" stroke="var(--hairline)" stroke-dasharray="${v === 0 ? "" : "4 4"}"/>
+          <text x="${sx(v).toFixed(1)}" y="${H - padB + 20}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" fill="var(--ink-quiet)">${v.toFixed(1)}M</text>
+        `).join("")}
+
+        <!-- Axis Titles -->
+        <text x="${padL + plotW / 2}" y="${H - 12}" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="12" font-weight="700" fill="var(--ink-secondary)">Combined Total Tokens (Main + Subagent · Median across 8 Table-1 Repos) →</text>
+        <text x="18" y="${padT + plotH / 2}" text-anchor="middle" transform="rotate(-90 18 ${padT + plotH / 2})" font-family="Plus Jakarta Sans, sans-serif" font-size="12" font-weight="700" fill="var(--ink-secondary)">Main-Session Peak Context ↑</text>
+
+        <!-- Active Crosshair Projection Lines -->
+        <line x1="${sx(sel.x).toFixed(1)}" y1="${sy(sel.y).toFixed(1)}" x2="${sx(sel.x).toFixed(1)}" y2="${H - padB}" stroke="${sel.color}" stroke-width="1.3" stroke-dasharray="4 3" opacity="0.65"/>
+        <line x1="${padL}" y1="${sy(sel.y).toFixed(1)}" x2="${sx(sel.x).toFixed(1)}" y2="${sy(sel.y).toFixed(1)}" stroke="${sel.color}" stroke-width="1.3" stroke-dasharray="4 3" opacity="0.65"/>
+
+        <!-- Data Points -->
+        ${QUADRANT_POINTS.map((p) => {
+          const cx = sx(p.x), cy = sy(p.y);
+          const on = p.id === selectedQuadId;
+          let glyph = `<circle cx="${cx}" cy="${cy}" r="${on ? 11 : 8.5}" fill="${p.color}" stroke="var(--surface)" stroke-width="2.5"/>`;
+          if (p.shape === "diamond") {
+            glyph = `<rect x="${cx - 8}" y="${cy - 8}" width="16" height="16" rx="3" transform="rotate(45 ${cx} ${cy})" fill="${p.color}" stroke="var(--surface)" stroke-width="2.2"/>`;
+          } else if (p.shape === "ring") {
+            glyph = `<circle cx="${cx}" cy="${cy}" r="${on ? 11 : 8.5}" fill="var(--surface)" stroke="${p.color}" stroke-width="4.2"/>`;
+          } else if (p.shape === "triangle") {
+            glyph = `<polygon points="${cx},${cy - 11} ${cx + 10.5},${cy + 8.5} ${cx - 10.5},${cy + 8.5}" fill="${p.color}" stroke="var(--surface)" stroke-width="2.2"/>`;
+          }
+          const placeLeft = p.id === "official" || p.id === "direct";
+          const lblX = placeLeft ? cx - 18 : cx + 18;
+          const anchor = placeLeft ? "end" : "start";
+          return `
+            <g class="quad-point" data-quad-id="${p.id}" style="cursor:pointer;">
+              ${on ? `<circle cx="${cx}" cy="${cy}" r="22" fill="${p.color}" opacity="0.18"/>` : ""}
+              ${glyph}
+              <text x="${lblX}" y="${cy - 4}" text-anchor="${anchor}" font-family="Plus Jakarta Sans, sans-serif" font-size="12.5" font-weight="800" fill="var(--ink)">${esc(p.label)}</text>
+              <text x="${lblX}" y="${cy + 12}" text-anchor="${anchor}" font-family="JetBrains Mono, monospace" font-size="10.2" font-weight="700" fill="${p.color}">${p.y}k peak · ${p.x}M tot</text>
+            </g>
+          `;
+        }).join("")}
+      </svg>
+    `;
+
+    insightHost.innerHTML = `
+      <span class="qi-badge mono ${sel.badgeClass}">${esc(sel.pass)}</span>
+      <h4 class="qi-title">${esc(sel.label)}</h4>
+      <p class="qi-desc">${esc(sel.desc)}</p>
+      <div class="qi-stats mono">
+        <div class="qi-stat"><span>Main Peak</span><strong>${sel.y}k</strong></div>
+        <div class="qi-stat"><span>Combined</span><strong>${sel.x}M</strong></div>
+        <div class="qi-stat"><span>Median Shrink</span><strong>${esc(sel.shrink)}</strong></div>
+        <div class="qi-stat"><span>Host Edits</span><strong>${esc(sel.edits)}</strong></div>
+      </div>
+      <div class="qi-picker">
+        ${QUADRANT_POINTS.map((p) => `
+          <button class="mini-pill ${p.id === selectedQuadId ? "active" : ""}" data-quad-pick="${p.id}" type="button">${esc(p.id)}</button>
+        `).join("")}
+      </div>
+    `;
+
+    $$(".quad-point", svgHost).forEach((el) => {
+      el.addEventListener("mouseenter", () => { selectedQuadId = el.getAttribute("data-quad-id"); renderQuadrant(); });
+      el.addEventListener("click", () => { selectedQuadId = el.getAttribute("data-quad-id"); renderQuadrant(); });
+    });
+    $$("[data-quad-pick]", insightHost).forEach((btn) => {
+      btn.addEventListener("click", () => { selectedQuadId = btn.getAttribute("data-quad-pick"); renderQuadrant(); });
+    });
+  }
+
+  // --- 4A Tab 2: 8-Repo Connected Lollipop Range Plot ---
+  let activeLolliMetric = "peak";
+  const LOLLI_META = {
+    peak: { title: "Main-Session Peak Context (k tokens · lower is better)", unit: "k", max: 250, fmt: (v) => `${v}k`, abs: false },
+    totM: { title: "Combined Total Tokens (M tokens · lower is cheaper)", unit: "M", max: 7.0, fmt: (v) => `${v}M`, abs: false },
+    shrink: { title: "Production Token Reduction (% · larger magnitude is better)", unit: "%", max: 100, fmt: (v) => `${v}%`, abs: true },
+    dirty: { title: "Pre-Verify Host Files Modified (0 is isolated)", unit: " files", max: 30, fmt: (v) => `${v}`, abs: false },
+  };
+
+  function renderLollipop() {
+    const host = $("#lollipopSvgHost");
+    const hoverBar = $("#lollipopHoverBar");
+    if (!host) return;
+    const repos = DATA.benchmarks.table1Repos8 || [];
+    const cfg = LOLLI_META[activeLolliMetric] || LOLLI_META.peak;
+    const W = 920, rowH = 42, padL = 136, padR = 36, padT = 34, padB = 34;
+    const H = padT + repos.length * rowH + padB;
+    const plotW = W - padL - padR;
+    const valOf = (obj) => {
+      const raw = obj[activeLolliMetric];
+      return cfg.abs ? Math.max(0, -raw) : Math.max(0, raw);
+    };
+    const sx = (v) => padL + (Math.min(cfg.max, v) / cfg.max) * plotW;
+
+    host.innerHTML = `
+      <svg viewBox="0 0 ${W} ${H}" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="8-Repository connected lollipop range plot">
+        <text x="${padL}" y="18" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700" fill="var(--ink-secondary)">${esc(cfg.title)}</text>
+
+        ${[0, 0.25, 0.5, 0.75, 1].map((frac) => {
+          const val = cfg.max * frac;
+          const x = sx(val);
+          const lbl = activeLolliMetric === "totM" ? `${val.toFixed(1)}M` : activeLolliMetric === "shrink" ? `−${Math.round(val)}%` : `${Math.round(val)}${cfg.unit}`;
+          return `
+            <line x1="${x.toFixed(1)}" y1="${padT - 4}" x2="${x.toFixed(1)}" y2="${H - padB + 4}" stroke="var(--hairline)" stroke-dasharray="${frac === 0 ? "" : "4 4"}"/>
+            <text x="${x.toFixed(1)}" y="${H - 10}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="var(--ink-quiet)">${lbl}</text>
+          `;
+        }).join("")}
+
+        ${repos.map((r, i) => {
+          const y = padT + i * rowH + rowH / 2;
+          const vals = [valOf(r.ag), valOf(r.sk), valOf(r.of), valOf(r.di)];
+          const minX = sx(Math.min(...vals));
+          const maxX = sx(Math.max(...vals));
+          const xAg = sx(valOf(r.ag));
+          const xSk = sx(valOf(r.sk));
+          const xOf = sx(valOf(r.of));
+          const xDi = sx(valOf(r.di));
+          return `
+            <g class="lolli-row" data-repo-idx="${i}" style="cursor:pointer;">
+              <rect x="4" y="${y - 18}" width="${W - 8}" height="36" rx="10" fill="transparent" class="lolli-row-bg"/>
+              <text x="${padL - 14}" y="${y + 4}" text-anchor="end" font-family="Plus Jakarta Sans, sans-serif" font-size="13" font-weight="700" fill="var(--ink)">${esc(r.repo)}</text>
+              <line x1="${minX.toFixed(1)}" y1="${y}" x2="${maxX.toFixed(1)}" y2="${y}" stroke="var(--border)" stroke-width="3.5" stroke-linecap="round"/>
+
+              <!-- Official (Amber Triangle) -->
+              <polygon points="${xOf},${y - 7.5} ${xOf + 7},${y + 6} ${xOf - 7},${y + 6}" fill="#F59E0B" stroke="var(--surface)" stroke-width="1.6"/>
+              <!-- Direct (Blue Diamond) -->
+              <rect x="${xDi - 5.5}" y="${y - 5.5}" width="11" height="11" rx="2" transform="rotate(45 ${xDi} ${y})" fill="${r.di.pass ? "#1D63D8" : "#F43F5E"}" stroke="var(--surface)" stroke-width="1.6"/>
+              <!-- Skill (Indigo Ring) -->
+              <circle cx="${xSk}" cy="${y}" r="6.5" fill="var(--surface)" stroke="#6366F1" stroke-width="3.2"/>
+              <!-- agpkg (Emerald Circle on top) -->
+              <circle cx="${xAg}" cy="${y}" r="7.5" fill="#10B981" stroke="var(--surface)" stroke-width="2"/>
+            </g>
+          `;
+        }).join("")}
+      </svg>
+    `;
+
+    $$(".lolli-row", host).forEach((row) => {
+      const show = () => {
+        const idx = Number(row.getAttribute("data-repo-idx"));
+        const r = repos[idx];
+        if (!r || !hoverBar) return;
+        hoverBar.innerHTML = `<strong>${esc(r.repo)}</strong> (${r.origK}k orig) — `
+          + `<span style="color:var(--accent-verify);font-weight:700;">agpkg: ${r.ag.peak}k peak · ${r.ag.totM}M · ${r.ag.shrink}% · 0 edits</span> | `
+          + `Skill: ${r.sk.peak}k · ${r.sk.totM}M · ${r.sk.shrink}% · ${r.sk.dirty} edits | `
+          + `Official: ${r.of.peak}k · ${r.of.totM}M · ${r.of.shrink}% | `
+          + `Direct: ${r.di.peak}k · ${r.di.totM}M · ${r.di.pass ? r.di.shrink + "%" : "FAIL (rc=1)"}`;
+      };
+      row.addEventListener("mouseenter", show);
+      row.addEventListener("click", show);
+    });
+  }
+
+  // --- 4A Tab 3: 300s Sensitivity Recovery Paired Timeline ---
+  function renderRecoveryTimeline() {
+    const host = $("#recoverySvgHost");
+    if (!host) return;
+    const cases = DATA.benchmarks.sensitivity300s || [];
+    const W = 920, rowH = 68, padL = 196, padR = 230, padT = 36, padB = 34;
+    const H = padT + cases.length * rowH + padB;
+    const plotW = W - padL - padR;
+    const sx = (s) => padL + (s / 300) * plotW;
+
+    host.innerHTML = `
+      <svg viewBox="0 0 ${W} ${H}" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="300s sensitivity recovery timeline across 4 previously timed-out cases">
+        <!-- Time Grid -->
+        ${[0, 75, 150, 225, 300].map((s) => `
+          <line x1="${sx(s).toFixed(1)}" y1="${padT - 8}" x2="${sx(s).toFixed(1)}" y2="${H - padB + 4}" stroke="${s === 150 ? "var(--border-amber)" : s === 300 ? "var(--border-verify)" : "var(--hairline)"}" stroke-width="${s === 150 || s === 300 ? 1.6 : 1}" stroke-dasharray="${s === 0 ? "" : "4 4"}"/>
+          <text x="${sx(s).toFixed(1)}" y="${H - 10}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" font-weight="${s === 150 || s === 300 ? 700 : 500}" fill="${s === 150 ? "var(--accent-amber)" : s === 300 ? "var(--accent-verify)" : "var(--ink-quiet)"}">${s}s${s === 150 ? " cap" : s === 300 ? " relaxed" : ""}</text>
+        `).join("")}
+
+        ${cases.map((c, i) => {
+          const y = padT + i * rowH + 14;
+          const capX = sx(c.priorCap || 150);
+          const durX = sx(c.durSec || 90);
+          return `
+            <g>
+              <text x="${padL - 14}" y="${y + 10}" text-anchor="end" font-family="Plus Jakarta Sans, sans-serif" font-size="13" font-weight="800" fill="var(--ink)">${esc(c.suite)}</text>
+              <text x="${padL - 14}" y="${y + 26}" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="10" fill="var(--ink-muted)">${esc(c.caseId)}</text>
+
+              <!-- Prior Timeout Track -->
+              <rect x="${padL}" y="${y}" width="${(capX - padL).toFixed(1)}" height="12" rx="6" fill="var(--tint-amber)" stroke="var(--border-amber)"/>
+              <text x="${(capX + 8).toFixed(1)}" y="${y + 9.5}" font-family="JetBrains Mono, monospace" font-size="9.2" font-weight="600" fill="var(--accent-amber)">Prior: ${esc(c.prior)}</text>
+
+              <!-- 300s Clean Recovery Bar -->
+              <rect x="${padL}" y="${y + 18}" width="${(durX - padL).toFixed(1)}" height="16" rx="8" fill="#10B981"/>
+              <text x="${(durX + 8).toFixed(1)}" y="${y + 30}" font-family="JetBrains Mono, monospace" font-size="10.2" font-weight="700" fill="var(--accent-verify)">${esc(c.dur)} · ${esc(c.peak)} peak</text>
+
+              <!-- Right Outcome Badge -->
+              <rect x="${W - padR + 12}" y="${y + 4}" width="${padR - 22}" height="32" rx="10" fill="var(--tint-verify)" stroke="var(--border-verify)"/>
+              <text x="${W - padR + 22}" y="${y + 23.5}" font-family="JetBrains Mono, monospace" font-size="9.6" font-weight="700" fill="var(--accent-verify)">${esc(c.outcome)}</text>
+            </g>
+          `;
+        }).join("")}
+      </svg>
+    `;
+  }
+
+  // Wire Benchmark View Tabs
+  const lolliControls = $("#lollipopMetricPills");
+  $$("[data-bench-view]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const view = btn.getAttribute("data-bench-view");
+      $$("[data-bench-view]").forEach((b) => {
+        const on = b === btn;
+        b.classList.toggle("active", on);
+        b.setAttribute("aria-selected", on ? "true" : "false");
+      });
+      $$("[data-bench-pane]").forEach((p) => p.classList.toggle("active", p.getAttribute("data-bench-pane") === view));
+      if (lolliControls) lolliControls.hidden = view !== "lollipop";
+    });
+  });
+
+  $$("[data-lolli-metric]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      activeLolliMetric = btn.getAttribute("data-lolli-metric");
+      $$("[data-lolli-metric]").forEach((b) => b.classList.toggle("active", b === btn));
+      renderLollipop();
+    });
+  });
+
+  renderQuadrant();
+  renderLollipop();
+  renderRecoveryTimeline();
+
+  // --- 4B. Interactive Morphing 6-Axis Capability Radar + 6-Upstream Meters ---
+  let activeRadarArm = "all";
+
+  function renderRadar() {
+    const host = $("#radarSvgHost");
+    const summaryEl = $("#radarArmSummary");
+    const formulaGrid = $("#radarFormulaGrid");
+    if (!host) return;
+    const { axes, arms } = DATA.radarData;
+    const cx = 230, cy = 195, maxR = 128;
+    const angleFor = (i) => -Math.PI / 2 + (i * 2 * Math.PI) / axes.length;
+    const pt = (i, pct) => {
+      const a = angleFor(i);
+      const r = (pct / 100) * maxR;
+      return [cx + Math.cos(a) * r, cy + Math.sin(a) * r];
+    };
+    const polyPath = (vals) => vals.map((v, i) => pt(i, v).map((n) => n.toFixed(1)).join(",")).join(" ");
+
+    const armList = activeRadarArm === "all"
+      ? [arms.official, arms.direct, arms.agpkg]
+      : [arms[activeRadarArm] || arms.agpkg];
+
+    const armColors = { agpkg: "#10B981", official: "#F59E0B", direct: "#2563EB" };
+
+    host.innerHTML = `
+      <svg viewBox="0 0 460 390" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="6-axis capability radar across 93 matched runs">
+        ${[20, 40, 60, 80, 100].map((lvl) => `
+          <polygon points="${polyPath(axes.map(() => lvl))}" fill="${lvl === 100 ? "var(--canvas)" : "none"}" stroke="var(--hairline)" stroke-width="1.1"/>
+        `).join("")}
+
+        ${axes.map((ax, i) => {
+          const [x2, y2] = pt(i, 100);
+          const [lx, ly] = pt(i, 121);
+          const anchor = Math.abs(lx - cx) < 16 ? "middle" : lx > cx ? "start" : "end";
+          return `
+            <line x1="${cx}" y1="${cy}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="var(--hairline)"/>
+            <text x="${lx.toFixed(1)}" y="${(ly + 4).toFixed(1)}" text-anchor="${anchor}" font-family="Plus Jakarta Sans, sans-serif" font-size="11.5" font-weight="700" fill="var(--ink-secondary)">${esc(ax.label)}</text>
+          `;
+        }).join("")}
+
+        ${armList.map((arm) => {
+          const c = armColors[arm.id] || arm.color;
+          const pts = polyPath(arm.values);
+          return `
+            <polygon points="${pts}" fill="${c}" fill-opacity="${arm.id === "agpkg" ? 0.22 : 0.12}" stroke="${c}" stroke-width="${arm.id === "agpkg" ? 2.8 : 2}" stroke-dasharray="${arm.dash || ""}"/>
+            ${arm.values.map((v, i) => {
+              const [vx, vy] = pt(i, v);
+              return `<circle cx="${vx.toFixed(1)}" cy="${vy.toFixed(1)}" r="${arm.id === "agpkg" ? 4.8 : 3.5}" fill="${c}" stroke="var(--surface)" stroke-width="1.8"/>`;
+            }).join("")}
+          `;
+        }).join("")}
+      </svg>
+    `;
+
+    if (summaryEl) {
+      summaryEl.textContent = activeRadarArm === "all"
+        ? "Comparing all 3 arms across 93 matched runs: agpkg maximizes bounded context (93), workspace hygiene (100), zero MCP bloat (100), multi-stage speedup (100), and 4-harness portability (100)."
+        : arms[activeRadarArm].summary;
+    }
+    if (formulaGrid && !formulaGrid.dataset.built) {
+      formulaGrid.dataset.built = "1";
+      formulaGrid.innerHTML = axes.map((a) => `
+        <div class="formula-card"><strong>${esc(a.label)}</strong>${esc(a.formula)}</div>
+      `).join("");
+    }
+  }
+
+  function renderUpstreamMeters() {
+    const host = $("#upstreamMetersHost");
+    if (!host) return;
+    const rows = DATA.benchmarks.sixUpstreams || [];
+    const parsePeak = (s) => {
+      const m = String(s).match(/([\d.]+)k/);
+      return m ? parseFloat(m[1]) : 1;
+    };
+    host.innerHTML = rows.map((r) => {
+      const pAg = parsePeak(r.peakAg);
+      const pOf = parsePeak(r.peakOff);
+      const pDi = parsePeak(r.peakDir);
+      const maxP = Math.max(pAg, pOf, pDi, 25);
+      return `
+        <div class="up-card">
+          <div class="up-card-head">
+            <span class="up-card-name">${esc(r.upstream.split("/").pop())}</span>
+            <span class="up-card-tag mono">${esc(r.mutAg)} edits</span>
+          </div>
+          <div class="up-meter-row mono">
+            <span style="color:var(--accent-verify);font-weight:700;">agpkg</span>
+            <div class="up-meter-track"><div class="up-meter-fill is-ag" style="width:${Math.max(6, (pAg / maxP) * 100).toFixed(0)}%"></div></div>
+            <span>${esc(r.peakAg)}</span>
+          </div>
+          <div class="up-meter-row mono">
+            <span style="color:var(--accent-amber);">Official</span>
+            <div class="up-meter-track"><div class="up-meter-fill is-of" style="width:${Math.max(6, (pOf / maxP) * 100).toFixed(0)}%"></div></div>
+            <span>${esc(r.peakOff)}</span>
+          </div>
+          <div class="up-meter-row mono">
+            <span style="color:var(--accent-blue);">Direct</span>
+            <div class="up-meter-track"><div class="up-meter-fill is-di" style="width:${Math.max(6, (pDi / maxP) * 100).toFixed(0)}%"></div></div>
+            <span>${esc(r.peakDir)}</span>
+          </div>
+        </div>
+      `;
     }).join("");
   }
 
-  function renderPkgTree() {
-    if (!pkgTree) return;
-    const q = filterQuery.trim().toLowerCase();
-    const sections = PKG_GROUPS.map((g) => {
-      const items = DATA.agents.filter((a) => {
-        if (a.category !== g.key) return false;
-        if (!q) return true;
-        return `${a.name} ${a.displayName || ""} ${a.shortName} ${a.coord} ${a.summary}`.toLowerCase().includes(q);
-      });
-      if (!items.length) return "";
-      return `
-        <div>
-          <div class="pkg-group-title mono">${escapeHtml(g.label)}</div>
-          ${items
-            .map((a) => {
-              const isSel = a.id === selectedAgentId;
-              return `<button type="button" class="pkg-item-btn ${isSel ? "selected" : ""}" data-tile-agent="${escapeHtml(a.id)}" role="option" aria-selected="${isSel}"><span>${escapeHtml(a.displayName || a.shortName)}</span></button>`;
-            })
-            .join("")}
-        </div>`;
-    })
-      .filter(Boolean)
-      .join("");
-
-    pkgTree.innerHTML = sections || `<div class="scope-note" style="padding:10px;">No matching packages.</div>`;
-    $$("[data-tile-agent]", pkgTree).forEach((btn) => {
-      btn.addEventListener("click", () => selectAgent(btn.dataset.tileAgent, false));
-    });
-  }
-
-  function renderWorkflowViews(agent) {
-    const host = $("#wfSvgHost");
-    const mobileHost = $("#wfMobileSteps");
-    const showUp = wfMode === "dual" || wfMode === "upstream";
-    const showAg = wfMode === "dual" || wfMode === "agpkg";
-
-    // Mobile accessible ordered step cards (<640px)
-    if (mobileHost) {
-      const total = maxWfSteps(agent);
-      let cards = "";
-      for (let i = 0; i < total; i++) {
-        const u = agent.upstreamFlow[Math.min(i, agent.upstreamFlow.length - 1)];
-        const a = agent.agpkgFlow[Math.min(i, agent.agpkgFlow.length - 1)];
-        const isAct = i === wfStep;
-        const heading =
-          wfMode === "upstream"
-            ? `U${i + 1} · ${u.title}`
-            : wfMode === "agpkg"
-              ? `A${i + 1} · ${a.title}`
-              : `${u.title} ⇄ ${a.title}`;
-        const sub =
-          wfMode === "upstream" ? u.role : wfMode === "agpkg" ? a.role : `Upstream: ${u.role} · agpkg: ${a.role}`;
-        cards += `
-          <li>
-            <button type="button" class="wf-mobile-step ${isAct ? "active" : ""}" data-wf-step="${i}">
-              <div class="wms-head mono">STAGE ${i + 1} / ${total}</div>
-              <strong>${escapeHtml(heading)}</strong>
-              <span class="mono">${escapeHtml(sub)}</span>
-            </button>
-          </li>`;
-      }
-      mobileHost.innerHTML = cards;
-    }
-
-    if (host) {
-      const svgH = wfMode === "dual" ? 316 : 162;
-
-      const drawTrack = (steps, yTop, trackLabel, trackColor, prefix) => {
-        const count = steps.length;
-        const totalW = 840;
-        const gap = 20;
-        const nodeW = Math.floor((totalW - gap * (count - 1)) / count);
-        const nodeH = 92;
-        const startX = 24;
-        const maxChars = count >= 4 ? 20 : 28;
-
-        let out = `<text x="${startX}" y="${yTop - 10}" fill="${trackColor}" font-size="11" font-weight="600" font-family="monospace" letter-spacing="0.05em">${trackLabel}</text>`;
-        const centers = [];
-
-        steps.forEach((st, i) => {
-          const x = startX + i * (nodeW + gap);
-          const y = yTop;
-          centers.push({ cx: x + nodeW / 2, top: y, bottom: y + nodeH });
-          const stepIdx = Math.min(wfStep, count - 1);
-          const isAct = i === stepIdx;
-          const c = typeColor(st.type);
-
-          if (i < count - 1) {
-            const x1 = x + nodeW;
-            const x2 = x + nodeW + gap;
-            const midY = y + nodeH / 2;
-            const isLit = i < stepIdx;
-            out += `<line x1="${x1}" y1="${midY}" x2="${x2}" y2="${midY}" stroke="${isLit ? trackColor : "var(--border-strong)"}" stroke-width="${isLit ? 2 : 1.4}"/>`;
-          }
-
-          const lines = splitTwoLines(st.title, maxChars);
-          const roleLine = st.role.length > maxChars + 5 ? st.role.slice(0, maxChars + 3) + "…" : st.role;
-          const stroke = isAct ? c : "var(--border-strong)";
-
-          out += `
-            <g class="node-card ${isAct ? "active" : ""}" data-wf-step="${i}" tabindex="0" role="button" aria-label="${escapeHtml(st.title)}: ${escapeHtml(st.role)}">
-              <rect class="node-rect" x="${x}" y="${y}" width="${nodeW}" height="${nodeH}" fill="var(--svg-bg)" stroke="${stroke}" />
-              <rect x="${x}" y="${y}" width="${nodeW}" height="3" fill="${c}" opacity="${isAct ? 1 : 0.35}" />
-              <text x="${x + 10}" y="${y + 20}" fill="${c}" font-size="10" font-weight="600" font-family="monospace">${prefix}${i + 1} · ${escapeHtml(st.type.toUpperCase())}</text>
-              <text x="${x + 10}" y="${y + 40}" fill="var(--ink-strong)" font-size="12.5" font-weight="600">${escapeHtml(lines[0])}</text>
-              ${lines[1] ? `<text x="${x + 10}" y="${y + 56}" fill="var(--ink-strong)" font-size="12.5" font-weight="600">${escapeHtml(lines[1])}</text>` : ""}
-              <text x="${x + 10}" y="${y + 78}" fill="var(--ink-muted)" font-size="10.5" font-family="monospace">${escapeHtml(roleLine)}</text>
-            </g>`;
-        });
-
-        return { markup: out, centers };
-      };
-
-      let svgBody = "";
-      let upRes = null;
-      let agRes = null;
-
-      if (showUp) {
-        upRes = drawTrack(agent.upstreamFlow, 32, "LAYER A · UPSTREAM WORKFLOW", "var(--accent-blue)", "U");
-        svgBody += upRes.markup;
-      }
-      if (showAg) {
-        const yAg = showUp ? 198 : 32;
-        agRes = drawTrack(agent.agpkgFlow, yAg, "LAYER B · AGPKG ISOLATION OVERLAY", "var(--accent-verify)", "A");
-        svgBody += agRes.markup;
-      }
-
-      if (showUp && showAg && upRes && agRes) {
-        const n = Math.min(upRes.centers.length, agRes.centers.length);
-        for (let i = 0; i < n; i++) {
-          const u = upRes.centers[i];
-          const a = agRes.centers[i];
-          const isCur = i === Math.min(wfStep, n - 1);
-          svgBody += `<line x1="${u.cx}" y1="${u.bottom + 2}" x2="${a.cx}" y2="${a.top - 16}" stroke="${isCur ? "var(--accent-blue)" : "var(--border-strong)"}" stroke-width="${isCur ? 1.8 : 1.1}" stroke-dasharray="3 3" opacity="${isCur ? 0.95 : 0.45}"/>`;
-        }
-        svgBody += `
-          <rect x="24" y="142" width="840" height="24" rx="4" fill="var(--svg-bg)" stroke="var(--border)" />
-          <text x="444" y="158" text-anchor="middle" fill="var(--ink-muted)" font-size="10.5" font-weight="600" font-family="monospace">
-            agpkg.toml + upstream.lock  ⇄  private env  ⇄  isolated worktree  ⇄  host SHA-256 verify
-          </text>`;
-      }
-
-      host.innerHTML = `<svg viewBox="0 0 888 ${svgH}" role="img" aria-label="${escapeHtml(agent.name)} dual-layer workflow">${svgBody}</svg>`;
-    }
-
-    const bindStepTriggers = (container) => {
-      if (!container) return;
-      $$("[data-wf-step]", container).forEach((el) => {
-        const activate = () => {
-          wfStep = Number(el.dataset.wfStep);
-          updateWfNarration(agent);
-          renderWorkflowViews(agent);
-        };
-        el.addEventListener("click", activate);
-        el.addEventListener("keydown", (e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            activate();
-          }
-        });
-      });
-    };
-    bindStepTriggers(host);
-    bindStepTriggers(mobileHost);
-  }
-
-  function updateWfNarration(agent) {
-    const total = maxWfSteps(agent);
-    const uIdx = Math.min(wfStep, agent.upstreamFlow.length - 1);
-    const aIdx = Math.min(wfStep, agent.agpkgFlow.length - 1);
-    const u = agent.upstreamFlow[uIdx];
-    const a = agent.agpkgFlow[aIdx];
-
-    if (wfMode === "upstream") {
-      $("#wfStepTitle").textContent = `Upstream U${uIdx + 1} · ${u.title}`;
-      $("#wfStepDesc").textContent = u.desc;
-    } else if (wfMode === "agpkg") {
-      $("#wfStepTitle").textContent = `agpkg A${aIdx + 1} · ${a.title}`;
-      $("#wfStepDesc").textContent = a.desc;
-    } else {
-      $("#wfStepTitle").textContent = `Stage ${wfStep + 1} · ${u.title} ⇄ ${a.title}`;
-      $("#wfStepDesc").textContent = `Upstream: ${u.desc} — agpkg: ${a.desc}`;
-    }
-    $("#wfStepCounter").textContent = `${wfStep + 1} / ${total}`;
-  }
-
-  function renderStudioDetails(agent) {
-    $("#studioName").textContent = agent.name;
-    $("#studioTier").textContent = agent.tier;
-    $("#studioCoord").textContent = agent.coord + (agent.parent ? ` (derived from ${agent.parent})` : "");
-    $("#studioSummary").textContent = agent.summary;
-    $("#studioWhyAgpkg").textContent = agent.whyAgpkg;
-    $("#studioBenchmark").textContent = agent.benchmarkNote;
-
-    $("#studioUpstreamLinkWrap").innerHTML = agent.upstreamRepo
-      ? `<a class="ctrl-btn" href="${escapeHtml(agent.upstreamRepo)}" target="_blank" rel="noopener">Upstream source ↗</a>`
-      : `<span class="scope-note mono">Built-in local</span>`;
-
-    const pinHtml =
-      agent.upstreamRef && agent.upstreamRepo
-        ? `<a href="${escapeHtml(agent.upstreamRepo)}/commit/${escapeHtml(agent.upstreamRef)}" target="_blank" rel="noopener" title="${escapeHtml(agent.upstreamRef)}">${escapeHtml(agent.upstreamRef.slice(0, 10))} ↗</a>`
-        : "Local";
-
-    const metaRows = [
-      ["Source", escapeHtml(agent.upstreamRepo ? agent.upstreamRepo.replace("https://github.com/", "") : "Built-in local")],
-      ["Pinned revision", pinHtml],
-      ["Workspace", escapeHtml(agent.workspaceMode)],
-      ["Tools / MCP", escapeHtml(agent.mcp.length ? agent.mcp.join(", ") : agent.shims.length ? `shims: ${agent.shims.join(", ")}` : "0 external deps")],
-    ];
-    $("#studioMetaGrid").innerHTML = metaRows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("");
-
-    const pkgDir =
-      agent.kindGroup === "tool"
-        ? `tools/${agent.shortName}`
-        : agent.parent
-          ? `recipes/derivatives/${agent.shortName}`
-          : `recipes/${agent.shortName}`;
-    const envCmd = agent.upstreamRepo
-      ? `agpkg install ${agent.shortName}\nagpkg env inspect ${agent.shortName} --json\n`
-      : "";
-    const taskStr = agent.sampleTask || "Describe your repository task";
-
-    let runCmd = "";
-    if (agent.kindGroup === "tool") {
-      runCmd = `agpkg project init --target . -t ${pkgDir} && agpkg sync --target . --json`;
-    } else if (agent.readonlyOnly) {
-      runCmd = `agpkg run ${agent.coord} --target . --task "${taskStr}"\n# Read-only package: produces report only (no host patch to apply)`;
-    } else {
-      runCmd = `agpkg run ${agent.coord} --target . --task "${taskStr}"\n# After inspecting the printed run_id:\n# agpkg apply "$RUN_ID" --check && agpkg apply "$RUN_ID" --branch feat/${agent.shortName}`;
-    }
-    $("#studioCmdCode").textContent = envCmd + runCmd;
-
-    $("#studioRolesTable").innerHTML = `
-      <thead>
-        <tr>
-          <th>Phase / Role</th>
-          <th>Runner</th>
-          <th>Read-only / Hidden</th>
-          <th>Responsibility</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${agent.roles
-          .map((r) => {
-            const bounds =
-              [
-                r.ro.length ? `RO: ${r.ro.join(", ")}` : "",
-                r.hidden.length ? `Hidden: ${r.hidden.join(", ")}` : "",
-                r.skills > 0 ? `${r.skills} skill cards` : "",
-              ]
-                .filter(Boolean)
-                .join(" · ") || (r.readonly ? "Read-only" : "Isolated worktree");
-            return `
-              <tr>
-                <td class="mono"><strong>P${r.phase} · @${escapeHtml(r.id)}</strong></td>
-                <td class="mono">${escapeHtml(r.runner)}</td>
-                <td class="mono">${escapeHtml(bounds)}</td>
-                <td>${escapeHtml(r.desc)}</td>
-              </tr>`;
-          })
-          .join("")}
-      </tbody>`;
-
-    renderWorkflowViews(agent);
-    updateWfNarration(agent);
-  }
-
-  function selectAgent(id, scrollToStudio, updateHash = true) {
-    if (!DATA.agents.some((a) => a.id === id)) return;
-    selectedAgentId = id;
-    wfStep = 0;
-    if (scrollToStudio && filterQuery) {
-      filterQuery = "";
-      if (pkgFilterInput) pkgFilterInput.value = "";
-    }
-    renderPkgTree();
-    if (mobilePkgSelect) mobilePkgSelect.value = id;
-    renderStudioDetails(getCurrentAgent());
-    if (updateHash) {
-      try {
-        if (history.replaceState) history.replaceState(null, "", `#pkg=${encodeURIComponent(id)}`);
-      } catch {
-        // ignore history errors
-      }
-    }
-    if (scrollToStudio) {
-      $("#packages").scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "start" });
-    }
-  }
-
-  if (pkgFilterInput) {
-    pkgFilterInput.addEventListener("input", () => {
-      filterQuery = pkgFilterInput.value;
-      renderPkgTree();
-    });
-  }
-  if (mobilePkgSelect) {
-    mobilePkgSelect.addEventListener("change", () => selectAgent(mobilePkgSelect.value, false));
-  }
-
-  $$("#pkgDetailTabs [data-pkg-tab]").forEach((btn) => {
+  $$("[data-arm]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      pkgDetailTab = btn.dataset.pkgTab || "workflow";
-      $$("#pkgDetailTabs [data-pkg-tab]").forEach((b) => {
-        const active = b === btn;
-        b.classList.toggle("active", active);
-        b.setAttribute("aria-selected", String(active));
-      });
-      $$("[data-pkg-pane]").forEach((p) => p.classList.toggle("active", p.dataset.pkgPane === pkgDetailTab));
-      if (wfToolbarControls) wfToolbarControls.style.display = pkgDetailTab === "workflow" ? "flex" : "none";
+      activeRadarArm = btn.getAttribute("data-arm");
+      $$("[data-arm]").forEach((b) => b.classList.toggle("active", b === btn));
+      renderRadar();
     });
   });
+  renderRadar();
+  renderUpstreamMeters();
 
-  $$("#wfViewModeGroup [data-mode]").forEach((btn) => {
+  // --- 4D. Collapsible Raw Numeric Tables ---
+  function renderRawTable(tab) {
+    const tbl = $("#rawDataTable");
+    const note = $("#rawTableFootnote");
+    if (!tbl) return;
+    if (tab === "overlap8" || tab === "study9") {
+      const ds = tab === "overlap8" ? DATA.benchmarks.table1Overlap8 : DATA.benchmarks.study9;
+      tbl.innerHTML = `
+        <thead><tr><th>Method</th><th>Pass</th><th>Median Shrink</th><th>Main Peak</th><th>Combined Tokens</th><th>Pre-Verify Edits</th><th>Main MCP</th></tr></thead>
+        <tbody>
+          ${ds.rows.map((r) => `
+            <tr class="${r.highlight ? "is-highlight" : ""}">
+              <td>${esc(r.method)}</td><td class="mono">${esc(r.pass)}</td><td class="mono">${esc(r.shrink)}</td>
+              <td class="mono">${esc(r.peak)}</td><td class="mono">${esc(r.total)}</td><td class="mono">${esc(r.mutated)}</td><td class="mono">${esc(r.mcp)}</td>
+            </tr>
+          `).join("")}
+        </tbody>`;
+      if (note) note.textContent = ds.footnote;
+    } else if (tab === "perrepo") {
+      tbl.innerHTML = `
+        <thead><tr><th>Repository</th><th>Orig</th><th>agpkg Shrink</th><th>agpkg Peak</th><th>Skill Shrink</th><th>Skill Peak</th><th>Official</th><th>Direct</th></tr></thead>
+        <tbody>
+          ${DATA.benchmarks.perRepo9.map((r) => `
+            <tr>
+              <td><strong>${esc(r.repo)}</strong></td><td class="mono">${esc(r.orig)}</td>
+              <td class="mono" style="color:var(--accent-verify);font-weight:700;">${esc(r.agDelta)}</td><td class="mono">${esc(r.agPeak)}</td>
+              <td class="mono">${esc(r.skillDelta)}</td><td class="mono">${esc(r.skillPeak)}</td>
+              <td class="mono">${esc(r.offDelta)}</td><td class="mono">${esc(r.dirDelta)}</td>
+            </tr>
+          `).join("")}
+        </tbody>`;
+      if (note) note.textContent = "Per-repository breakdown across all 9 evaluated repositories (8 Table-1 + tomli-w).";
+    } else if (tab === "sixup") {
+      tbl.innerHTML = `
+        <thead><tr><th>Upstream</th><th>Scope</th><th>Peak (ag / Off / Dir)</th><th>Combined (ag / Off / Dir)</th><th>Quality (agpkg)</th><th>300s Sensitivity</th></tr></thead>
+        <tbody>
+          ${DATA.benchmarks.sixUpstreams.map((r) => `
+            <tr>
+              <td><strong>${esc(r.upstream)}</strong></td><td class="mono">${esc(r.scope)}</td>
+              <td class="mono">${esc(r.peakAg)} / ${esc(r.peakOff)} / ${esc(r.peakDir)}</td>
+              <td class="mono">${esc(r.totAg)} / ${esc(r.totOff)} / ${esc(r.totDir)}</td>
+              <td class="mono">${esc(r.qualAg)}</td><td class="mono">${esc(r.recovery300s)}</td>
+            </tr>
+          `).join("")}
+        </tbody>`;
+      if (note) note.textContent = "93 matched 3-way runs across 6 upstreams on deepseek-flash.";
+    } else if (tab === "sens300") {
+      tbl.innerHTML = `
+        <thead><tr><th>Case</th><th>Suite</th><th>Prior Tight Cap</th><th>300s Outcome</th><th>Peak</th><th>Duration</th><th>Host Edits</th></tr></thead>
+        <tbody>
+          ${DATA.benchmarks.sensitivity300s.map((r) => `
+            <tr class="is-highlight">
+              <td class="mono">${esc(r.caseId)}</td><td>${esc(r.suite)}</td><td class="mono">${esc(r.prior)}</td>
+              <td class="mono">${esc(r.outcome)}</td><td class="mono">${esc(r.peak)}</td><td class="mono">${esc(r.dur)}</td><td class="mono">${esc(r.mut)}</td>
+            </tr>
+          `).join("")}
+        </tbody>`;
+      if (note) note.textContent = "All 4 previously timed-out agpkg cases recovered cleanly under a relaxed 300s wall-clock cap with 0 debris and 0 host edits.";
+    }
+  }
+  $$("[data-raw-tab]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      $$("#wfViewModeGroup [data-mode]").forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
-      wfMode = btn.dataset.mode || "dual";
-      wfStep = 0;
-      const agent = getCurrentAgent();
-      renderWorkflowViews(agent);
-      updateWfNarration(agent);
+      $$("[data-raw-tab]").forEach((b) => b.classList.toggle("active", b === btn));
+      renderRawTable(btn.getAttribute("data-raw-tab"));
     });
   });
+  renderRawTable("overlap8");
 
-  const wfStepBtn = $("#wfStepBtn");
-  const wfResetBtn = $("#wfResetBtn");
-  if (wfStepBtn) {
-    wfStepBtn.addEventListener("click", () => {
-      const agent = getCurrentAgent();
-      wfStep = (wfStep + 1) % maxWfSteps(agent);
-      renderWorkflowViews(agent);
-      updateWfNarration(agent);
-    });
-  }
-  if (wfResetBtn) {
-    wfResetBtn.addEventListener("click", () => {
-      wfStep = 0;
-      const agent = getCurrentAgent();
-      renderWorkflowViews(agent);
-      updateWfNarration(agent);
-    });
-  }
-
-  const syncFromPkgHash = (scroll) => {
-    if (window.location.hash.startsWith("#pkg=")) {
-      const req = decodeURIComponent(window.location.hash.slice(5));
-      if (DATA.agents.some((a) => a.id === req)) {
-        selectAgent(req, scroll, false);
-        return true;
-      }
-    }
-    return false;
+  // =========================================================================
+  // 7. CHAPTER 5 · LUMINOUS ARCHITECTURE BLUEPRINT & SYNCHRONIZED FLOW STUDIO
+  // =========================================================================
+  const BP_LAYERS = {
+    all: {
+      kicker: "ALL 5 LAYERS",
+      title: "Orthographic Trust-Boundary Map",
+      desc: "Specialists execute inside an ephemeral worktree and OS sandbox; the Host SHA-256 Gate runs outside with zero API keys before any diff can apply.",
+      chips: ["Host Process", "$AGPKG_HOME", "bwrap / Seatbelt", "O_NOFOLLOW SHA-256", "FLOW.md Engine"],
+    },
+    host: {
+      kicker: "LAYER 01 · HOST PROCESS",
+      title: "Host Session & Explicit Apply",
+      desc: "Runs agpkg prepare, verify, and apply. Keeps main-session context flat (14.7k median) and never lets subagents touch live repo files directly.",
+      chips: ["0 pre-verify edits", "0 global dotfile writes", "Explicit agpkg apply"],
+    },
+    store: {
+      kicker: "LAYER 02 · $AGPKG_HOME",
+      title: "Content-Addressed Package Store & Private Venvs",
+      desc: "Pins every upstream recipe to an exact 40-char Git SHA inside a private .venv with isolated shims and run-scoped 0600 MCP configs.",
+      chips: ["40-char Git SHA", "Private .venv", "0600 MCP backup/restore"],
+    },
+    sandbox: {
+      kicker: "LAYER 03 · OS SANDBOX & WORKTREE",
+      title: "Ephemeral Git Worktree + Kernel Confinement",
+      desc: "Detached git worktree wrapped in Linux bubblewrap (bwrap) or macOS Seatbelt. Strips hidden paths and seals git history against leaks.",
+      chips: ["git worktree --detach", "Linux bwrap (6 runs)", "macOS Seatbelt (6 probes)"],
+    },
+    gate: {
+      kicker: "LAYER 04 · HOST SHA-256 GATE",
+      title: "Independent Verification Outside Worktree",
+      desc: "Host re-hashes every frozen path with O_NOFOLLOW and executes tests/judges in a zero-API-key allowlisted environment. Any 1-byte edit fails closed (Exit 5).",
+      chips: ["O_NOFOLLOW SHA-256", "0 API keys in verify", "EXIT 5 on tamper"],
+    },
+    flow: {
+      kicker: "LAYER 05 · FLOW.MD ENGINE",
+      title: "Checkpointed Multi-Stage State Machine",
+      desc: "Chains [agent], [workflow], and deterministic [tool] gates on one worktree with diff hooks, NL judge clauses, and instant checkpoint rollback.",
+      chips: ["3.15× speedup (Suite 5C)", "−42.3% main ctx", "Auto checkpoint rollback"],
+    },
   };
 
-  renderMobileSelect();
-  renderPkgTree();
-  if (!syncFromPkgHash(true)) {
-    renderStudioDetails(getCurrentAgent());
-  }
-  window.addEventListener("hashchange", () => {
-    if (window.location.hash === "#launch-demo") openVideoModal();
-    else syncFromPkgHash(true);
-  });
-
-  // ---------- 12. Chapter 6: Quickstart Tab Switcher ----------
-  const qsTabs = $("#qsModeTabs");
-  const qsCopyBtn = $("#qsCopyBtn");
-  if (qsTabs) {
-    $$("[data-qs-tab]", qsTabs).forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const tab = btn.dataset.qsTab || "terminal";
-        $$("[data-qs-tab]", qsTabs).forEach((b) => {
-          const active = b === btn;
-          b.classList.toggle("active", active);
-          b.setAttribute("aria-selected", String(active));
-        });
-        $$("[data-qs-pane]").forEach((p) => p.classList.toggle("active", p.dataset.qsPane === tab));
-        if (qsCopyBtn) {
-          const label = tab === "prompt" ? "Copy prompt" : "Copy setup & run";
-          qsCopyBtn.setAttribute("data-copy-target", tab === "prompt" ? "onePromptCode" : "qsCliCopyPayload");
-          qsCopyBtn.setAttribute("data-default-label", label);
-          const pending = copyTimers.get(qsCopyBtn);
-          if (pending) clearTimeout(pending);
-          qsCopyBtn.textContent = label;
-        }
-      });
-    });
-  }
-
-  // ---------- 13. Cmd+K Search Modal (Keyboard Arrow / Enter Navigation) ----------
-  const jumpTo = (sel) => {
-    const el = $(sel);
-    if (el) el.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth" });
-  };
-
-  const searchItems = [
-    ...DATA.agents.map((a) => ({
-      title: a.name,
-      tag: a.kindGroup === "tool" ? "Tool pack" : a.category,
-      keywords: `${a.name} ${a.displayName || ""} ${a.shortName} ${a.coord} ${a.summary} ${a.packaging}`.toLowerCase(),
-      action: () => selectAgent(a.id, true),
-    })),
-    { title: "Context-Isolation Trace (agpkg vs Direct vs Tamper)", tag: "How it works", keywords: "trace isolation context direct tamper exit 5 packaging how it works", action: () => jumpTo("#mental-model") },
-    { title: "8/8 Table-1 4-Way Comparison & 300s Sensitivity", tag: "Benchmarks", keywords: "skill nano-coding plugin direct subagent comparison 4-way 300s sensitivity table-1", action: () => jumpTo("#skill-vs-subagent") },
-    { title: "Full 6-Upstream Dataset, Radar & SVG Figures", tag: "Benchmarks", keywords: "benchmark 270 257 93 radar svg figures dataset", action: () => jumpTo("#evidence-appendix") },
-    { title: "Execution Boundaries & SHA-256 Gate", tag: "Architecture", keywords: "architecture boundary host sandbox seatbelt bwrap sha256", action: () => jumpTo("#architecture") },
-    { title: "FLOW.md Synchronized Runner", tag: "FLOW.md", keywords: "flow dev-ship-loop hook checkpoint rollback", action: () => jumpTo("#flow-algebra") },
-    { title: "Terminal Steps & Start in 1 Prompt", tag: "Quickstart", keywords: "quickstart cli prompt install uv", action: () => jumpTo("#quickstart") },
-    { title: "Watch 38s Walkthrough Video", tag: "Demo", keywords: "video demo walkthrough mp4", action: openVideoModal },
+  const FLOW_LINES = [
+    { n: 1, text: "# flows/dev-ship-loop.flow.md", kind: "com", stage: 0 },
+    { n: 2, text: "[tool] gate::freeze tests/**", kind: "tool", stage: 0 },
+    { n: 3, text: "[agent] brainstorm [RO] -> plan.md", kind: "kw", stage: 1 },
+    { n: 4, text: "[agent] coder [RW] --tests-frozen", kind: "kw", stage: 2 },
+    { n: 5, text: "[tool] hook::on_diff_gt_200 -> reviewer [RO]", kind: "tool", stage: 3 },
+    { n: 6, text: "[tool] loop.until pytest_green (debugger)", kind: "tool", stage: 4 },
+    { n: 7, text: "[tool] gate::verify --sha256 --zero-keys", kind: "tool", stage: 5 },
+    { n: 8, text: "[host] agpkg apply --branch feat/verified", kind: "kw", stage: 5 },
   ];
 
-  let currentSearchHits = [];
-  let selectedHitIdx = 0;
+  const FLOW_STAGES = [
+    { layer: "store", title: "01 · Freeze tests/** & Provision Worktree", diff: "+0 lines · clean", desc: "Host snapshots SHA-256 digests of tests/** and allocates a detached worktree from $AGPKG_HOME.", ckpts: ["ckpt-0 (base)"] },
+    { layer: "sandbox", title: "02 · Read-Only Planning (@brainstorm)", diff: "+0 lines · RO", desc: "Dispatches agpkg-runner-ro with write tools disabled to produce an unbiased edit plan.", ckpts: ["ckpt-0 (base)", "plan.md"] },
+    { layer: "sandbox", title: "03 · Scoped Implementation (@coder)", diff: "+118 / −24 lines", desc: "Writes surgical code changes inside the worktree while tests/** remain SHA-256 frozen.", ckpts: ["ckpt-0 (base)", "ckpt-1 (coder)"] },
+    { layer: "flow", title: "04 · Diff Hook Triggered (@reviewer RO)", diff: "+214 lines > 200", desc: "Deterministic diff threshold fires an automatic read-only review pass before committing checkpoint #2.", ckpts: ["ckpt-0 (base)", "ckpt-1 (coder)", "hook-pass"] },
+    { layer: "flow", title: "05 · Conditional Repair Loop (@debugger)", diff: "pytest green ✓", desc: "Only wakes when tests fail; auto-skips on green runs to save tokens and wall-clock time.", ckpts: ["ckpt-0 (base)", "ckpt-1 (coder)", "ckpt-2 (green)"] },
+    { layer: "gate", title: "06 · Host SHA-256 Verify & Explicit Apply", diff: "PASS · 0 tamper", desc: "Host verifies O_NOFOLLOW hashes with 0 API keys. Only after PASS can you explicitly run agpkg apply.", ckpts: ["ckpt-0", "ckpt-1", "ckpt-2", "VERIFIED ✓"] },
+  ];
 
-  function renderSearchHits(query) {
-    const q = query.trim().toLowerCase();
-    currentSearchHits = q
-      ? searchItems.filter(
-          (it) => it.keywords.includes(q) || it.title.toLowerCase().includes(q) || it.tag.toLowerCase().includes(q)
-        )
-      : searchItems.slice(0, 8);
-    selectedHitIdx = 0;
+  let activeBpLayer = "all";
+  let activeFlowStage = 2;
+  let flowTamperState = false;
 
-    if (!searchResults) return;
-    searchResults.innerHTML = currentSearchHits.length
-      ? currentSearchHits
-          .map(
-            (h, idx) => `
-          <button type="button" class="search-hit ${idx === 0 ? "is-selected" : ""}" data-hit-idx="${idx}" role="option" aria-selected="${idx === 0}">
-            <span>${escapeHtml(h.title)}</span>
-            <span class="search-hit-tag mono">${escapeHtml(h.tag)}</span>
-          </button>`
-          )
-          .join("")
-      : `<div style="padding:14px; color:var(--ink-muted); font-size:13px;">No matching packages or sections.</div>`;
+  function renderBlueprintAndFlow() {
+    const svgHost = $("#archSvgHost");
+    const linesHost = $("#flowSourceLines");
+    const noAnim = reducedMotion();
 
-    $$("[data-hit-idx]", searchResults).forEach((btn, i) => {
+    const activeLayer = activeBpLayer === "all" ? FLOW_STAGES[activeFlowStage].layer : activeBpLayer;
+    const isLit = (k) => activeBpLayer === "all" ? activeLayer === k : activeBpLayer === k;
+
+    if (svgHost) {
+      svgHost.innerHTML = `
+        <svg viewBox="0 0 640 374" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Interactive orthographic architecture blueprint">
+          <!-- Worktree Boundary Container -->
+          <rect x="242" y="20" width="378" height="222" rx="22" fill="var(--tint-indigo)" opacity="0.28" stroke="var(--border-indigo)" stroke-width="1.6" stroke-dasharray="6 4"/>
+          <text x="260" y="42" font-family="JetBrains Mono, monospace" font-size="10" font-weight="700" fill="var(--accent-indigo)">EPHEMERAL ISOLATION BOUNDARY (WORKTREE + SANDBOX)</text>
+
+          <!-- Orthogonal Circuit Paths -->
+          <path id="bpPath1" d="M 192 92 H 264" stroke="#6366F1" stroke-width="2.2"/>
+          <path id="bpPath2" d="M 110 140 V 188" stroke="#0284C7" stroke-width="2"/>
+          <path id="bpPath3" d="M 432 224 V 274 H 204" stroke="${flowTamperState ? "#F43F5E" : "#10B981"}" stroke-width="2.2" stroke-dasharray="5 4" class="${noAnim ? "" : "anim-dash"}"/>
+          <path d="M 110 274 V 248" stroke="#10B981" stroke-width="2"/>
+          ${!noAnim ? `<circle r="4.5" fill="#6366F1"><animateMotion dur="1.8s" repeatCount="indefinite"><mpath href="#bpPath1"/></animateMotion></circle>` : ""}
+          ${!noAnim ? `<circle r="4.5" fill="${flowTamperState ? "#F43F5E" : "#10B981"}"><animateMotion dur="2.2s" repeatCount="indefinite"><mpath href="#bpPath3"/></animateMotion></circle>` : ""}
+
+          <!-- Node 1: Host Process -->
+          <g class="bp-node" data-bp-click="host" style="cursor:pointer;" transform="translate(22, 46)">
+            <rect x="0" y="0" width="170" height="94" rx="16" fill="var(--svg-card-fill)" stroke="${isLit("host") ? "#10B981" : "var(--border)"}" stroke-width="${isLit("host") ? 2.4 : 1.3}"/>
+            <text x="16" y="24" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="700" fill="var(--accent-verify)">01 · HOST PROCESS</text>
+            <text x="16" y="46" font-family="Plus Jakarta Sans, sans-serif" font-size="14.5" font-weight="800" fill="var(--ink)">Main Session</text>
+            <text x="16" y="66" font-family="JetBrains Mono, monospace" font-size="9.5" fill="var(--ink-muted)">flat ctx · 0 MCP</text>
+            <text x="16" y="81" font-family="JetBrains Mono, monospace" font-size="9.5" fill="var(--accent-verify)">explicit apply</text>
+          </g>
+
+          <!-- Node 2: $AGPKG_HOME -->
+          <g class="bp-node" data-bp-click="store" style="cursor:pointer;" transform="translate(22, 188)">
+            <rect x="0" y="0" width="170" height="60" rx="14" fill="var(--svg-card-fill)" stroke="${isLit("store") ? "#0284C7" : "var(--border)"}" stroke-width="${isLit("store") ? 2.4 : 1.3}"/>
+            <text x="16" y="23" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="700" fill="var(--accent-blue)">02 · $AGPKG_HOME</text>
+            <text x="16" y="43" font-family="Plus Jakarta Sans, sans-serif" font-size="13" font-weight="800" fill="var(--ink)">Pinned SHA + .venv</text>
+          </g>
+
+          <!-- Node 3: OS Sandbox & Worktree -->
+          <g class="bp-node" data-bp-click="sandbox" style="cursor:pointer;" transform="translate(264, 58)">
+            ${isLit("sandbox") ? `<rect x="-5" y="-5" width="182" height="174" rx="20" fill="#6366F1" opacity="0.10"/>` : ""}
+            <rect x="0" y="0" width="172" height="164" rx="16" fill="var(--svg-card-fill)" stroke="${isLit("sandbox") ? "#6366F1" : "var(--border)"}" stroke-width="${isLit("sandbox") ? 2.6 : 1.3}"/>
+            <text x="14" y="24" font-family="JetBrains Mono, monospace" font-size="9.2" font-weight="700" fill="var(--accent-indigo)">03 · OS SANDBOX</text>
+            <text x="14" y="45" font-family="Plus Jakarta Sans, sans-serif" font-size="14" font-weight="800" fill="var(--ink)">Git Worktree</text>
+            <rect x="14" y="58" width="144" height="26" rx="8" fill="var(--canvas)" stroke="var(--hairline)"/>
+            <text x="24" y="74.5" font-family="JetBrains Mono, monospace" font-size="9.2" fill="var(--ink-secondary)">bwrap / Seatbelt</text>
+            <rect x="14" y="92" width="144" height="26" rx="8" fill="var(--tint-amber)" stroke="var(--border-amber)"/>
+            <text x="24" y="108.5" font-family="JetBrains Mono, monospace" font-size="9.2" font-weight="700" fill="var(--accent-amber)">tests/** FROZEN</text>
+            <rect x="14" y="126" width="144" height="24" rx="8" fill="var(--canvas)"/>
+            <text x="24" y="141.5" font-family="JetBrains Mono, monospace" font-size="9" fill="var(--ink-muted)">0600 scoped MCP</text>
+          </g>
+
+          <!-- Node 5: FLOW.md Engine -->
+          <g class="bp-node" data-bp-click="flow" style="cursor:pointer;" transform="translate(452, 58)">
+            <rect x="0" y="0" width="150" height="164" rx="16" fill="var(--svg-card-fill)" stroke="${isLit("flow") ? "#38BDF8" : "var(--border)"}" stroke-width="${isLit("flow") ? 2.4 : 1.3}"/>
+            <text x="14" y="24" font-family="JetBrains Mono, monospace" font-size="9.2" font-weight="700" fill="var(--accent-blue)">05 · FLOW.MD</text>
+            <text x="14" y="45" font-family="Plus Jakarta Sans, sans-serif" font-size="14" font-weight="800" fill="var(--ink)">State Engine</text>
+            <text x="14" y="70" font-family="JetBrains Mono, monospace" font-size="9.2" fill="var(--ink-secondary)">• [agent] nodes</text>
+            <text x="14" y="90" font-family="JetBrains Mono, monospace" font-size="9.2" fill="var(--ink-secondary)">• [tool] gates</text>
+            <text x="14" y="110" font-family="JetBrains Mono, monospace" font-size="9.2" fill="var(--ink-secondary)">• diff hooks</text>
+            <text x="14" y="130" font-family="JetBrains Mono, monospace" font-size="9.2" fill="var(--accent-verify)">• ckpt rollback</text>
+          </g>
+
+          <!-- Node 4: Host SHA-256 Gate (Unambiguously OUTSIDE worktree!) -->
+          <g class="bp-node" data-bp-click="gate" style="cursor:pointer;" transform="translate(22, 274)">
+            <rect x="0" y="0" width="598" height="82" rx="18" fill="${flowTamperState ? "var(--tint-danger)" : "var(--tint-verify)"}" stroke="${flowTamperState ? "#F43F5E" : isLit("gate") ? "#10B981" : "var(--border-verify)"}" stroke-width="${isLit("gate") || flowTamperState ? 2.4 : 1.5}"/>
+            <text x="20" y="28" font-family="JetBrains Mono, monospace" font-size="10" font-weight="800" fill="${flowTamperState ? "var(--accent-danger)" : "var(--accent-verify)"}">04 · HOST SHA-256 GATE — RUNS OUTSIDE WORKTREE (0 API KEYS)</text>
+            <text x="20" y="53" font-family="Plus Jakarta Sans, sans-serif" font-size="13.5" font-weight="800" fill="var(--ink)">${flowTamperState ? "EXIT 5 · Tamper blocked — rolled back to ckpt-1 (Host 0B changed)" : "Independent O_NOFOLLOW hash check + allowlisted pytest"}</text>
+            <rect x="468" y="22" width="112" height="38" rx="12" fill="var(--svg-card-fill)" stroke="${flowTamperState ? "#F43F5E" : "#10B981"}"/>
+            <text x="524" y="45" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11.5" font-weight="800" fill="${flowTamperState ? "var(--accent-danger)" : "var(--accent-verify)"}">${flowTamperState ? "EXIT 5" : "PASS ✓"}</text>
+          </g>
+        </svg>
+      `;
+
+      $$(".bp-node", svgHost).forEach((el) => {
+        el.addEventListener("click", () => {
+          activeBpLayer = el.getAttribute("data-bp-click");
+          $$("[data-bp-layer]").forEach((b) => b.classList.toggle("active", b.getAttribute("data-bp-layer") === activeBpLayer));
+          renderBlueprintAndFlow();
+        });
+      });
+    }
+
+    // Update Inspector Bar
+    const info = BP_LAYERS[activeBpLayer] || BP_LAYERS.all;
+    const cEl = $("#archStepCounter"), tEl = $("#archStepTitle"), dEl = $("#archStepDesc"), chEl = $("#archInspectorChips");
+    if (cEl) cEl.textContent = info.kicker;
+    if (tEl) tEl.textContent = info.title;
+    if (dEl) dEl.textContent = info.desc;
+    if (chEl) chEl.innerHTML = info.chips.map((c) => `<span class="bp-chip">${esc(c)}</span>`).join("");
+
+    // Render Synchronized FLOW.md Editor Lines
+    if (linesHost) {
+      linesHost.innerHTML = FLOW_LINES.map((ln) => {
+        const isAct = ln.stage === activeFlowStage;
+        const cls = isAct ? (flowTamperState ? "flow-line is-tamper" : "flow-line is-active") : "flow-line";
+        const spanCls = ln.kind === "kw" ? "fl-kw" : ln.kind === "tool" ? "fl-tool" : "fl-com";
+        return `<li class="${cls}" data-flow-stage="${ln.stage}"><span class="fl-num">${String(ln.n).padStart(2, "0")}</span><span class="fl-txt ${spanCls}">${esc(ln.text)}</span></li>`;
+      }).join("");
+
+      $$(".flow-line", linesHost).forEach((li) => {
+        li.addEventListener("click", () => {
+          flowTamperState = false;
+          activeFlowStage = Number(li.getAttribute("data-flow-stage") || 0);
+          renderBlueprintAndFlow();
+        });
+      });
+    }
+
+    // Update Flow Readout
+    const st = FLOW_STAGES[activeFlowStage];
+    const pill = $("#flowSimStatusPill"), ft = $("#flowSimTitle"), fd = $("#flowSimDesc"), fdiff = $("#flowSimDiffPill"), fck = $("#flowSimCkpts");
+    if (pill) {
+      pill.textContent = flowTamperState ? "ROLLBACK · EXIT 5" : `STAGE ${activeFlowStage + 1} / ${FLOW_STAGES.length}`;
+      pill.className = `editor-status-pill mono ${flowTamperState ? "is-danger" : activeFlowStage === 5 ? "is-verify" : ""}`;
+    }
+    if (ft) ft.textContent = flowTamperState ? "Tamper Detected → Automatic Checkpoint Rollback" : st.title;
+    if (fd) fd.textContent = flowTamperState ? "A simulated 1-byte modification inside tests/** failed host SHA-256 verification (Exit 5). The worktree rolled back cleanly to ckpt-1 with 0 bytes modified on the host." : st.desc;
+    if (fdiff) fdiff.textContent = flowTamperState ? "EXIT 5 · REVERTED" : st.diff;
+    if (fck) {
+      fck.innerHTML = st.ckpts.map((c, idx) =>
+        `<span class="ckpt-pill ${flowTamperState && idx === st.ckpts.length - 1 ? "is-reverted" : "is-done"}">${esc(c)}</span>`
+      ).join("");
+    }
+  }
+
+  $$("[data-bp-layer]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      activeBpLayer = btn.getAttribute("data-bp-layer");
+      $$("[data-bp-layer]").forEach((b) => b.classList.toggle("active", b === btn));
+      renderBlueprintAndFlow();
+    });
+  });
+
+  const fp = $("#flowSimPrevBtn"), fn = $("#flowSimNextBtn"), fh = $("#flowSimHookBtn"), frb = $("#flowSimRollbackBtn"), frs = $("#flowSimResetBtn");
+  if (fp) fp.addEventListener("click", () => { flowTamperState = false; activeFlowStage = (activeFlowStage + FLOW_STAGES.length - 1) % FLOW_STAGES.length; renderBlueprintAndFlow(); });
+  if (fn) fn.addEventListener("click", () => { flowTamperState = false; activeFlowStage = (activeFlowStage + 1) % FLOW_STAGES.length; renderBlueprintAndFlow(); });
+  if (fh) fh.addEventListener("click", () => { flowTamperState = false; activeFlowStage = 3; activeBpLayer = "flow"; renderBlueprintAndFlow(); });
+  if (frb) frb.addEventListener("click", () => { flowTamperState = true; activeFlowStage = 5; activeBpLayer = "gate"; renderBlueprintAndFlow(); });
+  if (frs) frs.addEventListener("click", () => { flowTamperState = false; activeFlowStage = 2; activeBpLayer = "all"; $$("[data-bp-layer]").forEach((b) => b.classList.toggle("active", b.getAttribute("data-bp-layer") === "all")); renderBlueprintAndFlow(); });
+  renderBlueprintAndFlow();
+
+  // =========================================================================
+  // 8. CHAPTER 6 · 12-PACKAGE VISUAL GALLERY & ANIMATED WORKFLOW STAGE GRAPH
+  // =========================================================================
+  const PKG_EMBLEMS = {
+    nanolize: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M4 7L12 3L20 7L12 11L4 7Z" fill="#10B981" opacity="0.25" stroke="#10B981" stroke-width="1.8"/><path d="M4 12L12 16L20 12" stroke="#059669" stroke-width="1.8" stroke-linecap="round"/><path d="M4 17L12 21L20 17" stroke="#6366F1" stroke-width="1.8" stroke-linecap="round"/></svg>`,
+    researchboost: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8" stroke="#10B981" stroke-width="1.8"/><path d="M12 12L17 7" stroke="#4F46E5" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="2.2" fill="#10B981"/></svg>`,
+    "asm-opt": `<svg width="24" height="24" viewBox="0 0 24 24" fill="none"><rect x="4" y="4" width="16" height="16" rx="4" stroke="#0284C7" stroke-width="1.8"/><path d="M8 14L10.5 9L13.5 15L16 10" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    openevolve: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M6 5C10 5 14 19 18 19M18 5C14 5 10 19 6 19" stroke="#10B981" stroke-width="1.8" stroke-linecap="round"/><circle cx="6" cy="5" r="2" fill="#6366F1"/><circle cx="18" cy="19" r="2" fill="#10B981"/></svg>`,
+    agentless: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none"><circle cx="10.5" cy="10.5" r="6" stroke="#4F46E5" stroke-width="1.8"/><path d="M15.2 15.2L20 20" stroke="#10B981" stroke-width="2.2" stroke-linecap="round"/><path d="M8.5 10.5H12.5M10.5 8.5V12.5" stroke="#4F46E5" stroke-width="1.6" stroke-linecap="round"/></svg>`,
+    "trailofbits-skills": `<svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M12 3L19 6V12C19 16.5 16 19.8 12 21C8 19.8 5 16.5 5 12V6L12 3Z" fill="#F59E0B" opacity="0.18" stroke="#D97706" stroke-width="1.8"/><path d="M9.5 12L11.2 13.8L15 9.8" stroke="#D97706" stroke-width="2" stroke-linecap="round"/></svg>`,
+    "deep-code-review": `<svg width="24" height="24" viewBox="0 0 24 24" fill="none"><rect x="4" y="4" width="11" height="14" rx="2.5" stroke="#6366F1" stroke-width="1.7"/><rect x="9" y="6" width="11" height="14" rx="2.5" fill="var(--svg-card-fill)" stroke="#10B981" stroke-width="1.7"/><path d="M12 11H17M12 14.5H16" stroke="#10B981" stroke-width="1.6" stroke-linecap="round"/></svg>`,
+    brainstorm: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none"><circle cx="6" cy="12" r="2.5" fill="#0284C7"/><circle cx="18" cy="6" r="2.5" fill="#10B981"/><circle cx="18" cy="18" r="2.5" fill="#6366F1"/><path d="M8.5 11L15.5 7M8.5 13L15.5 17" stroke="#0284C7" stroke-width="1.7"/></svg>`,
+    coder: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M8 8L4 12L8 16M16 8L20 12L16 16M13.5 6L10.5 18" stroke="#4F46E5" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    debugger: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M3 13H7L9.5 7L13.5 17L16 12H21" stroke="#F43F5E" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    verifier: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8.5" stroke="#10B981" stroke-width="1.8" stroke-dasharray="4 3"/><path d="M8.5 12.2L11 14.7L15.8 9.6" stroke="#00795D" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    serena: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none"><rect x="4" y="4" width="6" height="6" rx="1.8" fill="#6366F1" opacity="0.25" stroke="#4F46E5" stroke-width="1.7"/><rect x="14" y="4" width="6" height="6" rx="1.8" stroke="#0284C7" stroke-width="1.7"/><rect x="9" y="14" width="6" height="6" rx="1.8" fill="#10B981" opacity="0.25" stroke="#10B981" stroke-width="1.7"/><path d="M10 7H14M12 10V14" stroke="#6366F1" stroke-width="1.6"/></svg>`,
+  };
+
+  let activePkgId = DATA.agents[0].id;
+  let activePkgCat = "all";
+  let activeWfMode = "dual";
+  let activeWfStep = 0;
+
+  function renderPackageCards() {
+    const grid = $("#pkgCardsGrid");
+    if (!grid) return;
+    const filtered = DATA.agents.filter((a) => {
+      if (activePkgCat === "all") return true;
+      if (activePkgCat === "tool") return a.kindGroup === "tool";
+      return a.category === activePkgCat;
+    });
+
+    grid.innerHTML = filtered.map((a) => {
+      const catKey = a.kindGroup === "tool" ? "tool" : a.category;
+      const catLabel = a.kindGroup === "tool" ? "LSP Tool" : a.category;
+      const on = a.id === activePkgId;
+      return `
+        <button class="pkg-card ${on ? "active" : ""}" data-pkg-id="${esc(a.id)}" role="option" aria-selected="${on ? "true" : "false"}" type="button">
+          <div class="pkg-card-top">
+            <span class="pkg-emblem" aria-hidden="true">${PKG_EMBLEMS[a.id] || PKG_EMBLEMS.coder}</span>
+            <span class="pkg-cat-pill mono cat-${esc(catKey)}">${esc(catLabel)}</span>
+          </div>
+          <div class="pkg-card-name">${esc(a.name)}</div>
+          <div class="pkg-card-desc">${esc(a.summary)}</div>
+          <div class="pkg-card-foot mono">
+            <span>${a.roles.length} role${a.roles.length > 1 ? "s" : ""} · ${a.readonlyOnly ? "RO" : "RO/RW"}</span>
+            <span>${on ? "Inspecting ●" : "Explore →"}</span>
+          </div>
+        </button>
+      `;
+    }).join("");
+
+    $$("[data-pkg-id]", grid).forEach((btn) => {
       btn.addEventListener("click", () => {
-        closeAllModals(false);
-        currentSearchHits[i].action();
+        activePkgId = btn.getAttribute("data-pkg-id");
+        activeWfStep = 0;
+        renderPackageCards();
+        renderPackageSpotlight();
       });
     });
   }
 
-  function updateSearchSelection(nextIdx) {
-    if (!currentSearchHits.length || !searchResults) return;
-    selectedHitIdx = (nextIdx + currentSearchHits.length) % currentSearchHits.length;
-    const btns = $$("[data-hit-idx]", searchResults);
-    btns.forEach((b, i) => {
-      const sel = i === selectedHitIdx;
-      b.classList.toggle("is-selected", sel);
-      b.setAttribute("aria-selected", String(sel));
-      if (sel) b.scrollIntoView({ block: "nearest" });
+  function renderWorkflowGraphSvg(agent) {
+    const svgHost = $("#wfSvgHost");
+    const mobileList = $("#wfMobileSteps");
+    const titleEl = $("#wfStepTitle");
+    const descEl = $("#wfStepDesc");
+    const counterEl = $("#wfStepCounter");
+    if (!svgHost) return;
+    const noAnim = reducedMotion();
+
+    const upSteps = agent.upstreamFlow || [];
+    const agSteps = agent.agpkgFlow || [];
+    const total = activeWfMode === "upstream" ? upSteps.length : agSteps.length;
+    if (activeWfStep >= total) activeWfStep = 0;
+
+    const showUp = activeWfMode === "dual" || activeWfMode === "upstream";
+    const showAg = activeWfMode === "dual" || activeWfMode === "agpkg";
+    const W = 1020;
+    const H = activeWfMode === "dual" ? 272 : 140;
+
+    const clipLabel = (str, max) => str.length <= max ? str : str.slice(0, max - 1).trimEnd() + "…";
+
+    const renderLane = (steps, yTop, laneTag, isAgLane) => {
+      const n = steps.length;
+      const gap = 20;
+      const cardW = Math.min(234, (W - 40 - gap * (n - 1)) / n);
+      const startX = (W - (cardW * n + gap * (n - 1))) / 2;
+      const toneFor = (t) => t === "verify" ? "#10B981" : t === "firewall" ? "#F59E0B" : t === "ro" ? "#0284C7" : "#6366F1";
+
+      let out = `<text x="${startX}" y="${yTop - 10}" font-family="JetBrains Mono, monospace" font-size="9.6" font-weight="700" fill="${isAgLane ? "var(--accent-verify)" : "var(--ink-muted)"}">${esc(laneTag)}</text>`;
+
+      // Connectors with animated packets
+      for (let i = 0; i < n - 1; i++) {
+        const x1 = startX + i * (cardW + gap) + cardW;
+        const x2 = startX + (i + 1) * (cardW + gap);
+        const ym = yTop + 44;
+        const pid = `wf-${isAgLane ? "a" : "u"}-${i}`;
+        out += `<path id="${pid}" d="M ${x1} ${ym} C ${x1 + 10} ${ym}, ${x2 - 10} ${ym}, ${x2} ${ym}" stroke="${isAgLane ? "#10B981" : "var(--border)"}" stroke-width="2" opacity="0.78"/>`;
+        if (!noAnim && isAgLane) {
+          out += `<circle r="3.6" fill="#10B981"><animateMotion dur="1.7s" repeatCount="indefinite" begin="${(i * 0.45).toFixed(2)}s"><mpath href="#${pid}"/></animateMotion></circle>`;
+        }
+      }
+
+      // Stage Cards
+      steps.forEach((st, i) => {
+        const x = startX + i * (cardW + gap);
+        const on = i === activeWfStep && (isAgLane || activeWfMode === "upstream");
+        const c = toneFor(st.type);
+        out += `
+          <g class="wf-stage-node" data-wf-idx="${i}" style="cursor:pointer;" transform="translate(${x}, ${yTop})">
+            <rect x="0" y="0" width="${cardW}" height="88" rx="14" fill="var(--svg-card-fill)" stroke="${on ? c : "var(--border)"}" stroke-width="${on ? 2.4 : 1.2}"/>
+            <rect x="10" y="10" width="56" height="18" rx="6" fill="${c}" opacity="0.14"/>
+            <text x="38" y="22.5" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="8.6" font-weight="700" fill="${c}">${esc(st.type.toUpperCase())}</text>
+            <text x="${cardW - 12}" y="22.5" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="9" fill="var(--ink-quiet)">0${i + 1}</text>
+            <text x="12" y="49" font-family="Plus Jakarta Sans, sans-serif" font-size="12.5" font-weight="800" fill="var(--ink)">${esc(clipLabel(st.title, 26))}</text>
+            <text x="12" y="69" font-family="JetBrains Mono, monospace" font-size="9.2" fill="var(--ink-muted)">${esc(clipLabel(st.role, 29))}</text>
+          </g>
+        `;
+      });
+      return out;
+    };
+
+    svgHost.innerHTML = `
+      <svg viewBox="0 0 ${W} ${H}" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Animated workflow stage graph for ${esc(agent.name)}">
+        ${showUp ? renderLane(upSteps, 28, "UPSTREAM WORKFLOW LOGIC", false) : ""}
+        ${showAg ? renderLane(agSteps, activeWfMode === "dual" ? 156 : 28, "AGPKG ISOLATED EXECUTION BOUNDARY", true) : ""}
+      </svg>
+    `;
+
+    $$(".wf-stage-node", svgHost).forEach((el) => {
+      el.addEventListener("click", () => {
+        activeWfStep = Number(el.getAttribute("data-wf-idx") || 0);
+        renderWorkflowGraphSvg(agent);
+      });
+    });
+
+    const activeSteps = activeWfMode === "upstream" ? upSteps : agSteps;
+    const cur = activeSteps[activeWfStep] || activeSteps[0];
+    if (titleEl && cur) titleEl.textContent = `${cur.title} · ${cur.role}`;
+    if (descEl && cur) descEl.textContent = cur.desc;
+    if (counterEl) counterEl.textContent = `${activeWfStep + 1} / ${activeSteps.length}`;
+
+    if (mobileList) {
+      mobileList.innerHTML = activeSteps.map((s, i) => `
+        <li style="padding:10px 12px;border-radius:12px;background:var(--surface);border:1px solid ${i === activeWfStep ? "var(--glow-verify)" : "var(--hairline)"};">
+          <strong style="font-size:13.5px;">0${i + 1} · ${esc(s.title)}</strong>
+          <div style="font-size:12px;color:var(--ink-secondary);margin-top:3px;">${esc(s.desc)}</div>
+        </li>
+      `).join("");
+    }
+  }
+
+  function renderPackageSpotlight() {
+    const agent = DATA.agents.find((a) => a.id === activePkgId) || DATA.agents[0];
+    if (!agent) return;
+
+    const emb = $("#studioEmblem");
+    if (emb) emb.innerHTML = PKG_EMBLEMS[agent.id] || PKG_EMBLEMS.coder;
+    const nameEl = $("#studioName"), tierEl = $("#studioTier"), coordEl = $("#studioCoord"), sumEl = $("#studioSummary");
+    if (nameEl) nameEl.textContent = agent.name;
+    if (tierEl) tierEl.textContent = agent.tier;
+    if (coordEl) coordEl.textContent = agent.coord;
+    if (sumEl) sumEl.textContent = agent.summary;
+
+    const upWrap = $("#studioUpstreamLinkWrap");
+    if (upWrap) {
+      if (agent.upstreamRepo && agent.upstreamRef) {
+        upWrap.innerHTML = `<a class="sha-link mono" href="${esc(agent.upstreamRepo)}/tree/${esc(agent.upstreamRef)}" target="_blank" rel="noopener">Pinned SHA: ${esc(agent.upstreamRef.slice(0, 12))}… ↗</a>`;
+      } else {
+        upWrap.innerHTML = `<span class="sha-link mono">Built-in Zero-Dep Recipe</span>`;
+      }
+    }
+
+    const metaGrid = $("#studioMetaGrid");
+    if (metaGrid) {
+      metaGrid.innerHTML = [
+        agent.workspaceMode,
+        agent.sandbox,
+        agent.mcp.length ? agent.mcp[0] : "0 MCP tools",
+      ].map((m) => `<span class="meta-chip">${esc(m)}</span>`).join("");
+    }
+
+    const whyEl = $("#studioWhyAgpkg");
+    if (whyEl) whyEl.textContent = agent.whyAgpkg;
+    const benchEl = $("#studioBenchmark");
+    if (benchEl) benchEl.textContent = agent.benchmarkNote;
+
+    const rolesTbl = $("#studioRolesTable");
+    if (rolesTbl) {
+      rolesTbl.innerHTML = `
+        <thead><tr><th>Phase</th><th>Role</th><th>Mode</th><th>Runner</th><th>Cards</th><th>Purpose</th></tr></thead>
+        <tbody>
+          ${agent.roles.map((r) => `
+            <tr>
+              <td class="mono">P${r.phase}</td>
+              <td class="mono"><strong>@${esc(r.id)}</strong></td>
+              <td class="mono">${r.readonly ? "RO" : "RW"}</td>
+              <td class="mono">${esc(r.runner)}</td>
+              <td class="mono">${r.skills}</td>
+              <td>${esc(r.desc)}</td>
+            </tr>
+          `).join("")}
+        </tbody>`;
+    }
+
+    // Install & Run Command (explicitly suppress apply for RO-only packages!)
+    const cmdCode = $("#studioCmdCode");
+    const cmdHead = $("#studioCmdHeading");
+    if (cmdHead) cmdHead.textContent = agent.readonlyOnly ? "INSTALL & RUN (READ-ONLY AUDIT · NO APPLY NEEDED)" : "INSTALL, RUN & EXPLICIT APPLY";
+    if (cmdCode) {
+      const lines = [
+        `agpkg env create ${agent.shortName}`,
+        `agpkg run ${agent.shortName} --target . --task "${agent.sampleTask}"`,
+      ];
+      if (!agent.readonlyOnly) {
+        lines.push(`# Verify passed on host? Apply explicitly:`);
+        lines.push(`agpkg apply "<run_id>" --branch feat/${agent.shortName}`);
+      }
+      cmdCode.textContent = lines.join("\n");
+    }
+
+    renderWorkflowGraphSvg(agent);
+  }
+
+  $$("[data-pkg-cat]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      activePkgCat = btn.getAttribute("data-pkg-cat");
+      $$("[data-pkg-cat]").forEach((b) => b.classList.toggle("active", b === btn));
+      renderPackageCards();
+    });
+  });
+
+  $$("[data-pkg-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const tab = btn.getAttribute("data-pkg-tab");
+      $$("[data-pkg-tab]").forEach((b) => {
+        const on = b === btn;
+        b.classList.toggle("active", on);
+        b.setAttribute("aria-selected", on ? "true" : "false");
+      });
+      $$("[data-pkg-pane]").forEach((p) => p.classList.toggle("active", p.getAttribute("data-pkg-pane") === tab));
+      const wfCtrl = $("#wfToolbarControls");
+      if (wfCtrl) wfCtrl.style.display = tab === "workflow" ? "flex" : "none";
+    });
+  });
+
+  $$("[data-mode]", $("#wfViewModeGroup") || document).forEach((btn) => {
+    btn.addEventListener("click", () => {
+      activeWfMode = btn.getAttribute("data-mode");
+      $$("[data-mode]", $("#wfViewModeGroup")).forEach((b) => b.classList.toggle("active", b === btn));
+      const agent = DATA.agents.find((a) => a.id === activePkgId) || DATA.agents[0];
+      renderWorkflowGraphSvg(agent);
+    });
+  });
+
+  const wfStepBtn = $("#wfStepBtn"), wfResetBtn = $("#wfResetBtn");
+  if (wfStepBtn) wfStepBtn.addEventListener("click", () => {
+    const agent = DATA.agents.find((a) => a.id === activePkgId) || DATA.agents[0];
+    const len = activeWfMode === "upstream" ? agent.upstreamFlow.length : agent.agpkgFlow.length;
+    activeWfStep = (activeWfStep + 1) % len;
+    renderWorkflowGraphSvg(agent);
+  });
+  if (wfResetBtn) wfResetBtn.addEventListener("click", () => {
+    activeWfStep = 0;
+    const agent = DATA.agents.find((a) => a.id === activePkgId) || DATA.agents[0];
+    renderWorkflowGraphSvg(agent);
+  });
+
+  renderPackageCards();
+  renderPackageSpotlight();
+
+  // =========================================================================
+  // 9. CHAPTER 7 · QUICKSTART TABS
+  // =========================================================================
+  const qsCopyBtn = $("#qsCopyBtn");
+  $$("[data-qs-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const tab = btn.getAttribute("data-qs-tab");
+      $$("[data-qs-tab]").forEach((b) => {
+        const on = b === btn;
+        b.classList.toggle("active", on);
+        b.setAttribute("aria-selected", on ? "true" : "false");
+      });
+      $$("[data-qs-pane]").forEach((p) => p.classList.toggle("active", p.getAttribute("data-qs-pane") === tab));
+      if (qsCopyBtn) {
+        if (tab === "prompt") {
+          qsCopyBtn.setAttribute("data-copy-target", "onePromptCode");
+          qsCopyBtn.setAttribute("data-default-label", "Copy 1-prompt");
+          qsCopyBtn.textContent = "Copy 1-prompt";
+        } else {
+          qsCopyBtn.setAttribute("data-copy-target", "qsCliCopyPayload");
+          qsCopyBtn.setAttribute("data-default-label", "Copy setup & run");
+          qsCopyBtn.textContent = "Copy setup & run";
+        }
+      }
+    });
+  });
+
+  // =========================================================================
+  // 10. FIGURE LIGHTBOX & CMD+K SEARCH MODAL
+  // =========================================================================
+  const figLightbox = $("#figLightbox");
+  const figLightboxImg = $("#figLightboxImg");
+  const figLightboxClose = $("#figLightboxClose");
+  const searchModal = $("#searchModal");
+  const searchInput = $("#searchInput");
+  const searchResults = $("#searchResults");
+
+  const closeModals = () => {
+    if (figLightbox) figLightbox.classList.remove("open");
+    if (searchModal) searchModal.classList.remove("open");
+    document.body.classList.remove("modal-open");
+  };
+
+  $$("[data-lightbox-src]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (!figLightbox || !figLightboxImg) return;
+      figLightboxImg.src = btn.getAttribute("data-lightbox-src");
+      figLightboxImg.alt = btn.getAttribute("data-lightbox-alt") || "";
+      figLightbox.classList.add("open");
+      document.body.classList.add("modal-open");
+    });
+  });
+  if (figLightboxClose) figLightboxClose.addEventListener("click", closeModals);
+  if (figLightbox) figLightbox.addEventListener("click", (e) => { if (e.target === figLightbox) closeModals(); });
+
+  // Search Catalog
+  const SEARCH_INDEX = [
+    { title: "Visual Capabilities (Bento)", sub: "$AGPKG_HOME, 4-Harness Hub, SHA-256 Vault, FLOW.md", kind: "Section", action: () => { location.hash = "#capabilities"; } },
+    { title: "Context-Isolation Arena", sub: "pypa/packaging 128k live comparison", kind: "Section", action: () => { location.hash = "#mental-model"; } },
+    { title: "Benchmarks (270 live runs)", sub: "Quadrant, 8-Repo Lollipop, 300s Recovery, Radar, 5 SVGs", kind: "Section", action: () => { location.hash = "#benchmarks"; } },
+    { title: "Luminous Architecture Blueprint", sub: "Host, $AGPKG_HOME, OS Sandbox, SHA-256 Gate, FLOW.md", kind: "Section", action: () => { location.hash = "#architecture"; } },
+    { title: "Quickstart (3 steps or 1 prompt)", sub: "agpkg quickstart · zero global dotfile edits", kind: "Section", action: () => { location.hash = "#quickstart"; } },
+    ...DATA.agents.map((a) => ({
+      title: a.name,
+      sub: `${a.coord} · ${a.tier}`,
+      kind: a.kindGroup === "tool" ? "LSP Tool" : "Package",
+      action: () => {
+        activePkgId = a.id;
+        activePkgCat = "all";
+        $$("[data-pkg-cat]").forEach((b) => b.classList.toggle("active", b.getAttribute("data-pkg-cat") === "all"));
+        renderPackageCards();
+        renderPackageSpotlight();
+        const el = $("#packages");
+        if (el) el.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth" });
+      },
+    })),
+  ];
+
+  function renderSearch(q) {
+    if (!searchResults) return;
+    const term = String(q || "").trim().toLowerCase();
+    const hits = SEARCH_INDEX.filter((item) =>
+      !term || item.title.toLowerCase().includes(term) || item.sub.toLowerCase().includes(term)
+    ).slice(0, 10);
+    searchResults.innerHTML = hits.length
+      ? hits.map((h, i) => `
+          <button class="search-item" data-sr-idx="${i}" type="button">
+            <div>
+              <div class="search-item-title">${esc(h.title)}</div>
+              <div class="search-item-sub mono">${esc(h.sub)}</div>
+            </div>
+            <span class="search-item-kind mono">${esc(h.kind)}</span>
+          </button>`).join("")
+      : `<div style="padding:18px;text-align:center;color:var(--ink-muted);font-size:13.5px;">No matching packages or sections.</div>`;
+    $$(".search-item", searchResults).forEach((btn, i) => {
+      btn.addEventListener("click", () => {
+        closeModals();
+        hits[i].action();
+      });
     });
   }
 
-  function openSearch() {
-    if (!searchModal || !searchInput) return;
-    lastFocusedEl = document.activeElement;
+  const openSearch = () => {
+    if (!searchModal) return;
     setDrawerOpen(false);
-    closeAllModals(false);
+    closeModals();
     searchModal.classList.add("open");
-    syncModalScrollLock();
-    searchInput.value = "";
-    renderSearchHits("");
-    setTimeout(() => searchInput.focus(), 16);
-  }
+    document.body.classList.add("modal-open");
+    renderSearch(searchInput ? searchInput.value : "");
+    if (searchInput) setTimeout(() => searchInput.focus(), 20);
+  };
 
   const openSearchBtn = $("#openSearchBtn");
   const mobileSearchBtn = $("#mobileSearchBtn");
   if (openSearchBtn) openSearchBtn.addEventListener("click", openSearch);
   if (mobileSearchBtn) mobileSearchBtn.addEventListener("click", openSearch);
-  if (searchModal) {
-    searchModal.addEventListener("click", (e) => {
-      if (e.target === searchModal) closeAllModals(true);
-    });
-  }
-  if (searchInput) {
-    searchInput.addEventListener("input", () => renderSearchHits(searchInput.value));
-    searchInput.addEventListener("keydown", (e) => {
-      if (e.key === "ArrowDown") {
-        e.preventDefault();
-        updateSearchSelection(selectedHitIdx + 1);
-      } else if (e.key === "ArrowUp") {
-        e.preventDefault();
-        updateSearchSelection(selectedHitIdx - 1);
-      } else if (e.key === "Enter" && currentSearchHits[selectedHitIdx]) {
-        e.preventDefault();
-        const hit = currentSearchHits[selectedHitIdx];
-        closeAllModals(false);
-        hit.action();
-      }
-    });
-  }
+  if (searchModal) searchModal.addEventListener("click", (e) => { if (e.target === searchModal) closeModals(); });
+  if (searchInput) searchInput.addEventListener("input", () => renderSearch(searchInput.value));
 
   document.addEventListener("keydown", (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
       e.preventDefault();
-      if (searchModal && searchModal.classList.contains("open")) closeAllModals(true);
-      else openSearch();
+      openSearch();
     } else if (e.key === "Escape") {
-      closeAllModals(true);
+      closeModals();
       setDrawerOpen(false);
     }
   });
 
-  // ---------- 14. Deterministic Topbar Scroll Spy (Clear on Hero) ----------
+  // Active Nav Section Observer (clears active state when scrolled to top hero)
   const navLinks = $$(".desktop-nav .nav-link");
-  const spySections = ["#overview", "#mental-model", "#benchmarks", "#architecture", "#packages", "#quickstart"]
-    .map((sel) => $(sel))
-    .filter(Boolean);
-
-  function updateActiveNav() {
-    if (!navLinks.length || !spySections.length) return;
-    const probeY = 120;
-    let currentId = "#overview";
-    for (const sec of spySections) {
-      const rect = sec.getBoundingClientRect();
-      if (rect.top <= probeY) {
-        currentId = "#" + sec.id;
+  const sections = navLinks.map((l) => $(l.getAttribute("href"))).filter(Boolean);
+  const clearNavAboveHero = () => {
+    if (window.scrollY < 420) {
+      navLinks.forEach((l) => l.classList.remove("active"));
+    }
+  };
+  window.addEventListener("scroll", clearNavAboveHero, { passive: true });
+  if ("IntersectionObserver" in window && sections.length) {
+    const obs = new IntersectionObserver((entries) => {
+      if (window.scrollY < 420) {
+        navLinks.forEach((l) => l.classList.remove("active"));
+        return;
       }
-    }
-    // Near bottom of page, activate Quickstart cleanly
-    if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 24) {
-      currentId = "#quickstart";
-    }
-    navLinks.forEach((a) => {
-      const isMatch = currentId !== "#overview" && a.getAttribute("href") === currentId;
-      a.classList.toggle("active", isMatch);
-    });
+      entries.forEach((en) => {
+        if (en.isIntersecting) {
+          const id = "#" + en.target.id;
+          navLinks.forEach((l) => l.classList.toggle("active", l.getAttribute("href") === id));
+        }
+      });
+    }, { rootMargin: "-30% 0px -55% 0px" });
+    sections.forEach((sec) => obs.observe(sec));
   }
-
-  window.addEventListener("scroll", updateActiveNav, { passive: true });
-  window.addEventListener("resize", updateActiveNav, { passive: true });
-  updateActiveNav();
+  clearNavAboveHero();
 })();
