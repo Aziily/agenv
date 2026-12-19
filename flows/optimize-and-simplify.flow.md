@@ -1,5 +1,5 @@
 ---
-agenv_flow: 1
+agpkg_flow: 1
 name: optimize-and-simplify
 provenance: flow::local::optimize-and-simplify::main
 harnesses: [claude, agy, codex, dsh]

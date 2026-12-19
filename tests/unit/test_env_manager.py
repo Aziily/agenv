@@ -1,4 +1,4 @@
-"""Unit tests for agenv.store and agenv.env_manager (offline, zero host pollution)."""
+"""Unit tests for agpkg.store and agpkg.env_manager (offline, zero host pollution)."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from agenv.env_manager import (
+from agpkg.env_manager import (
     check_system_bins,
     create_env,
     inspect_env,
@@ -20,9 +20,9 @@ from agenv.env_manager import (
     resolve_installed_env_paths,
     resolve_recipe_env_paths,
 )
-from agenv.errors import AgenvError, MissingDependencyError, RecipeValidationError
-from agenv.schema import AgentMeta, LineageSpec, Recipe
-from agenv.store import _REMOTE_PREFIXES, fetch_upstream
+from agpkg.errors import AgpkgError, MissingDependencyError, RecipeValidationError
+from agpkg.schema import AgentMeta, LineageSpec, Recipe
+from agpkg.store import _REMOTE_PREFIXES, fetch_upstream
 from tests.helpers.git import git as _git_helper
 
 
@@ -97,13 +97,13 @@ def _write_recipe(
 def test_create_inspect_list_remove_env_with_wheel_and_node_shims(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    home = tmp_path / "agenv-home"
+    home = tmp_path / "agpkg-home"
     secret = "sk-secret-env-manager-test-999999"
     monkeypatch.setenv("DEEPSEEK_API_KEY", secret)
 
     repo, sha1, _ = _create_upstream_repo(tmp_path)
     rpath = _write_recipe(
-        tmp_path / "recipes" / "demo-agent" / "agenv.toml",
+        tmp_path / "recipes" / "demo-agent" / "agpkg.toml",
         upstream_repo=str(repo),
         upstream_ref=sha1,
         system_bins=["git", "uv"],
@@ -113,7 +113,7 @@ def test_create_inspect_list_remove_env_with_wheel_and_node_shims(
         ],
         shims=["demo-tool"],
     )
-    meta = create_env(rpath, agenv_home=home)
+    meta = create_env(rpath, agpkg_home=home)
     assert (
         meta.name == "demo-agent"
         and _git(["rev-parse", "HEAD"], cwd=Path(meta.store_dir or "")) == sha1
@@ -136,8 +136,8 @@ def test_create_inspect_list_remove_env_with_wheel_and_node_shims(
 
     assert [e.name for e in list_envs(home)] == ["demo-agent"]
     assert inspect_env("demo-agent", home).model_dump() == meta.model_dump()
-    with pytest.raises(AgenvError, match="already exists"):
-        create_env(rpath, agenv_home=home, force=False)
+    with pytest.raises(AgpkgError, match="already exists"):
+        create_env(rpath, agpkg_home=home, force=False)
 
     # remove_env handles 0555/0444 read-only subdirs cleanly
     ro_dir = Path(meta.env_dir) / "locked"
@@ -149,7 +149,7 @@ def test_create_inspect_list_remove_env_with_wheel_and_node_shims(
 
     # Local node_modules/.bin shim without upstream repo
     node_r = _write_recipe(
-        tmp_path / "node-only" / "agenv.toml",
+        tmp_path / "node-only" / "agpkg.toml",
         name="node-only",
         install_steps=[
             "mkdir -p {env_dir}/node_modules/.bin",
@@ -160,7 +160,7 @@ def test_create_inspect_list_remove_env_with_wheel_and_node_shims(
         ],
         shims=["nbin"],
     )
-    nmeta = create_env(node_r, agenv_home=home)
+    nmeta = create_env(node_r, agpkg_home=home)
     assert (
         subprocess.run(
             [str(Path(nmeta.shims_dir) / "nbin"), "hi"], capture_output=True, text=True, check=True
@@ -177,7 +177,7 @@ def test_fetch_upstream_sha_verification_cache_reuse_and_bin_checks(
     with pytest.raises(MissingDependencyError, match="missing-bin-999"):
         check_system_bins(["git", "missing-bin-999"])
 
-    home = tmp_path / "agenv-home"
+    home = tmp_path / "agpkg-home"
     repo, sha1, sha2 = _create_upstream_repo(tmp_path)
 
     # Missing SHA and spoofed branch named as 40-char SHA fail closed
@@ -188,7 +188,7 @@ def test_fetch_upstream_sha_verification_cache_reuse_and_bin_checks(
                     name="bad", description="d", upstream_repo=str(repo), upstream_ref="0" * 40
                 )
             ),
-            agenv_home=home,
+            agpkg_home=home,
         )
     spoof = "f" * 40
     _git(["branch", spoof, sha2], cwd=repo)
@@ -199,49 +199,49 @@ def test_fetch_upstream_sha_verification_cache_reuse_and_bin_checks(
                     name="spoof", description="d", upstream_repo=str(repo), upstream_ref=spoof
                 )
             ),
-            agenv_home=home,
+            agpkg_home=home,
         )
 
     # Valid fetch reuses cache even after source repo deleted, and detects tampered cache HEAD
     rec = Recipe(
         agent=AgentMeta(name="cached", description="d", upstream_repo=str(repo), upstream_ref=sha1)
     )
-    cached = fetch_upstream(rec, agenv_home=home)
+    cached = fetch_upstream(rec, agpkg_home=home)
     assert cached is not None
     shutil.rmtree(repo)
-    assert fetch_upstream(rec, agenv_home=home) == cached
+    assert fetch_upstream(rec, agpkg_home=home) == cached
     _git(["checkout", "--detach", sha2], cwd=cached)
     with pytest.raises(RecipeValidationError, match="SHA mismatch"):
-        fetch_upstream(rec, agenv_home=home)
+        fetch_upstream(rec, agpkg_home=home)
 
     # Failed install step cleans up and redacts secrets
     secret = "sk-fail-step-secret-1234567890"
     monkeypatch.setenv("DEEPSEEK_API_KEY", secret)
     bad_r = _write_recipe(
-        tmp_path / "bad" / "agenv.toml",
+        tmp_path / "bad" / "agpkg.toml",
         name="broken",
         install_steps=[f'echo "boom {secret}" >&2; exit 1'],
     )
-    with pytest.raises(AgenvError) as exc:
-        create_env(bad_r, agenv_home=home)
+    with pytest.raises(AgpkgError) as exc:
+        create_env(bad_r, agpkg_home=home)
     assert secret not in str(exc.value) and not (home / "envs" / "broken").exists()
 
 
 def test_resolve_env_paths_derivative_fallback_and_symlink_traversal_guards(tmp_path: Path) -> None:
-    home = tmp_path / "agenv-home"
+    home = tmp_path / "agpkg-home"
     deriv_rec = Recipe(
         schema_version="1.1",
         agent=AgentMeta(name="my-agent", description="d"),
         lineage=LineageSpec(kind="build", source="local", branch="custom"),
     )
-    assert resolve_recipe_env_paths(deriv_rec, agenv_home=home) == (None, None)
+    assert resolve_recipe_env_paths(deriv_rec, agpkg_home=home) == (None, None)
 
     parent_meta = create_env(
-        _write_recipe(tmp_path / "p" / "agenv.toml", name="my-agent"), agenv_home=home
+        _write_recipe(tmp_path / "p" / "agpkg.toml", name="my-agent"), agpkg_home=home
     )
-    assert resolve_recipe_env_paths(deriv_rec, agenv_home=home)[1] == Path(parent_meta.shims_dir)
+    assert resolve_recipe_env_paths(deriv_rec, agpkg_home=home)[1] == Path(parent_meta.shims_dir)
 
-    deriv_toml = tmp_path / "d" / "agenv.toml"
+    deriv_toml = tmp_path / "d" / "agpkg.toml"
     deriv_toml.parent.mkdir()
     deriv_toml.write_text(
         'schema_version = "1.1"\n[agent]\nname = "my-agent"\ndescription = "d"\n'
@@ -249,8 +249,8 @@ def test_resolve_env_paths_derivative_fallback_and_symlink_traversal_guards(tmp_
         '[runtime]\nsystem_bins = ["git"]\n',
         encoding="utf-8",
     )
-    deriv_meta = create_env(deriv_toml, agenv_home=home)
-    assert resolve_recipe_env_paths(deriv_rec, agenv_home=home)[1] == Path(deriv_meta.shims_dir)
+    deriv_meta = create_env(deriv_toml, agpkg_home=home)
+    assert resolve_recipe_env_paths(deriv_rec, agpkg_home=home)[1] == Path(deriv_meta.shims_dir)
 
     # Traversal & symlinked env.json rejected fail-closed
     evil_dir = home / "evil"
@@ -260,8 +260,8 @@ def test_resolve_env_paths_derivative_fallback_and_symlink_traversal_guards(tmp_
         json.dumps({"store_dir": "/tmp/pwn", "shims_dir": "/tmp/pwn"}), encoding="utf-8"
     )
     for bad in ("../evil", str(evil_dir), "foo/../../evil"):
-        assert resolve_installed_env_paths(bad, agenv_home=home) == (None, None)
+        assert resolve_installed_env_paths(bad, agpkg_home=home) == (None, None)
     sym_env = home / "envs" / "sym-env"
     sym_env.mkdir(parents=True)
     (sym_env / "env.json").symlink_to(evil_meta)
-    assert resolve_installed_env_paths("sym-env", agenv_home=home) == (None, None)
+    assert resolve_installed_env_paths("sym-env", agpkg_home=home) == (None, None)

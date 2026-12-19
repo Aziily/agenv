@@ -12,20 +12,20 @@ Structured 3-phase SWE fault-repair pipeline (`OpenAutoCoder/Agentless`) enforci
 
 ### Non-Negotiable Pipeline Firewalls
 - **No Premature Editing**: Phase 1 (`localizer`) must never patch code — separating fault localization from patching prevents tunnel vision and speculative edits.
-- **Frozen Tests**: Existing `tests/**/*.py` are read-only in Phase 2 (`repairer`) and SHA-256 checked by `agenv verify`. Never weaken tests to make a patch pass.
+- **Frozen Tests**: Existing `tests/**/*.py` are read-only in Phase 2 (`repairer`) and SHA-256 checked by `agpkg verify`. Never weaken tests to make a patch pass.
 - **Independent Validation**: Phase 3 (`validator`) inspects `git diff` and executes `pytest -q` + ephemeral reproduction checks in a fresh read-only context.
 
 ## Recommended Flexible Flow
 
 ```text
-agenv prepare -> agenv freeze -> localizer -> repairer -> validator
+agpkg prepare -> agpkg freeze -> localizer -> repairer -> validator
   -> [if validator fails: route back to repairer (patch flaw) or localizer (wrong root cause)]
-  -> agenv verify -> agenv finish --cleanup
+  -> agpkg verify -> agpkg finish --cleanup
 ```
 
-1. **Prepare & Freeze**: Prepare an isolated `git-worktree` and call `agenv freeze <run_id>` to lock `tests/**/*.py`.
+1. **Prepare & Freeze**: Prepare an isolated `git-worktree` and call `agpkg freeze <run_id>` to lock `tests/**/*.py`.
 2. **Phase 1 — `localizer`**: Spawn `agentless::localizer` with the issue description / failing trace. It executes the 3-step narrowing funnel (suspect files -> classes/functions -> exact line ranges & root cause).
 3. **Phase 2 — `repairer`**: Spawn `agentless::repairer` with the localization handoff to apply a minimal, idiomatic fix strictly at the localized spans.
-4. **Phase 3 — `validator`**: Spawn `agentless::validator` to inspect `git diff`, run `pytest -q` via `agenv exec`, and execute an ephemeral reproduction check for the reported bug.
+4. **Phase 3 — `validator`**: Spawn `agentless::validator` to inspect `git diff`, run `pytest -q` via `agpkg exec`, and execute an ephemeral reproduction check for the reported bug.
    - **Adaptive Retry**: If validation fails because the fix was incomplete, send `validator`'s failure trace back to `repairer`. If the root cause itself was mislocalized, re-run `localizer` with the new evidence before patching again (cap at 2–3 cycles).
-5. **Deterministic Gate & Cleanup**: Run `agenv verify <run_id>` (`tests/**/*.py` SHA-256 + `pytest -q`), export the verified patch if ready, and call `agenv finish <run_id> --cleanup`.
+5. **Deterministic Gate & Cleanup**: Run `agpkg verify <run_id>` (`tests/**/*.py` SHA-256 + `pytest -q`), export the verified patch if ready, and call `agpkg finish <run_id> --cleanup`.

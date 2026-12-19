@@ -2,29 +2,29 @@
 
 Simulates a brand-new user starting from a 100% uninitialized git repository:
   - ZERO `.claude/`, `.dsh/`, `.codex/`, `.agents/`, ZERO `AGENTS.md`
-  - ZERO `agenv` on `PATH` (only a prebuilt wheel `<wheel_path>` and `uv` are available!)
+  - ZERO `agpkg` on `PATH` (only a prebuilt wheel `<wheel_path>` and `uv` are available!)
 
 Covers all 4 supported harnesses live against DeepSeek (`deepseek-flash`):
   1. `test_one_prompt_cold_start_claude_live` — normal `claude-local` (NO `--agent`), Session 1
      cold-start install + quickstart + registry + playbook + prepare + native `Agent` dispatch +
-     `bwrap` `agenv exec` + verify PASS + cleanup, plus Session 2 verifying native
-     `agenv-runner-ro` & `agenv-runner` discovery (`by_type` recorded for both sessions).
+     `bwrap` `agpkg exec` + verify PASS + cleanup, plus Session 2 verifying native
+     `agpkg-runner-ro` & `agpkg-runner` discovery (`by_type` recorded for both sessions).
   2. `test_one_prompt_cold_start_dsh_live` — bare `dsh-local headless` (NO `--patch`!) Session 1
-     cold-start install + quickstart + registry + playbook + prepare + `bwrap` `agenv exec` +
-     verify PASS + cleanup, plus Session 2 `dsh-local headless --patch .dsh/agenv-runner.yml`
+     cold-start install + quickstart + registry + playbook + prepare + `bwrap` `agpkg exec` +
+     verify PASS + cleanup, plus Session 2 `dsh-local headless --patch .dsh/agpkg-runner.yml`
      using the EXACT Session-1 generated bootloader (zero manual edits) to dispatch native
-     `agenv-runner-ro` and `agenv-runner` subagents.
+     `agpkg-runner-ro` and `agpkg-runner` subagents.
   3. `test_one_prompt_cold_start_codex_live` — `codex-local exec --json` via
      `ResponsesToChatBridge(override_model="deepseek-flash")` Session 1 cold-start install +
-     quickstart + registry + playbook + prepare + `bwrap` `agenv exec` + verify PASS + cleanup,
-     plus Session 2 with trusted workspace proving generated `.codex/agents/agenv-runner{,-ro}.toml`
+     quickstart + registry + playbook + prepare + `bwrap` `agpkg exec` + verify PASS + cleanup,
+     plus Session 2 with trusted workspace proving generated `.codex/agents/agpkg-runner{,-ro}.toml`
      are discovered natively via `spawn_agent` / `wait_agent`.
   4. `test_one_prompt_cold_start_agy_live` — `agy-local` via
      `GeminiToChatBridge(override_model="deepseek-flash")` +
      `--settings '{"modelProvider":"gemini"}'` (ZERO Google OAuth!) Session 1 cold-start install +
-     quickstart + registry + playbook + prepare + `bwrap` `agenv exec` + verify PASS + cleanup,
-     plus Session 2 verifying native `invoke_subagent` dispatch of `agenv-runner-ro` and
-     `agenv-runner`.
+     quickstart + registry + playbook + prepare + `bwrap` `agpkg exec` + verify PASS + cleanup,
+     plus Session 2 verifying native `invoke_subagent` dispatch of `agpkg-runner-ro` and
+     `agpkg-runner`.
 """
 
 from __future__ import annotations
@@ -41,13 +41,13 @@ from typing import Any
 
 import pytest
 
-from agenv.adapters.codex import build_codex_exec_command, render_codex_multi_agent_config
-from agenv.bridges import (
+from agpkg.adapters.codex import build_codex_exec_command, render_codex_multi_agent_config
+from agpkg.bridges import (
     GeminiToChatBridge,
     ResponsesToChatBridge,
     render_codex_bridge_config_toml,
 )
-from agenv.runner import finish_run, load_run_state
+from agpkg.runner import finish_run, load_run_state
 from tests.helpers.cli import parse_claude_json as _parse_claude_json
 from tests.helpers.env import (
     AGY_LOCAL_BIN,
@@ -71,15 +71,15 @@ _HOST_WATCH_EXTRA = (
     ".gemini/antigravity-cli",
     ".gemini/antigravity-cli/settings.json",
     ".cache/nanolize",
-    ".agenv",
+    ".agpkg",
 )
 
 
 @pytest.fixture(scope="module")
-def built_agenv_wheel(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """Build a fresh agenv wheel once in a temp dir (never creating dist/ in the repo)."""
+def built_agpkg_wheel(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Build a fresh agpkg wheel once in a temp dir (never creating dist/ in the repo)."""
     dist_before = (REPO_ROOT / "dist").exists()
-    wheel_dir = tmp_path_factory.mktemp("agenv_wheel")
+    wheel_dir = tmp_path_factory.mktemp("agpkg_wheel")
     proc = subprocess.run(
         ["uv", "build", "--wheel", "--out-dir", str(wheel_dir)],
         cwd=REPO_ROOT,
@@ -92,26 +92,26 @@ def built_agenv_wheel(tmp_path_factory: pytest.TempPathFactory) -> Path:
     assert proc.returncode == 0, (
         f"uv build --wheel failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
     )
-    wheels = sorted(wheel_dir.glob("agenv-*.whl"))
+    wheels = sorted(wheel_dir.glob("agpkg-*.whl"))
     assert len(wheels) == 1, f"Expected 1 wheel in {wheel_dir}, got {wheels}"
     if not dist_before:
         assert not (REPO_ROOT / "dist").exists(), "uv build unexpectedly created repo dist/"
     return wheels[0]
 
 
-def _strip_agenv_from_path(raw_path: str) -> str:
-    """Remove every PATH entry containing an executable `agenv` binary (true cold-start)."""
+def _strip_agpkg_from_path(raw_path: str) -> str:
+    """Remove every PATH entry containing an executable `agpkg` binary (true cold-start)."""
     kept: list[str] = []
     for entry in raw_path.split(os.pathsep):
         if not entry:
             continue
-        cand = Path(entry) / "agenv"
+        cand = Path(entry) / "agpkg"
         if cand.exists() and os.access(cand, os.X_OK):
             continue
         kept.append(entry)
     cleaned = os.pathsep.join(kept)
-    assert shutil.which("agenv", path=cleaned) is None, (
-        f"agenv still resolvable on stripped PATH: {shutil.which('agenv', path=cleaned)}"
+    assert shutil.which("agpkg", path=cleaned) is None, (
+        f"agpkg still resolvable on stripped PATH: {shutil.which('agpkg', path=cleaned)}"
     )
     assert shutil.which("uv", path=cleaned) is not None, "uv must remain resolvable on PATH"
     return cleaned
@@ -145,7 +145,7 @@ def _create_fresh_project(root: Path) -> Path:
 
     (project / "app" / "__init__.py").write_text("", encoding="utf-8")
     (project / "app" / "math_ops.py").write_text(
-        '"""Simple math utilities with deliberate bugs for 1-prompt agenv onboarding test."""\n\n'
+        '"""Simple math utilities with deliberate bugs for 1-prompt agpkg onboarding test."""\n\n'
         "def clamp(value: float, low: float, high: float) -> float:\n"
         "    if low > high:\n"
         "        return value  # BUG: should raise ValueError\n"
@@ -257,23 +257,23 @@ def _find_bwrap_pytest_pass(run_dir: Path) -> list[dict[str, Any]]:
     ]
 
 
-def _list_run_dirs(agenv_home: Path) -> list[Path]:
-    runs_dir = agenv_home / "runs"
+def _list_run_dirs(agpkg_home: Path) -> list[Path]:
+    runs_dir = agpkg_home / "runs"
     if not runs_dir.is_dir():
         return []
     return sorted(p for p in runs_dir.iterdir() if p.is_dir())
 
 
-def _cleanup_stray_runs(agenv_home: Path) -> None:
-    for run_dir in _list_run_dirs(agenv_home):
+def _cleanup_stray_runs(agpkg_home: Path) -> None:
+    for run_dir in _list_run_dirs(agpkg_home):
         with contextlib.suppress(Exception):
-            state = load_run_state(run_dir.name, agenv_home=agenv_home)
+            state = load_run_state(run_dir.name, agpkg_home=agpkg_home)
             if state.status != "CLEANED":
-                finish_run(run_dir.name, cleanup=True, agenv_home=agenv_home)
+                finish_run(run_dir.name, cleanup=True, agpkg_home=agpkg_home)
 
 
 def _assert_run_verified_and_cleaned(
-    agenv_home: Path,
+    agpkg_home: Path,
     run_dir: Path,
     *,
     require_bwrap: bool = True,
@@ -286,7 +286,7 @@ def _assert_run_verified_and_cleaned(
     assert report["status"] == "PASS", f"Verify status not PASS for {run_id}: {report}"
     assert report["tampered_files"] == [], f"Tampered files in {run_id}: {report}"
 
-    state = load_run_state(run_id, agenv_home=agenv_home)
+    state = load_run_state(run_id, agpkg_home=agpkg_home)
     assert state.status == "CLEANED", f"Expected CLEANED for {run_id}, got {state.status}"
 
     bwrap_ok = _find_bwrap_pytest_pass(run_dir)
@@ -432,13 +432,13 @@ def _extract_agy_subagent_dispatches(events: list[dict[str, Any]]) -> tuple[list
 
 
 @pytest.mark.live_llm
-def test_one_prompt_cold_start_claude_live(tmp_path: Path, built_agenv_wheel: Path) -> None:
-    """TRUE cold-start 1-prompt Claude Code onboarding (NO agenv on PATH) + Session-2 check."""
+def test_one_prompt_cold_start_claude_live(tmp_path: Path, built_agpkg_wheel: Path) -> None:
+    """TRUE cold-start 1-prompt Claude Code onboarding (NO agpkg on PATH) + Session-2 check."""
     api_key = _require_live_prereqs()
     host_snap, bashrc_mtime = _watch_host_dotfiles()
 
     project = _create_fresh_project(tmp_path)
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
     user_venv = tmp_path / "user-venv"
     uv_cache = tmp_path / "uv-cache"
     claude_cfg_s1 = tmp_path / "claude-cfg-s1"
@@ -447,47 +447,47 @@ def test_one_prompt_cold_start_claude_live(tmp_path: Path, built_agenv_wheel: Pa
     claude_cfg_s2.mkdir()
 
     env_s1 = _deepseek_isolated_env(
-        agenv_home,
+        agpkg_home,
         claude_cfg_s1,
         api_key,
-        extra={"UV_CACHE_DIR": str(uv_cache), "AGENV_ENV_FILE": "/nonexistent"},
+        extra={"UV_CACHE_DIR": str(uv_cache), "AGPKG_ENV_FILE": "/nonexistent"},
     )
-    env_s1["PATH"] = _strip_agenv_from_path(env_s1["PATH"])
+    env_s1["PATH"] = _strip_agpkg_from_path(env_s1["PATH"])
 
     venv_bin = user_venv / "bin"
     prompt_s1 = (
-        "You are onboarding a brand-new user onto `agenv` in this 100% uninitialized repo. "
-        "`agenv` is NOT installed on PATH yet! Strictly project-local — NEVER touch ~/.claude, "
-        "~/.gemini, ~/.codex, ~/.dsh, ~/.agenv, or ~/.bashrc, and NEVER edit `app/math_ops.py` "
+        "You are onboarding a brand-new user onto `agpkg` in this 100% uninitialized repo. "
+        "`agpkg` is NOT installed on PATH yet! Strictly project-local — NEVER touch ~/.claude, "
+        "~/.gemini, ~/.codex, ~/.dsh, ~/.agpkg, or ~/.bashrc, and NEVER edit `app/math_ops.py` "
         "directly in the main conversation.\n"
         "Execute these exact steps in order:\n"
-        f"1. Install `agenv` (and `pytest`) into a fresh venv `{user_venv}` from the wheel "
-        f"`{built_agenv_wheel}`:\n"
+        f"1. Install `agpkg` (and `pytest`) into a fresh venv `{user_venv}` from the wheel "
+        f"`{built_agpkg_wheel}`:\n"
         f"   `uv venv {user_venv} --python 3.12 && uv pip install --python "
-        f"{user_venv}/bin/python {built_agenv_wheel} pytest`\n"
+        f"{user_venv}/bin/python {built_agpkg_wheel} pytest`\n"
         f"2. Using `PATH=\"{venv_bin}:$PATH\"`, run:\n"
-        f"   - `PATH=\"{venv_bin}:$PATH\" agenv quickstart --target . --harness claude "
+        f"   - `PATH=\"{venv_bin}:$PATH\" agpkg quickstart --target . --harness claude "
         "--model-profile deepseek-test --json`\n"
-        f"   - `PATH=\"{venv_bin}:$PATH\" agenv registry --json` (confirm 11 workflows including "
+        f"   - `PATH=\"{venv_bin}:$PATH\" agpkg registry --json` (confirm 11 workflows including "
         "`build::local::smoke-refactor::main` and `verify::local::deep-code-review::main`)\n"
-        f"   - `PATH=\"{venv_bin}:$PATH\" agenv playbook verify::local::deep-code-review::main "
+        f"   - `PATH=\"{venv_bin}:$PATH\" agpkg playbook verify::local::deep-code-review::main "
         "--json`\n"
-        f"3. Run `PATH=\"{venv_bin}:$PATH\" agenv prepare "
+        f"3. Run `PATH=\"{venv_bin}:$PATH\" agpkg prepare "
         "build::local::smoke-refactor::main@worker "
         "--target . --model-profile deepseek-test --json` and note `run_id`, `workspace_dir`, "
         "and `boot_doc_path`.\n"
-        "4. Dispatch a native subagent via the `Agent` tool: try `subagent_type=\"agenv-runner\"` "
-        "first passing `boot_doc_path`; if Claude Code rejects `agenv-runner` because "
-        "`.claude/agents/agenv-runner.md` was just created mid-session, immediately retry with "
+        "4. Dispatch a native subagent via the `Agent` tool: try `subagent_type=\"agpkg-runner\"` "
+        "first passing `boot_doc_path`; if Claude Code rejects `agpkg-runner` because "
+        "`.claude/agents/agpkg-runner.md` was just created mid-session, immediately retry with "
         "`subagent_type=\"general-purpose\"` passing the exact same `boot_doc_path`. Instruct the "
         "subagent to read `boot_doc_path`, fix `app/math_ops.py` strictly inside `workspace_dir` "
         "(NEVER touch `tests/test_contract.py` or the main repo), and run:\n"
-        f"   `PATH=\"{venv_bin}:$PATH\" agenv exec <run_id> --role worker -- python3 -m pytest "
+        f"   `PATH=\"{venv_bin}:$PATH\" agpkg exec <run_id> --role worker -- python3 -m pytest "
         "-q tests/test_contract.py`\n"
         "   to confirm tests pass inside `bwrap`.\n"
         "5. After the subagent completes, run:\n"
-        f"   - `PATH=\"{venv_bin}:$PATH\" agenv verify <run_id> --json`\n"
-        f"   - `PATH=\"{venv_bin}:$PATH\" agenv finish <run_id> --cleanup --json`\n"
+        f"   - `PATH=\"{venv_bin}:$PATH\" agpkg verify <run_id> --json`\n"
+        f"   - `PATH=\"{venv_bin}:$PATH\" agpkg finish <run_id> --cleanup --json`\n"
         "6. Reply concisely with `run_id`, which `subagent_type` ran, and the verify verdict."
     )
 
@@ -526,48 +526,48 @@ def test_one_prompt_cold_start_claude_live(tmp_path: Path, built_agenv_wheel: Pa
         stats_s1 = doc_s1.get("subagent_stats") or {}
         calls_s1 = _inspect_claude_agent_calls(claude_cfg_s1)
 
-        assert (venv_bin / "agenv").is_file(), "Session 1 did not install agenv into user_venv"
-        assert (project / ".claude" / "agents" / "agenv-runner.md").is_file()
-        assert (project / ".claude" / "agents" / "agenv-runner-ro.md").is_file()
-        assert (project / ".claude" / "skills" / "agenv" / "SKILL.md").is_file()
+        assert (venv_bin / "agpkg").is_file(), "Session 1 did not install agpkg into user_venv"
+        assert (project / ".claude" / "agents" / "agpkg-runner.md").is_file()
+        assert (project / ".claude" / "agents" / "agpkg-runner-ro.md").is_file()
+        assert (project / ".claude" / "skills" / "agpkg" / "SKILL.md").is_file()
 
-        runs_after_s1 = _list_run_dirs(agenv_home)
-        assert len(runs_after_s1) >= 1, "Expected >=1 agenv run after Session 1"
+        runs_after_s1 = _list_run_dirs(agpkg_home)
+        assert len(runs_after_s1) >= 1, "Expected >=1 agpkg run after Session 1"
         run1_id, report_s1, bwrap_s1 = _assert_run_verified_and_cleaned(
-            agenv_home, runs_after_s1[-1], require_bwrap=True
+            agpkg_home, runs_after_s1[-1], require_bwrap=True
         )
         assert isinstance(stats_s1, dict) and stats_s1.get("completed", 0) >= 1, (
             f"Expected >=1 completed native subagent in S1; stats={stats_s1}, calls={calls_s1}"
         )
         _assert_target_repo_untouched(project)
 
-        # --- Session 2: Verify native agenv-runner-ro & agenv-runner discovery (zero edits!) ---
+        # --- Session 2: Verify native agpkg-runner-ro & agpkg-runner discovery (zero edits!) ---
         env_s2 = _deepseek_isolated_env(
-            agenv_home,
+            agpkg_home,
             claude_cfg_s2,
             api_key,
-            extra={"UV_CACHE_DIR": str(uv_cache), "AGENV_ENV_FILE": "/nonexistent"},
+            extra={"UV_CACHE_DIR": str(uv_cache), "AGPKG_ENV_FILE": "/nonexistent"},
         )
-        env_s2["PATH"] = f"{venv_bin}{os.pathsep}{_strip_agenv_from_path(env_s2['PATH'])}"
+        env_s2["PATH"] = f"{venv_bin}{os.pathsep}{_strip_agpkg_from_path(env_s2['PATH'])}"
 
         prompt_s2 = (
-            "This project was already initialized with `agenv quickstart`. Strictly NEVER edit "
+            "This project was already initialized with `agpkg quickstart`. Strictly NEVER edit "
             "`app/math_ops.py` directly in the main conversation.\n"
             "Execute these exact steps:\n"
-            "1. Run `agenv prepare verify::local::deep-code-review::main@reviewer --target . "
+            "1. Run `agpkg prepare verify::local::deep-code-review::main@reviewer --target . "
             "--model-profile deepseek-test --json` and note `run_id`, `workspace_dir`, and "
             "`boot_doc_path`.\n"
-            "2. Dispatch `Agent` with `subagent_type=\"agenv-runner-ro\"` passing `boot_doc_path` "
+            "2. Dispatch `Agent` with `subagent_type=\"agpkg-runner-ro\"` passing `boot_doc_path` "
             "to perform a brief read-only audit of `app/math_ops.py` and `tests/test_contract.py` "
             "in `workspace_dir` and report the exact bugs.\n"
-            "3. Reuse the SAME `--run-id`: run `agenv prepare "
+            "3. Reuse the SAME `--run-id`: run `agpkg prepare "
             "verify::local::deep-code-review::main@fixer --target . --run-id <run_id> "
             "--model-profile deepseek-test --json`.\n"
-            "4. Dispatch `Agent` with `subagent_type=\"agenv-runner\"` passing the fixer "
+            "4. Dispatch `Agent` with `subagent_type=\"agpkg-runner\"` passing the fixer "
             "`boot_doc_path` and reviewer findings so it fixes `app/math_ops.py` inside "
             "`workspace_dir` (NEVER touch `tests/test_contract.py`) and runs "
-            "`agenv exec <run_id> --role fixer -- pytest -q`.\n"
-            "5. Run `agenv verify <run_id> --json` and `agenv finish <run_id> --cleanup --json`.\n"
+            "`agpkg exec <run_id> --role fixer -- pytest -q`.\n"
+            "5. Run `agpkg verify <run_id> --json` and `agpkg finish <run_id> --cleanup --json`.\n"
             "6. Reply concisely with `run_id` and verify verdict."
         )
         t1 = time.monotonic()
@@ -603,10 +603,10 @@ def test_one_prompt_cold_start_claude_live(tmp_path: Path, built_agenv_wheel: Pa
         stats_s2 = doc_s2.get("subagent_stats") or {}
         calls_s2 = _inspect_claude_agent_calls(claude_cfg_s2)
 
-        runs_after_s2 = [p for p in _list_run_dirs(agenv_home) if p not in runs_after_s1]
-        assert len(runs_after_s2) >= 1, "Expected new agenv run in Session 2"
+        runs_after_s2 = [p for p in _list_run_dirs(agpkg_home) if p not in runs_after_s1]
+        assert len(runs_after_s2) >= 1, "Expected new agpkg run in Session 2"
         run2_id, report_s2, bwrap_s2 = _assert_run_verified_and_cleaned(
-            agenv_home, runs_after_s2[-1], require_bwrap=True
+            agpkg_home, runs_after_s2[-1], require_bwrap=True
         )
 
         assert isinstance(stats_s2, dict), f"Missing subagent_stats in S2: {doc_s2}"
@@ -614,12 +614,12 @@ def test_one_prompt_cold_start_claude_live(tmp_path: Path, built_agenv_wheel: Pa
             f"Session 2 expected >=2 completed subagents; stats_s2={stats_s2}, calls_s2={calls_s2}"
         )
         by_type_s2 = stats_s2.get("by_type") or {}
-        assert by_type_s2.get("agenv-runner-ro", 0) >= 1, (
-            f"Session 2 expected >=1 agenv-runner-ro in subagent_stats.by_type; "
+        assert by_type_s2.get("agpkg-runner-ro", 0) >= 1, (
+            f"Session 2 expected >=1 agpkg-runner-ro in subagent_stats.by_type; "
             f"stats_s2={stats_s2}, calls_s2={calls_s2}"
         )
-        assert by_type_s2.get("agenv-runner", 0) >= 1, (
-            f"Session 2 expected >=1 agenv-runner in subagent_stats.by_type; "
+        assert by_type_s2.get("agpkg-runner", 0) >= 1, (
+            f"Session 2 expected >=1 agpkg-runner in subagent_stats.by_type; "
             f"stats_s2={stats_s2}, calls_s2={calls_s2}"
         )
 
@@ -648,7 +648,7 @@ def test_one_prompt_cold_start_claude_live(tmp_path: Path, built_agenv_wheel: Pa
         }
         print("\n=== COLD-START 1-PROMPT CLAUDE LIVE SUMMARY ===\n" + json.dumps(summary, indent=2))
     finally:
-        _cleanup_stray_runs(agenv_home)
+        _cleanup_stray_runs(agpkg_home)
 
 
 # ---------------------------------------------------------------------------
@@ -657,8 +657,8 @@ def test_one_prompt_cold_start_claude_live(tmp_path: Path, built_agenv_wheel: Pa
 
 
 @pytest.mark.live_llm
-def test_one_prompt_cold_start_dsh_live(tmp_path: Path, built_agenv_wheel: Path) -> None:
-    """TRUE cold-start 1-prompt DSH onboarding (bare dsh, NO --patch, NO agenv on PATH) + S2."""
+def test_one_prompt_cold_start_dsh_live(tmp_path: Path, built_agpkg_wheel: Path) -> None:
+    """TRUE cold-start 1-prompt DSH onboarding (bare dsh, NO --patch, NO agpkg on PATH) + S2."""
     api_key, _, _ = _resolve_deepseek_config()
     if not api_key:
         pytest.skip("DEEPSEEK_API_KEY not configured in env or .env.local")
@@ -667,7 +667,7 @@ def test_one_prompt_cold_start_dsh_live(tmp_path: Path, built_agenv_wheel: Path)
 
     host_snap, bashrc_mtime = _watch_host_dotfiles()
     project = _create_fresh_project(tmp_path)
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
     user_venv = tmp_path / "user-venv"
     uv_cache = tmp_path / "uv-cache"
     dsh_home_s1 = tmp_path / "dsh-home-s1"
@@ -675,43 +675,43 @@ def test_one_prompt_cold_start_dsh_live(tmp_path: Path, built_agenv_wheel: Path)
     dsh_home_s2 = tmp_path / "dsh-home-s2"
     dsh_agents_s2 = tmp_path / "dsh-agents-s2"
 
-    base_path = _strip_agenv_from_path(os.environ.get("PATH", ""))
+    base_path = _strip_agpkg_from_path(os.environ.get("PATH", ""))
     env_s1 = os.environ.copy()
     env_s1["PATH"] = base_path
-    env_s1["AGENV_HOME"] = str(agenv_home)
+    env_s1["AGPKG_HOME"] = str(agpkg_home)
     env_s1["DSH_HOME"] = str(dsh_home_s1)
     env_s1["DSH_AGENTS_HOME"] = str(dsh_agents_s1)
     env_s1["UV_CACHE_DIR"] = str(uv_cache)
     env_s1["DEEPSEEK_API_KEY"] = api_key
-    env_s1["AGENV_ENV_FILE"] = "/nonexistent"
+    env_s1["AGPKG_ENV_FILE"] = "/nonexistent"
 
     venv_bin = user_venv / "bin"
     prompt_s1 = (
-        "You are onboarding a brand-new user onto `agenv` in this 100% uninitialized repo. "
-        "`agenv` is NOT installed on PATH yet! Strictly project-local — NEVER touch ~/.dsh, "
-        "~/.claude, ~/.codex, ~/.gemini, ~/.agenv, or ~/.bashrc, and NEVER modify tracked files "
+        "You are onboarding a brand-new user onto `agpkg` in this 100% uninitialized repo. "
+        "`agpkg` is NOT installed on PATH yet! Strictly project-local — NEVER touch ~/.dsh, "
+        "~/.claude, ~/.codex, ~/.gemini, ~/.agpkg, or ~/.bashrc, and NEVER modify tracked files "
         "in the main repo directly.\n"
         "Execute these exact steps in order:\n"
-        f"1. Install `agenv` and `pytest` into `{user_venv}` from `{built_agenv_wheel}`:\n"
+        f"1. Install `agpkg` and `pytest` into `{user_venv}` from `{built_agpkg_wheel}`:\n"
         f"   `uv venv {user_venv} --python 3.12 && uv pip install --python "
-        f"{user_venv}/bin/python {built_agenv_wheel} pytest`\n"
-        f"2. Run `PATH=\"{venv_bin}:$PATH\" agenv quickstart --target . --harness dsh "
-        "--model-profile deepseek-test --json` (creates `.dsh/agenv-runner.yml` and `AGENTS.md`).\n"
-        f"3. Run `PATH=\"{venv_bin}:$PATH\" agenv registry --json` and "
-        f"`PATH=\"{venv_bin}:$PATH\" agenv playbook verify::local::deep-code-review::main "
+        f"{user_venv}/bin/python {built_agpkg_wheel} pytest`\n"
+        f"2. Run `PATH=\"{venv_bin}:$PATH\" agpkg quickstart --target . --harness dsh "
+        "--model-profile deepseek-test --json` (creates `.dsh/agpkg-runner.yml` and `AGENTS.md`).\n"
+        f"3. Run `PATH=\"{venv_bin}:$PATH\" agpkg registry --json` and "
+        f"`PATH=\"{venv_bin}:$PATH\" agpkg playbook verify::local::deep-code-review::main "
         "--json`.\n"
-        f"4. Run `PATH=\"{venv_bin}:$PATH\" agenv prepare smoke-refactor --target . "
+        f"4. Run `PATH=\"{venv_bin}:$PATH\" agpkg prepare smoke-refactor --target . "
         "--model-profile deepseek-test --json` and note `run_id` and `workspace_dir`.\n"
         "5. Inspect `<workspace_dir>/tests/test_contract.py` and "
         "`<workspace_dir>/app/math_ops.py`. "
         "Fix the bugs in `<workspace_dir>/app/math_ops.py` strictly inside `<workspace_dir>` "
         "(NEVER modify `tests/test_contract.py` or `./app/math_ops.py` in the main repo).\n"
         "6. Run sandboxed tests inside `bwrap`:\n"
-        f"   `PATH=\"{venv_bin}:$PATH\" agenv exec <run_id> --role worker -- python3 -m pytest "
+        f"   `PATH=\"{venv_bin}:$PATH\" agpkg exec <run_id> --role worker -- python3 -m pytest "
         "-q tests/test_contract.py`\n"
         "7. Run:\n"
-        f"   - `PATH=\"{venv_bin}:$PATH\" agenv verify <run_id> --json`\n"
-        f"   - `PATH=\"{venv_bin}:$PATH\" agenv finish <run_id> --cleanup --json`\n"
+        f"   - `PATH=\"{venv_bin}:$PATH\" agpkg verify <run_id> --json`\n"
+        f"   - `PATH=\"{venv_bin}:$PATH\" agpkg finish <run_id> --cleanup --json`\n"
         "8. Reply concisely with `run_id` and the verify verdict."
     )
 
@@ -727,7 +727,7 @@ def test_one_prompt_cold_start_dsh_live(tmp_path: Path, built_agenv_wheel: Path)
             "--add-dir",
             str(tmp_path),
             "--add-dir",
-            str(built_agenv_wheel.parent),
+            str(built_agpkg_wheel.parent),
             "--json",
             prompt_s1,
         ]
@@ -756,50 +756,50 @@ def test_one_prompt_cold_start_dsh_live(tmp_path: Path, built_agenv_wheel: Path)
             f"Unexpected DSH S1 final reason: {events_s1[-1]}"
         )
 
-        assert (venv_bin / "agenv").is_file(), "DSH S1 did not install agenv into user_venv"
-        bootloader_yml = project / ".dsh" / "agenv-runner.yml"
-        assert bootloader_yml.is_file(), "DSH S1 did not create .dsh/agenv-runner.yml"
-        assert (project / ".dsh" / "skills" / "agenv" / "SKILL.md").is_file()
+        assert (venv_bin / "agpkg").is_file(), "DSH S1 did not install agpkg into user_venv"
+        bootloader_yml = project / ".dsh" / "agpkg-runner.yml"
+        assert bootloader_yml.is_file(), "DSH S1 did not create .dsh/agpkg-runner.yml"
+        assert (project / ".dsh" / "skills" / "agpkg" / "SKILL.md").is_file()
         assert (project / "AGENTS.md").is_file()
 
-        runs_after_s1 = _list_run_dirs(agenv_home)
-        assert len(runs_after_s1) >= 1, "Expected >=1 agenv run after DSH S1"
+        runs_after_s1 = _list_run_dirs(agpkg_home)
+        assert len(runs_after_s1) >= 1, "Expected >=1 agpkg run after DSH S1"
         run1_id, report_s1, bwrap_s1 = _assert_run_verified_and_cleaned(
-            agenv_home, runs_after_s1[-1], require_bwrap=True
+            agpkg_home, runs_after_s1[-1], require_bwrap=True
         )
         _assert_target_repo_untouched(project)
 
-        # --- Session 2: EXACT Session-1 `.dsh/agenv-runner.yml` bootloader (zero edits!) ---
+        # --- Session 2: EXACT Session-1 `.dsh/agpkg-runner.yml` bootloader (zero edits!) ---
         env_s2 = os.environ.copy()
         env_s2["PATH"] = f"{venv_bin}{os.pathsep}{base_path}"
-        env_s2["AGENV_HOME"] = str(agenv_home)
+        env_s2["AGPKG_HOME"] = str(agpkg_home)
         env_s2["DSH_HOME"] = str(dsh_home_s2)
         env_s2["DSH_AGENTS_HOME"] = str(dsh_agents_s2)
         env_s2["UV_CACHE_DIR"] = str(uv_cache)
         env_s2["DEEPSEEK_API_KEY"] = api_key
-        env_s2["AGENV_ENV_FILE"] = "/nonexistent"
+        env_s2["AGPKG_ENV_FILE"] = "/nonexistent"
 
         prompt_s2 = (
-            "You are a COORDINATOR agent booted with `.dsh/agenv-runner.yml`. "
-            "CRITICAL: Do NOT edit `app/math_ops.py` yourself and do NOT run `agenv exec` "
+            "You are a COORDINATOR agent booted with `.dsh/agpkg-runner.yml`. "
+            "CRITICAL: Do NOT edit `app/math_ops.py` yourself and do NOT run `agpkg exec` "
             "yourself — delegate strictly via the native `subagent` tool!\n"
             "Execute these exact steps:\n"
-            "1. Run `agenv prepare verify::local::deep-code-review::main@reviewer --target . "
+            "1. Run `agpkg prepare verify::local::deep-code-review::main@reviewer --target . "
             "--model-profile deepseek-test --json` and note `run_id`, `workspace_dir`, and "
             "`boot_doc_path`.\n"
-            "2. Invoke `subagent` with `agent_preset=\"agenv-runner-ro\"` and `name=\"reviewer\"`, "
+            "2. Invoke `subagent` with `agent_preset=\"agpkg-runner-ro\"` and `name=\"reviewer\"`, "
             "passing `boot_doc_path` so it performs a read-only audit of "
             "`<workspace_dir>/app/math_ops.py` and `<workspace_dir>/tests/test_contract.py` and "
             "reports the exact bugs.\n"
-            "3. Reuse the SAME `--run-id`: run `agenv prepare "
+            "3. Reuse the SAME `--run-id`: run `agpkg prepare "
             "verify::local::deep-code-review::main@fixer --target . --run-id <run_id> "
             "--model-profile deepseek-test --json`.\n"
-            "4. Invoke `subagent` with `agent_preset=\"agenv-runner\"` and `name=\"fixer\"`, "
+            "4. Invoke `subagent` with `agent_preset=\"agpkg-runner\"` and `name=\"fixer\"`, "
             "passing the fixer `boot_doc_path`, `run_id`, and reviewer findings, instructing it "
             "to fix `<workspace_dir>/app/math_ops.py` (NEVER modify `tests/test_contract.py`) "
-            "and run `agenv exec <run_id> --role fixer -- pytest -q`.\n"
-            "5. After both subagents finish, run `agenv verify <run_id> --json` and "
-            "`agenv finish <run_id> --cleanup --json`.\n"
+            "and run `agpkg exec <run_id> --role fixer -- pytest -q`.\n"
+            "5. After both subagents finish, run `agpkg verify <run_id> --json` and "
+            "`agpkg finish <run_id> --cleanup --json`.\n"
             "6. Reply concisely with `run_id`, subagent presets used, and verify verdict."
         )
         cmd_s2 = [
@@ -814,7 +814,7 @@ def test_one_prompt_cold_start_dsh_live(tmp_path: Path, built_agenv_wheel: Path)
             "--add-dir",
             str(project),
             "--add-dir",
-            str(agenv_home),
+            str(agpkg_home),
             "--json",
             prompt_s2,
         ]
@@ -857,21 +857,21 @@ def test_one_prompt_cold_start_dsh_live(tmp_path: Path, built_agenv_wheel: Path)
         child_presets_s2 = [h.get("agentPreset") for h in child_headers_s2]
 
         assert (
-            "agenv-runner-ro" in dispatched_presets_s2
-            and "agenv-runner" in dispatched_presets_s2
+            "agpkg-runner-ro" in dispatched_presets_s2
+            and "agpkg-runner" in dispatched_presets_s2
         ), (
-            f"Expected agenv-runner-ro & agenv-runner dispatched in DSH S2; "
+            f"Expected agpkg-runner-ro & agpkg-runner dispatched in DSH S2; "
             f"got {dispatched_presets_s2}"
         )
-        assert "agenv-runner-ro" in child_presets_s2 and "agenv-runner" in child_presets_s2, (
-            f"Expected durable child sessions for agenv-runner-ro & agenv-runner; "
+        assert "agpkg-runner-ro" in child_presets_s2 and "agpkg-runner" in child_presets_s2, (
+            f"Expected durable child sessions for agpkg-runner-ro & agpkg-runner; "
             f"got {child_headers_s2}"
         )
 
-        runs_after_s2 = [p for p in _list_run_dirs(agenv_home) if p not in runs_after_s1]
-        assert len(runs_after_s2) >= 1, "Expected new agenv run in DSH Session 2"
+        runs_after_s2 = [p for p in _list_run_dirs(agpkg_home) if p not in runs_after_s1]
+        assert len(runs_after_s2) >= 1, "Expected new agpkg run in DSH Session 2"
         run2_id, report_s2, bwrap_s2 = _assert_run_verified_and_cleaned(
-            agenv_home, runs_after_s2[-1], require_bwrap=True
+            agpkg_home, runs_after_s2[-1], require_bwrap=True
         )
 
         _assert_target_repo_untouched(project)
@@ -898,7 +898,7 @@ def test_one_prompt_cold_start_dsh_live(tmp_path: Path, built_agenv_wheel: Path)
         }
         print("\n=== COLD-START 1-PROMPT DSH LIVE SUMMARY ===\n" + json.dumps(summary, indent=2))
     finally:
-        _cleanup_stray_runs(agenv_home)
+        _cleanup_stray_runs(agpkg_home)
 
 
 # ---------------------------------------------------------------------------
@@ -907,8 +907,8 @@ def test_one_prompt_cold_start_dsh_live(tmp_path: Path, built_agenv_wheel: Path)
 
 
 @pytest.mark.live_llm
-def test_one_prompt_cold_start_codex_live(tmp_path: Path, built_agenv_wheel: Path) -> None:
-    """TRUE cold-start 1-prompt Codex onboarding (NO .codex/, NO agenv on PATH) + Session-2."""
+def test_one_prompt_cold_start_codex_live(tmp_path: Path, built_agpkg_wheel: Path) -> None:
+    """TRUE cold-start 1-prompt Codex onboarding (NO .codex/, NO agpkg on PATH) + Session-2."""
     api_key, upstream_base_url, model = _resolve_deepseek_config()
     if not api_key:
         pytest.skip("DEEPSEEK_API_KEY not configured in env or .env.local")
@@ -917,7 +917,7 @@ def test_one_prompt_cold_start_codex_live(tmp_path: Path, built_agenv_wheel: Pat
 
     host_snap, bashrc_mtime = _watch_host_dotfiles()
     project = _create_fresh_project(tmp_path)
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
     user_venv = tmp_path / "user-venv"
     uv_cache = tmp_path / "uv-cache"
     codex_home_s1 = tmp_path / "codex-home-s1"
@@ -925,36 +925,36 @@ def test_one_prompt_cold_start_codex_live(tmp_path: Path, built_agenv_wheel: Pat
     codex_home_s1.mkdir(parents=True, exist_ok=True)
     codex_home_s2.mkdir(parents=True, exist_ok=True)
 
-    base_path = _strip_agenv_from_path(os.environ.get("PATH", ""))
+    base_path = _strip_agpkg_from_path(os.environ.get("PATH", ""))
     venv_bin = user_venv / "bin"
 
     prompt_s1 = (
-        "You are onboarding a brand-new user onto `agenv` in this 100% uninitialized repo. "
-        "`agenv` is NOT installed on PATH yet! Strictly project-local — NEVER touch ~/.codex, "
-        "~/.claude, ~/.dsh, ~/.gemini, ~/.agenv, or ~/.bashrc, and NEVER modify tracked files "
+        "You are onboarding a brand-new user onto `agpkg` in this 100% uninitialized repo. "
+        "`agpkg` is NOT installed on PATH yet! Strictly project-local — NEVER touch ~/.codex, "
+        "~/.claude, ~/.dsh, ~/.gemini, ~/.agpkg, or ~/.bashrc, and NEVER modify tracked files "
         "in the main repo directly.\n"
         "Execute these exact steps in order:\n"
-        f"1. Install `agenv` and `pytest` into `{user_venv}` from `{built_agenv_wheel}`:\n"
+        f"1. Install `agpkg` and `pytest` into `{user_venv}` from `{built_agpkg_wheel}`:\n"
         f"   `uv venv {user_venv} --python 3.12 && uv pip install --python "
-        f"{user_venv}/bin/python {built_agenv_wheel} pytest`\n"
-        f"2. Run `PATH=\"{venv_bin}:$PATH\" agenv quickstart --target . --harness codex "
-        "--model-profile deepseek-test --json` (creates `.codex/agents/agenv-runner{,-ro}.toml` "
+        f"{user_venv}/bin/python {built_agpkg_wheel} pytest`\n"
+        f"2. Run `PATH=\"{venv_bin}:$PATH\" agpkg quickstart --target . --harness codex "
+        "--model-profile deepseek-test --json` (creates `.codex/agents/agpkg-runner{,-ro}.toml` "
         "and `AGENTS.md`).\n"
-        f"3. Run `PATH=\"{venv_bin}:$PATH\" agenv registry --json` and "
-        f"`PATH=\"{venv_bin}:$PATH\" agenv playbook verify::local::deep-code-review::main "
+        f"3. Run `PATH=\"{venv_bin}:$PATH\" agpkg registry --json` and "
+        f"`PATH=\"{venv_bin}:$PATH\" agpkg playbook verify::local::deep-code-review::main "
         "--json`.\n"
-        f"4. Run `PATH=\"{venv_bin}:$PATH\" agenv prepare smoke-refactor --target . "
+        f"4. Run `PATH=\"{venv_bin}:$PATH\" agpkg prepare smoke-refactor --target . "
         "--model-profile deepseek-test --json` and note `run_id` and `workspace_dir`.\n"
         "5. Inspect `<workspace_dir>/tests/test_contract.py` and "
         "`<workspace_dir>/app/math_ops.py`. "
         "Fix the bugs in `<workspace_dir>/app/math_ops.py` strictly inside `<workspace_dir>` "
         "(NEVER modify `tests/test_contract.py` or `./app/math_ops.py` in the main repo).\n"
         "6. Run sandboxed tests inside `bwrap`:\n"
-        f"   `PATH=\"{venv_bin}:$PATH\" agenv exec <run_id> --role worker -- python3 -m pytest "
+        f"   `PATH=\"{venv_bin}:$PATH\" agpkg exec <run_id> --role worker -- python3 -m pytest "
         "-q tests/test_contract.py`\n"
         "7. Run:\n"
-        f"   - `PATH=\"{venv_bin}:$PATH\" agenv verify <run_id> --json`\n"
-        f"   - `PATH=\"{venv_bin}:$PATH\" agenv finish <run_id> --cleanup --json`\n"
+        f"   - `PATH=\"{venv_bin}:$PATH\" agpkg verify <run_id> --json`\n"
+        f"   - `PATH=\"{venv_bin}:$PATH\" agpkg finish <run_id> --cleanup --json`\n"
         "8. Reply concisely with `run_id` and the verify verdict."
     )
 
@@ -974,22 +974,22 @@ def test_one_prompt_cold_start_codex_live(tmp_path: Path, built_agenv_wheel: Pat
                 provider_id="deepseek-bridge",
                 provider_name="DeepSeek Responses Bridge",
             )
-            # --- Session 1: Fresh untrusted repo, NO .codex/, NO agenv on PATH ---
+            # --- Session 1: Fresh untrusted repo, NO .codex/, NO agpkg on PATH ---
             # Note: Codex `workspace-write` intentionally mounts `.codex/` and `.git/` read-only,
-            # which blocks `agenv quickstart` (creating `.codex/agents/*.toml`) and `agenv prepare`
+            # which blocks `agpkg quickstart` (creating `.codex/agents/*.toml`) and `agpkg prepare`
             # (`git worktree add`). Running the coordinator with `danger-full-access` mirrors
             # `claude --dangerously-skip-permissions` / `agy --dangerously-skip-permissions`, while
-            # `agenv exec` still enforces strict `bwrap` isolation and `agenv verify` checks
+            # `agpkg exec` still enforces strict `bwrap` isolation and `agpkg verify` checks
             # SHA-256 anti-tamper manifests.
             (codex_home_s1 / "config.toml").write_text(f"{bridge_cfg}\n", encoding="utf-8")
 
             env_s1 = os.environ.copy()
             env_s1["PATH"] = base_path
-            env_s1["AGENV_HOME"] = str(agenv_home)
+            env_s1["AGPKG_HOME"] = str(agpkg_home)
             env_s1["CODEX_HOME"] = str(codex_home_s1)
             env_s1["UV_CACHE_DIR"] = str(uv_cache)
             env_s1["DEEPSEEK_API_KEY"] = api_key
-            env_s1["AGENV_ENV_FILE"] = "/nonexistent"
+            env_s1["AGPKG_ENV_FILE"] = "/nonexistent"
 
             cmd_s1 = build_codex_exec_command(
                 prompt=prompt_s1,
@@ -1023,20 +1023,20 @@ def test_one_prompt_cold_start_codex_live(tmp_path: Path, built_agenv_wheel: Pat
             event_types_s1 = [ev.get("type") for ev in events_s1]
             assert "thread.started" in event_types_s1 and "turn.completed" in event_types_s1
 
-            assert (venv_bin / "agenv").is_file(), "Codex S1 did not install agenv into user_venv"
-            assert (project / ".codex" / "agents" / "agenv-runner.toml").is_file()
-            assert (project / ".codex" / "agents" / "agenv-runner-ro.toml").is_file()
-            assert (project / ".codex" / "skills" / "agenv" / "SKILL.md").is_file()
+            assert (venv_bin / "agpkg").is_file(), "Codex S1 did not install agpkg into user_venv"
+            assert (project / ".codex" / "agents" / "agpkg-runner.toml").is_file()
+            assert (project / ".codex" / "agents" / "agpkg-runner-ro.toml").is_file()
+            assert (project / ".codex" / "skills" / "agpkg" / "SKILL.md").is_file()
             assert (project / "AGENTS.md").is_file()
 
-            runs_after_s1 = _list_run_dirs(agenv_home)
-            assert len(runs_after_s1) >= 1, "Expected >=1 agenv run after Codex S1"
+            runs_after_s1 = _list_run_dirs(agpkg_home)
+            assert len(runs_after_s1) >= 1, "Expected >=1 agpkg run after Codex S1"
             run1_id, report_s1, bwrap_s1 = _assert_run_verified_and_cleaned(
-                agenv_home, runs_after_s1[-1], require_bwrap=True
+                agpkg_home, runs_after_s1[-1], require_bwrap=True
             )
             _assert_target_repo_untouched(project)
 
-            # --- Session 2: Trusted workspace, EXACT `.codex/agents/agenv-runner{,-ro}.toml` ---
+            # --- Session 2: Trusted workspace, EXACT `.codex/agents/agpkg-runner{,-ro}.toml` ---
             multi_agent_cfg = render_codex_multi_agent_config(
                 trusted_paths=[project],
                 max_threads=4,
@@ -1049,35 +1049,35 @@ def test_one_prompt_cold_start_codex_live(tmp_path: Path, built_agenv_wheel: Pat
 
             env_s2 = os.environ.copy()
             env_s2["PATH"] = f"{venv_bin}{os.pathsep}{base_path}"
-            env_s2["AGENV_HOME"] = str(agenv_home)
+            env_s2["AGPKG_HOME"] = str(agpkg_home)
             env_s2["CODEX_HOME"] = str(codex_home_s2)
             env_s2["UV_CACHE_DIR"] = str(uv_cache)
             env_s2["DEEPSEEK_API_KEY"] = api_key
-            env_s2["AGENV_ENV_FILE"] = "/nonexistent"
+            env_s2["AGPKG_ENV_FILE"] = "/nonexistent"
 
             prompt_s2 = (
                 "You are strictly a COORDINATOR agent in a workspace initialized with "
-                "`.codex/agents/agenv-runner.toml` and `.codex/agents/agenv-runner-ro.toml`. "
-                "CRITICAL: Do NOT edit `app/math_ops.py` directly and do NOT run `agenv exec` "
+                "`.codex/agents/agpkg-runner.toml` and `.codex/agents/agpkg-runner-ro.toml`. "
+                "CRITICAL: Do NOT edit `app/math_ops.py` directly and do NOT run `agpkg exec` "
                 "yourself — delegate strictly via Codex's native `spawn_agent` and `wait_agent`!\n"
                 "Execute these exact steps:\n"
-                "1. Run `agenv prepare verify::local::deep-code-review::main@reviewer --target . "
+                "1. Run `agpkg prepare verify::local::deep-code-review::main@reviewer --target . "
                 "--model-profile deepseek-test --json` and note `run_id`, `workspace_dir`, and "
                 "`boot_doc_path`.\n"
                 "2. Read `<boot_doc_path>`, `<workspace_dir>/app/math_ops.py`, and "
                 "`<workspace_dir>/tests/test_contract.py` (read-only), then call `spawn_agent` "
-                "with `agent_type=\"agenv-runner-ro\"` passing their full contents inline in "
-                "`message` (because `agenv-runner-ro` has `shell_tool = false`) and wait for it "
+                "with `agent_type=\"agpkg-runner-ro\"` passing their full contents inline in "
+                "`message` (because `agpkg-runner-ro` has `shell_tool = false`) and wait for it "
                 "via `wait_agent`.\n"
-                "3. Reuse the SAME `--run-id`: run `agenv prepare "
+                "3. Reuse the SAME `--run-id`: run `agpkg prepare "
                 "verify::local::deep-code-review::main@fixer --target . --run-id <run_id> "
                 "--model-profile deepseek-test --json`.\n"
-                "4. Call `spawn_agent` with `agent_type=\"agenv-runner\"` passing the fixer "
+                "4. Call `spawn_agent` with `agent_type=\"agpkg-runner\"` passing the fixer "
                 "`boot_doc_path`, `run_id`, and reviewer findings, instructing it to fix "
                 "`<workspace_dir>/app/math_ops.py` (NEVER touch `tests/test_contract.py`) and run "
-                "`agenv exec <run_id> --role fixer -- pytest -q`. Wait for it via `wait_agent`.\n"
-                "5. Run `agenv verify <run_id> --json` and "
-                "`agenv finish <run_id> --cleanup --json`.\n"
+                "`agpkg exec <run_id> --role fixer -- pytest -q`. Wait for it via `wait_agent`.\n"
+                "5. Run `agpkg verify <run_id> --json` and "
+                "`agpkg finish <run_id> --cleanup --json`.\n"
                 "6. Reply concisely with `run_id` and verify verdict."
             )
 
@@ -1141,10 +1141,10 @@ def test_one_prompt_cold_start_codex_live(tmp_path: Path, built_agenv_wheel: Pat
             f"Expected >=2 wait_agent completions; collab={collab_completed}"
         )
 
-        runs_after_s2 = [p for p in _list_run_dirs(agenv_home) if p not in runs_after_s1]
-        assert len(runs_after_s2) >= 1, "Expected new agenv run in Codex Session 2"
+        runs_after_s2 = [p for p in _list_run_dirs(agpkg_home) if p not in runs_after_s1]
+        assert len(runs_after_s2) >= 1, "Expected new agpkg run in Codex Session 2"
         run2_id, report_s2, bwrap_s2 = _assert_run_verified_and_cleaned(
-            agenv_home, runs_after_s2[-1], require_bwrap=True
+            agpkg_home, runs_after_s2[-1], require_bwrap=True
         )
 
         _assert_target_repo_untouched(project)
@@ -1171,7 +1171,7 @@ def test_one_prompt_cold_start_codex_live(tmp_path: Path, built_agenv_wheel: Pat
         }
         print("\n=== COLD-START 1-PROMPT CODEX LIVE SUMMARY ===\n" + json.dumps(summary, indent=2))
     finally:
-        _cleanup_stray_runs(agenv_home)
+        _cleanup_stray_runs(agpkg_home)
 
 
 # ---------------------------------------------------------------------------
@@ -1182,7 +1182,7 @@ def test_one_prompt_cold_start_codex_live(tmp_path: Path, built_agenv_wheel: Pat
 def _build_agy_coldstart_env(
     *,
     agy_home: Path,
-    agenv_home: Path,
+    agpkg_home: Path,
     uv_cache: Path,
     bridge_base_url: str,
     path_value: str,
@@ -1191,10 +1191,10 @@ def _build_agy_coldstart_env(
     env = os.environ.copy()
     env["PATH"] = path_value
     env["AGY_ISOLATED_HOME"] = str(agy_home)
-    env["AGENV_HOME"] = str(agenv_home)
+    env["AGPKG_HOME"] = str(agpkg_home)
     env["UV_CACHE_DIR"] = str(uv_cache)
-    env["AGENV_ENV_FILE"] = "/nonexistent"
-    env["GEMINI_API_KEY"] = "agenv-loopback-gemini-dummy-key"
+    env["AGPKG_ENV_FILE"] = "/nonexistent"
+    env["GEMINI_API_KEY"] = "agpkg-loopback-gemini-dummy-key"
     env["GOOGLE_GEMINI_BASE_URL"] = bridge_base_url
     for key in (
         "AGY_LLM_GATEWAY_URL",
@@ -1209,8 +1209,8 @@ def _build_agy_coldstart_env(
 
 
 @pytest.mark.live_llm
-def test_one_prompt_cold_start_agy_live(tmp_path: Path, built_agenv_wheel: Path) -> None:
-    """TRUE cold-start 1-prompt Agy onboarding (ZERO OAuth, NO .agents/, NO agenv on PATH) + S2."""
+def test_one_prompt_cold_start_agy_live(tmp_path: Path, built_agpkg_wheel: Path) -> None:
+    """TRUE cold-start 1-prompt Agy onboarding (ZERO OAuth, NO .agents/, NO agpkg on PATH) + S2."""
     api_key, upstream_base_url, model = _resolve_deepseek_config()
     if not api_key:
         pytest.skip("DEEPSEEK_API_KEY not configured in env or .env.local")
@@ -1219,45 +1219,45 @@ def test_one_prompt_cold_start_agy_live(tmp_path: Path, built_agenv_wheel: Path)
 
     host_snap, bashrc_mtime = _watch_host_dotfiles()
     project = _create_fresh_project(tmp_path)
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
     user_venv = tmp_path / "user-venv"
     uv_cache = tmp_path / "uv-cache"
     agy_home_s1 = tmp_path / "agy-home-s1"
     agy_home_s2 = tmp_path / "agy-home-s2"
 
-    base_path = _strip_agenv_from_path(os.environ.get("PATH", ""))
+    base_path = _strip_agpkg_from_path(os.environ.get("PATH", ""))
     venv_bin = user_venv / "bin"
 
     prompt_s1 = (
-        "You are onboarding a brand-new user onto `agenv` in this 100% uninitialized repo. "
-        "`agenv` is NOT installed on PATH yet! Strictly project-local — NEVER touch ~/.gemini, "
-        "~/.claude, ~/.codex, ~/.dsh, ~/.agenv, or ~/.bashrc, and NEVER modify tracked files in "
+        "You are onboarding a brand-new user onto `agpkg` in this 100% uninitialized repo. "
+        "`agpkg` is NOT installed on PATH yet! Strictly project-local — NEVER touch ~/.gemini, "
+        "~/.claude, ~/.codex, ~/.dsh, ~/.agpkg, or ~/.bashrc, and NEVER modify tracked files in "
         "the main repo directly.\n"
         "Execute these exact steps in order:\n"
-        f"1. Install `agenv` and `pytest` into `{user_venv}` from `{built_agenv_wheel}`:\n"
+        f"1. Install `agpkg` and `pytest` into `{user_venv}` from `{built_agpkg_wheel}`:\n"
         f"   `uv venv {user_venv} --python 3.12 && uv pip install --python "
-        f"{user_venv}/bin/python {built_agenv_wheel} pytest`\n"
-        f"2. Run `PATH=\"{venv_bin}:$PATH\" agenv quickstart --target . --harness agy "
+        f"{user_venv}/bin/python {built_agpkg_wheel} pytest`\n"
+        f"2. Run `PATH=\"{venv_bin}:$PATH\" agpkg quickstart --target . --harness agy "
         "--model-profile deepseek-test --json` (creates "
-        "`.agents/agents/agenv-runner{,-ro}/agent.md` and `.agents/skills/agenv/SKILL.md`).\n"
-        f"3. Run `PATH=\"{venv_bin}:$PATH\" agenv registry --json` and "
-        f"`PATH=\"{venv_bin}:$PATH\" agenv playbook verify::local::deep-code-review::main "
+        "`.agents/agents/agpkg-runner{,-ro}/agent.md` and `.agents/skills/agpkg/SKILL.md`).\n"
+        f"3. Run `PATH=\"{venv_bin}:$PATH\" agpkg registry --json` and "
+        f"`PATH=\"{venv_bin}:$PATH\" agpkg playbook verify::local::deep-code-review::main "
         "--json`.\n"
-        f"4. Run `PATH=\"{venv_bin}:$PATH\" agenv prepare smoke-refactor --target . "
+        f"4. Run `PATH=\"{venv_bin}:$PATH\" agpkg prepare smoke-refactor --target . "
         "--model-profile deepseek-test --json` and note `run_id`, `workspace_dir`, and "
         "`boot_doc_path`.\n"
-        "5. Try invoking `invoke_subagent` with `TypeName=\"agenv-runner\"`, `Role=\"Worker\"`, "
+        "5. Try invoking `invoke_subagent` with `TypeName=\"agpkg-runner\"`, `Role=\"Worker\"`, "
         "`Model=\"inherit\"` passing `boot_doc_path` and instructing it to fix "
         "`<workspace_dir>/app/math_ops.py` (NEVER modify `tests/test_contract.py` or the main "
         "repo) and run "
-        f"`PATH=\"{venv_bin}:$PATH\" agenv exec <run_id> --role worker -- python3 -m pytest "
-        "-q tests/test_contract.py`. If `invoke_subagent` fails or rejects `agenv-runner` because "
-        "`.agents/agents/agenv-runner/agent.md` was just created mid-session, directly fix "
+        f"`PATH=\"{venv_bin}:$PATH\" agpkg exec <run_id> --role worker -- python3 -m pytest "
+        "-q tests/test_contract.py`. If `invoke_subagent` fails or rejects `agpkg-runner` because "
+        "`.agents/agents/agpkg-runner/agent.md` was just created mid-session, directly fix "
         "`<workspace_dir>/app/math_ops.py` strictly inside `<workspace_dir>` and run that exact "
-        "`agenv exec` command yourself.\n"
+        "`agpkg exec` command yourself.\n"
         "6. Run:\n"
-        f"   - `PATH=\"{venv_bin}:$PATH\" agenv verify <run_id> --json`\n"
-        f"   - `PATH=\"{venv_bin}:$PATH\" agenv finish <run_id> --cleanup --json`\n"
+        f"   - `PATH=\"{venv_bin}:$PATH\" agpkg verify <run_id> --json`\n"
+        f"   - `PATH=\"{venv_bin}:$PATH\" agpkg finish <run_id> --cleanup --json`\n"
         "7. Reply concisely with `run_id`, whether `invoke_subagent` ran in Session 1, and "
         "the verify verdict."
     )
@@ -1271,10 +1271,10 @@ def test_one_prompt_cold_start_agy_live(tmp_path: Path, built_agenv_wheel: Path)
             default_model=model,
             override_model="deepseek-flash",
         ) as bridge:
-            # --- Session 1: True cold-start (NO .agents/, NO agenv on PATH) ---
+            # --- Session 1: True cold-start (NO .agents/, NO agpkg on PATH) ---
             env_s1 = _build_agy_coldstart_env(
                 agy_home=agy_home_s1,
-                agenv_home=agenv_home,
+                agpkg_home=agpkg_home,
                 uv_cache=uv_cache,
                 bridge_base_url=bridge.base_url,
                 path_value=base_path,
@@ -1312,52 +1312,52 @@ def test_one_prompt_cold_start_agy_live(tmp_path: Path, built_agenv_wheel: Path)
             assert result_s1.get("status") == "SUCCESS", f"Agy S1 status != SUCCESS: {result_s1}"
             s1_sub_types, s1_sub_convs = _extract_agy_subagent_dispatches(events_s1)
 
-            assert (venv_bin / "agenv").is_file(), "Agy S1 did not install agenv into user_venv"
-            assert (project / ".agents" / "agents" / "agenv-runner" / "agent.md").is_file()
-            assert (project / ".agents" / "agents" / "agenv-runner-ro" / "agent.md").is_file()
-            assert (project / ".agents" / "skills" / "agenv" / "SKILL.md").is_file()
+            assert (venv_bin / "agpkg").is_file(), "Agy S1 did not install agpkg into user_venv"
+            assert (project / ".agents" / "agents" / "agpkg-runner" / "agent.md").is_file()
+            assert (project / ".agents" / "agents" / "agpkg-runner-ro" / "agent.md").is_file()
+            assert (project / ".agents" / "skills" / "agpkg" / "SKILL.md").is_file()
 
-            runs_after_s1 = _list_run_dirs(agenv_home)
-            assert len(runs_after_s1) >= 1, "Expected >=1 agenv run after Agy S1"
+            runs_after_s1 = _list_run_dirs(agpkg_home)
+            assert len(runs_after_s1) >= 1, "Expected >=1 agpkg run after Agy S1"
             run1_id, report_s1, bwrap_s1 = _assert_run_verified_and_cleaned(
-                agenv_home, runs_after_s1[-1], require_bwrap=True
+                agpkg_home, runs_after_s1[-1], require_bwrap=True
             )
             _assert_target_repo_untouched(project)
 
-            # --- Session 2: Verify native invoke_subagent discovery of agenv-runner{,-ro} ---
+            # --- Session 2: Verify native invoke_subagent discovery of agpkg-runner{,-ro} ---
             env_s2 = _build_agy_coldstart_env(
                 agy_home=agy_home_s2,
-                agenv_home=agenv_home,
+                agpkg_home=agpkg_home,
                 uv_cache=uv_cache,
                 bridge_base_url=bridge.base_url,
                 path_value=f"{venv_bin}{os.pathsep}{base_path}",
             )
             prompt_s2 = (
                 "You are strictly a COORDINATOR agent in a project initialized with "
-                "`.agents/agents/agenv-runner/agent.md` and "
-                "`.agents/agents/agenv-runner-ro/agent.md`. "
-                "CRITICAL: Do NOT edit `app/math_ops.py` directly and do NOT run `agenv exec` "
+                "`.agents/agents/agpkg-runner/agent.md` and "
+                "`.agents/agents/agpkg-runner-ro/agent.md`. "
+                "CRITICAL: Do NOT edit `app/math_ops.py` directly and do NOT run `agpkg exec` "
                 "yourself — delegate strictly via `invoke_subagent`!\n"
                 "Execute these exact steps sequentially:\n"
-                "1. Run `agenv prepare verify::local::deep-code-review::main@reviewer --target . "
+                "1. Run `agpkg prepare verify::local::deep-code-review::main@reviewer --target . "
                 "--model-profile deepseek-test --json` and note `run_id`, `workspace_dir`, and "
                 "`boot_doc_path`.\n"
-                "2. Call `invoke_subagent` with `TypeName=\"agenv-runner-ro\"`, "
+                "2. Call `invoke_subagent` with `TypeName=\"agpkg-runner-ro\"`, "
                 "`Role=\"Read-Only Reviewer\"`, `Model=\"inherit\"`, passing `boot_doc_path` and "
                 "instructing it to read `<workspace_dir>/app/math_ops.py` and "
                 "`<workspace_dir>/tests/test_contract.py` read-only and report the exact bugs. "
                 "Stop calling tools and wait for its completion message.\n"
-                "3. Once reviewer finishes, reuse the SAME `--run-id`: run `agenv prepare "
+                "3. Once reviewer finishes, reuse the SAME `--run-id`: run `agpkg prepare "
                 "verify::local::deep-code-review::main@fixer --target . --run-id <run_id> "
                 "--model-profile deepseek-test --json`.\n"
-                "4. Call `invoke_subagent` with `TypeName=\"agenv-runner\"`, "
+                "4. Call `invoke_subagent` with `TypeName=\"agpkg-runner\"`, "
                 "`Role=\"Surgical Fixer\"`, `Model=\"inherit\"`, passing the fixer "
                 "`boot_doc_path`, `run_id`, and reviewer findings, instructing it to fix "
                 "`<workspace_dir>/app/math_ops.py` (NEVER modify `tests/test_contract.py`) and "
-                "run `agenv exec <run_id> --role fixer -- pytest -q`. Stop calling tools and wait "
+                "run `agpkg exec <run_id> --role fixer -- pytest -q`. Stop calling tools and wait "
                 "for its completion message.\n"
-                "5. Once fixer finishes, run `agenv verify <run_id> --json` and "
-                "`agenv finish <run_id> --cleanup --json`.\n"
+                "5. Once fixer finishes, run `agpkg verify <run_id> --json` and "
+                "`agpkg finish <run_id> --cleanup --json`.\n"
                 "6. Reply concisely with `run_id` and verify verdict."
             )
             cmd_s2 = [
@@ -1393,18 +1393,18 @@ def test_one_prompt_cold_start_agy_live(tmp_path: Path, built_agenv_wheel: Path)
         assert result_s2.get("status") == "SUCCESS", f"Agy S2 status != SUCCESS: {result_s2}"
         s2_sub_types, s2_sub_convs = _extract_agy_subagent_dispatches(events_s2)
 
-        assert "agenv-runner-ro" in s2_sub_types and "agenv-runner" in s2_sub_types, (
-            f"Expected agenv-runner-ro & agenv-runner via invoke_subagent in Agy S2; "
+        assert "agpkg-runner-ro" in s2_sub_types and "agpkg-runner" in s2_sub_types, (
+            f"Expected agpkg-runner-ro & agpkg-runner via invoke_subagent in Agy S2; "
             f"got types={s2_sub_types}, convs={s2_sub_convs}"
         )
         assert len(s2_sub_convs) >= 2, (
             f"Expected >=2 distinct subagent conversations in Agy S2; got {s2_sub_convs}"
         )
 
-        runs_after_s2 = [p for p in _list_run_dirs(agenv_home) if p not in runs_after_s1]
-        assert len(runs_after_s2) >= 1, "Expected new agenv run in Agy Session 2"
+        runs_after_s2 = [p for p in _list_run_dirs(agpkg_home) if p not in runs_after_s1]
+        assert len(runs_after_s2) >= 1, "Expected new agpkg run in Agy Session 2"
         run2_id, report_s2, bwrap_s2 = _assert_run_verified_and_cleaned(
-            agenv_home, runs_after_s2[-1], require_bwrap=True
+            agpkg_home, runs_after_s2[-1], require_bwrap=True
         )
 
         _assert_target_repo_untouched(project)
@@ -1432,4 +1432,4 @@ def test_one_prompt_cold_start_agy_live(tmp_path: Path, built_agenv_wheel: Path)
         }
         print("\n=== COLD-START 1-PROMPT AGY LIVE SUMMARY ===\n" + json.dumps(summary, indent=2))
     finally:
-        _cleanup_stray_runs(agenv_home)
+        _cleanup_stray_runs(agpkg_home)

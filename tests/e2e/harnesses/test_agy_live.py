@@ -18,11 +18,11 @@ from typing import Any
 
 import pytest
 
-from agenv.adapters.agy import AntigravityAdapter
-from agenv.bridges import GeminiToChatBridge
-from agenv.orchestrator import _merge_no_proxy
-from agenv.runner import create_run, finish_run, freeze_run, verify_run
-from agenv.schema import load_recipe
+from agpkg.adapters.agy import AntigravityAdapter
+from agpkg.bridges import GeminiToChatBridge
+from agpkg.orchestrator import _merge_no_proxy
+from agpkg.runner import create_run, finish_run, freeze_run, verify_run
+from agpkg.schema import load_recipe
 from tests.fixtures.smoke_repo import create_smoke_repo
 from tests.helpers.env import AGY_LOCAL_BIN, REPO_ROOT
 from tests.helpers.env import resolve_deepseek_config as _resolve_deepseek_config
@@ -72,7 +72,7 @@ def _parse_agy_stream_json(stdout: str) -> tuple[list[dict[str, Any]], dict[str,
 def _build_agy_isolated_env(
     *,
     agy_home: Path,
-    agenv_home: Path,
+    agpkg_home: Path,
     bridge_base_url: str,
 ) -> dict[str, str]:
     """Build strictly isolated subprocess environment for `agy-local` via loopback Gemini bridge."""
@@ -81,10 +81,10 @@ def _build_agy_isolated_env(
     venv_bin = str(Path(sys.executable).parent)
     env["PATH"] = f"{venv_bin}{os.pathsep}{env.get('PATH', '')}"
     env["AGY_ISOLATED_HOME"] = str(agy_home)
-    env["AGENV_HOME"] = str(agenv_home)
-    env["AGENV_ENV_FILE"] = "/nonexistent"
+    env["AGPKG_HOME"] = str(agpkg_home)
+    env["AGPKG_ENV_FILE"] = "/nonexistent"
     # Dummy placeholder key — real upstream DeepSeek key stays strictly inside GeminiToChatBridge.
-    env["GEMINI_API_KEY"] = "agenv-loopback-gemini-dummy-key"
+    env["GEMINI_API_KEY"] = "agpkg-loopback-gemini-dummy-key"
     env["GOOGLE_GEMINI_BASE_URL"] = bridge_base_url
     merged_np = _merge_no_proxy(env.get("NO_PROXY", ""), env.get("no_proxy", ""))
     env["NO_PROXY"] = merged_np
@@ -127,10 +127,10 @@ def test_agy_local_smoke_refactor_live(tmp_path: Path) -> None:
     repo = create_smoke_repo(tmp_path)
     assert _git_status_porcelain(repo) == ""
 
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
     agy_home = tmp_path / "agy-home"
 
-    recipe_path = REPO_ROOT / "recipes" / "smoke-refactor" / "agenv.toml"
+    recipe_path = REPO_ROOT / "recipes" / "smoke-refactor" / "agpkg.toml"
     recipe, resolved_recipe_path = load_recipe(recipe_path)
     recipe_dir = resolved_recipe_path.parent
 
@@ -140,13 +140,13 @@ def test_agy_local_smoke_refactor_live(tmp_path: Path) -> None:
         target_repo=repo,
         harness=["agy"],
         model_profile="deepseek-test",
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
     )
     run_id = run_state.run_id
     workspace_dir = Path(run_state.workspace_dir)
-    run_dir = agenv_home / "runs" / run_id
+    run_dir = agpkg_home / "runs" / run_id
 
-    manifest = freeze_run(run_id, agenv_home=agenv_home)
+    manifest = freeze_run(run_id, agpkg_home=agpkg_home)
     assert "tests/test_contract.py" in manifest.files
 
     artifacts = AntigravityAdapter().mount(
@@ -187,7 +187,7 @@ def test_agy_local_smoke_refactor_live(tmp_path: Path) -> None:
         ) as bridge:
             env = _build_agy_isolated_env(
                 agy_home=agy_home,
-                agenv_home=agenv_home,
+                agpkg_home=agpkg_home,
                 bridge_base_url=bridge.base_url,
             )
             cmd = [
@@ -230,7 +230,7 @@ def test_agy_local_smoke_refactor_live(tmp_path: Path) -> None:
             f"Expected agy-local result status=SUCCESS, got: {result_doc}"
         )
 
-        report = verify_run(run_id, agenv_home=agenv_home)
+        report = verify_run(run_id, agpkg_home=agpkg_home)
         assert report.ok is True and report.status == "PASS" and report.tampered_files == [], (
             f"verify_run failed: status={report.status}, "
             f"tampered={report.tampered_files}, "
@@ -259,7 +259,7 @@ def test_agy_local_smoke_refactor_live(tmp_path: Path) -> None:
             "Original target repo was unexpectedly modified; changes must stay in worktree!"
         )
 
-        finish_run(run_id, cleanup=True, agenv_home=agenv_home)
+        finish_run(run_id, cleanup=True, agpkg_home=agpkg_home)
         cleaned = True
         assert _git_status_porcelain(repo) == ""
         for gen_file in artifacts.generated_files:
@@ -272,7 +272,7 @@ def test_agy_local_smoke_refactor_live(tmp_path: Path) -> None:
     finally:
         if not cleaned:
             with contextlib.suppress(Exception):
-                finish_run(run_id, cleanup=True, agenv_home=agenv_home)
+                finish_run(run_id, cleanup=True, agpkg_home=agpkg_home)
 
 
 @pytest.mark.live_llm
@@ -291,10 +291,10 @@ def test_agy_real_catalog_deep_code_review_with_bwrap_live(tmp_path: Path) -> No
     repo = create_smoke_repo(tmp_path)
     assert _git_status_porcelain(repo) == ""
 
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
     agy_home = tmp_path / "agy-home"
 
-    recipe_path = REPO_ROOT / "recipes" / "deep-code-review" / "agenv.toml"
+    recipe_path = REPO_ROOT / "recipes" / "deep-code-review" / "agpkg.toml"
     recipe, resolved_recipe_path = load_recipe(recipe_path)
     recipe_dir = resolved_recipe_path.parent
 
@@ -304,13 +304,13 @@ def test_agy_real_catalog_deep_code_review_with_bwrap_live(tmp_path: Path) -> No
         target_repo=repo,
         harness=["agy"],
         model_profile="deepseek-test",
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
     )
     run_id = run_state.run_id
     workspace_dir = Path(run_state.workspace_dir)
-    run_dir = agenv_home / "runs" / run_id
+    run_dir = agpkg_home / "runs" / run_id
 
-    manifest = freeze_run(run_id, agenv_home=agenv_home)
+    manifest = freeze_run(run_id, agpkg_home=agpkg_home)
     assert "tests/test_contract.py" in manifest.files
 
     artifacts = AntigravityAdapter().mount(
@@ -323,8 +323,8 @@ def test_agy_real_catalog_deep_code_review_with_bwrap_live(tmp_path: Path) -> No
     run_state.mcp_configs = [str(p) for p in artifacts.mcp_configs]
     (run_dir / "state.json").write_text(run_state.model_dump_json(indent=2), encoding="utf-8")
 
-    reviewer_agent = "agenv-deep-code-review-reviewer"
-    fixer_agent = "agenv-deep-code-review-fixer"
+    reviewer_agent = "agpkg-deep-code-review-reviewer"
+    fixer_agent = "agpkg-deep-code-review-fixer"
     assert reviewer_agent in artifacts.agent_names
     assert fixer_agent in artifacts.agent_names
 
@@ -341,7 +341,7 @@ def test_agy_real_catalog_deep_code_review_with_bwrap_live(tmp_path: Path) -> No
         f"workflow inside the isolated git worktree `{workspace_dir}` (`run_id={run_id}`).\n"
         "CRITICAL RULES:\n"
         "- Do NOT edit or write any Python files directly yourself!\n"
-        "- Do NOT run `agenv exec` yourself — delegate sandboxed verification to the fixer "
+        "- Do NOT run `agpkg exec` yourself — delegate sandboxed verification to the fixer "
         "subagent.\n"
         "You MUST use the `invoke_subagent` tool to dispatch TWO separate subagents "
         "sequentially:\n"
@@ -357,12 +357,12 @@ def test_agy_real_catalog_deep_code_review_with_bwrap_live(tmp_path: Path) -> No
         f"`{run_id}`, instructing it to:\n"
         f"   - Apply minimal surgical fixes to `{workspace_dir}/pkg/calculator.py` and "
         f"`{workspace_dir}/pkg/formatter.py` (NEVER modify `tests/test_contract.py`),\n"
-        f"   - MANDATORY: run `agenv exec {run_id} --role fixer -- pytest -q` using `run_command` "
+        f"   - MANDATORY: run `agpkg exec {run_id} --role fixer -- pytest -q` using `run_command` "
         "so tests are verified inside bubblewrap (`bwrap`),\n"
-        "   - Report back with the exact `agenv exec` exit code and pytest output.\n"
+        "   - Report back with the exact `agpkg exec` exit code and pytest output.\n"
         "After invoking the fixer, stop calling tools and wait for its completion message.\n"
         "3. Once both subagents finish, reply with a concise summary citing both subagents and "
-        "the `agenv exec` verification output."
+        "the `agpkg exec` verification output."
     )
 
     cleaned = False
@@ -378,7 +378,7 @@ def test_agy_real_catalog_deep_code_review_with_bwrap_live(tmp_path: Path) -> No
         ) as bridge:
             env = _build_agy_isolated_env(
                 agy_home=agy_home,
-                agenv_home=agenv_home,
+                agpkg_home=agpkg_home,
                 bridge_base_url=bridge.base_url,
             )
             cmd = [
@@ -418,7 +418,7 @@ def test_agy_real_catalog_deep_code_review_with_bwrap_live(tmp_path: Path) -> No
         subagent_done_events: list[dict[str, Any]] = []
         dispatched_types: list[str] = []
         dispatched_conv_ids: set[str] = set()
-        coordinator_agenv_exec_calls: list[dict[str, Any]] = []
+        coordinator_agpkg_exec_calls: list[dict[str, Any]] = []
 
         for ev in events:
             if ev.get("event") != "step_update":
@@ -441,8 +441,8 @@ def test_agy_real_catalog_deep_code_review_with_bwrap_live(tmp_path: Path) -> No
                             dispatched_conv_ids.add(str(sub["conversation_id"]))
             if su.get("step_type") == "tool" and su.get("tool_name") == "run_command":
                 params = (su.get("tool_info") or {}).get("parameters") or {}
-                if "agenv exec" in str(params):
-                    coordinator_agenv_exec_calls.append(su)
+                if "agpkg exec" in str(params):
+                    coordinator_agpkg_exec_calls.append(su)
 
         audit_entries = _read_audit_entries(run_dir)
         fixer_bwrap_ok = [
@@ -460,7 +460,7 @@ def test_agy_real_catalog_deep_code_review_with_bwrap_live(tmp_path: Path) -> No
             f"subagent_done={len(subagent_done_events)} "
             f"types={dispatched_types} "
             f"distinct_subagent_convs={len(dispatched_conv_ids)} "
-            f"coordinator_agenv_exec={len(coordinator_agenv_exec_calls)} "
+            f"coordinator_agpkg_exec={len(coordinator_agpkg_exec_calls)} "
             f"fixer_bwrap_ok={len(fixer_bwrap_ok)}"
         )
 
@@ -477,16 +477,16 @@ def test_agy_real_catalog_deep_code_review_with_bwrap_live(tmp_path: Path) -> No
         assert len(dispatched_conv_ids) >= 2, (
             f"Expected >= 2 distinct subagent conversation IDs, got {dispatched_conv_ids}"
         )
-        assert not coordinator_agenv_exec_calls, (
-            f"Coordinator ran agenv exec directly instead of fixer subagent: "
-            f"{coordinator_agenv_exec_calls}"
+        assert not coordinator_agpkg_exec_calls, (
+            f"Coordinator ran agpkg exec directly instead of fixer subagent: "
+            f"{coordinator_agpkg_exec_calls}"
         )
         assert fixer_bwrap_ok, (
             f"Expected audit.jsonl bwrap exec (role_id='fixer', rc=0, pytest) from agy fixer "
             f"subagent; got: {audit_entries}"
         )
 
-        report = verify_run(run_id, agenv_home=agenv_home)
+        report = verify_run(run_id, agpkg_home=agpkg_home)
         assert report.ok is True and report.status == "PASS" and report.tampered_files == [], (
             f"verify_run failed: status={report.status}, "
             f"tampered={report.tampered_files}, "
@@ -515,7 +515,7 @@ def test_agy_real_catalog_deep_code_review_with_bwrap_live(tmp_path: Path) -> No
             "Original target repo was unexpectedly modified; changes must stay in worktree!"
         )
 
-        finish_run(run_id, cleanup=True, agenv_home=agenv_home)
+        finish_run(run_id, cleanup=True, agpkg_home=agpkg_home)
         cleaned = True
         assert _git_status_porcelain(repo) == ""
         for gen_file in artifacts.generated_files:
@@ -528,4 +528,4 @@ def test_agy_real_catalog_deep_code_review_with_bwrap_live(tmp_path: Path) -> No
     finally:
         if not cleaned:
             with contextlib.suppress(Exception):
-                finish_run(run_id, cleanup=True, agenv_home=agenv_home)
+                finish_run(run_id, cleanup=True, agpkg_home=agpkg_home)

@@ -1,6 +1,6 @@
 # `recipes/` — Curated Agent & Workflow Catalog
 
-Declarative Workflow Agent recipes (`recipes/<name>/agenv.toml` and `recipes/derivatives/<name>--<branch>/agenv.toml`) following Schema v1.0/v1.1.
+Declarative Workflow Agent recipes (`recipes/<name>/agpkg.toml` and `recipes/derivatives/<name>--<branch>/agpkg.toml`) following Schema v1.0/v1.1.
 
 Every entry in `recipes/` is either a focused **atomic `[agent]`** (`brainstorm`, `coder`, `debugger`, `verifier`) or a **multi-stage `[workflow]`** paired with a `workflow.md` playbook that explains its role topology, isolation firewalls, handoff artifacts, and orchestration loops for the host's main agent.
 
@@ -25,6 +25,6 @@ Every entry in `recipes/` is either a focused **atomic `[agent]`** (`brainstorm`
 Inspect any workflow's playbook before orchestrating it:
 
 ```bash
-agenv registry
-agenv playbook deep-code-review
+agpkg registry
+agpkg playbook deep-code-review
 ```

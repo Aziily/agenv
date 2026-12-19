@@ -18,24 +18,24 @@ Use Conventional Commits for PR titles: `fix(<scope>): ...`, `feat(<scope>): ...
 
 - `uv run ruff check .`
 - `uv run pytest tests/unit tests/integration -q`
-- *(If `export:` PR)* `uv run agenv recipe validate recipes/<name> --json` & `uv run agenv sync-check --strict`
+- *(If `export:` PR)* `uv run agpkg recipe validate recipes/<name> --json` & `uv run agpkg sync-check --strict`
 
 ## Required Gate Checklist
 
-See [`CONTRIBUTING.md`](https://github.com/Aziily/agenv/blob/main/CONTRIBUTING.md) and [`docs/ARCHITECTURE.md`](https://github.com/Aziily/agenv/blob/main/docs/ARCHITECTURE.md) for full engineering standards.
+See [`CONTRIBUTING.md`](https://github.com/Aziily/agpkg/blob/main/CONTRIBUTING.md) and [`docs/ARCHITECTURE.md`](https://github.com/Aziily/agpkg/blob/main/docs/ARCHITECTURE.md) for full engineering standards.
 
 - [ ] `uv run ruff check .` passes with zero errors
 - [ ] `uv run pytest tests/unit tests/integration -q` passes 100%
 - [ ] **Zero secret leaks**: no API keys, bearer tokens, `.env.local` values, or unredacted transcripts in code, tests, logs, or docs
-- [ ] **Zero host dotfile pollution**: no writes to `~/.claude`, `~/.gemini`, `~/.codex`, `~/.dsh`, or `~/.config`; tests isolate `AGENV_HOME` under `tmp_path`
+- [ ] **Zero host dotfile pollution**: no writes to `~/.claude`, `~/.gemini`, `~/.codex`, `~/.dsh`, or `~/.config`; tests isolate `AGPKG_HOME` under `tmp_path`
 - [ ] **Portable paths**: no machine-specific absolute home paths in code, scripts, rules, or docs
 - [ ] **Docs & wheel parity**: updated relevant docs (`README.md`, `docs/ARCHITECTURE.md`, `CHANGELOG.md`) and verified wheel packaging when adding bundled recipes/tools
 
 ## Additional Gate for `export:` (New Agent / Tool Pack) PRs
 
-- [ ] Standardized layout: `agenv.toml`, `upstream.lock`, `install.sh`, `workflow.md`, `prompts/`
+- [ ] Standardized layout: `agpkg.toml`, `upstream.lock`, `install.sh`, `workflow.md`, `prompts/`
 - [ ] Remote `[agent].upstream_ref` pins an exact **40-character commit SHA** (no mutable branch/tag)
-- [ ] Purely declarative — **no per-repo Python glue** added to `src/agenv/integrations/`
+- [ ] Purely declarative — **no per-repo Python glue** added to `src/agpkg/integrations/`
 - [ ] Every role declares explicit `readonly`, `allowed_tools`, and reasonable `max_turns` budgets
 - [ ] Upstream sandbox, role firewall, and Frozen Judge invariants are preserved (with honest `lineage.tier`: `experimental` / `install_tested` / `verified_live`)
-- [ ] Updated catalog tests / `agenv sync-check --strict` pass cleanly
+- [ ] Updated catalog tests / `agpkg sync-check --strict` pass cleanly

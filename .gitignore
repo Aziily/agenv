@@ -5,7 +5,7 @@
 
 # Isolated local harness / test runtime
 .harness/
-.agenv-home/
+.agpkg-home/
 .claude-config/
 .agy-home/
 

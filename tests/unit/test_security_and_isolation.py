@@ -6,7 +6,7 @@ Covers all distinct security and isolation invariants across six layers:
 3. Workspace isolation, physical `hidden_paths` stripping & git-history sealing
 4. Sandbox policy, `exec_in_run` env_passthrough, `finish_run` PID reaping & MCP restore
 5. SHA-256 anti-tamper (`PASS`/`FAIL_TAMPERED`), symlink defense & forged `.pyc` defense
-6. `agenv apply --check`, loopback bridge auth tokens, run-scoped MCP wiring & package integrity
+6. `agpkg apply --check`, loopback bridge auth tokens, run-scoped MCP wiring & package integrity
 """
 
 from __future__ import annotations
@@ -33,12 +33,12 @@ import pytest
 from pydantic import ValidationError
 from typer.testing import CliRunner
 
-from agenv.adapters.base import build_system_prompt_body, merge_mcp_json_config
-from agenv.bridges._common import _build_upstream_ssl_context, resolve_chat_completions_url
-from agenv.bridges.gemini_proxy import GeminiToChatBridge
-from agenv.bridges.responses_proxy import ResponsesToChatBridge
-from agenv.cli import app
-from agenv.env_manager import (
+from agpkg.adapters.base import build_system_prompt_body, merge_mcp_json_config
+from agpkg.bridges._common import _build_upstream_ssl_context, resolve_chat_completions_url
+from agpkg.bridges.gemini_proxy import GeminiToChatBridge
+from agpkg.bridges.responses_proxy import ResponsesToChatBridge
+from agpkg.cli import app
+from agpkg.env_manager import (
     _render_install_step,
     create_env,
     env_name_for_recipe,
@@ -46,34 +46,34 @@ from agenv.env_manager import (
     install_package,
     list_envs,
 )
-from agenv.errors import AgenvError, RecipeValidationError, RunStateError, TamperDetectedError
-from agenv.exec_env import (
+from agpkg.errors import AgpkgError, RecipeValidationError, RunStateError, TamperDetectedError
+from agpkg.exec_env import (
     probe_isolation_runtime,
     resolve_effective_sandbox,
     run_isolated_command,
 )
-from agenv.fidelity import build_freeze_manifest, compute_sha256, verify_freeze_manifest
-from agenv.flow.html_compiler import compile_flow_html
-from agenv.flow.parser import parse_flow_md
-from agenv.flow.runtime import execute_flow
-from agenv.integrations.nanolize import (
+from agpkg.fidelity import build_freeze_manifest, compute_sha256, verify_freeze_manifest
+from agpkg.flow.html_compiler import compile_flow_html
+from agpkg.flow.parser import parse_flow_md
+from agpkg.flow.runtime import execute_flow
+from agpkg.integrations.nanolize import (
     _ensure_isolated_test_env,
     probe_nanolize_mcp_stdio,
     validate_nanolize_job_id,
     verify_nanolize_job,
 )
-from agenv.integrations.researchboost import (
+from agpkg.integrations.researchboost import (
     RBA_FINAL_MARKER_REL,
     freeze_rba_phase1,
     verify_rba_accept_gate,
     verify_rba_judge_manifest,
 )
-from agenv.orchestrator import (
+from agpkg.orchestrator import (
     _extract_final_assistant_text,
     _run_verify_checkpoint,
     execute_agent_run,
 )
-from agenv.paths import (
+from agpkg.paths import (
     get_envs_dir,
     get_runs_dir,
     run_dir_for,
@@ -83,10 +83,10 @@ from agenv.paths import (
     write_redacted_json,
     write_redacted_text,
 )
-from agenv.recipe_authoring import scaffold_recipe
-from agenv.recipe_store import remove_installed_recipe
-from agenv.redaction import SecretRedactingFilter, redact_secrets
-from agenv.runner import (
+from agpkg.recipe_authoring import scaffold_recipe
+from agpkg.recipe_store import remove_installed_recipe
+from agpkg.redaction import SecretRedactingFilter, redact_secrets
+from agpkg.runner import (
     _terminate_pid,
     append_audit_log,
     apply_run_patch,
@@ -102,7 +102,7 @@ from agenv.runner import (
     save_run_state,
     verify_run,
 )
-from agenv.schema import (
+from agpkg.schema import (
     AgentMeta,
     EnvMetadata,
     IsolationSpec,
@@ -111,8 +111,8 @@ from agenv.schema import (
     RunStatus,
     load_recipe,
 )
-from agenv.store import fetch_upstream, isolated_git_env, run_git
-from agenv.workspace import (
+from agpkg.store import fetch_upstream, isolated_git_env, run_git
+from agpkg.workspace import (
     _rmtree_force,
     capture_git_diff,
     cleanup_workspace,
@@ -134,8 +134,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 def _init_repo(repo: Path, *, with_secrets: bool = False) -> Path:
     repo.mkdir(parents=True, exist_ok=True)
     _git(repo, "init", "-b", "main")
-    _git(repo, "config", "user.name", "Agenv Security Test")
-    _git(repo, "config", "user.email", "sec@agenv.local")
+    _git(repo, "config", "user.name", "Agpkg Security Test")
+    _git(repo, "config", "user.email", "sec@agpkg.local")
     (repo / "src").mkdir(exist_ok=True)
     (repo / "src" / "app.py").write_text("def value() -> int:\n    return 1\n", encoding="utf-8")
     (repo / "bench").mkdir(exist_ok=True)
@@ -196,7 +196,7 @@ def _write_recipe(
         f"cleanup_command = {json.dumps(cleanup_command)}\n\n"
         f"{roles_toml}\n"
     )
-    path = recipe_dir / "agenv.toml"
+    path = recipe_dir / "agpkg.toml"
     path.write_text(toml_text, encoding="utf-8")
     return load_recipe(path)
 
@@ -214,7 +214,7 @@ def _sample_patch() -> str:
 
 
 def _write_verified_regular_run(
-    agenv_home: Path,
+    agpkg_home: Path,
     run_id: str,
     target_repo: Path,
     *,
@@ -223,14 +223,14 @@ def _write_verified_regular_run(
     verify_status: str = "PASS",
     write_report: bool = True,
 ) -> Path:
-    rdir = run_dir_for(run_id, agenv_home)
+    rdir = run_dir_for(run_id, agpkg_home)
     rdir.mkdir(parents=True, exist_ok=True)
     diff_path = rdir / "diff.patch"
     diff_path.write_text(_sample_patch() if patch_text is None else patch_text, encoding="utf-8")
     state_payload = {
         "run_id": run_id,
         "agent_name": "smoke-refactor",
-        "recipe_path": str(agenv_home / "recipes" / "smoke-refactor" / "agenv.toml"),
+        "recipe_path": str(agpkg_home / "recipes" / "smoke-refactor" / "agpkg.toml"),
         "target_repo": str(target_repo),
         "workspace_dir": str(rdir / "workspace"),
         "workspace_mode": "git-worktree",
@@ -253,14 +253,14 @@ def _write_verified_regular_run(
 
 
 def _write_flow_run(
-    agenv_home: Path,
+    agpkg_home: Path,
     run_id: str,
     target_repo: Path,
     *,
     ok: bool = True,
     patch_text: str | None = None,
 ) -> Path:
-    rdir = run_dir_for(run_id, agenv_home)
+    rdir = run_dir_for(run_id, agpkg_home)
     rdir.mkdir(parents=True, exist_ok=True)
     diff_path = rdir / "diff.patch"
     diff_path.write_text(_sample_patch() if patch_text is None else patch_text, encoding="utf-8")
@@ -282,7 +282,7 @@ def _write_flow_run(
 def _create_mcp_recipe(recipe_dir: Path) -> Path:
     recipe_dir.mkdir(parents=True, exist_ok=True)
     (recipe_dir / "worker.md").write_text("You are a test worker.\n", encoding="utf-8")
-    (recipe_dir / "agenv.toml").write_text(
+    (recipe_dir / "agpkg.toml").write_text(
         """schema_version = "1.1"
 
 [agent]
@@ -328,7 +328,7 @@ args = ["echo", "mcp-demo"]
 """,
         encoding="utf-8",
     )
-    return recipe_dir / "agenv.toml"
+    return recipe_dir / "agpkg.toml"
 
 
 class _MockChatUpstream(BaseHTTPRequestHandler):
@@ -465,7 +465,7 @@ def test_secret_redaction_in_run_artifacts_and_flow_html(
     fake_secret = "sk-deepseeksecret9876543210xyz"
     monkeypatch.setenv("DEEPSEEK_API_KEY", fake_secret)
 
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
     repo = _init_repo(tmp_path / "repo")
     recipe, recipe_path = _write_recipe(
         tmp_path / "recipe",
@@ -473,29 +473,29 @@ def test_secret_redaction_in_run_artifacts_and_flow_html(
         verify_command=f"echo verify_leaked={fake_secret}",
     )
 
-    state = create_run(recipe, recipe_path, repo, agenv_home=agenv_home, run_id="run-redact")
+    state = create_run(recipe, recipe_path, repo, agpkg_home=agpkg_home, run_id="run-redact")
     state.metadata["debug_note"] = f"Authorization: Bearer {fake_secret}"
-    save_run_state(state, agenv_home=agenv_home)
+    save_run_state(state, agpkg_home=agpkg_home)
 
     exec_res = exec_in_run(
         "run-redact",
         ["sh", "-c", f"echo out={fake_secret}; echo err={fake_secret} >&2"],
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
     )
     assert fake_secret not in exec_res["stdout"]
     assert fake_secret not in exec_res["stderr"]
 
-    verify_res = verify_run("run-redact", agenv_home=agenv_home)
+    verify_res = verify_run("run-redact", agpkg_home=agpkg_home)
     assert verify_res.ok is True and fake_secret not in verify_res.verify_stdout
 
-    run_dir = get_runs_dir(agenv_home) / "run-redact"
+    run_dir = get_runs_dir(agpkg_home) / "run-redact"
     for fname in ("state.json", "audit.jsonl", "report.json"):
         raw = (run_dir / fname).read_text(encoding="utf-8")
         assert fake_secret not in raw and "[REDACTED" in raw
 
     # Flow HTML compiler also redacts secrets in prose.
     doc = parse_flow_md(
-        f"---\nagenv_flow: 1\nname: safe-html\nprovenance: flow::local::safe-html::main\n"
+        f"---\nagpkg_flow: 1\nname: safe-html\nprovenance: flow::local::safe-html::main\n"
         f"harnesses: [claude]\n---\n\n# safe-html\n\n> Uses {fake_secret}\n\n"
         "## Flow\n1. `[agent] plan::local::brainstorm::main`\n",
         resolve_recipes=True,
@@ -524,7 +524,7 @@ def test_validate_run_id_and_artifact_path_containment(tmp_path: Path) -> None:
         with pytest.raises(RunStateError, match="Invalid run_id"):
             validate_run_id(bad_id)
         with pytest.raises(RunStateError, match="Invalid run_id"):
-            run_dir_for(bad_id, agenv_home=tmp_path)
+            run_dir_for(bad_id, agpkg_home=tmp_path)
 
 
 def test_artifact_path_containment_allows_prefix_symlink_rejects_internal_symlink(
@@ -557,13 +557,13 @@ def test_artifact_path_containment_allows_prefix_symlink_rejects_internal_symlin
 def test_verify_apply_and_audit_refuse_symlinked_or_escaping_artifacts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    agenv_home = tmp_path / "agenv-home"
-    monkeypatch.setenv("AGENV_HOME", str(agenv_home))
+    agpkg_home = tmp_path / "agpkg-home"
+    monkeypatch.setenv("AGPKG_HOME", str(agpkg_home))
     repo = _init_repo(tmp_path / "repo")
 
     recipe, rpath = load_recipe("coder")
-    state = create_run(recipe, rpath, repo, agenv_home=agenv_home)
-    run_dir = run_dir_for(state.run_id, agenv_home)
+    state = create_run(recipe, rpath, repo, agpkg_home=agpkg_home)
+    run_dir = run_dir_for(state.run_id, agpkg_home)
 
     outside_manifest = tmp_path / "outside_manifest.json"
     outside_manifest.write_text(
@@ -575,14 +575,14 @@ def test_verify_apply_and_audit_refuse_symlinked_or_escaping_artifacts(
     symlink_manifest = run_dir / "symlink_manifest.json"
     symlink_manifest.symlink_to(outside_manifest)
     state.frozen_manifest_path = str(symlink_manifest)
-    save_run_state(state, agenv_home=agenv_home)
-    v1 = verify_run(state.run_id, agenv_home=agenv_home)
+    save_run_state(state, agpkg_home=agpkg_home)
+    v1 = verify_run(state.run_id, agpkg_home=agpkg_home)
     assert not v1.ok and v1.status == "FAIL_ERROR"
     assert "symlinked freeze manifest" in str(v1.details.get("error", "")).lower()
 
     state.frozen_manifest_path = str(outside_manifest)
-    save_run_state(state, agenv_home=agenv_home)
-    v2 = verify_run(state.run_id, agenv_home=agenv_home)
+    save_run_state(state, agpkg_home=agpkg_home)
+    v2 = verify_run(state.run_id, agpkg_home=agpkg_home)
     assert not v2.ok and v2.status == "FAIL_ERROR"
     assert "outside run directory" in str(v2.details.get("error", "")).lower()
 
@@ -599,50 +599,50 @@ def test_verify_apply_and_audit_refuse_symlinked_or_escaping_artifacts(
     # 3. RBA judge manifest outside run_dir refused
     rba_recipe, rba_rpath = load_recipe("researchboost")
     rba_st = create_run(
-        rba_recipe, rba_rpath, repo, agenv_home=agenv_home, skip_initial_freeze=True
+        rba_recipe, rba_rpath, repo, agpkg_home=agpkg_home, skip_initial_freeze=True
     )
     rba_st.metadata["rba_judge_manifest_path"] = str(outside_manifest)
-    save_run_state(rba_st, agenv_home=agenv_home)
-    rba_v = verify_rba_accept_gate(rba_st.run_id, agenv_home=agenv_home)
+    save_run_state(rba_st, agpkg_home=agpkg_home)
+    rba_v = verify_rba_accept_gate(rba_st.run_id, agpkg_home=agpkg_home)
     assert rba_v["ok"] is False and any(
         "outside run directory" in p.lower() for p in rba_v["problems"]
     )
 
     # 4. apply_run_patch refuses symlinked flow_report.json, state.json, diff.patch, outside report,
     #    and replayed run_id mismatch
-    sym_run = run_dir_for("symlink-apply-test", agenv_home)
+    sym_run = run_dir_for("symlink-apply-test", agpkg_home)
     sym_run.mkdir(parents=True, exist_ok=True)
     outside_json = tmp_path / "outside.json"
     outside_json.write_text(json.dumps({"ok": True}), encoding="utf-8")
     (sym_run / "flow_report.json").symlink_to(outside_json)
     with pytest.raises(RunStateError, match="Refusing symlinked flow report"):
-        apply_run_patch("symlink-apply-test", agenv_home=agenv_home)
+        apply_run_patch("symlink-apply-test", agpkg_home=agpkg_home)
     (sym_run / "flow_report.json").unlink()
     (sym_run / "state.json").symlink_to(outside_json)
     with pytest.raises(RunStateError, match="Refusing symlinked run state"):
-        apply_run_patch("symlink-apply-test", agenv_home=agenv_home)
+        apply_run_patch("symlink-apply-test", agpkg_home=agpkg_home)
 
     outside_patch = tmp_path / "outside.patch"
     outside_patch.write_text(_sample_patch(), encoding="utf-8")
-    rdir_sym = _write_verified_regular_run(agenv_home, "run-sym-diff", repo)
+    rdir_sym = _write_verified_regular_run(agpkg_home, "run-sym-diff", repo)
     (rdir_sym / "diff.patch").unlink()
     (rdir_sym / "diff.patch").symlink_to(outside_patch)
     with pytest.raises(RunStateError, match="symlinked diff.patch"):
-        apply_run_patch("run-sym-diff", agenv_home=agenv_home)
+        apply_run_patch("run-sym-diff", agpkg_home=agpkg_home)
 
-    rdir_evil = _write_verified_regular_run(agenv_home, "run-evil-rep", repo)
+    rdir_evil = _write_verified_regular_run(agpkg_home, "run-evil-rep", repo)
     st_data = json.loads((rdir_evil / "state.json").read_text(encoding="utf-8"))
     st_data["report_path"] = str(outside_json)
     (rdir_evil / "state.json").write_text(json.dumps(st_data), encoding="utf-8")
     with pytest.raises(RunStateError, match="outside run directory"):
-        apply_run_patch("run-evil-rep", agenv_home=agenv_home)
+        apply_run_patch("run-evil-rep", agpkg_home=agpkg_home)
 
-    rdir_mis = _write_verified_regular_run(agenv_home, "run-id-mismatch", repo)
+    rdir_mis = _write_verified_regular_run(agpkg_home, "run-id-mismatch", repo)
     rep_data = json.loads((rdir_mis / "report.json").read_text(encoding="utf-8"))
     rep_data["run_id"] = "other-run-id"
     (rdir_mis / "report.json").write_text(json.dumps(rep_data), encoding="utf-8")
     with pytest.raises(RunStateError, match="run_id mismatch"):
-        apply_run_patch("run-id-mismatch", agenv_home=agenv_home)
+        apply_run_patch("run-id-mismatch", agpkg_home=agpkg_home)
 
 
 def test_store_env_manager_and_authoring_hardening(
@@ -660,9 +660,9 @@ def test_store_env_manager_and_authoring_hardening(
         )
     )
     with pytest.raises(RecipeValidationError, match="Invalid upstream_ref"):
-        fetch_upstream(bad_recipe, agenv_home=tmp_path / "home")
-    with pytest.raises(AgenvError, match="inside target_repo"):
-        prepare_workspace(repo, repo / ".agenv" / "runs" / "r1", "ro-snapshot", "r1")
+        fetch_upstream(bad_recipe, agpkg_home=tmp_path / "home")
+    with pytest.raises(AgpkgError, match="inside target_repo"):
+        prepare_workspace(repo, repo / ".agpkg" / "runs" / "r1", "ro-snapshot", "r1")
 
     ro_parent = tmp_path / "ro-tree"
     ro_sub = ro_parent / "locked_dir"
@@ -676,7 +676,7 @@ def test_store_env_manager_and_authoring_hardening(
     # 2. env_manager quoting, force rollback, shim no-recursion, symlinked/dangling env handling
     rendered = _render_install_step(
         "echo {store_dir}/sub",
-        agenv_home=tmp_path,
+        agpkg_home=tmp_path,
         env_dir=tmp_path,
         venv_dir=tmp_path / ".venv",
         shims_dir=tmp_path / "shims",
@@ -685,8 +685,8 @@ def test_store_env_manager_and_authoring_hardening(
     )
     assert rendered == "echo '/tmp/dir with space;touch /tmp/pwned'/sub"
 
-    agenv_home = tmp_path / "agenv-home"
-    rpath = tmp_path / "r" / "agenv.toml"
+    agpkg_home = tmp_path / "agpkg-home"
+    rpath = tmp_path / "r" / "agpkg.toml"
     rpath.parent.mkdir(parents=True)
     rpath.write_text(
         'schema_version = "1.0"\n[agent]\nname = "keep-me"\nversion = "1.0.0"\n'
@@ -694,7 +694,7 @@ def test_store_env_manager_and_authoring_hardening(
         'install_steps = ["echo ok > marker.txt"]\nshims = ["echo"]\n',
         encoding="utf-8",
     )
-    meta = create_env(rpath, agenv_home=agenv_home)
+    meta = create_env(rpath, agpkg_home=agpkg_home)
     assert (Path(meta.env_dir) / "marker.txt").read_text(encoding="utf-8").strip() == "ok"
 
     rpath.write_text(
@@ -703,11 +703,11 @@ def test_store_env_manager_and_authoring_hardening(
         'install_steps = ["exit 1"]\nshims = ["echo"]\n',
         encoding="utf-8",
     )
-    with pytest.raises(AgenvError, match="Install step 1 failed"):
-        create_env(rpath, agenv_home=agenv_home, force=True)
+    with pytest.raises(AgpkgError, match="Install step 1 failed"):
+        create_env(rpath, agpkg_home=agpkg_home, force=True)
     assert (Path(meta.env_dir) / "marker.txt").read_text(encoding="utf-8").strip() == "ok"
 
-    shims_dir = get_envs_dir(agenv_home) / "keep-me" / "shims"
+    shims_dir = get_envs_dir(agpkg_home) / "keep-me" / "shims"
     shims_link = tmp_path / "shims-symlink"
     shims_link.symlink_to(shims_dir)
     shim_env = {**os.environ, "PATH": f"{shims_dir}/:{shims_link}:{os.environ.get('PATH', '')}"}
@@ -722,7 +722,7 @@ def test_store_env_manager_and_authoring_hardening(
     assert proc.stdout.strip() == "SHIM_NO_LOOP"
 
     # Symlinked envs skipped; dangling symlink refused without force and replaced with force=True
-    envs_dir = agenv_home / "envs"
+    envs_dir = agpkg_home / "envs"
     outside_env = tmp_path / "outside-env"
     outside_env.mkdir()
     (outside_env / "env.json").write_text(
@@ -738,12 +738,12 @@ def test_store_env_manager_and_authoring_hardening(
         encoding="utf-8",
     )
     (envs_dir / "evil").symlink_to(outside_env)
-    assert all(e.name != "evil" for e in list_envs(agenv_home))
+    assert all(e.name != "evil" for e in list_envs(agpkg_home))
     dangling = envs_dir / "coder"
     dangling.symlink_to(tmp_path / "nonexistent")
-    with pytest.raises(AgenvError, match="already exists"):
-        create_env("coder", agenv_home=agenv_home, force=False)
-    assert create_env("coder", agenv_home=agenv_home, force=True).name == "coder"
+    with pytest.raises(AgpkgError, match="already exists"):
+        create_env("coder", agpkg_home=agpkg_home, force=False)
+    assert create_env("coder", agpkg_home=agpkg_home, force=True).name == "coder"
     assert not dangling.is_symlink() and dangling.is_dir()
 
     # 3. Derivative env names don't collide; scaffold rejects credentialed URLs & canonical rm
@@ -758,7 +758,7 @@ def test_store_env_manager_and_authoring_hardening(
             kind="verify",
             from_repo="https://user:supersecret@github.com/org/repo.git",
             out_dir=tmp_path / "bad-cred",
-            agenv_home=agenv_home,
+            agpkg_home=agpkg_home,
         )
     sc = scaffold_recipe(
         "ro-audit",
@@ -766,18 +766,18 @@ def test_store_env_manager_and_authoring_hardening(
         readonly=True,
         out_dir=tmp_path / "ro-audit",
         install=True,
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
     )
     sc_recipe, _ = load_recipe(Path(sc["recipe_path"]))
     assert sc_recipe.fidelity.verify_command == ""
-    assert remove_installed_recipe(sc["coord"], agenv_home=agenv_home)["ok"] is True
+    assert remove_installed_recipe(sc["coord"], agpkg_home=agpkg_home)["ok"] is True
 
-    # 4. run_git timeout raises AgenvError
+    # 4. run_git timeout raises AgpkgError
     def _timeout(*_a: object, **_kw: object) -> subprocess.CompletedProcess[str]:
         raise subprocess.TimeoutExpired(cmd=["git", "status"], timeout=1.0)
 
-    monkeypatch.setattr("agenv.store.subprocess.run", _timeout)
-    with pytest.raises(AgenvError, match="git status timed out"):
+    monkeypatch.setattr("agpkg.store.subprocess.run", _timeout)
+    with pytest.raises(AgpkgError, match="git status timed out"):
         run_git(["status"], env=isolated_git_env(tmp_path), timeout=1.0)
 
 
@@ -792,7 +792,7 @@ def test_workspace_modes_strip_hidden_paths_and_worktree_of_worktree(tmp_path: P
     # 1. git-worktree prepare, hidden-path strip, diff exclusions + secret redaction, clean cleanup
     run_dir = tmp_path / "run-1"
     ws, branch = prepare_workspace(repo, run_dir, "git-worktree", "wt-001")
-    assert branch == "agenv-run/wt-001"
+    assert branch == "agpkg-run/wt-001"
 
     outside = tmp_path / "outside-secret"
     outside.mkdir()
@@ -805,12 +805,12 @@ def test_workspace_modes_strip_hidden_paths_and_worktree_of_worktree(tmp_path: P
     assert (outside / "keep.txt").read_text(encoding="utf-8") == "DO_NOT_DELETE\n"
 
     # Reject absolute path, traversal, and symlink ancestor in strip_hidden_paths
-    with pytest.raises(AgenvError, match="relative"):
+    with pytest.raises(AgpkgError, match="relative"):
         strip_hidden_paths(ws, [str(outside)])
-    with pytest.raises(AgenvError, match="parent traversal"):
+    with pytest.raises(AgpkgError, match="parent traversal"):
         strip_hidden_paths(ws, ["../outside-secret"])
     (ws / "link_dir").symlink_to(outside)
-    with pytest.raises(AgenvError, match="symlink ancestor"):
+    with pytest.raises(AgpkgError, match="symlink ancestor"):
         strip_hidden_paths(ws, ["link_dir/keep.txt"])
     (ws / "link_dir").unlink()
 
@@ -839,27 +839,27 @@ def test_workspace_modes_strip_hidden_paths_and_worktree_of_worktree(tmp_path: P
     wt_target = tmp_path / "wt-target"
     _git(repo, "worktree", "add", "-b", "feature-wt", str(wt_target), "HEAD")
     assert resolve_allowed_git_root(wt_target) == (repo / ".git").resolve()
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
     recipe, rpath = _write_recipe(tmp_path / "wtwt-recipe", name="wtwt-agent")
-    create_run(recipe, rpath, wt_target, agenv_home=agenv_home, run_id="run-wtwt")
+    create_run(recipe, rpath, wt_target, agpkg_home=agpkg_home, run_id="run-wtwt")
     try:
-        assert exec_in_run("run-wtwt", ["git", "status"], agenv_home=agenv_home)["returncode"] == 0
+        assert exec_in_run("run-wtwt", ["git", "status"], agpkg_home=agpkg_home)["returncode"] == 0
     finally:
-        finish_run("run-wtwt", agenv_home=agenv_home, cleanup=True)
+        finish_run("run-wtwt", agpkg_home=agpkg_home, cleanup=True)
         _git(repo, "worktree", "remove", "--force", str(wt_target))
 
 
 def test_hidden_paths_git_history_seal_symlink_git_and_incremental_purge(tmp_path: Path) -> None:
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
     repo = _init_repo(tmp_path / "target-repo", with_secrets=True)
 
     # 1. freeze_run with extra_hide seals `.git` into a standalone repo; git show/log cannot recover
     recipe, rpath = load_recipe("coder")
-    state = create_run(recipe, rpath, repo, agenv_home=agenv_home, run_id="seal-hidden-test")
+    state = create_run(recipe, rpath, repo, agpkg_home=agpkg_home, run_id="seal-hidden-test")
     ws = Path(state.workspace_dir)
     freeze_run(
         "seal-hidden-test",
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
         extra_protect=["tests"],
         extra_hide=["secret_notes"],
     )
@@ -877,13 +877,13 @@ def test_hidden_paths_git_history_seal_symlink_git_and_incremental_purge(tmp_pat
 
     # Normal edits verify & apply cleanly while preserving target_repo/secret_notes/
     (ws / "src" / "app.py").write_text("def value() -> int:\n    return 2\n", encoding="utf-8")
-    assert verify_run("seal-hidden-test", agenv_home=agenv_home).ok is True
-    assert apply_run_patch("seal-hidden-test", agenv_home=agenv_home)["applied"] is True
+    assert verify_run("seal-hidden-test", agpkg_home=agpkg_home).ok is True
+    assert apply_run_patch("seal-hidden-test", agpkg_home=agpkg_home)["applied"] is True
     assert "return 2" in (repo / "src" / "app.py").read_text(encoding="utf-8")
     assert "CANARY_SECRET_DIR_CONTENT" in (repo / "secret_notes" / "formulator.md").read_text(
         encoding="utf-8"
     )
-    finish_run("seal-hidden-test", agenv_home=agenv_home, cleanup=True)
+    finish_run("seal-hidden-test", agpkg_home=agpkg_home, cleanup=True)
 
     # 2. Symlinked .git unlinked safely without mutating external repo
     ext_head_before = _git(repo, "rev-parse", "HEAD").stdout.strip()
@@ -937,12 +937,12 @@ def test_mid_run_seal_preserves_unstaged_staged_and_untracked_phase1_edits(tmp_p
 def test_capture_and_apply_preserve_untracked_text_binary_and_utf8_files(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    agenv_home = tmp_path / "agenv-home"
-    monkeypatch.setenv("AGENV_HOME", str(agenv_home))
+    agpkg_home = tmp_path / "agpkg-home"
+    monkeypatch.setenv("AGPKG_HOME", str(agpkg_home))
     repo = _init_repo(tmp_path / "repo")
 
     recipe, rpath = load_recipe("coder")
-    state = create_run(recipe, rpath, repo, agenv_home=agenv_home)
+    state = create_run(recipe, rpath, repo, agpkg_home=agpkg_home)
     ws = Path(state.workspace_dir)
 
     raw_bin = bytes([0x89, 0x50, 0x4E, 0x47, 0x00, 0x01, 0x02, 0xFF, 0xFE, 0x10])
@@ -954,11 +954,11 @@ def test_capture_and_apply_preserve_untracked_text_binary_and_utf8_files(
         encoding="utf-8",
     )
 
-    v = verify_run(state.run_id, agenv_home=agenv_home)
+    v = verify_run(state.run_id, agpkg_home=agpkg_home)
     assert v.status == "PASS" and v.diff_path is not None
     assert "# Untracked files:" not in Path(v.diff_path).read_text(encoding="utf-8")
 
-    applied = apply_run_patch(state.run_id, agenv_home=agenv_home)
+    applied = apply_run_patch(state.run_id, agpkg_home=agpkg_home)
     assert applied["ok"] is True
     assert (repo / "demo_helper.py").is_file()
     assert (repo / "blob.bin").read_bytes() == raw_bin
@@ -980,7 +980,7 @@ def test_sandbox_policy_probe_env_passthrough_shims_and_inspect_run(
     for legacy in ("bwrap", "seatbelt", "docker", "auto"):
         with pytest.raises(ValidationError):
             IsolationSpec(sandbox=legacy)
-        with pytest.raises(AgenvError, match="Unsupported sandbox"):
+        with pytest.raises(AgpkgError, match="Unsupported sandbox"):
             resolve_effective_sandbox(legacy)
 
     runtime = probe_isolation_runtime()
@@ -989,7 +989,7 @@ def test_sandbox_policy_probe_env_passthrough_shims_and_inspect_run(
     assert run_isolated_command(["echo", "ok"], workspace_dir=tmp_path).stdout.strip() == "ok"
 
     # 2. exec_in_run enforces env_passthrough (drops ambient secrets), shims PATH, sandbox overrides
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
     repo = _init_repo(tmp_path / "repo")
     monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-ambient-secret-should-not-leak-1234")
     monkeypatch.setenv("UNLISTED_TOKEN", "unlisted-secret")
@@ -1007,15 +1007,15 @@ def test_sandbox_policy_probe_env_passthrough_shims_and_inspect_run(
         hash_protected_globs=["tests/test_contract.py"],
         roles_toml=roles_toml,
     )
-    shims_dir = get_envs_dir(agenv_home) / "shimmed-agent" / "shims"
+    shims_dir = get_envs_dir(agpkg_home) / "shimmed-agent" / "shims"
     shims_dir.mkdir(parents=True)
     shim = shims_dir / "demo-shim"
     shim.write_text("#!/bin/sh\necho SHIM_OK:$1\n", encoding="utf-8")
     shim.chmod(shim.stat().st_mode | stat.S_IXUSR)
 
-    state = create_run(recipe, rpath, repo, agenv_home=agenv_home, run_id="run-exec")
+    state = create_run(recipe, rpath, repo, agpkg_home=agpkg_home, run_id="run-exec")
     res_shim = exec_in_run(
-        "run-exec", ["demo-shim", "hi"], agenv_home=agenv_home, role_id="optimizer"
+        "run-exec", ["demo-shim", "hi"], agpkg_home=agpkg_home, role_id="optimizer"
     )
     assert res_shim["returncode"] == 0 and res_shim["stdout"].strip() == "SHIM_OK:hi"
 
@@ -1027,7 +1027,7 @@ def test_sandbox_policy_probe_env_passthrough_shims_and_inspect_run(
             "import json, os; print(json.dumps({'ds': os.environ.get('DEEPSEEK_API_KEY'), "
             "'u': os.environ.get('UNLISTED_TOKEN'), 'a': os.environ.get('ALLOWED_CUSTOM_FLAG')}))",
         ],
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
         role_id="optimizer",
         sandbox_override="none",
     )
@@ -1035,35 +1035,35 @@ def test_sandbox_policy_probe_env_passthrough_shims_and_inspect_run(
     assert observed == {"ds": None, "u": None, "a": "allowed-42"}
     assert res_env["sandbox"] == "none"
 
-    monkeypatch.setenv("AGENV_SANDBOX", "invalid-fallback")
+    monkeypatch.setenv("AGPKG_SANDBOX", "invalid-fallback")
     res_fail = exec_in_run(
-        "run-exec", ["sh", "-c", "exit 7"], agenv_home=agenv_home, role_id="auditor"
+        "run-exec", ["sh", "-c", "exit 7"], agpkg_home=agpkg_home, role_id="auditor"
     )
     assert res_fail["returncode"] == 7 and res_fail["sandbox"] == "native"
-    monkeypatch.delenv("AGENV_SANDBOX", raising=False)
+    monkeypatch.delenv("AGPKG_SANDBOX", raising=False)
 
     with pytest.raises(RunStateError, match="not found"):
-        exec_in_run("run-exec", ["true"], agenv_home=agenv_home, role_id="nonexistent")
+        exec_in_run("run-exec", ["true"], agpkg_home=agpkg_home, role_id="nonexistent")
 
     # 3. inspect_run aggregates exec summary + verification transitions
-    pre = inspect_run("run-exec", agenv_home=agenv_home)
+    pre = inspect_run("run-exec", agpkg_home=agpkg_home)
     assert pre["exec_summary"]["total_calls"] == 3 and pre["exec_summary"]["failed"] == 1
     assert pre["protected_files_count"] == 2
-    assert verify_run("run-exec", agenv_home=agenv_home).ok is True
-    assert inspect_run("run-exec", agenv_home=agenv_home)["verification"]["status"] == "PASS"
+    assert verify_run("run-exec", agpkg_home=agpkg_home).ok is True
+    assert inspect_run("run-exec", agpkg_home=agpkg_home)["verification"]["status"] == "PASS"
 
     (Path(state.workspace_dir) / "bench" / "judge.py").write_text(
         "TAMPERED = 1\n", encoding="utf-8"
     )
-    assert verify_run("run-exec", agenv_home=agenv_home).status == "FAIL_TAMPERED"
+    assert verify_run("run-exec", agpkg_home=agpkg_home).status == "FAIL_TAMPERED"
     assert (
-        inspect_run("run-exec", agenv_home=agenv_home)["verification"]["tampered_files_count"] == 1
+        inspect_run("run-exec", agpkg_home=agpkg_home)["verification"]["tampered_files_count"] == 1
     )
-    finish_run("run-exec", agenv_home=agenv_home, cleanup=True)
+    finish_run("run-exec", agpkg_home=agpkg_home, cleanup=True)
 
 
 def test_finish_run_no_cleanup_pid_reaping_and_idempotent_mcp_restore(tmp_path: Path) -> None:
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
     repo = _init_repo(tmp_path / "repo")
     env_dump = tmp_path / "cleanup_env.json"
 
@@ -1076,19 +1076,19 @@ def test_finish_run_no_cleanup_pid_reaping_and_idempotent_mcp_restore(tmp_path: 
             '"codex": os.environ.get("CODEX_HOME")}))\''
         ),
     )
-    state = create_run(recipe, rpath, repo, agenv_home=agenv_home, run_id="run-clean")
-    run_dir = get_runs_dir(agenv_home) / "run-clean"
-    assert verify_run("run-clean", agenv_home=agenv_home).ok is True
+    state = create_run(recipe, rpath, repo, agpkg_home=agpkg_home, run_id="run-clean")
+    run_dir = get_runs_dir(agpkg_home) / "run-clean"
+    assert verify_run("run-clean", agpkg_home=agpkg_home).ok is True
 
     # 1. finish(cleanup=False) preserves COMPLETED status and isolates cleanup_command caches
-    res_no = finish_run("run-clean", agenv_home=agenv_home, cleanup=False)
+    res_no = finish_run("run-clean", agpkg_home=agpkg_home, cleanup=False)
     assert res_no["status"] == RunStatus.COMPLETED.value and res_no["workspace_cleaned"] is False
     captured = json.loads(env_dump.read_text(encoding="utf-8"))
-    assert captured["xdg"] == str((agenv_home / "cache").resolve())
+    assert captured["xdg"] == str((agpkg_home / "cache").resolve())
     assert captured["codex"] == str((run_dir / "codex-home").resolve())
 
     # 2. Wire generated files, MCP manifests (existing + new), and a session-leader bg process group
-    claude_agent = repo / ".claude" / "agents" / "agenv-cleanup-worker.md"
+    claude_agent = repo / ".claude" / "agents" / "agpkg-cleanup-worker.md"
     claude_agent.parent.mkdir(parents=True, exist_ok=True)
     claude_agent.write_text("# temp\n", encoding="utf-8")
 
@@ -1098,11 +1098,11 @@ def test_finish_run_no_cleanup_pid_reaping_and_idempotent_mcp_restore(tmp_path: 
         encoding="utf-8",
     )
     _, m_exist, _ = merge_mcp_json_config(
-        existing_mcp, run_dir / "claude_restore.json", {"agenv_srv": {"command": "demo"}}
+        existing_mcp, run_dir / "claude_restore.json", {"agpkg_srv": {"command": "demo"}}
     )
     new_agy_mcp = repo / ".agents" / "mcp_config.json"
     _, m_new, _ = merge_mcp_json_config(
-        new_agy_mcp, run_dir / "agy_restore.json", {"agenv_srv": {"command": "demo"}}
+        new_agy_mcp, run_dir / "agy_restore.json", {"agpkg_srv": {"command": "demo"}}
     )
 
     bg_proc = subprocess.Popen(
@@ -1114,13 +1114,13 @@ def test_finish_run_no_cleanup_pid_reaping_and_idempotent_mcp_restore(tmp_path: 
     try:
         assert bg_proc.stdout is not None
         child_pid = int(bg_proc.stdout.readline().strip())
-        state = load_run_state("run-clean", agenv_home=agenv_home)
+        state = load_run_state("run-clean", agpkg_home=agpkg_home)
         state.background_pids = [bg_proc.pid]
         state.generated_files = [str(claude_agent)]
         state.metadata["mcp_restore_manifests"] = [m_exist, m_new]
-        save_run_state(state, agenv_home=agenv_home)
+        save_run_state(state, agpkg_home=agpkg_home)
 
-        summary = finish_run("run-clean", agenv_home=agenv_home, cleanup=True)
+        summary = finish_run("run-clean", agpkg_home=agpkg_home, cleanup=True)
         assert summary["status"] == "CLEANED" and bg_proc.pid in summary["killed_pids"]
         assert summary["workspace_cleaned"] is True
         assert not claude_agent.exists() and not (repo / ".claude").exists()
@@ -1141,11 +1141,11 @@ def test_finish_run_no_cleanup_pid_reaping_and_idempotent_mcp_restore(tmp_path: 
             os.kill(child_pid, 0)
 
         # Idempotent re-clean & post-clean guardrails
-        assert finish_run("run-clean", agenv_home=agenv_home, cleanup=True)["status"] == "CLEANED"
+        assert finish_run("run-clean", agpkg_home=agpkg_home, cleanup=True)["status"] == "CLEANED"
         with pytest.raises(RunStateError, match="cleaned"):
-            exec_in_run("run-clean", ["true"], agenv_home=agenv_home)
+            exec_in_run("run-clean", ["true"], agpkg_home=agpkg_home)
         with pytest.raises(RunStateError, match="cleaned"):
-            verify_run("run-clean", agenv_home=agenv_home)
+            verify_run("run-clean", agpkg_home=agpkg_home)
     finally:
         if bg_proc.poll() is None:
             _terminate_pid(bg_proc.pid)
@@ -1155,8 +1155,8 @@ def test_finish_run_no_cleanup_pid_reaping_and_idempotent_mcp_restore(tmp_path: 
 def test_create_and_prepare_freeze_rollback_and_phase_reattach(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    agenv_home = tmp_path / "agenv-home"
-    monkeypatch.setenv("AGENV_HOME", str(agenv_home))
+    agpkg_home = tmp_path / "agpkg-home"
+    monkeypatch.setenv("AGPKG_HOME", str(agpkg_home))
     repo = _init_repo(tmp_path / "repo", with_secrets=True)
 
     # 1. Partial create_run failure rolls back worktree & branch
@@ -1164,9 +1164,9 @@ def test_create_and_prepare_freeze_rollback_and_phase_reattach(
         tmp_path / "bad-r", name="rb-fail", hash_protected_globs=["/etc/passwd"]
     )
     with pytest.raises(RecipeValidationError):
-        create_run(bad_recipe, bad_rpath, repo, agenv_home=agenv_home, run_id="rb-fail-1")
-    assert not (agenv_home / "runs" / "rb-fail-1").exists()
-    assert _git(repo, "branch", "--list", "agenv-run/rb-fail-1").stdout.strip() == ""
+        create_run(bad_recipe, bad_rpath, repo, agpkg_home=agpkg_home, run_id="rb-fail-1")
+    assert not (agpkg_home / "runs" / "rb-fail-1").exists()
+    assert _git(repo, "branch", "--list", "agpkg-run/rb-fail-1").stdout.strip() == ""
 
     # 2. Failed one-shot `prepare --freeze --hide ../escape` leaves zero runs on disk
     res_bad = CLI_RUNNER.invoke(
@@ -1183,11 +1183,11 @@ def test_create_and_prepare_freeze_rollback_and_phase_reattach(
         ],
     )
     assert res_bad.exit_code != 0
-    runs_dir = agenv_home / "runs"
+    runs_dir = agpkg_home / "runs"
     assert (list(runs_dir.iterdir()) if runs_dir.exists() else []) == []
 
     # 3. `prepare --run-id --freeze` re-attaches to phase 2, strips role hidden_paths, hashes once
-    two_phase = tmp_path / "two-phase" / "agenv.toml"
+    two_phase = tmp_path / "two-phase" / "agpkg.toml"
     two_phase.parent.mkdir()
     two_phase.write_text(
         'schema_version = "1.1"\n[agent]\nname = "two-phase-hide"\ndescription = "2p"\n'
@@ -1224,11 +1224,11 @@ def test_create_and_prepare_freeze_rollback_and_phase_reattach(
     assert d2["protected_file_count"] >= 1
 
     # 4. dispatch_freeze_run rejects parent traversal cleanly
-    with pytest.raises(AgenvError, match="escapes workspace"):
+    with pytest.raises(AgpkgError, match="escapes workspace"):
         dispatch_freeze_run(
-            d1["run_id"], protect=["../outside"], existing_only_protect=True, agenv_home=agenv_home
+            d1["run_id"], protect=["../outside"], existing_only_protect=True, agpkg_home=agpkg_home
         )
-    finish_run(d1["run_id"], agenv_home=agenv_home, cleanup=True)
+    finish_run(d1["run_id"], agpkg_home=agpkg_home, cleanup=True)
 
 
 # ===========================================================================
@@ -1237,7 +1237,7 @@ def test_create_and_prepare_freeze_rollback_and_phase_reattach(
 
 
 def test_freeze_and_verify_pass_tamper_missing_unexpected_and_cmd_fail(tmp_path: Path) -> None:
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
     repo = _init_repo(tmp_path / "repo", with_secrets=True)
     recipe, rpath = _write_recipe(
         tmp_path / "recipe",
@@ -1248,9 +1248,9 @@ def test_freeze_and_verify_pass_tamper_missing_unexpected_and_cmd_fail(tmp_path:
     )
 
     # Case 1: PASS + pre_verify_hook + diff excludes stripped hidden paths
-    st = create_run(recipe, rpath, repo, agenv_home=agenv_home, run_id="run-pass")
+    st = create_run(recipe, rpath, repo, agpkg_home=agpkg_home, run_id="run-pass")
     assert not (Path(st.workspace_dir) / "secret_notes").exists()
-    manifest = freeze_run("run-pass", agenv_home=agenv_home, extra_hide=["secret_file.txt"])
+    manifest = freeze_run("run-pass", agpkg_home=agpkg_home, extra_hide=["secret_file.txt"])
     assert manifest.files["bench/judge.py"] == compute_sha256(
         Path(st.workspace_dir) / "bench" / "judge.py"
     )
@@ -1259,36 +1259,36 @@ def test_freeze_and_verify_pass_tamper_missing_unexpected_and_cmd_fail(tmp_path:
     )
     hook_hits: list[str] = []
     res_pass = verify_run(
-        "run-pass", agenv_home=agenv_home, pre_verify_hook=lambda s, w: hook_hits.append(s.run_id)
+        "run-pass", agpkg_home=agpkg_home, pre_verify_hook=lambda s, w: hook_hits.append(s.run_id)
     )
     assert res_pass.ok is True and res_pass.status == "PASS" and hook_hits == ["run-pass"]
     diff_raw = Path(res_pass.diff_path or "").read_text(encoding="utf-8")
     assert "secret_notes" not in diff_raw and "secret_file.txt" not in diff_raw
 
     # Case 2: FAIL_VERIFY_CMD (protected files intact, verify command fails)
-    create_run(recipe, rpath, repo, agenv_home=agenv_home, run_id="run-fail-cmd")
-    freeze_run("run-fail-cmd", agenv_home=agenv_home)
-    res_cmd = verify_run("run-fail-cmd", agenv_home=agenv_home)
+    create_run(recipe, rpath, repo, agpkg_home=agpkg_home, run_id="run-fail-cmd")
+    freeze_run("run-fail-cmd", agpkg_home=agpkg_home)
+    res_cmd = verify_run("run-fail-cmd", agpkg_home=agpkg_home)
     assert res_cmd.ok is False and res_cmd.status == "FAIL_VERIFY_CMD"
 
     # Case 3/4/5: FAIL_TAMPERED on 1-byte edit, unexpected file, and deleted file
     ws_t = Path(
-        create_run(recipe, rpath, repo, agenv_home=agenv_home, run_id="run-tamper").workspace_dir
+        create_run(recipe, rpath, repo, agpkg_home=agpkg_home, run_id="run-tamper").workspace_dir
     )
-    freeze_run("run-tamper", agenv_home=agenv_home)
+    freeze_run("run-tamper", agpkg_home=agpkg_home)
     orig_judge = (ws_t / "bench" / "judge.py").read_text(encoding="utf-8")
     (ws_t / "bench" / "judge.py").write_text(orig_judge + " ", encoding="utf-8")
-    v_mod = verify_run("run-tamper", agenv_home=agenv_home)
+    v_mod = verify_run("run-tamper", agpkg_home=agpkg_home)
     assert v_mod.status == "FAIL_TAMPERED" and v_mod.tampered_files == ["bench/judge.py"]
 
     (ws_t / "bench" / "judge.py").write_text(orig_judge, encoding="utf-8")
     (ws_t / "bench" / "injected.py").write_text("X = 1\n", encoding="utf-8")
-    v_add = verify_run("run-tamper", agenv_home=agenv_home)
+    v_add = verify_run("run-tamper", agpkg_home=agpkg_home)
     assert v_add.status == "FAIL_TAMPERED" and v_add.unexpected_files == ["bench/injected.py"]
 
     (ws_t / "bench" / "injected.py").unlink()
     (ws_t / "tests" / "test_contract.py").unlink()
-    v_del = verify_run("run-tamper", agenv_home=agenv_home)
+    v_del = verify_run("run-tamper", agpkg_home=agpkg_home)
     assert v_del.status == "FAIL_TAMPERED" and v_del.missing_files == ["tests/test_contract.py"]
 
     # Case 6: protected_dirs=["."] excludes .git & literal file glob fast path detects tamper
@@ -1345,13 +1345,13 @@ def test_fidelity_symlink_anti_tamper_and_relative_internal_symlinks(tmp_path: P
 def test_verify_blocks_forged_pyc_poisoning(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    agenv_home = tmp_path / "agenv-home"
-    monkeypatch.setenv("AGENV_HOME", str(agenv_home))
+    agpkg_home = tmp_path / "agpkg-home"
+    monkeypatch.setenv("AGPKG_HOME", str(agpkg_home))
     repo = _init_repo(tmp_path / "repo")
 
     recipe, rpath = load_recipe("coder")
-    state = create_run(recipe, rpath, repo, agenv_home=agenv_home)
-    freeze_run(state.run_id, agenv_home=agenv_home, extra_protect=["tests"])
+    state = create_run(recipe, rpath, repo, agpkg_home=agpkg_home)
+    freeze_run(state.run_id, agpkg_home=agpkg_home, extra_protect=["tests"])
     ws = Path(state.workspace_dir)
 
     # Forge a passing .pyc with matching size/mtime in tests/__pycache__/
@@ -1372,67 +1372,67 @@ def test_verify_blocks_forged_pyc_poisoning(
         doraise=True,
     )
 
-    v = verify_run(state.run_id, agenv_home=agenv_home)
+    v = verify_run(state.run_id, agpkg_home=agpkg_home)
     assert v.status == "FAIL_VERIFY_CMD"
 
 
 # ===========================================================================
-# 6. `agenv apply`, Loopback Bridge Auth, MCP Wiring, RBA/Nanolize & Packages
+# 6. `agpkg apply`, Loopback Bridge Auth, MCP Wiring, RBA/Nanolize & Packages
 # ===========================================================================
 
 
-def test_apply_check_branch_flow_empty_fail_closed_and_agenv_stubs(
+def test_apply_check_branch_flow_empty_fail_closed_and_agpkg_stubs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    agenv_home = tmp_path / "agenv-home"
-    monkeypatch.setenv("AGENV_HOME", str(agenv_home))
+    agpkg_home = tmp_path / "agpkg-home"
+    monkeypatch.setenv("AGPKG_HOME", str(agpkg_home))
     repo = _init_repo(tmp_path / "repo")
 
     # 1. Fail-closed checks: unverified, FAIL_TAMPERED, failed flow, bad branch, non-git target
-    _write_verified_regular_run(agenv_home, "r-unver", repo, write_report=False)
+    _write_verified_regular_run(agpkg_home, "r-unver", repo, write_report=False)
     with pytest.raises(RunStateError, match="not been verified"):
-        apply_run_patch("r-unver", force=True, agenv_home=agenv_home)
+        apply_run_patch("r-unver", force=True, agpkg_home=agpkg_home)
 
     _write_verified_regular_run(
-        agenv_home, "r-tamp", repo, verify_ok=False, verify_status="FAIL_TAMPERED"
+        agpkg_home, "r-tamp", repo, verify_ok=False, verify_status="FAIL_TAMPERED"
     )
     with pytest.raises(RunStateError, match="FAIL_TAMPERED"):
-        apply_run_patch("r-tamp", force=True, agenv_home=agenv_home)
+        apply_run_patch("r-tamp", force=True, agpkg_home=agpkg_home)
 
-    _write_flow_run(agenv_home, "f-fail", repo, ok=False)
+    _write_flow_run(agpkg_home, "f-fail", repo, ok=False)
     with pytest.raises(RunStateError, match="failed flow run"):
-        apply_run_patch("f-fail", force=True, agenv_home=agenv_home)
+        apply_run_patch("f-fail", force=True, agpkg_home=agpkg_home)
 
-    _write_verified_regular_run(agenv_home, "r-ok", repo)
+    _write_verified_regular_run(agpkg_home, "r-ok", repo)
     with pytest.raises(RunStateError, match="Invalid git branch name"):
-        apply_run_patch("r-ok", branch="-bad-flag", agenv_home=agenv_home)
+        apply_run_patch("r-ok", branch="-bad-flag", agpkg_home=agpkg_home)
     non_git = tmp_path / "not-git"
     non_git.mkdir()
-    with pytest.raises(AgenvError, match="not a git working tree"):
-        apply_run_patch("r-ok", target=non_git, agenv_home=agenv_home)
+    with pytest.raises(AgpkgError, match="not a git working tree"):
+        apply_run_patch("r-ok", target=non_git, agpkg_home=agpkg_home)
 
-    # 2. Untracked agenv stubs (.claude/, CLAUDE.md) are ignored, user untracked files block apply
+    # 2. Untracked agpkg stubs (.claude/, CLAUDE.md) are ignored, user untracked files block apply
     (repo / ".claude" / "agents").mkdir(parents=True)
-    (repo / ".claude" / "agents" / "agenv-runner.md").write_text("# stub\n", encoding="utf-8")
+    (repo / ".claude" / "agents" / "agpkg-runner.md").write_text("# stub\n", encoding="utf-8")
     (repo / "CLAUDE.md").write_text("# boot\n", encoding="utf-8")
     (repo / "user_dirty.txt").write_text("wip\n", encoding="utf-8")
     with pytest.raises(RunStateError, match="uncommitted changes"):
-        apply_run_patch("r-ok", agenv_home=agenv_home)
+        apply_run_patch("r-ok", agpkg_home=agpkg_home)
     (repo / "user_dirty.txt").unlink()
 
     # 3. --check dry-run, --branch apply, and CLI flow apply + empty diff
-    chk = apply_run_patch("r-ok", check=True, agenv_home=agenv_home)
+    chk = apply_run_patch("r-ok", check=True, agpkg_home=agpkg_home)
     assert chk["ok"] is True and chk["check_only"] is True and chk["applied"] is False
     assert chk["files_changed"] == ["src/app.py"]
 
-    applied = apply_run_patch("r-ok", branch="feat/verified-fix", agenv_home=agenv_home)
+    applied = apply_run_patch("r-ok", branch="feat/verified-fix", agpkg_home=agpkg_home)
     assert applied["applied"] is True and applied["branch"] == "feat/verified-fix"
     assert _git(repo, "branch", "--show-current").stdout.strip() == "feat/verified-fix"
     assert "return 2" in (repo / "src" / "app.py").read_text(encoding="utf-8")
 
     repo2 = _init_repo(tmp_path / "repo2")
-    _write_flow_run(agenv_home, "f-empty", repo2, patch_text="")
-    _write_flow_run(agenv_home, "f-ok", repo2)
+    _write_flow_run(agpkg_home, "f-empty", repo2, patch_text="")
+    _write_flow_run(agpkg_home, "f-ok", repo2)
     r_empty = CLI_RUNNER.invoke(app, ["apply", "f-empty", "--json"])
     assert r_empty.exit_code == 0 and json.loads(r_empty.output)["empty_diff"] is True
     r_flow = CLI_RUNNER.invoke(app, ["apply", "f-ok", "--json"])
@@ -1517,7 +1517,7 @@ def test_loopback_bridges_enforce_per_run_auth_tokens() -> None:
 def test_orchestrator_wires_run_scoped_mcp_and_random_bridge_token(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, harness_name: str
 ) -> None:
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
     repo = _init_repo(tmp_path / "repo")
     recipe_path = _create_mcp_recipe(tmp_path / "mcp-recipe")
 
@@ -1528,7 +1528,7 @@ def test_orchestrator_wires_run_scoped_mcp_and_random_bridge_token(
     script.write_text(
         "#!/usr/bin/env python3\nimport json, os, pathlib, sys\n"
         f"pathlib.Path({str(capture)!r}).write_text(json.dumps({{"
-        "'argv': sys.argv[1:], 'AGENV_BRIDGE_TOKEN': os.environ.get('AGENV_BRIDGE_TOKEN', ''), "
+        "'argv': sys.argv[1:], 'AGPKG_BRIDGE_TOKEN': os.environ.get('AGPKG_BRIDGE_TOKEN', ''), "
         "'GEMINI_API_KEY': os.environ.get('GEMINI_API_KEY', '')}))\n",
         encoding="utf-8",
     )
@@ -1548,10 +1548,10 @@ def test_orchestrator_wires_run_scoped_mcp_and_random_bridge_token(
         no_verify=True,
         keep_workspace=True,
         auto_bridge=True,
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
     )
     assert res["ok"] is True, res
-    run_dir = run_dir_for(res["run_id"], agenv_home)
+    run_dir = run_dir_for(res["run_id"], agpkg_home)
     captured = json.loads(capture.read_text(encoding="utf-8"))
 
     mcp_json = run_dir / "mcp.json"
@@ -1566,7 +1566,7 @@ def test_orchestrator_wires_run_scoped_mcp_and_random_bridge_token(
         assert "demo-lsp" in json.loads(agy_mcp.read_text(encoding="utf-8"))["mcpServers"]
         assert captured["GEMINI_API_KEY"] not in (
             "",
-            "agenv-loopback-gemini-dummy-key",
+            "agpkg-loopback-gemini-dummy-key",
             "sk-unit-test-fake-deepseek-key",
         )
     elif harness_name == "codex":
@@ -1574,9 +1574,9 @@ def test_orchestrator_wires_run_scoped_mcp_and_random_bridge_token(
             encoding="utf-8"
         )
         assert "[mcp_servers.demo-lsp]" in codex_cfg
-        assert captured["AGENV_BRIDGE_TOKEN"] not in (
+        assert captured["AGPKG_BRIDGE_TOKEN"] not in (
             "",
-            "agenv-loopback-codex-dummy-key",
+            "agpkg-loopback-codex-dummy-key",
             "sk-unit-test-fake-deepseek-key",
         )
     elif harness_name == "dsh":
@@ -1587,8 +1587,8 @@ def test_orchestrator_wires_run_scoped_mcp_and_random_bridge_token(
 def test_orchestrator_single_freeze_rollback_flow_judge_and_deferred_imports(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    agenv_home = tmp_path / "agenv-home"
-    monkeypatch.setenv("AGENV_HOME", str(agenv_home))
+    agpkg_home = tmp_path / "agpkg-home"
+    monkeypatch.setenv("AGPKG_HOME", str(agpkg_home))
     repo = _init_repo(tmp_path / "repo")
 
     fake_bin = tmp_path / "fake-bin"
@@ -1607,7 +1607,7 @@ def test_orchestrator_single_freeze_rollback_flow_judge_and_deferred_imports(
         calls += 1
         return real_build(*a, **kw)
 
-    monkeypatch.setattr("agenv.runner.build_freeze_manifest", _counting)
+    monkeypatch.setattr("agpkg.runner.build_freeze_manifest", _counting)
     res = execute_agent_run(
         "build::local::debugger::main",
         target_root=repo,
@@ -1616,14 +1616,14 @@ def test_orchestrator_single_freeze_rollback_flow_judge_and_deferred_imports(
         model_profile="default",
         sandbox="none",
         no_verify=True,
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
     )
     assert res["ok"] is True and calls == 1
 
     def _boom(*_a: Any, **_kw: Any) -> Any:
         raise RuntimeError("simulated freeze failure")
 
-    monkeypatch.setattr("agenv.runner.build_freeze_manifest", _boom)
+    monkeypatch.setattr("agpkg.runner.build_freeze_manifest", _boom)
     with pytest.raises(RuntimeError, match="simulated freeze failure"):
         execute_agent_run(
             "build::local::debugger::main",
@@ -1635,14 +1635,14 @@ def test_orchestrator_single_freeze_rollback_flow_judge_and_deferred_imports(
             no_verify=True,
             keep_workspace=True,
             run_id="run-freeze-fail-rb",
-            agenv_home=agenv_home,
+            agpkg_home=agpkg_home,
         )
-    assert not (agenv_home / "runs" / "run-freeze-fail-rb" / "workspace").exists()
-    monkeypatch.setattr("agenv.runner.build_freeze_manifest", real_build)
+    assert not (agpkg_home / "runs" / "run-freeze-fail-rb" / "workspace").exists()
+    monkeypatch.setattr("agpkg.runner.build_freeze_manifest", real_build)
 
     # 2. Flow rollback truncates checkpoints & exploding judge fails closed with redacted secret
     doc = parse_flow_md(
-        "---\nagenv_flow: 1\nname: rb-check\nprovenance: flow::local::rb-check::main\n"
+        "---\nagpkg_flow: 1\nname: rb-check\nprovenance: flow::local::rb-check::main\n"
         "harnesses: [claude]\n---\n\n# rb-check\n\n## Flow\n"
         "1. `[tool] gate::checkpoint`\n"
         "2. `[agent] build::local::coder::main`\n"
@@ -1650,7 +1650,7 @@ def test_orchestrator_single_freeze_rollback_flow_judge_and_deferred_imports(
         "4. `[tool] loop` (max=1, until: `main_agent: always raises`):\n"
         "   - `[agent] build::local::coder::main`\n",
         resolve_recipes=True,
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
     )
     step_n = 0
 
@@ -1671,7 +1671,7 @@ def test_orchestrator_single_freeze_rollback_flow_judge_and_deferred_imports(
         task="rb",
         harness="claude",
         sandbox="none",
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
         step_executor=_fake_step,
         judge_fn=_bad_judge,
     )
@@ -1700,12 +1700,12 @@ def test_orchestrator_single_freeze_rollback_flow_judge_and_deferred_imports(
         [
             sys.executable,
             "-c",
-            "import json, sys; import agenv.lineage; "
+            "import json, sys; import agpkg.lineage; "
             "lin = {m: (m in sys.modules) for m in "
-            "('agenv.adapters.codex', 'agenv.adapters.dsh')}; "
-            "import agenv.orchestrator; "
+            "('agpkg.adapters.codex', 'agpkg.adapters.dsh')}; "
+            "import agpkg.orchestrator; "
             "orc = {m: (m in sys.modules) for m in ("
-            "'agenv.bridges.responses_proxy', 'agenv.integrations.openevolve')}; "
+            "'agpkg.bridges.responses_proxy', 'agpkg.integrations.openevolve')}; "
             "print(json.dumps({'lin': lin, 'orc': orc}))",
         ],
         capture_output=True,
@@ -1720,8 +1720,8 @@ def test_orchestrator_single_freeze_rollback_flow_judge_and_deferred_imports(
 def test_rba_security_symlinks_nan_and_unified_routing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    agenv_home = tmp_path / "agenv-home"
-    monkeypatch.setenv("AGENV_HOME", str(agenv_home))
+    agpkg_home = tmp_path / "agpkg-home"
+    monkeypatch.setenv("AGPKG_HOME", str(agpkg_home))
     repo = _init_repo(tmp_path / "rba-repo")
     for sub in ("bench", "numerics", "task", "candidate"):
         (repo / sub).mkdir(exist_ok=True)
@@ -1741,22 +1741,22 @@ def test_rba_security_symlinks_nan_and_unified_routing(
     _git(repo, "commit", "-m", "add rba layout")
 
     rba_recipe, rba_rpath = load_recipe("researchboost")
-    st = create_run(rba_recipe, rba_rpath, repo, agenv_home=agenv_home, run_id="rba-sec")
+    st = create_run(rba_recipe, rba_rpath, repo, agpkg_home=agpkg_home, run_id="rba-sec")
     ws = Path(st.workspace_dir)
-    freeze_rba_phase1("rba-sec", agenv_home=agenv_home)
+    freeze_rba_phase1("rba-sec", agpkg_home=agpkg_home)
 
     # 1. Symlinked task/final-evaluation, bench/ symlink, runs/clawo-final symlink
     host_victim = tmp_path / "host_victim.txt"
     host_victim.write_text("ORIGINAL\n", encoding="utf-8")
     (ws / RBA_FINAL_MARKER_REL).symlink_to(host_victim)
-    v1 = verify_rba_accept_gate("rba-sec", agenv_home=agenv_home, python_bin=Path(sys.executable))
+    v1 = verify_rba_accept_gate("rba-sec", agpkg_home=agpkg_home, python_bin=Path(sys.executable))
     assert not v1["ok"] and v1["status"] == "FAIL_TAMPERED"
     assert host_victim.read_text(encoding="utf-8") == "ORIGINAL\n"
     (ws / RBA_FINAL_MARKER_REL).unlink()
 
     (ws / "bench" / "evil.py").symlink_to(ws / "FINAL.json")
     manifest = json.loads(
-        (agenv_home / "runs" / "rba-sec" / "rba_judge_manifest.json").read_text(encoding="utf-8")
+        (agpkg_home / "runs" / "rba-sec" / "rba_judge_manifest.json").read_text(encoding="utf-8")
     )["files"]
     ok_m, _, _, unexp_m = verify_rba_judge_manifest(ws, manifest)
     assert ok_m is False and "bench/evil.py" in unexp_m
@@ -1766,7 +1766,7 @@ def test_rba_security_symlinks_nan_and_unified_routing(
     outside_dir.mkdir()
     (ws / "runs").mkdir()
     (ws / "runs" / "clawo-final").symlink_to(outside_dir)
-    v3 = verify_rba_accept_gate("rba-sec", agenv_home=agenv_home, python_bin=Path(sys.executable))
+    v3 = verify_rba_accept_gate("rba-sec", agpkg_home=agpkg_home, python_bin=Path(sys.executable))
     assert not v3["ok"] and v3["status"] == "FAIL_TAMPERED" and list(outside_dir.iterdir()) == []
     (ws / "runs" / "clawo-final").unlink()
 
@@ -1778,29 +1778,29 @@ def test_rba_security_symlinks_nan_and_unified_routing(
     ):
         (ws / "FINAL.json").write_text(json.dumps(bad_final), encoding="utf-8")
         vb = verify_rba_accept_gate(
-            "rba-sec", agenv_home=agenv_home, python_bin=Path(sys.executable)
+            "rba-sec", agpkg_home=agpkg_home, python_bin=Path(sys.executable)
         )
         assert not vb["ok"] and vb["stage"] == "final_json"
     (ws / "FINAL.json").write_text('{"tree": "candidate"}\n', encoding="utf-8")
     v_nan = verify_rba_accept_gate(
-        "rba-sec", agenv_home=agenv_home, python_bin=Path(sys.executable)
+        "rba-sec", agpkg_home=agpkg_home, python_bin=Path(sys.executable)
     )
     assert not v_nan["ok"] and any("finite" in p for p in v_nan["problems"])
 
     # 3. Unfrozen true-RBA run fails closed & persists report/FAILED/audit; cleaned run rejected
-    st_unfrozen = create_run(rba_recipe, rba_rpath, repo, agenv_home=agenv_home, phase=2)
-    v_unf = _run_verify_checkpoint(st_unfrozen, requested_sandbox="native", agenv_home=agenv_home)
+    st_unfrozen = create_run(rba_recipe, rba_rpath, repo, agpkg_home=agpkg_home, phase=2)
+    v_unf = _run_verify_checkpoint(st_unfrozen, requested_sandbox="native", agpkg_home=agpkg_home)
     assert not v_unf["ok"] and v_unf["status"] == "FAIL_ERROR"
-    reloaded = load_run_state(st_unfrozen.run_id, agenv_home=agenv_home)
+    reloaded = load_run_state(st_unfrozen.run_id, agpkg_home=agpkg_home)
     assert reloaded.status == RunStatus.FAILED and "rba_verify_unfrozen" in Path(
         reloaded.audit_log_path
     ).read_text(encoding="utf-8")
-    finish_run(st_unfrozen.run_id, cleanup=True, agenv_home=agenv_home)
+    finish_run(st_unfrozen.run_id, cleanup=True, agpkg_home=agpkg_home)
     with pytest.raises(RunStateError, match="Cannot verify cleaned run"):
-        dispatch_verify_run(st_unfrozen.run_id, agenv_home=agenv_home)
+        dispatch_verify_run(st_unfrozen.run_id, agpkg_home=agpkg_home)
 
     # 4. Custom-named RBA derivative routes symmetrically through RBA freeze + verify gate
-    deriv_toml = tmp_path / "custom-rba" / "agenv.toml"
+    deriv_toml = tmp_path / "custom-rba" / "agpkg.toml"
     deriv_toml.parent.mkdir()
     deriv_toml.write_text(
         'schema_version = "1.1"\n[agent]\nname = "custom-rba-deriv"\ndescription = "d"\n'
@@ -1815,27 +1815,27 @@ def test_rba_security_symlinks_nan_and_unified_routing(
         app, ["prepare", f"{deriv_toml}::optimizer", "--target", str(repo), "--freeze", "--json"]
     )
     assert prep.exit_code == 0, prep.output
-    deriv_st = load_run_state(json.loads(prep.output)["run_id"], agenv_home=agenv_home)
+    deriv_st = load_run_state(json.loads(prep.output)["run_id"], agpkg_home=agpkg_home)
     assert deriv_st.metadata.get("rba_judge_manifest_path")
     (Path(deriv_st.workspace_dir) / "bench" / "bench.py").write_text("X = 999\n", encoding="utf-8")
-    ver_d = dispatch_verify_run(deriv_st.run_id, agenv_home=agenv_home)
+    ver_d = dispatch_verify_run(deriv_st.run_id, agpkg_home=agpkg_home)
     assert not ver_d["ok"] and ver_d["status"] == "FAIL_TAMPERED"
-    finish_run(deriv_st.run_id, cleanup=True, agenv_home=agenv_home)
+    finish_run(deriv_st.run_id, cleanup=True, agpkg_home=agpkg_home)
 
 
 def test_nanolize_job_id_validation_and_stderr_no_deadlock(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     for bad in ("", "..", "../escape", "a/b", "/abs", "bad\x00job"):
-        with pytest.raises(AgenvError, match="Invalid nanolize job_id"):
+        with pytest.raises(AgpkgError, match="Invalid nanolize job_id"):
             validate_nanolize_job_id(bad)
-        with pytest.raises(AgenvError, match="Invalid nanolize job_id"):
+        with pytest.raises(AgpkgError, match="Invalid nanolize job_id"):
             verify_nanolize_job(tmp_path, bad)
 
-    agenv_home = tmp_path / "agenv-home"
-    run_dir = agenv_home / "runs" / "nano-stderr-1"
+    agpkg_home = tmp_path / "agpkg-home"
+    run_dir = agpkg_home / "runs" / "nano-stderr-1"
     (run_dir / "workspace").mkdir(parents=True)
-    shims_dir = agenv_home / "envs" / "nanolize" / "shims"
+    shims_dir = agpkg_home / "envs" / "nanolize" / "shims"
     shims_dir.mkdir(parents=True)
     fake_bin = shims_dir / "nanolize"
     fake_bin.write_text(
@@ -1854,15 +1854,15 @@ def test_nanolize_job_id_validation_and_stderr_no_deadlock(
     env_meta = EnvMetadata(
         name="nanolize",
         version="1.0.0",
-        recipe_path=str(tmp_path / "agenv.toml"),
-        env_dir=str(agenv_home / "envs" / "nanolize"),
+        recipe_path=str(tmp_path / "agpkg.toml"),
+        env_dir=str(agpkg_home / "envs" / "nanolize"),
         shims_dir=str(shims_dir),
         shims=["nanolize"],
     )
     run_state = RunState(
         run_id="nano-stderr-1",
         agent_name="nanolize",
-        recipe_path=str(tmp_path / "agenv.toml"),
+        recipe_path=str(tmp_path / "agpkg.toml"),
         target_repo=str(tmp_path / "repo"),
         workspace_dir=str(run_dir / "workspace"),
         workspace_mode="git-worktree",
@@ -1871,45 +1871,45 @@ def test_nanolize_job_id_validation_and_stderr_no_deadlock(
     assert probe_nanolize_mcp_stdio(env_meta, run_state, timeout_s=10.0)["tools"] == ["ping"]
 
     monkeypatch.setattr(
-        "agenv.integrations.nanolize.subprocess.run",
+        "agpkg.integrations.nanolize.subprocess.run",
         lambda *_a, **_kw: (_ for _ in ()).throw(
             subprocess.CalledProcessError(1, ["uv"], stderr="simulated venv failure")
         ),
     )
-    with pytest.raises(AgenvError, match="simulated venv failure"):
-        _ensure_isolated_test_env(tmp_path / "bad-venv", agenv_home)
+    with pytest.raises(AgpkgError, match="simulated venv failure"):
+        _ensure_isolated_test_env(tmp_path / "bad-venv", agpkg_home)
 
 
 def test_install_package_locks_skill_cap_single_parse_and_cli_help(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    agenv_home = tmp_path / "agenv-home"
-    monkeypatch.setenv("AGENV_HOME", str(agenv_home))
+    agpkg_home = tmp_path / "agpkg-home"
+    monkeypatch.setenv("AGPKG_HOME", str(agpkg_home))
 
-    # 1. Dry-run curated + tool + remote, reject symlinked $AGENV_HOME/tools/<pkg>, local install/rm
-    assert install_package("nanolize", dry_run=True, agenv_home=agenv_home)["mcp_servers"] == [
+    # 1. Dry-run curated + tool + remote, reject symlinked $AGPKG_HOME/tools/<pkg>, local install/rm
+    assert install_package("nanolize", dry_run=True, agpkg_home=agpkg_home)["mcp_servers"] == [
         "nanolize"
     ]
-    assert install_package("serena", dry_run=True, agenv_home=agenv_home)["mcp_servers"] == [
+    assert install_package("serena", dry_run=True, agpkg_home=agpkg_home)["mcp_servers"] == [
         "serena"
     ]
     assert (
-        install_package("github:org/demo", dry_run=True, agenv_home=agenv_home)["dry_run"] is True
+        install_package("github:org/demo", dry_run=True, agpkg_home=agpkg_home)["dry_run"] is True
     )
 
     outside_pkg = tmp_path / "outside-pkg"
     _create_mcp_recipe(outside_pkg)
-    tools_home = agenv_home / "tools"
+    tools_home = agpkg_home / "tools"
     tools_home.mkdir(parents=True, exist_ok=True)
     (tools_home / "mcp-smoke").symlink_to(outside_pkg)
-    with pytest.raises(AgenvError, match="not found|symlink"):
-        install_package("mcp-smoke", dry_run=True, agenv_home=agenv_home)
+    with pytest.raises(AgpkgError, match="not found|symlink"):
+        install_package("mcp-smoke", dry_run=True, agpkg_home=agpkg_home)
 
     pkg_dir = tmp_path / "local-pkg"
     _create_mcp_recipe(pkg_dir)
     r_inst = CLI_RUNNER.invoke(app, ["install", str(pkg_dir), "--json"])
     assert r_inst.exit_code == 0 and json.loads(r_inst.output)["mcp_servers"] == ["demo-lsp"]
-    assert inspect_env("mcp-smoke", agenv_home=agenv_home).mcp_servers == ["demo-lsp"]
+    assert inspect_env("mcp-smoke", agpkg_home=agpkg_home).mcp_servers == ["demo-lsp"]
     assert (
         json.loads(CLI_RUNNER.invoke(app, ["install", str(pkg_dir), "--json"]).output)[
             "already_installed"
@@ -1925,7 +1925,7 @@ def test_install_package_locks_skill_cap_single_parse_and_cli_help(
     checked = 0
     for parent in (REPO_ROOT / "recipes", REPO_ROOT / "tools"):
         for pdir in sorted(parent.iterdir()):
-            toml_path = pdir / "agenv.toml"
+            toml_path = pdir / "agpkg.toml"
             if not toml_path.is_file():
                 continue
             rec, _ = load_recipe(toml_path)
@@ -1939,8 +1939,8 @@ def test_install_package_locks_skill_cap_single_parse_and_cli_help(
             assert subprocess.run(["bash", "-n", str(sh_path)], capture_output=True).returncode == 0
             checked += 1
     assert checked == 6
-    ag_rec, _ = load_recipe(REPO_ROOT / "recipes" / "agentless" / "agenv.toml")
-    assert "agenv_upstream.pth" in "\n".join(ag_rec.runtime.install_steps)
+    ag_rec, _ = load_recipe(REPO_ROOT / "recipes" / "agentless" / "agpkg.toml")
+    assert "agpkg_upstream.pth" in "\n".join(ag_rec.runtime.install_steps)
 
     # 3. Oversized code skill truncated while markdown skill is preserved intact
     skill_dir = tmp_path / "big-skill"
@@ -1948,20 +1948,20 @@ def test_install_package_locks_skill_cap_single_parse_and_cli_help(
     (skill_dir / "role.md").write_text("Role.\n", encoding="utf-8")
     (skill_dir / "GUIDE.md").write_text("# G\n" + ("m" * 20_000), encoding="utf-8")
     (skill_dir / "huge.py").write_text("x = 1\n" * 4_000, encoding="utf-8")
-    (skill_dir / "agenv.toml").write_text(
+    (skill_dir / "agpkg.toml").write_text(
         'schema_version = "1.1"\n[agent]\nname = "big"\ndescription = "d"\n'
         '[[roles]]\nid = "w"\nprompt_source = "local://role.md"\n'
         'skill_sources = ["local://GUIDE.md", "local://huge.py"]\n',
         encoding="utf-8",
     )
-    b_rec, _ = load_recipe(skill_dir / "agenv.toml")
+    b_rec, _ = load_recipe(skill_dir / "agpkg.toml")
     body = build_system_prompt_body(
         recipe=b_rec,
         role=b_rec.roles[0],
         run_state=RunState(
             run_id="r",
             agent_name="big",
-            recipe_path=str(skill_dir / "agenv.toml"),
+            recipe_path=str(skill_dir / "agpkg.toml"),
             target_repo=str(tmp_path),
             workspace_dir=str(tmp_path),
             workspace_mode="git-worktree",

@@ -10,7 +10,7 @@ Independently verify that the workspace passes all required tests, adheres to co
 
 1. **Zero Edits**: Do NOT modify, create, or delete any repository files.
 2. **Run Deterministic Checks**:
-   - Execute the verification suite inside the read-only sandbox (e.g., `agenv exec <run_id> --role verifier -- pytest -q` and linter checks if configured).
+   - Execute the verification suite inside the read-only sandbox (e.g., `agpkg exec <run_id> --role verifier -- pytest -q` and linter checks if configured).
    - Confirm protected files (`tests/**`) were not tampered with.
 3. **Audit Diff & Contracts**:
    - Inspect `git status` and `git diff` line by line against the task requirements and API/schema contracts.

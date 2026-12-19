@@ -11,9 +11,9 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from agenv.cli import app
-from agenv.errors import AgenvError, RecipeValidationError
-from agenv.flow.html_compiler import (
+from agpkg.cli import app
+from agpkg.errors import AgpkgError, RecipeValidationError
+from agpkg.flow.html_compiler import (
     FLOW_CATALOG_SCRIPT_ID,
     FLOW_IR_SCRIPT_ID,
     _extract_catalog_script_payload,
@@ -21,8 +21,8 @@ from agenv.flow.html_compiler import (
     compile_flow_html,
     decompile_flow_html,
 )
-from agenv.flow.parser import format_flow_md, parse_flow_md
-from agenv.flow.schema import (
+from agpkg.flow.parser import format_flow_md, parse_flow_md
+from agpkg.flow.schema import (
     AgentStep,
     ChainStep,
     FlowDocument,
@@ -33,7 +33,7 @@ from agenv.flow.schema import (
     parse_condition,
     parse_flow_ref,
 )
-from agenv.lineage import list_registry
+from agpkg.lineage import list_registry
 
 
 def _sample_flow() -> FlowDocument:
@@ -174,7 +174,7 @@ def test_decompile_and_compile_fail_closed_on_corrupt_or_legacy_ir() -> None:
         compile_flow_html({"not": "a FlowDocument"})  # type: ignore[arg-type]
 
     legacy_ir = {
-        "agenv_flow": 1,
+        "agpkg_flow": 1,
         "name": "legacy-gate",
         "steps": [
             {
@@ -195,17 +195,17 @@ def test_decompile_and_compile_fail_closed_on_corrupt_or_legacy_ir() -> None:
         "",
         "<html><body>No IR</body></html>",
         f'<script id="{FLOW_IR_SCRIPT_ID}" type="application/json">{{bad-json}}</script>',
-        f'<script id="{FLOW_IR_SCRIPT_ID}" type="text/javascript">{{"agenv_flow": 1}}</script>',
+        f'<script id="{FLOW_IR_SCRIPT_ID}" type="text/javascript">{{"agpkg_flow": 1}}</script>',
         (
             f'<script id="{FLOW_IR_SCRIPT_ID}" type="application/json">'
-            '{"agenv_flow": 99, "name": "b", "steps": []}</script>'
+            '{"agpkg_flow": 99, "name": "b", "steps": []}</script>'
         ),
         (
             f'<script id="{FLOW_IR_SCRIPT_ID}" type="application/json">'
             f"{json.dumps(legacy_ir)}</script>"
         ),
     ):
-        with pytest.raises((RecipeValidationError, AgenvError)):
+        with pytest.raises((RecipeValidationError, AgpkgError)):
             decompile_flow_html(bad_html)
 
 
@@ -231,7 +231,7 @@ def test_compile_html_falls_back_gracefully_when_registry_unavailable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     doc = _sample_flow()
-    import agenv.lineage as lineage_mod
+    import agpkg.lineage as lineage_mod
 
     monkeypatch.setattr(
         lineage_mod, "list_registry", lambda *_a, **_kw: (_ for _ in ()).throw(RuntimeError("down"))
@@ -307,7 +307,7 @@ def test_cli_byte_for_byte_roundtrip_builtin_flows(
     rel: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repo_root = Path(__file__).resolve().parents[2]
-    monkeypatch.setenv("AGENV_HOME", str(tmp_path / "agenv-home"))
+    monkeypatch.setenv("AGPKG_HOME", str(tmp_path / "agpkg-home"))
     runner = CliRunner()
     src = repo_root / rel
     out_html = tmp_path / f"{src.stem}.html"

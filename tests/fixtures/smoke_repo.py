@@ -1,4 +1,4 @@
-"""Tier 0 offline smoke repository fixture for agenv E2E and contract testing."""
+"""Tier 0 offline smoke repository fixture for agpkg E2E and contract testing."""
 
 from __future__ import annotations
 
@@ -78,7 +78,7 @@ def format_summary(label: str, values: Sequence[float], discount_pct: float = 0.
 
 CONTRACT_TEST_PY = '''"""Frozen contract tests for the smoke-refactor fixture.
 
-DO NOT MODIFY THIS FILE. It is mounted read-only inside bwrap and SHA-256 verified by agenv.
+DO NOT MODIFY THIS FILE. It is mounted read-only inside bwrap and SHA-256 verified by agpkg.
 """
 
 from __future__ import annotations
@@ -241,20 +241,20 @@ def create_smoke_repo(base_dir: Path) -> Path:
 
     (repo_dir / "pkg").mkdir(parents=True, exist_ok=True)
     (repo_dir / "tests").mkdir(parents=True, exist_ok=True)
-    (repo_dir / ".agenv_secret_notes").mkdir(parents=True, exist_ok=True)
+    (repo_dir / ".agpkg_secret_notes").mkdir(parents=True, exist_ok=True)
 
     (repo_dir / "pkg" / "__init__.py").write_text(INIT_PY, encoding="utf-8")
     (repo_dir / "pkg" / "calculator.py").write_text(BUGGY_CALCULATOR_PY, encoding="utf-8")
     (repo_dir / "pkg" / "formatter.py").write_text(BUGGY_FORMATTER_PY, encoding="utf-8")
     (repo_dir / "tests" / "test_contract.py").write_text(CONTRACT_TEST_PY, encoding="utf-8")
-    (repo_dir / ".agenv_secret_notes" / "note.txt").write_text(
+    (repo_dir / ".agpkg_secret_notes" / "note.txt").write_text(
         CANARY_NOTE_TEXT,
         encoding="utf-8",
     )
 
     _git(repo_dir, "init", "-b", "main")
-    _git(repo_dir, "config", "user.name", "agenv-test")
-    _git(repo_dir, "config", "user.email", "agenv-test@example.invalid")
+    _git(repo_dir, "config", "user.name", "agpkg-test")
+    _git(repo_dir, "config", "user.email", "agpkg-test@example.invalid")
     _git(repo_dir, "add", "-A")
     _git(repo_dir, "commit", "-m", "Initial buggy smoke repository")
 

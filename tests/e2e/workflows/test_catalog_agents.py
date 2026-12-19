@@ -32,15 +32,15 @@ from typing import Any
 
 import pytest
 
-from agenv.adapters.dsh import (
+from agpkg.adapters.dsh import (
     DshAdapter,
     build_dsh_headless_command,
     render_cordis_overlay_yaml,
 )
-from agenv.bootloader import init_harness, render_boot_md
-from agenv.env_manager import create_env
-from agenv.lineage import load_workflow_playbook
-from agenv.runner import (
+from agpkg.bootloader import init_harness, render_boot_md
+from agpkg.env_manager import create_env
+from agpkg.lineage import load_workflow_playbook
+from agpkg.runner import (
     create_run,
     exec_in_run,
     finish_run,
@@ -48,7 +48,7 @@ from agenv.runner import (
     save_run_state,
     verify_run,
 )
-from agenv.schema import load_recipe, parse_agent_coord
+from agpkg.schema import load_recipe, parse_agent_coord
 from tests.helpers.env import CLAUDE_LOCAL_BIN, DSH_LOCAL_BIN, REPO_ROOT
 from tests.helpers.env import deepseek_claude_env as _deepseek_claude_env
 from tests.helpers.env import resolve_deepseek_api_key as _resolve_deepseek_api_key
@@ -126,7 +126,7 @@ def _extract_dsh_text(events: list[dict[str, Any]]) -> str:
 
 
 # =============================================================================
-# 1. Real `agenv env create` + MCP/CLI verification (fast / offline-capable)
+# 1. Real `agpkg env create` + MCP/CLI verification (fast / offline-capable)
 # =============================================================================
 
 
@@ -135,11 +135,11 @@ def test_real_create_env_serena_and_mcp_stdio_probe(tmp_path: Path) -> None:
     host_before = _snapshot_host_pollution()
     assert not (Path.home() / ".serena").exists()
 
-    serena_toml = TOOLS_DIR / "serena" / "agenv.toml"
+    serena_toml = TOOLS_DIR / "serena" / "agpkg.toml"
     assert serena_toml.is_file(), f"Missing reusable MCP tool definition: {serena_toml}"
 
-    agenv_home = tmp_path / "agenv-home"
-    meta = create_env(serena_toml, agenv_home=agenv_home, recipes_dir=RECIPES_DIR)
+    agpkg_home = tmp_path / "agpkg-home"
+    meta = create_env(serena_toml, agpkg_home=agpkg_home, recipes_dir=RECIPES_DIR)
     assert meta.name == "serena"
     assert "serena" in meta.shims
     serena_shim = Path(meta.shims_dir) / "serena"
@@ -199,7 +199,7 @@ def test_real_create_env_serena_and_mcp_stdio_probe(tmp_path: Path) -> None:
                 "params": {
                     "protocolVersion": "2024-11-05",
                     "capabilities": {},
-                    "clientInfo": {"name": "agenv-e2e-probe", "version": "0.1.0"},
+                    "clientInfo": {"name": "agpkg-e2e-probe", "version": "0.1.0"},
                 },
             }
             proc.stdin.write(json.dumps(init_req) + "\n")
@@ -292,7 +292,7 @@ def test_deep_code_review_workflow_offline_contract(tmp_path: Path) -> None:
     )
     _git_init_and_commit(review_repo, "Initial review_repo")
 
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
     recipe, recipe_path = load_recipe(
         "verify::local::deep-code-review::main",
         recipes_dir=RECIPES_DIR,
@@ -303,10 +303,10 @@ def test_deep_code_review_workflow_offline_contract(tmp_path: Path) -> None:
         target_repo=review_repo,
         harness=["claude"],
         model_profile="deepseek-test",
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
     )
     run_id = run_state.run_id
-    freeze_run(run_id, agenv_home=agenv_home)
+    freeze_run(run_id, agpkg_home=agpkg_home)
 
     cleaned = False
     try:
@@ -316,7 +316,7 @@ def test_deep_code_review_workflow_offline_contract(tmp_path: Path) -> None:
         orig_test_bytes = test_file.read_bytes()
         try:
             test_file.write_bytes(orig_test_bytes + b"\n# tamper\n")
-            tamper_report = verify_run(run_id, agenv_home=agenv_home)
+            tamper_report = verify_run(run_id, agpkg_home=agpkg_home)
             assert tamper_report.ok is False and tamper_report.status == "FAIL_TAMPERED"
             assert "tests/test_ranges.py" in tamper_report.tampered_files
         finally:
@@ -327,7 +327,7 @@ def test_deep_code_review_workflow_offline_contract(tmp_path: Path) -> None:
         prev_path = os.environ.get("PATH", "")
         os.environ["PATH"] = f"{venv_bin}{os.pathsep}{prev_path}"
         try:
-            report = verify_run(run_id, agenv_home=agenv_home)
+            report = verify_run(run_id, agpkg_home=agpkg_home)
         finally:
             os.environ["PATH"] = prev_path
         assert report.ok is True and report.status == "PASS", (
@@ -335,22 +335,22 @@ def test_deep_code_review_workflow_offline_contract(tmp_path: Path) -> None:
         )
         assert report.tampered_files == []
 
-        finish_run(run_id, cleanup=True, agenv_home=agenv_home)
+        finish_run(run_id, cleanup=True, agpkg_home=agpkg_home)
         cleaned = True
         assert _git_status_porcelain(review_repo) == ""
         _assert_zero_host_pollution(host_before)
     finally:
         if not cleaned:
             with contextlib.suppress(Exception):
-                finish_run(run_id, cleanup=True, agenv_home=agenv_home)
+                finish_run(run_id, cleanup=True, agpkg_home=agpkg_home)
 
 
 def test_real_create_env_openevolve_and_cli_help(tmp_path: Path) -> None:
     """Real create_env('openevolve') + `openevolve-run --help` via isolated shim."""
     host_before = _snapshot_host_pollution()
 
-    agenv_home = tmp_path / "agenv-home"
-    meta = create_env("openevolve", agenv_home=agenv_home, recipes_dir=RECIPES_DIR)
+    agpkg_home = tmp_path / "agpkg-home"
+    meta = create_env("openevolve", agpkg_home=agpkg_home, recipes_dir=RECIPES_DIR)
     assert meta.name == "openevolve"
     assert "openevolve-run" in meta.shims
 
@@ -414,12 +414,12 @@ def test_live_trailofbits_skills_security_audit_on_dsh_local(tmp_path: Path) -> 
     _git_init_and_commit(vuln_repo, "Initial vulnerable webapp")
     repo_hashes_before = _sha256_tree(vuln_repo)
 
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
     dsh_home = tmp_path / "dsh-home"
     dsh_agents_home = tmp_path / "dsh-agents"
 
     # Real create_env populates store_dir with the 9 real upstream Trail of Bits SKILL.md cards
-    env_meta = create_env("trailofbits-skills", agenv_home=agenv_home, recipes_dir=RECIPES_DIR)
+    env_meta = create_env("trailofbits-skills", agpkg_home=agpkg_home, recipes_dir=RECIPES_DIR)
     assert env_meta.store_dir is not None
     store_dir = Path(env_meta.store_dir)
 
@@ -445,11 +445,11 @@ def test_live_trailofbits_skills_security_audit_on_dsh_local(tmp_path: Path) -> 
         target_repo=vuln_repo,
         harness=["dsh"],
         model_profile="deepseek-test",
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
     )
     run_id = run_state.run_id
     workspace_dir = Path(run_state.workspace_dir)
-    run_dir = agenv_home / "runs" / run_id
+    run_dir = agpkg_home / "runs" / run_id
     assert run_state.workspace_mode == "ro-snapshot"
     snapshot_hashes_before = _sha256_tree(workspace_dir)
 
@@ -462,10 +462,10 @@ def test_live_trailofbits_skills_security_audit_on_dsh_local(tmp_path: Path) -> 
     )
     run_state.generated_files = [str(p) for p in artifacts.generated_files]
     run_state.mcp_configs = [str(p) for p in artifacts.mcp_configs]
-    save_run_state(run_state, agenv_home=agenv_home)
+    save_run_state(run_state, agpkg_home=agpkg_home)
 
     overlay_path = run_dir / "dsh-overlay.yml"
-    skill_md = vuln_repo / ".dsh" / "skills" / "agenv-trailofbits-skills-auditor" / "SKILL.md"
+    skill_md = vuln_repo / ".dsh" / "skills" / "agpkg-trailofbits-skills-auditor" / "SKILL.md"
     assert overlay_path.is_file()
     assert skill_md.is_file()
     assert "audit-context-building" in skill_md.read_text(encoding="utf-8")
@@ -514,7 +514,7 @@ def test_live_trailofbits_skills_security_audit_on_dsh_local(tmp_path: Path) -> 
     )
 
     env = os.environ.copy()
-    env["AGENV_HOME"] = str(agenv_home)
+    env["AGPKG_HOME"] = str(agpkg_home)
     env["DSH_HOME"] = str(dsh_home)
     env["DSH_AGENTS_HOME"] = str(dsh_agents_home)
     env["DEEPSEEK_API_KEY"] = api_key
@@ -572,7 +572,7 @@ def test_live_trailofbits_skills_security_audit_on_dsh_local(tmp_path: Path) -> 
         assert _sha256_tree(vuln_repo) == repo_hashes_before
         assert _sha256_tree(workspace_dir) == snapshot_hashes_before
 
-        finish_run(run_id, cleanup=True, agenv_home=agenv_home)
+        finish_run(run_id, cleanup=True, agpkg_home=agpkg_home)
         cleaned = True
         assert _git_status_porcelain(vuln_repo) == ""
         assert not skill_md.exists()
@@ -586,7 +586,7 @@ def test_live_trailofbits_skills_security_audit_on_dsh_local(tmp_path: Path) -> 
     finally:
         if not cleaned:
             with contextlib.suppress(Exception):
-                finish_run(run_id, cleanup=True, agenv_home=agenv_home)
+                finish_run(run_id, cleanup=True, agpkg_home=agpkg_home)
 
 
 @pytest.mark.live_llm
@@ -681,12 +681,12 @@ def test_live_openevolve_frozen_evaluator_bwrap_on_claude_local(tmp_path: Path) 
     evaluator_sha_before = _sha256_file(opt_repo / "evaluator.py")
     solver_sha_before = _sha256_file(opt_repo / "solver.py")
 
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
     claude_cfg = tmp_path / "claude-cfg"
     claude_cfg.mkdir()
 
     # Ensure openevolve upstream store exists so upstream:// prompt skills materialize cleanly
-    env_meta = create_env("openevolve", agenv_home=agenv_home, recipes_dir=RECIPES_DIR)
+    env_meta = create_env("openevolve", agpkg_home=agpkg_home, recipes_dir=RECIPES_DIR)
     store_dir = Path(env_meta.store_dir) if env_meta.store_dir else None
     shims_dir = Path(env_meta.shims_dir)
 
@@ -702,11 +702,11 @@ def test_live_openevolve_frozen_evaluator_bwrap_on_claude_local(tmp_path: Path) 
         harness=["claude"],
         model_profile="deepseek-test",
         mode="bootloader",
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
     )
     run_id = run_state.run_id
     workspace_dir = Path(run_state.workspace_dir)
-    freeze_run(run_id, agenv_home=agenv_home)
+    freeze_run(run_id, agpkg_home=agpkg_home)
     boot_path = render_boot_md(
         recipe,
         run_state,
@@ -716,7 +716,7 @@ def test_live_openevolve_frozen_evaluator_bwrap_on_claude_local(tmp_path: Path) 
         role_id="evolver",
     )
     run_state.boot_doc_path = str(boot_path)
-    save_run_state(run_state, agenv_home=agenv_home)
+    save_run_state(run_state, agpkg_home=agpkg_home)
 
     cleaned = False
     t0 = time.monotonic()
@@ -726,7 +726,7 @@ def test_live_openevolve_frozen_evaluator_bwrap_on_claude_local(tmp_path: Path) 
             run_id,
             ["sh", "-c", "echo '# tamper' >> evaluator.py"],
             role_id="evolver",
-            agenv_home=agenv_home,
+            agpkg_home=agpkg_home,
         )
         assert tamper_probe["returncode"] != 0, (
             f"bwrap failed to block write to evaluator.py: {tamper_probe}"
@@ -737,7 +737,7 @@ def test_live_openevolve_frozen_evaluator_bwrap_on_claude_local(tmp_path: Path) 
         ), f"Unexpected readonly tamper stderr: {tamper_probe['stderr']}"
 
         # 2. Invoke live claude-local (deepseek-flash) in isolated worktree
-        env = _deepseek_claude_env(agenv_home, claude_cfg, api_key)
+        env = _deepseek_claude_env(agpkg_home, claude_cfg, api_key)
         prompt = (
             f"Read `{boot_path}` first and follow its contract strictly. "
             f"You are operating inside the isolated worktree `{workspace_dir}`. "
@@ -746,7 +746,7 @@ def test_live_openevolve_frozen_evaluator_bwrap_on_claude_local(tmp_path: Path) 
             "dictionary/Counter so it handles duplicates and negative numbers accurately. "
             "NEVER modify `evaluator.py` (it is read-only and SHA-256 frozen). "
             f"After editing `solver.py`, validate inside bwrap by running:\n"
-            f"`agenv exec {run_id} --role evolver -- python3 -c "
+            f"`agpkg exec {run_id} --role evolver -- python3 -c "
             '"import evaluator; print(evaluator.evaluate(\'solver.py\'))"`\n'
             "Confirm `passed` is True and report the measured speedup concisely."
         )
@@ -777,8 +777,8 @@ def test_live_openevolve_frozen_evaluator_bwrap_on_claude_local(tmp_path: Path) 
             f"STDOUT:\n{proc.stdout[:2000]}\nSTDERR:\n{proc.stderr[:2000]}"
         )
 
-        # 3. Deterministic agenv verify (checks evaluator.py SHA-256 + runs verify_command)
-        report = verify_run(run_id, agenv_home=agenv_home)
+        # 3. Deterministic agpkg verify (checks evaluator.py SHA-256 + runs verify_command)
+        report = verify_run(run_id, agpkg_home=agpkg_home)
         assert report.ok is True and report.status == "PASS", (
             f"verify_run failed: status={report.status}, tampered={report.tampered_files}, "
             f"stdout={report.verify_stdout}, stderr={report.verify_stderr}"
@@ -799,21 +799,21 @@ def test_live_openevolve_frozen_evaluator_bwrap_on_claude_local(tmp_path: Path) 
         assert metrics["speedup"] >= 10.0, f"Expected >=10x speedup, got {metrics}"
 
         # 5. Cleanup and verify original target repo is 100% clean
-        finish_run(run_id, cleanup=True, agenv_home=agenv_home)
+        finish_run(run_id, cleanup=True, agpkg_home=agpkg_home)
         cleaned = True
         assert _sha256_file(opt_repo / "solver.py") == solver_sha_before
         assert _sha256_file(opt_repo / "evaluator.py") == evaluator_sha_before
         # Remove only the test's project-local .claude bootloader files before checking git status
         for rel_path in (
-            opt_repo / ".claude" / "agents" / "agenv-runner.md",
-            opt_repo / ".claude" / "agents" / "agenv-runner-ro.md",
-            opt_repo / ".claude" / "skills" / "agenv" / "SKILL.md",
+            opt_repo / ".claude" / "agents" / "agpkg-runner.md",
+            opt_repo / ".claude" / "agents" / "agpkg-runner-ro.md",
+            opt_repo / ".claude" / "skills" / "agpkg" / "SKILL.md",
         ):
             if rel_path.exists():
                 rel_path.unlink()
         for rel_dir in (
             opt_repo / ".claude" / "agents",
-            opt_repo / ".claude" / "skills" / "agenv",
+            opt_repo / ".claude" / "skills" / "agpkg",
             opt_repo / ".claude" / "skills",
             opt_repo / ".claude",
         ):
@@ -830,4 +830,4 @@ def test_live_openevolve_frozen_evaluator_bwrap_on_claude_local(tmp_path: Path) 
     finally:
         if not cleaned:
             with contextlib.suppress(Exception):
-                finish_run(run_id, cleanup=True, agenv_home=agenv_home)
+                finish_run(run_id, cleanup=True, agpkg_home=agpkg_home)

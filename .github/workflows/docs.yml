@@ -1,4 +1,4 @@
-name: Deploy agenv Docs Site
+name: Deploy agpkg Docs Site
 
 on:
   push:

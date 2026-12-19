@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# agenv zero-pollution installer & project-local quickstart helper.
+# agpkg zero-pollution installer & project-local quickstart helper.
 # Never modifies ~/.bashrc, ~/.profile, ~/.claude, ~/.gemini, ~/.codex, or ~/.dsh.
 
 set -euo pipefail
@@ -8,7 +8,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEFAULT_REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
 EDITABLE_PATH=""
-AGENV_HOME_DIR="${AGENV_HOME:-${HOME}/.agenv}"
+AGPKG_HOME_DIR="${AGPKG_HOME:-${HOME}/.agpkg}"
 INIT_TARGET=""
 HARNESS_SPEC="auto"
 DRY_RUN=0
@@ -19,14 +19,14 @@ usage() {
   cat <<'EOF'
 Usage: bash scripts/install.sh [OPTIONS]
 
-Zero-pollution installer for agenv (never edits ~/.bashrc or ~/.claude/~/.gemini/~/.codex/~/.dsh).
+Zero-pollution installer for agpkg (never edits ~/.bashrc or ~/.claude/~/.gemini/~/.codex/~/.dsh).
 
 Options:
-  --editable PATH      Install agenv in editable mode from a local checkout (default: current repo)
-  --agenv-home DIR     Set AGENV_HOME directory (default: $AGENV_HOME or ~/.agenv)
+  --editable PATH      Install agpkg in editable mode from a local checkout (default: current repo)
+  --agpkg-home DIR     Set AGPKG_HOME directory (default: $AGPKG_HOME or ~/.agpkg)
   --init-target DIR    Initialize project-local bootloader files inside DIR (refuses $HOME)
   --harness SPEC       Harness selection: auto | all | comma list (claude,agy,codex,dsh)
-  --mode MODE          Install mode: venv (isolated under AGENV_HOME) | tool (uv tool install)
+  --mode MODE          Install mode: venv (isolated under AGPKG_HOME) | tool (uv tool install)
   --dry-run            Print planned commands without modifying the filesystem or using network
   --check              Verify prerequisites (uv, git, python3) and detected harnesses only
   -h, --help           Show this help message
@@ -40,9 +40,9 @@ while [[ $# -gt 0 ]]; do
       EDITABLE_PATH="$2"
       shift 2
       ;;
-    --agenv-home)
-      [[ $# -ge 2 ]] || { echo "Error: --agenv-home requires a DIR argument" >&2; exit 2; }
-      AGENV_HOME_DIR="$2"
+    --agpkg-home)
+      [[ $# -ge 2 ]] || { echo "Error: --agpkg-home requires a DIR argument" >&2; exit 2; }
+      AGPKG_HOME_DIR="$2"
       shift 2
       ;;
     --init-target)
@@ -173,7 +173,7 @@ check_prereqs() {
     fi
   done
 
-  echo "agenv prerequisite check:"
+  echo "agpkg prerequisite check:"
   echo "  [info]    platform: ${host_os}"
   for tool in uv git python3; do
     if command -v "${tool}" >/dev/null 2>&1; then
@@ -188,7 +188,7 @@ check_prereqs() {
   local detected
   detected="$(detect_harnesses)"
   echo "  [info]    detected harnesses: ${detected}"
-  echo "  [info]    AGENV_HOME: ${AGENV_HOME_DIR}"
+  echo "  [info]    AGPKG_HOME: ${AGPKG_HOME_DIR}"
 
   if [[ ${#missing[@]} -gt 0 ]]; then
     echo "Error: Missing required tools: ${missing[*]}" >&2
@@ -208,7 +208,7 @@ if [[ -n "${INIT_TARGET}" ]]; then
   HOME_REAL="$(resolve_abs "${HOME}")"
   TARGET_REAL="$(resolve_abs "${INIT_TARGET}")"
   if [[ "${TARGET_REAL}" == "${HOME_REAL}" ]]; then
-    echo "Error: Refusing to initialize agenv directly inside \$HOME (${HOME_REAL}); pass a project directory." >&2
+    echo "Error: Refusing to initialize agpkg directly inside \$HOME (${HOME_REAL}); pass a project directory." >&2
     exit 2
   fi
 fi
@@ -230,8 +230,8 @@ run_or_echo() {
   fi
 }
 
-VENV_DIR="${AGENV_HOME_DIR}/cli-venv"
-AGENV_BIN="${VENV_DIR}/bin/agenv"
+VENV_DIR="${AGPKG_HOME_DIR}/cli-venv"
+AGPKG_BIN="${VENV_DIR}/bin/agpkg"
 
 if [[ "${INSTALL_MODE}" == "tool" ]]; then
   if [[ -n "${EDITABLE_PATH}" ]]; then
@@ -240,9 +240,9 @@ if [[ "${INSTALL_MODE}" == "tool" ]]; then
     echo "Error: --editable PATH is required when installing from a local checkout" >&2
     exit 2
   fi
-  AGENV_BIN="agenv"
+  AGPKG_BIN="agpkg"
 else
-  run_or_echo mkdir -p "${AGENV_HOME_DIR}"
+  run_or_echo mkdir -p "${AGPKG_HOME_DIR}"
   run_or_echo uv venv "${VENV_DIR}" --python ">=3.11"
   if [[ -n "${EDITABLE_PATH}" ]]; then
     run_or_echo uv pip install --python "${VENV_DIR}/bin/python" --editable "${EDITABLE_PATH}"
@@ -253,7 +253,7 @@ else
 fi
 
 if [[ -n "${INIT_TARGET}" ]]; then
-  run_or_echo env "AGENV_HOME=${AGENV_HOME_DIR}" "${AGENV_BIN}" init \
+  run_or_echo env "AGPKG_HOME=${AGPKG_HOME_DIR}" "${AGPKG_BIN}" init \
     --target "${INIT_TARGET}" \
     --harness "${RESOLVED_HARNESSES}" \
     --bootloader \
@@ -261,9 +261,9 @@ if [[ -n "${INIT_TARGET}" ]]; then
 fi
 
 echo ""
-echo "agenv setup complete (zero host dotfiles modified)."
-echo "  AGENV_HOME : ${AGENV_HOME_DIR}"
-echo "  CLI binary : ${AGENV_BIN}"
+echo "agpkg setup complete (zero host dotfiles modified)."
+echo "  AGPKG_HOME : ${AGPKG_HOME_DIR}"
+echo "  CLI binary : ${AGPKG_BIN}"
 echo "  Harnesses  : ${RESOLVED_HARNESSES}"
 if [[ -n "${INIT_TARGET}" ]]; then
   echo "  Project dir: ${INIT_TARGET}"
@@ -273,5 +273,5 @@ echo "Next (optional, current shell only — never edits ~/.bashrc):"
 if [[ "${INSTALL_MODE}" == "venv" ]]; then
   echo "  export PATH=\"${VENV_DIR}/bin:\$PATH\""
 fi
-echo "  export AGENV_HOME=\"${AGENV_HOME_DIR}\""
-echo "  agenv --help"
+echo "  export AGPKG_HOME=\"${AGPKG_HOME_DIR}\""
+echo "  agpkg --help"

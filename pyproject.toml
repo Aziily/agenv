@@ -1,5 +1,5 @@
 [project]
-name = "agenv"
+name = "agpkg"
 version = "0.1.0"
 description = "Conda-style isolated agent environment manager and native 4-harness subagent runtime for Claude Code (claude), Antigravity (agy), OpenAI Codex CLI (codex), and DeepSeek Harness (dsh)"
 readme = { file = "README.md", content-type = "text/markdown" }
@@ -45,14 +45,14 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/Aziily/agenv"
-Documentation = "https://aziily.github.io/agenv/"
-Repository = "https://github.com/Aziily/agenv"
-Issues = "https://github.com/Aziily/agenv/issues"
-Changelog = "https://github.com/Aziily/agenv/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/Aziily/agpkg"
+Documentation = "https://aziily.github.io/agpkg/"
+Repository = "https://github.com/Aziily/agpkg"
+Issues = "https://github.com/Aziily/agpkg/issues"
+Changelog = "https://github.com/Aziily/agpkg/blob/main/CHANGELOG.md"
 
 [project.scripts]
-agenv = "agenv.cli:app"
+agpkg = "agpkg.cli:app"
 
 [dependency-groups]
 dev = [
@@ -82,11 +82,11 @@ include = [
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/agenv"]
+packages = ["src/agpkg"]
 
 [tool.hatch.build.targets.wheel.force-include]
-"recipes" = "agenv/_bundled_recipes"
-"tools" = "agenv/_bundled_tools"
+"recipes" = "agpkg/_bundled_recipes"
+"tools" = "agpkg/_bundled_tools"
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

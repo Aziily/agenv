@@ -1,17 +1,17 @@
-# `agenv` Development Rules (Claude Code)
+# `agpkg` Development Rules (Claude Code)
 
 Refer to `README.md`, `docs/DEVELOPMENT.md`, `docs/ADAPTER_GUIDE.md`, and `SECURITY.md` for full architecture, sandbox threat model, and contributor standards.
 
 ## Hard Invariants & Execution Rules
 
 1. **Zero Global Pollution**:
-   - All tests MUST set `AGENV_HOME` to `tmp_path` and isolate `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, and `DSH_HOME` under `tmp_path`.
-   - Never hardcode writes to `~/.claude/`, `~/.gemini/`, `~/.codex/`, `~/.dsh/`, or `~/.config/`; keep all harness files strictly project-local or under `$AGENV_HOME`.
-   - Use isolated local harness launchers (`~/bin/claude-local`, `~/bin/agy-local`, `~/bin/codex-local`, `~/bin/dsh-local`, configured with `$AGENV_HARNESS_DIR` as documented in `docs/DEVELOPMENT.md`) during development and verification.
+   - All tests MUST set `AGPKG_HOME` to `tmp_path` and isolate `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, and `DSH_HOME` under `tmp_path`.
+   - Never hardcode writes to `~/.claude/`, `~/.gemini/`, `~/.codex/`, `~/.dsh/`, or `~/.config/`; keep all harness files strictly project-local or under `$AGPKG_HOME`.
+   - Use isolated local harness launchers (`~/bin/claude-local`, `~/bin/agy-local`, `~/bin/codex-local`, `~/bin/dsh-local`, configured with `$AGPKG_HARNESS_DIR` as documented in `docs/DEVELOPMENT.md`) during development and verification.
 
 2. **Secret Safety**:
    - NEVER print, log, snapshot, or commit `DEEPSEEK_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY`, or any provider API key / bearer token in logs, `state.json`, `BOOT.md`, tests, or git commits.
-   - Always pass logs and diagnostic payloads through `agenv.redaction.redact_secrets` / `SecretRedactingFilter`.
+   - Always pass logs and diagnostic payloads through `agpkg.redaction.redact_secrets` / `SecretRedactingFilter`.
    - Keep credentials strictly in `.env.local` (gitignored, mode `0600`).
 
 3. **Test-First & Low-Cost Discipline**:
@@ -25,6 +25,6 @@ Refer to `README.md`, `docs/DEVELOPMENT.md`, `docs/ADAPTER_GUIDE.md`, and `SECUR
 
 5. **Code Style & Tooling**:
    - Python 3.11+, managed with `uv`.
-   - Core schemas: `pydantic` v2 (strictly for `agenv.toml` schema & run-state validation, never an LLM framework).
+   - Core schemas: `pydantic` v2 (strictly for `agpkg.toml` schema & run-state validation, never an LLM framework).
    - CLI: `typer` (all core commands MUST support `--json` output for main-agent consumption).
    - Testing & linting: `pytest` and `ruff`.

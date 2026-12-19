@@ -48,11 +48,11 @@ _HARNESS_WATCHED_ENTRIES: tuple[str, ...] = (
 def _snapshot_single_path(
     path: Path,
 ) -> tuple[bool, dict[str, tuple[bool, int | None]] | int | None]:
-    """Snapshot a file (mtime_ns) or existing harness directory (agenv-relevant surface).
+    """Snapshot a file (mtime_ns) or existing harness directory (agpkg-relevant surface).
 
     For pre-existing live desktop harness directories (e.g. ~/.codex with background
     SQLite WAL updates from ChatGPT/Codex desktop), snapshotting config/agents/skills
-    and any *agenv* entries detects all real agenv pollution without flaking on
+    and any *agpkg* entries detects all real agpkg pollution without flaking on
     unrelated desktop SQLite WAL churn.
     """
     if not path.exists():
@@ -68,12 +68,12 @@ def _snapshot_single_path(
             sub_names = sorted(p.name for p in child.iterdir())
             surface[rel] = (True, hash(tuple(sub_names)))
             for sub in child.iterdir():
-                if "agenv" in sub.name.lower():
+                if "agpkg" in sub.name.lower():
                     surface[f"{rel}/{sub.name}"] = (True, sub.stat().st_mtime_ns)
         else:
             surface[rel] = (True, child.stat().st_mtime_ns)
     for entry in path.iterdir():
-        if "agenv" in entry.name.lower():
+        if "agpkg" in entry.name.lower():
             surface[entry.name] = (True, entry.stat().st_mtime_ns)
     return (True, surface)
 
@@ -81,7 +81,7 @@ def _snapshot_single_path(
 def snapshot_host_paths(
     extra: list[Path] | None = None,
 ) -> dict[Path, tuple[bool, dict[str, tuple[bool, int | None]] | int | None]]:
-    """Record existence and agenv-relevant state of host global harness paths before a test runs."""
+    """Record existence and agpkg-relevant state of host global harness paths before a test runs."""
     home = Path.home()
     watched = [
         home / ".claude",
@@ -117,7 +117,7 @@ def snapshot_host_guards() -> dict[str, bool]:
         ".gemini/config": (home / ".gemini" / "config").exists(),
         ".codex": (home / ".codex").exists(),
         ".dsh": (home / ".dsh").exists(),
-        ".agenv": (home / ".agenv").exists(),
+        ".agpkg": (home / ".agpkg").exists(),
     }
 
 

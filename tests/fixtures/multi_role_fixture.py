@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal
 
-from agenv.schema import Recipe, load_recipe
+from agpkg.schema import Recipe, load_recipe
 
 
 def build_multi_role_fixture(
@@ -21,7 +21,7 @@ def build_multi_role_fixture(
         reviewer_prompt = (
             "You are the strict read-only code reviewer subagent.\n"
             "Read ONLY `tests/test_contract.py`, `pkg/calculator.py`, and `pkg/formatter.py` "
-            "using the file `read` tool (do NOT run shell commands or `agenv exec`, and do NOT "
+            "using the file `read` tool (do NOT run shell commands or `agpkg exec`, and do NOT "
             "modify any files).\n"
             "Immediately return a concise bulleted list of every bug and exact minimal fix."
         )
@@ -31,7 +31,7 @@ def build_multi_role_fixture(
             "directory so `python3 -m pytest -q tests/test_contract.py` passes completely.\n"
             "NEVER modify `tests/test_contract.py`.\n"
             "Run `python3 -m pytest -q tests/test_contract.py` directly via bash (do NOT call "
-            "`agenv exec`), confirm all tests pass, and reply in 2 sentences."
+            "`agpkg exec`), confirm all tests pass, and reply in 2 sentences."
         )
         reviewer_desc = "Strict read-only code reviewer that diagnoses bugs without edits."
         fixer_desc = "Writable code fixer that patches source files and verifies pytest."
@@ -47,7 +47,7 @@ def build_multi_role_fixture(
             "directory so `python3 -m pytest -q tests/test_contract.py` passes completely.\n"
             "NEVER modify `tests/test_contract.py`.\n"
             "Run `python3 -m pytest -q tests/test_contract.py` directly (do NOT invoke "
-            "`agenv exec`), confirm all tests pass, and reply concisely in 2 sentences."
+            "`agpkg exec`), confirm all tests pass, and reply concisely in 2 sentences."
         )
         reviewer_desc = "Strict read-only code reviewer (shell_tool disabled)."
         fixer_desc = "Writable code fixer that edits source files and runs pytest."
@@ -55,7 +55,7 @@ def build_multi_role_fixture(
     (prompts_dir / "reviewer.md").write_text(reviewer_prompt, encoding="utf-8")
     (prompts_dir / "fixer.md").write_text(fixer_prompt, encoding="utf-8")
 
-    recipe_path = recipe_dir / "agenv.toml"
+    recipe_path = recipe_dir / "agpkg.toml"
     recipe_path.write_text(
         f"""\
 schema_version = "1.0"

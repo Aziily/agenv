@@ -1,4 +1,4 @@
-"""Offline unit and contract tests for agenv.wrap (inspection, drafting, smoke validation)."""
+"""Offline unit and contract tests for agpkg.wrap (inspection, drafting, smoke validation)."""
 
 from __future__ import annotations
 
@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from agenv.errors import AgenvError, RecipeValidationError
-from agenv.schema import NAME_RE, SHA40_RE, Recipe, load_recipe
-from agenv.wrap import (
+from agpkg.errors import AgpkgError, RecipeValidationError
+from agpkg.schema import NAME_RE, SHA40_RE, Recipe, load_recipe
+from agpkg.wrap import (
     _is_remote_ref,
     draft_recipe_from_inspection,
     inspect_repo_source,
@@ -28,7 +28,7 @@ def _init_git_repo(repo_dir: Path, files: dict[str, str]) -> str:
 
 
 def test_wrap_mcp_python_repo(tmp_path: Path) -> None:
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
     repo_dir = tmp_path / "My_MCP.Agent"
     head_sha = _init_git_repo(
         repo_dir,
@@ -55,7 +55,7 @@ def test_wrap_mcp_python_repo(tmp_path: Path) -> None:
         },
     )
 
-    info = inspect_repo_source(str(repo_dir), agenv_home=agenv_home)
+    info = inspect_repo_source(str(repo_dir), agpkg_home=agpkg_home)
     assert info["upstream_ref"] == head_sha and NAME_RE.match(info["agent_name"])
     assert info["agent_name"] == "my_mcp-agent"
     assert info["pyproject"]["present"] is True
@@ -69,17 +69,17 @@ def test_wrap_mcp_python_repo(tmp_path: Path) -> None:
 
     out_dir = tmp_path / "recipes" / "wrapped-mcp"
     summary = wrap_repository(
-        str(repo_dir), out_dir=out_dir, agenv_home=agenv_home, smoke_validate=True
+        str(repo_dir), out_dir=out_dir, agpkg_home=agpkg_home, smoke_validate=True
     )
     assert summary["ok"] is True and summary["smoke_validated"] is True
     assert summary["agent_name"] == "my_mcp-agent" and summary["upstream_ref"] == head_sha
     assert summary["integration_mode"] == "mcp_orchestrated"
     assert summary["output_dir"] == str(out_dir.resolve()) and len(summary["files_written"]) == 3
     json.dumps(summary)
-    for rel in ("agenv.toml", "prompts/worker.md", "WRAP_ANALYSIS.md"):
+    for rel in ("agpkg.toml", "prompts/worker.md", "WRAP_ANALYSIS.md"):
         assert (out_dir / rel).is_file()
 
-    rec, _ = load_recipe(out_dir / "agenv.toml")
+    rec, _ = load_recipe(out_dir / "agpkg.toml")
     assert rec.agent.integration_mode == "mcp_orchestrated" and rec.agent.upstream_ref == head_sha
     assert "mcp" in rec.harness.capabilities and rec.runtime.shims == ["my-mcp"]
     assert len(rec.mcp) == 1 and rec.mcp[0].command == "my-mcp" and rec.mcp[0].args == ["serve"]
@@ -87,7 +87,7 @@ def test_wrap_mcp_python_repo(tmp_path: Path) -> None:
 
 
 def test_wrap_multi_phase_judge_repo(tmp_path: Path) -> None:
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
     repo_dir = tmp_path / "ResearchBoost-Clone"
     head_sha = _init_git_repo(
         repo_dir,
@@ -106,7 +106,7 @@ def test_wrap_multi_phase_judge_repo(tmp_path: Path) -> None:
         },
     )
 
-    info = inspect_repo_source(str(repo_dir), agenv_home=agenv_home)
+    info = inspect_repo_source(str(repo_dir), agpkg_home=agpkg_home)
     assert info["upstream_ref"] == head_sha and info["pyproject"]["detected_deps"]["torch"] is True
     hints = info["multi_phase_hints"]
     assert hints["has_bench"] is True
@@ -116,12 +116,12 @@ def test_wrap_multi_phase_judge_repo(tmp_path: Path) -> None:
 
     out_dir = tmp_path / "recipes" / "rba-draft"
     summary = wrap_repository(
-        str(repo_dir), out_dir=out_dir, agenv_home=agenv_home, smoke_validate=True
+        str(repo_dir), out_dir=out_dir, agpkg_home=agpkg_home, smoke_validate=True
     )
     assert summary["ok"] is True and summary["integration_mode"] == "multi_phase_subagent"
     assert summary["smoke_validated"] is True
 
-    rec, _ = load_recipe(out_dir / "agenv.toml")
+    rec, _ = load_recipe(out_dir / "agpkg.toml")
     assert rec.isolation.gpu_passthrough is False
     assert rec.fidelity.hash_protected_globs == ["bench/**", "numerics/**"]
     assert rec.fidelity.verify_command == "python3 bench/bench.py check --final"
@@ -141,7 +141,7 @@ def test_wrap_multi_phase_judge_repo(tmp_path: Path) -> None:
 
 
 def test_wrap_python_node_and_node_mcp_repos(tmp_path: Path) -> None:
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
 
     py_repo = tmp_path / "simple-py-helper"
     py_sha = _init_git_repo(
@@ -157,10 +157,10 @@ def test_wrap_python_node_and_node_mcp_repos(tmp_path: Path) -> None:
         },
     )
     py_out = tmp_path / "out-py"
-    py_sum = wrap_repository(str(py_repo), out_dir=py_out, agenv_home=agenv_home)
+    py_sum = wrap_repository(str(py_repo), out_dir=py_out, agpkg_home=agpkg_home)
     assert py_sum["integration_mode"] == "native_subagent" and py_sum["upstream_ref"] == py_sha
     assert py_sum["smoke_validated"] is True
-    py_rec, _ = load_recipe(py_out / "agenv.toml")
+    py_rec, _ = load_recipe(py_out / "agpkg.toml")
     assert py_rec.runtime.python == ">=3.12" and py_rec.runtime.node is None
     assert py_rec.fidelity.verify_command == "python3 -m pytest -q"
     assert [r.id for r in py_rec.roles] == ["worker"]
@@ -185,11 +185,11 @@ def test_wrap_python_node_and_node_mcp_repos(tmp_path: Path) -> None:
         },
     )
     node_out = tmp_path / "out-node"
-    node_sum = wrap_repository(str(node_repo), out_dir=node_out, agenv_home=agenv_home)
+    node_sum = wrap_repository(str(node_repo), out_dir=node_out, agpkg_home=agpkg_home)
     assert (
         node_sum["integration_mode"] == "native_subagent" and node_sum["upstream_ref"] == node_sha
     )
-    node_rec, _ = load_recipe(node_out / "agenv.toml")
+    node_rec, _ = load_recipe(node_out / "agpkg.toml")
     assert node_rec.runtime.node == ">=22" and {"node", "npm"} <= set(node_rec.runtime.system_bins)
     assert (
         node_rec.runtime.shims == ["node-agent"] and node_rec.fidelity.verify_command == "npm test"
@@ -215,19 +215,19 @@ def test_wrap_python_node_and_node_mcp_repos(tmp_path: Path) -> None:
     )
     nmcp_out = tmp_path / "out-nmcp"
     nmcp_sum = wrap_repository(
-        str(nmcp_repo), out_dir=nmcp_out, agenv_home=agenv_home, smoke_validate=False
+        str(nmcp_repo), out_dir=nmcp_out, agpkg_home=agpkg_home, smoke_validate=False
     )
     assert nmcp_sum["ok"] is True and nmcp_sum["smoke_validated"] is False
     assert (
         nmcp_sum["integration_mode"] == "mcp_orchestrated" and nmcp_sum["upstream_ref"] == nmcp_sha
     )
-    nmcp_rec, _ = load_recipe(nmcp_out / "agenv.toml")
+    nmcp_rec, _ = load_recipe(nmcp_out / "agpkg.toml")
     assert '"quoted"' in nmcp_rec.agent.description and nmcp_rec.mcp[0].command == "node-mcp"
     assert "mcp" in nmcp_rec.harness.capabilities
 
 
 def test_wrap_dry_run_name_override_and_remote_ref_schemes(tmp_path: Path) -> None:
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
     repo_dir = tmp_path / "DemoRepo"
     head_sha = _init_git_repo(repo_dir, {"README.md": "# Demo Repo\n\nMinimal test repo.\n"})
 
@@ -236,7 +236,7 @@ def test_wrap_dry_run_name_override_and_remote_ref_schemes(tmp_path: Path) -> No
         str(repo_dir),
         out_dir=dry_out,
         name_override="Custom_Agent.V2",
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
         smoke_validate=True,
         dry_run=True,
     )
@@ -247,7 +247,7 @@ def test_wrap_dry_run_name_override_and_remote_ref_schemes(tmp_path: Path) -> No
     validated = Recipe.model_validate(tomllib.loads(dry["recipe_preview"]))
     assert validated.agent.name == "custom_agent-v2" and validated.agent.upstream_ref == head_sha
 
-    info = inspect_repo_source(str(repo_dir), agenv_home=agenv_home)
+    info = inspect_repo_source(str(repo_dir), agpkg_home=agpkg_home)
     for bad_name in ("", "!!!"):
         with pytest.raises(RecipeValidationError):
             draft_recipe_from_inspection(info, name_override=bad_name)
@@ -263,18 +263,18 @@ def test_wrap_dry_run_name_override_and_remote_ref_schemes(tmp_path: Path) -> No
 
 
 def test_wrap_invalid_repo_errors(tmp_path: Path) -> None:
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
 
-    with pytest.raises(AgenvError, match="must not be empty"):
-        inspect_repo_source("   ", agenv_home=agenv_home)
-    with pytest.raises(AgenvError, match="does not exist"):
-        inspect_repo_source(str(tmp_path / "missing-repo"), agenv_home=agenv_home)
+    with pytest.raises(AgpkgError, match="must not be empty"):
+        inspect_repo_source("   ", agpkg_home=agpkg_home)
+    with pytest.raises(AgpkgError, match="does not exist"):
+        inspect_repo_source(str(tmp_path / "missing-repo"), agpkg_home=agpkg_home)
 
     plain_dir = tmp_path / "not-a-git-repo"
     plain_dir.mkdir()
     (plain_dir / "README.md").write_text("hello\n", encoding="utf-8")
-    with pytest.raises(AgenvError, match="not a valid Git repository"):
-        inspect_repo_source(str(plain_dir), agenv_home=agenv_home)
+    with pytest.raises(AgpkgError, match="not a valid Git repository"):
+        inspect_repo_source(str(plain_dir), agpkg_home=agpkg_home)
 
     empty_git = tmp_path / "empty-git-repo"
     empty_git.mkdir()
@@ -285,12 +285,12 @@ def test_wrap_invalid_repo_errors(tmp_path: Path) -> None:
         check=True,
         capture_output=True,
     )
-    with pytest.raises(AgenvError, match="Failed to resolve HEAD"):
-        inspect_repo_source(str(empty_git), agenv_home=agenv_home)
+    with pytest.raises(AgpkgError, match="Failed to resolve HEAD"):
+        inspect_repo_source(str(empty_git), agpkg_home=agpkg_home)
 
-    with pytest.raises(AgenvError, match="Failed to clone repository"):
+    with pytest.raises(AgpkgError, match="Failed to clone repository"):
         inspect_repo_source(
-            f"file://{(tmp_path / 'does-not-exist-remote').as_posix()}", agenv_home=agenv_home
+            f"file://{(tmp_path / 'does-not-exist-remote').as_posix()}", agpkg_home=agpkg_home
         )
 
 
@@ -308,7 +308,7 @@ def test_wrap_secret_redaction_and_remote_clone_isolation(
     monkeypatch.setenv("DEEPSEEK_API_KEY", ds_sec)
     monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", ant_sec)
 
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
     upstream_repo = tmp_path / "upstream-origin-agent"
     head_sha = _init_git_repo(
         upstream_repo,
@@ -329,7 +329,7 @@ def test_wrap_secret_redaction_and_remote_clone_isolation(
     summary = wrap_repository(
         upstream_repo.resolve().as_uri(),
         out_dir=out_dir,
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
         smoke_validate=True,
     )
     assert summary["ok"] is True and summary["upstream_ref"] == head_sha
@@ -337,24 +337,24 @@ def test_wrap_secret_redaction_and_remote_clone_isolation(
 
     blobs = [
         json.dumps(summary),
-        (out_dir / "agenv.toml").read_text(encoding="utf-8"),
+        (out_dir / "agpkg.toml").read_text(encoding="utf-8"),
         (out_dir / "prompts" / "worker.md").read_text(encoding="utf-8"),
         (out_dir / "WRAP_ANALYSIS.md").read_text(encoding="utf-8"),
     ]
     for secret in (ds_sec, ant_sec, sk_sec, bearer_sec):
         assert all(secret not in blob for blob in blobs)
 
-    wrap_cache = agenv_home / "cache" / "wrap-inspect"
+    wrap_cache = agpkg_home / "cache" / "wrap-inspect"
     cloned_dirs = [p for p in wrap_cache.iterdir() if p.is_dir()]
     assert len(cloned_dirs) == 1 and (cloned_dirs[0] / ".git").exists()
-    for forbidden in (".claude", ".gemini", ".config", ".gitconfig", ".agenv"):
+    for forbidden in (".claude", ".gemini", ".config", ".gitconfig", ".agpkg"):
         assert not (fake_home / forbidden).exists()
 
 
 def test_smoke_validate_scopes_view_file_to_agy_frontmatter_tools(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
     repo_dir = tmp_path / "prose-view-file-repo"
     _init_git_repo(
         repo_dir,
@@ -367,19 +367,19 @@ def test_smoke_validate_scopes_view_file_to_agy_frontmatter_tools(
     ok = wrap_repository(
         str(repo_dir),
         out_dir=tmp_path / "recipes" / "prose-ok",
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
         smoke_validate=True,
     )
     assert ok["ok"] is True and ok["smoke_validated"] is True
 
     monkeypatch.setattr(
-        "agenv.adapters.agy.map_agy_tools",
+        "agpkg.adapters.agy.map_agy_tools",
         lambda _caps, *, readonly=False: ["read_file", "view_file"],
     )
     with pytest.raises(RecipeValidationError, match="view_file"):
         wrap_repository(
             str(repo_dir),
             out_dir=tmp_path / "recipes" / "bad-tools-out",
-            agenv_home=agenv_home,
+            agpkg_home=agpkg_home,
             smoke_validate=True,
         )

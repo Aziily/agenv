@@ -1,5 +1,5 @@
 name: Agent Export (Onboard New Agent)
-description: Propose or submit a new upstream open-source agent/workflow recipe or env tool pack for agenv
+description: Propose or submit a new upstream open-source agent/workflow recipe or env tool pack for agpkg
 title: "[Export]: "
 labels: ["export", "recipe"]
 body:
@@ -8,15 +8,15 @@ body:
       value: |
         Use this form to propose or onboard a high-leverage open-source agent (`recipes/<name>/`) or env-scoped tool pack (`tools/<name>/`).
         Ready to open an `export(<name>): ...` PR directly? Start with:
-        `agenv recipe new <name> --kind <plan|build|optimize|verify> --from-repo github:<owner>/<repo> --install --json`
-        and review [`CONTRIBUTING.md`](https://github.com/Aziily/agenv/blob/main/CONTRIBUTING.md) and [`docs/ARCHITECTURE.md`](https://github.com/Aziily/agenv/blob/main/docs/ARCHITECTURE.md).
+        `agpkg recipe new <name> --kind <plan|build|optimize|verify> --from-repo github:<owner>/<repo> --install --json`
+        and review [`CONTRIBUTING.md`](https://github.com/Aziily/agpkg/blob/main/CONTRIBUTING.md) and [`docs/ARCHITECTURE.md`](https://github.com/Aziily/agpkg/blob/main/docs/ARCHITECTURE.md).
 
         **Required declarative package anatomy (`recipes/<name>/`):**
         ```text
         recipes/<name>/
-        ├── agenv.toml       # Declarative Schema v1.1 (.venv, shims, [[mcp]], isolation, roles, fidelity)
+        ├── agpkg.toml       # Declarative Schema v1.1 (.venv, shims, [[mcp]], isolation, roles, fidelity)
         ├── upstream.lock    # Exact 40-char Git SHA matching [agent].upstream_ref
-        ├── install.sh       # Zero-pollution 1-command installer (`bash install.sh` == `agenv install`)
+        ├── install.sh       # Zero-pollution 1-command installer (`bash install.sh` == `agpkg install`)
         ├── workflow.md      # Role topology & orchestration playbook
         └── prompts/         # Role prompt cards
         ```
@@ -34,7 +34,7 @@ body:
     id: upstream_sha
     attributes:
       label: Pinned 40-Character Commit SHA
-      description: Exact immutable 40-hex commit SHA to pin in `agenv.toml` and `upstream.lock` (mutable branches/tags are rejected).
+      description: Exact immutable 40-hex commit SHA to pin in `agpkg.toml` and `upstream.lock` (mutable branches/tags are rejected).
       placeholder: "0123456789abcdef0123456789abcdef01234567"
     validations:
       required: true
@@ -57,7 +57,7 @@ body:
     attributes:
       label: Integration Mode
       options:
-        - multi_phase_subagent (RO/RW role split via agenv-runner-ro & agenv-runner)
+        - multi_phase_subagent (RO/RW role split via agpkg-runner-ro & agpkg-runner)
         - native_subagent (Single isolated role or read-only snapshot)
         - mcp_orchestrated (Env-scoped [[mcp]] server mounted per run)
         - hybrid (Native subagents + upstream CLI/MCP engine)
@@ -68,8 +68,8 @@ body:
   - type: textarea
     id: value_prop
     attributes:
-      label: Why This Agent Needs `agenv` Isolation
-      description: Explain what concrete leverage `agenv` adds beyond a plain prompt (e.g., isolated `.venv`/shims/MCP, multi-stage RO→RW firewall, hidden-path stripping, Frozen Judge verification, or cross-harness unlock).
+      label: Why This Agent Needs `agpkg` Isolation
+      description: Explain what concrete leverage `agpkg` adds beyond a plain prompt (e.g., isolated `.venv`/shims/MCP, multi-stage RO→RW firewall, hidden-path stripping, Frozen Judge verification, or cross-harness unlock).
     validations:
       required: true
 
@@ -104,7 +104,7 @@ body:
     attributes:
       label: Export Contract Checklist
       options:
-        - label: Purely declarative (`agenv.toml` + `upstream.lock` + `install.sh` + `workflow.md` + `prompts/`) — no per-repo Python glue in `src/agenv/integrations/`.
+        - label: Purely declarative (`agpkg.toml` + `upstream.lock` + `install.sh` + `workflow.md` + `prompts/`) — no per-repo Python glue in `src/agpkg/integrations/`.
           required: true
         - label: Preserves upstream security/verification invariants without weakening or bypassing upstream judges.
           required: true

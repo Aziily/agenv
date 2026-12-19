@@ -14,16 +14,16 @@ Capability-scoped codebase simplification and rewrite engine preserving upstream
 ### Non-Negotiable Upstream Firewalls
 - **Never bypass the 4-role firewall**: do not manually rewrite candidate code or copy test suites into an authoring workspace; keep `bwrap` confinement enabled for `author`, `controller`, and `check_validation` runners.
 - **Branch isolation**: delivery branches (`<harness>/nanolize-<job_id>`) and input branches (`nanolize/input-*`) stay detached; never auto-merge into the user's checkout.
-- **Zero host pollution**: keep `XDG_CACHE_HOME`, `CODEX_HOME`, `state_root`, and `working_root` inside `$AGENV_HOME`; run `nanolize stop --all` on cleanup.
+- **Zero host pollution**: keep `XDG_CACHE_HOME`, `CODEX_HOME`, `state_root`, and `working_root` inside `$AGPKG_HOME`; run `nanolize stop --all` on cleanup.
 
 ## Recommended Flexible Flow
 
 ```text
-discover -> run -> verify -> agenv verify -> agenv finish --cleanup
-  (alternative single-session MCP path: orchestrator -> verify -> agenv verify)
+discover -> run -> verify -> agpkg verify -> agpkg finish --cleanup
+  (alternative single-session MCP path: orchestrator -> verify -> agpkg verify)
 ```
 
 1. **Discover (`nanolize::discover`)**: Open an input branch, validate `capabilities.json` and baseline tests, and emit the discovery receipt (`worktree_path`, `manifest_path`, `state_root`, runner JSONs). If `doctor` flags missing test deps or invalid scope, iterate on `discover` before launching execution.
 2. **Execute (`nanolize::run`)**: Run `nanolize doctor` (confirm `ready_for_authorized_execution`), `nanolize runner-trial` across all 3 sandboxed runners, then unattended `review` + `submit` and poll until terminal.
    - **Retry guidance**: If `runner-trial` fails due to transient model/provider issues, re-run `runner-trial` before submitting. Upstream handles bounded behavior repair loops internally (`--max-behavior-repairs`).
-3. **Verify (`nanolize::verify` + `agenv verify`)**: Inspect retained check counts, token reduction (`original_tokens` -> `delivered_tokens`), and untouched `target_repo`. Present the delivery branch to the user for explicit review/merge, then call `agenv finish <run_id> --cleanup`.
+3. **Verify (`nanolize::verify` + `agpkg verify`)**: Inspect retained check counts, token reduction (`original_tokens` -> `delivered_tokens`), and untouched `target_repo`. Present the delivery branch to the user for explicit review/merge, then call `agpkg finish <run_id> --cleanup`.

@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from agenv.bridges import (
+from agpkg.bridges import (
     GeminiBridgeConfig,
     GeminiToChatBridge,
     normalize_gemini_schema,
@@ -502,7 +502,7 @@ def test_errors_redaction_413_chunked_disconnect_and_concurrency(
         handler.end_headers()
         handler.wfile.write(body)
 
-    caplog.set_level(logging.WARNING, logger="agenv.bridges.gemini_proxy")
+    caplog.set_level(logging.WARNING, logger="agpkg.bridges.gemini_proxy")
     with (
         _MockUpstreamServer(upstream_handler) as upstream,
         GeminiToChatBridge(

@@ -1,4 +1,4 @@
-"""Unit tests for agenv recipe self-authoring, SHA pinning, validation, and CLI."""
+"""Unit tests for agpkg recipe self-authoring, SHA pinning, validation, and CLI."""
 
 from __future__ import annotations
 
@@ -9,19 +9,19 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from agenv.cli import app
-from agenv.errors import AgenvError, RecipeValidationError
-from agenv.flow.html_compiler import _extract_catalog_script_payload, compile_flow_html
-from agenv.flow.schema import AgentStep, FlowDocument, parse_flow_ref
-from agenv.lineage import list_registry
-from agenv.recipe_authoring import (
+from agpkg.cli import app
+from agpkg.errors import AgpkgError, RecipeValidationError
+from agpkg.flow.html_compiler import _extract_catalog_script_payload, compile_flow_html
+from agpkg.flow.schema import AgentStep, FlowDocument, parse_flow_ref
+from agpkg.lineage import list_registry
+from agpkg.recipe_authoring import (
     CANONICAL_RECIPE_KINDS,
     _normalize_and_validate_repo_url,
     resolve_remote_head_sha,
     scaffold_recipe,
     validate_recipe_dir,
 )
-from agenv.schema import SHA40_RE, load_recipe
+from agpkg.schema import SHA40_RE, load_recipe
 from tests.helpers.git import init_git_repo
 
 runner = CliRunner()
@@ -39,8 +39,8 @@ def _init_temp_git_repo(repo_dir: Path) -> str:
 def test_scaffold_readonly_multi_role_install_and_flow_catalog(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    home = tmp_path / "agenv-home"
-    monkeypatch.setenv("AGENV_HOME", str(home))
+    home = tmp_path / "agpkg-home"
+    monkeypatch.setenv("AGPKG_HOME", str(home))
 
     # 1. Readonly single-role + install -> immediately visible in registry & flow HTML catalog
     ro_dir = tmp_path / "sec-auditor"
@@ -51,7 +51,7 @@ def test_scaffold_readonly_multi_role_install_and_flow_catalog(
         verify_command="pytest -q",
         out_dir=ro_dir,
         install=True,
-        agenv_home=home,
+        agpkg_home=home,
     )
     assert (
         res["ok"] is True
@@ -60,8 +60,8 @@ def test_scaffold_readonly_multi_role_install_and_flow_catalog(
     )
     rec, _ = load_recipe(ro_dir)
     assert rec.roles[0].readonly is True and "file_write" not in rec.roles[0].allowed_tools
-    assert validate_recipe_dir(ro_dir, agenv_home=home)["ok"] is True
-    assert any(e.coord == res["coord"] for e in list_registry(agenv_home=home))
+    assert validate_recipe_dir(ro_dir, agpkg_home=home)["ok"] is True
+    assert any(e.coord == res["coord"] for e in list_registry(agpkg_home=home))
 
     doc = FlowDocument(
         name="cat",
@@ -79,7 +79,7 @@ def test_scaffold_readonly_multi_role_install_and_flow_catalog(
         readonly=False,
         verify_command="pytest -q",
         out_dir=mr_dir,
-        agenv_home=home,
+        agpkg_home=home,
     )
     assert mr["roles"] == ["triage", "fixer"]
     mr_rec, _ = load_recipe(mr_dir)
@@ -106,7 +106,7 @@ def test_from_repo_sha_pinning_url_normalization_and_injection_guards(
         from_repo=str(repo),
         repo_ref="HEAD",
         out_dir=out_dir,
-        agenv_home=tmp_path / "h",
+        agpkg_home=tmp_path / "h",
     )
     assert (
         res["upstream_ref"] == sha.lower()
@@ -125,7 +125,7 @@ def test_from_repo_sha_pinning_url_normalization_and_injection_guards(
         "git@-evil:o/r.git",
         "ssh://-oProxyCommand=id@example.com/o/r.git",
     ):
-        with pytest.raises((RecipeValidationError, AgenvError)):
+        with pytest.raises((RecipeValidationError, AgpkgError)):
             resolve_remote_head_sha(bad_repo)
     for bad_ref in ("", "--upload-pack=id", "-f", "main\n--evil", "refs/heads/my branch"):
         with pytest.raises(RecipeValidationError):
@@ -140,31 +140,31 @@ def test_toml_injection_symlink_overwrite_and_validator_guards(tmp_path: Path) -
     tricky = 'Line 1 "q" \\ path\x7fdel\n[agent]\nname = "pwned"'
     out = tmp_path / "safe-toml"
     res = scaffold_recipe(
-        "safe-toml", kind="security", description=tricky, out_dir=out, agenv_home=home
+        "safe-toml", kind="security", description=tricky, out_dir=out, agpkg_home=home
     )
     assert res["warnings"] and "Non-canonical" in res["warnings"][0]
-    assert "\x7f" not in (out / "agenv.toml").read_text(encoding="utf-8")
+    assert "\x7f" not in (out / "agpkg.toml").read_text(encoding="utf-8")
     assert load_recipe(out)[0].agent.description == tricky
 
     # 2. Overwrite guard & symlink out_dir / nonexistent/../sym rejection
     with pytest.raises(RecipeValidationError, match="already exists"):
-        scaffold_recipe("safe-toml", out_dir=out, agenv_home=home)
-    assert scaffold_recipe("safe-toml", out_dir=out, force=True, agenv_home=home)["ok"] is True
+        scaffold_recipe("safe-toml", out_dir=out, agpkg_home=home)
+    assert scaffold_recipe("safe-toml", out_dir=out, force=True, agpkg_home=home)["ok"] is True
 
     real_dir = tmp_path / "real-target"
     real_dir.mkdir()
     sym_dir = tmp_path / "sym-out"
     sym_dir.symlink_to(real_dir)
     with pytest.raises(RecipeValidationError, match="symlink"):
-        scaffold_recipe("sym-a", out_dir=sym_dir, agenv_home=home)
+        scaffold_recipe("sym-a", out_dir=sym_dir, agpkg_home=home)
     with pytest.raises(RecipeValidationError, match="symlink"):
         scaffold_recipe(
-            "sym-b", out_dir=tmp_path / "nonexistent" / ".." / "sym-out" / "evil", agenv_home=home
+            "sym-b", out_dir=tmp_path / "nonexistent" / ".." / "sym-out" / "evil", agpkg_home=home
         )
 
     # 3. validate_recipe_dir rejects missing/symlinked prompt, readonly+file_write, bad flow token
     ro_out = tmp_path / "bad-guards"
-    scaffold_recipe("bad-guards", kind="verify", readonly=True, out_dir=ro_out, agenv_home=home)
+    scaffold_recipe("bad-guards", kind="verify", readonly=True, out_dir=ro_out, agpkg_home=home)
     pf = ro_out / "prompts" / "bad-guards.md"
     pf.unlink()
     assert not validate_recipe_dir(ro_out)["ok"]
@@ -175,7 +175,7 @@ def test_toml_injection_symlink_overwrite_and_validator_guards(tmp_path: Path) -
     pf.unlink()
     pf.write_text("ok\n", encoding="utf-8")
 
-    toml_p = ro_out / "agenv.toml"
+    toml_p = ro_out / "agpkg.toml"
     orig = toml_p.read_text(encoding="utf-8")
     toml_p.write_text(
         orig.replace('["file_read", "shell_exec", "search"]', '["file_read", "file_write"]'),
@@ -190,7 +190,7 @@ def test_toml_injection_symlink_overwrite_and_validator_guards(tmp_path: Path) -
 
 
 def test_cli_recipe_new_and_validate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("AGENV_HOME", str(tmp_path / "agenv-home"))
+    monkeypatch.setenv("AGPKG_HOME", str(tmp_path / "agpkg-home"))
     out = tmp_path / "cli-auditor"
     r_new = runner.invoke(
         app,

@@ -1,5 +1,5 @@
 ---
-agenv_flow: 1
+agpkg_flow: 1
 name: dev-ship-loop
 provenance: flow::local::dev-ship-loop::main
 harnesses: [claude, agy, codex, dsh]

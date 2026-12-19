@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 620" width="1200" height="620" role="img" aria-label="agenv Engineering Architecture Blueprint">
-  <title>agenv Engineering Architecture Blueprint</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 620" width="1200" height="620" role="img" aria-label="agpkg Engineering Architecture Blueprint">
+  <title>agpkg Engineering Architecture Blueprint</title>
   <style>
     .sans { font-family: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Display", "Segoe UI", sans-serif; }
     .mono { font-family: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace; }
@@ -16,7 +16,7 @@
   </style>
   <rect width="1200" height="620" rx="18" fill="#FAFAF9"/>
   <rect x="0.5" y="0.5" width="1199" height="619" rx="17.5" fill="none" stroke="#E6E4DD"/>
-<text x="36" y="44" class="title">agenv Systems Blueprint</text>
+<text x="36" y="44" class="title">agpkg Systems Blueprint</text>
 <rect x="752" y="22" width="114" height="26" rx="13" fill="#FFFFFF" stroke="#CBD5E1"/>
 <text x="809" y="39" text-anchor="middle" class="tag" fill="#334155">HOST PROCESS</text>
 <rect x="878" y="22" width="128" height="26" rx="13" fill="#FFFBEB" stroke="#FDE68A"/>
@@ -27,11 +27,11 @@
 <text x="54" y="96" class="tag" fill="#64748B">HOST PROCESS · MAIN AGENT SESSION</text>
 <text x="54" y="122" class="sec" font-size="15.5">Claude · Codex · dsh · Antigravity</text>
 <rect x="54" y="134" width="224" height="24" rx="6" fill="#F1F5F9"/>
-<text x="64" y="150" class="mono-sm" fill="#334155">agenv prepare --freeze</text>
+<text x="64" y="150" class="mono-sm" fill="#334155">agpkg prepare --freeze</text>
 <rect x="290" y="134" width="190" height="24" rx="6" fill="#ECFDF5"/>
 <text x="385" y="150" text-anchor="middle" class="mono-sm" fill="#047857">0 dotfile · 0 MCP bloat</text>
 <rect x="538" y="72" width="626" height="100" rx="14" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.6"/>
-<text x="556" y="96" class="tag" fill="#64748B">$AGENV_HOME · ISOLATED ENV STORE</text>
+<text x="556" y="96" class="tag" fill="#64748B">$AGPKG_HOME · ISOLATED ENV STORE</text>
 <rect x="556" y="108" width="186" height="50" rx="9" fill="#F8FAFC" stroke="#E6E4DD"/>
 <text x="568" y="128" class="mono-md" font-size="12.5" fill="#0F172A">envs/</text>
 <text x="568" y="146" class="mono-sm" font-size="10.5" fill="#64748B">.venv + [[mcp]]</text>
@@ -78,7 +78,7 @@
 <rect x="862" y="202" width="214" height="24" rx="12" fill="#059669"/>
 <text x="969" y="218" text-anchor="middle" class="tag" fill="#FFFFFF">HOST SHA-256 GATE (OUTSIDE)</text>
 <rect x="864" y="242" width="280" height="90" rx="12" fill="#FFFFFF" stroke="#A7F3D0" stroke-width="1.5"/>
-<text x="880" y="267" class="mono-md" font-size="13.5" fill="#047857">agenv verify</text>
+<text x="880" y="267" class="mono-md" font-size="13.5" fill="#047857">agpkg verify</text>
 <text x="880" y="289" class="mono-sm" fill="#334155">O_NOFOLLOW · SHA-256 freeze</text>
 <text x="880" y="309" class="mono-sm" fill="#64748B">tests/ &amp; bench/ · 5/5 blocked</text>
 <line x1="934.0" y1="332.0" x2="934.0" y2="358.0" stroke="#059669" stroke-width="2.0" stroke-linecap="round"/><polygon points="929.5,357.0 934.0,366.0 938.5,357.0" fill="#059669"/>

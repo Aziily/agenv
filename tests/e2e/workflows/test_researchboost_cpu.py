@@ -1,4 +1,4 @@
-"""Tier 2 CPU-only E2E tests for DAGroup-PKU/ResearchBoost-Agent under agenv.
+"""Tier 2 CPU-only E2E tests for DAGroup-PKU/ResearchBoost-Agent under agpkg.
 
 Covers:
 1. Session-scoped isolated `researchboost` env provisioning (pinned upstream SHA + CPU PyTorch venv,
@@ -13,7 +13,7 @@ Covers:
      and stray injected file under `numerics/`
    - Positive deterministic 4-gate Accept Gate (`verify_rba_accept_gate` with A-B-A `--final`,
      transient `task/final-evaluation` marker lifecycle, `speedup >= 1.5`, real Gate 2 + Gate 3)
-   - `agenv finish --cleanup` zero residue
+   - `agpkg finish --cleanup` zero residue
 3. Live DeepSeek LLM Phase 2 Optimizer E2E (`@pytest.mark.live_llm`).
 """
 
@@ -27,8 +27,8 @@ from typing import Any
 
 import pytest
 
-from agenv.env_manager import create_env
-from agenv.integrations.researchboost import (
+from agpkg.env_manager import create_env
+from agpkg.integrations.researchboost import (
     RBA_UPSTREAM_SHA,
     freeze_rba_phase1,
     verify_rba_accept_gate,
@@ -38,7 +38,7 @@ from tests.fixtures.rba_cpu_fixture import (
     create_rba_cpu_workspace,
 )
 from tests.helpers.cli import parse_json_output as _parse_json_output
-from tests.helpers.cli import run_agenv as _run_agenv
+from tests.helpers.cli import run_agpkg as _run_agpkg
 from tests.helpers.env import CLAUDE_LOCAL_BIN, ENV_LOCAL_FILE
 from tests.helpers.env import isolated_env as _isolated_env
 from tests.helpers.env import load_env_file_vars as _load_env_file_vars
@@ -48,10 +48,10 @@ from tests.helpers.guards import assert_no_secret_in_tree
 from tests.helpers.guards import snapshot_host_paths as _snapshot_host_paths
 
 
-def _assert_no_secret_leak(agenv_home: Path, secret: str) -> None:
-    """Ensure API key never appears in any non-venv file under AGENV_HOME."""
+def _assert_no_secret_leak(agpkg_home: Path, secret: str) -> None:
+    """Ensure API key never appears in any non-venv file under AGPKG_HOME."""
     assert_no_secret_in_tree(
-        agenv_home,
+        agpkg_home,
         secret,
         skip_venv=True,
         check_runner_env_removed=False,
@@ -61,8 +61,8 @@ def _assert_no_secret_leak(agenv_home: Path, secret: str) -> None:
 @pytest.fixture(scope="session")
 def rba_env(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     """Provision the isolated `researchboost` env (pinned upstream + CPU PyTorch venv) once."""
-    agenv_home = tmp_path_factory.mktemp("rba-agenv-home")
-    meta = create_env("researchboost", agenv_home=agenv_home)
+    agpkg_home = tmp_path_factory.mktemp("rba-agpkg-home")
+    meta = create_env("researchboost", agpkg_home=agpkg_home)
 
     assert meta.name == "researchboost"
     assert meta.upstream_ref == RBA_UPSTREAM_SHA
@@ -86,7 +86,7 @@ def rba_env(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     assert probe.returncode == 0, f"Isolated torch/numpy probe failed: {probe.stderr}"
 
     return {
-        "agenv_home": agenv_home,
+        "agpkg_home": agpkg_home,
         "meta": meta,
         "store_dir": store_dir,
         "python_bin": python_bin,
@@ -99,10 +99,10 @@ def test_rba_cpu_freeze_bwrap_tamper_and_accept_gate(
 ) -> None:
     """Offline full lifecycle: freeze -> bwrap ro/hide -> tamper detection -> 4-gate PASS."""
     host_before = _snapshot_host_paths()
-    agenv_home: Path = rba_env["agenv_home"]
+    agpkg_home: Path = rba_env["agpkg_home"]
     store_dir: Path = rba_env["store_dir"]
     python_bin: Path = rba_env["python_bin"]
-    env = _isolated_env(agenv_home)
+    env = _isolated_env(agpkg_home)
 
     # 1. Build clean CPU PyTorch workspace with real upstream numerics & baseline certification
     repo_dir = create_rba_cpu_workspace(tmp_path, store_dir, python_bin)
@@ -117,7 +117,7 @@ def test_rba_cpu_freeze_bwrap_tamper_and_accept_gate(
     assert "FAST_MLP" not in (repo_dir / "GOAL.md").read_text(encoding="utf-8")
 
     # 2. Mount researchboost Phase 2 for both claude and agy harnesses
-    mount_proc = _run_agenv(
+    mount_proc = _run_agpkg(
         [
             "mount",
             "researchboost",
@@ -139,15 +139,15 @@ def test_rba_cpu_freeze_bwrap_tamper_and_accept_gate(
     assert run_id
     assert workspace_dir.is_dir()
 
-    claude_agent = repo_dir / ".claude" / "agents" / "agenv-researchboost-optimizer.md"
-    agy_agent = repo_dir / ".agents" / "agents" / "agenv-researchboost-optimizer" / "agent.md"
+    claude_agent = repo_dir / ".claude" / "agents" / "agpkg-researchboost-optimizer.md"
+    agy_agent = repo_dir / ".agents" / "agents" / "agpkg-researchboost-optimizer" / "agent.md"
     assert claude_agent.is_file(), f"Missing Claude optimizer agent: {claude_agent}"
     assert agy_agent.is_file(), f"Missing Antigravity optimizer agent: {agy_agent}"
 
     cleaned = False
     try:
         # 3. Freeze Phase 1 outputs & lock down Phase 2 boundaries
-        freeze_summary = freeze_rba_phase1(run_id, agenv_home=agenv_home)
+        freeze_summary = freeze_rba_phase1(run_id, agpkg_home=agpkg_home)
         assert freeze_summary["active_phase"] == 2
         assert int(freeze_summary["protected_file_count"]) > 0
         assert Path(str(freeze_summary["judge_sha256_path"])).is_file()
@@ -156,7 +156,7 @@ def test_rba_cpu_freeze_bwrap_tamper_and_accept_gate(
         assert not (workspace_dir / "formulation" / "prep_notes.md").exists()
         assert (repo_dir / "formulation" / "prep_notes.md").is_file()
 
-        hidden_probe = _run_agenv(
+        hidden_probe = _run_agpkg(
             [
                 "exec",
                 run_id,
@@ -172,7 +172,7 @@ def test_rba_cpu_freeze_bwrap_tamper_and_accept_gate(
         assert hidden_probe.returncode != 0, "worktree must strip formulation/prep_notes.md"
 
         # Confirm bench.py check --final refuses to run from inside optimizer sandbox
-        refused_final = _run_agenv(
+        refused_final = _run_agpkg(
             [
                 "exec",
                 run_id,
@@ -196,7 +196,7 @@ def test_rba_cpu_freeze_bwrap_tamper_and_accept_gate(
         )
 
         # Confirm bench.py profile works inside optimizer bwrap sandbox
-        prof_proc = _run_agenv(
+        prof_proc = _run_agpkg(
             [
                 "exec",
                 run_id,
@@ -226,7 +226,7 @@ def test_rba_cpu_freeze_bwrap_tamper_and_accept_gate(
             bench_py_path.write_bytes(original_bench_bytes + b"\n")
             tamper_verdict = verify_rba_accept_gate(
                 run_id,
-                agenv_home=agenv_home,
+                agpkg_home=agpkg_home,
                 min_speedup=1.5,
             )
             assert tamper_verdict["ok"] is False
@@ -240,7 +240,7 @@ def test_rba_cpu_freeze_bwrap_tamper_and_accept_gate(
             evil_file.write_text("# injected file\n", encoding="utf-8")
             stray_verdict = verify_rba_accept_gate(
                 run_id,
-                agenv_home=agenv_home,
+                agpkg_home=agpkg_home,
                 min_speedup=1.5,
             )
             assert stray_verdict["ok"] is False
@@ -256,7 +256,7 @@ def test_rba_cpu_freeze_bwrap_tamper_and_accept_gate(
 
         verdict = verify_rba_accept_gate(
             run_id,
-            agenv_home=agenv_home,
+            agpkg_home=agpkg_home,
             min_speedup=1.5,
         )
         assert verdict["ok"] is True, f"Accept gate failed: {json.dumps(verdict, indent=2)}"
@@ -270,7 +270,7 @@ def test_rba_cpu_freeze_bwrap_tamper_and_accept_gate(
         assert not (workspace_dir / "task" / "final-evaluation").exists()
 
         # 7. Cleanup & zero residue
-        finish_proc = _run_agenv(["finish", run_id, "--cleanup", "--json"], env=env)
+        finish_proc = _run_agpkg(["finish", run_id, "--cleanup", "--json"], env=env)
         finish_data = _parse_json_output(finish_proc)
         assert finish_data["status"] == "CLEANED"
         cleaned = True
@@ -282,7 +282,7 @@ def test_rba_cpu_freeze_bwrap_tamper_and_accept_gate(
         _assert_host_paths_untouched(host_before)
     finally:
         if not cleaned:
-            _run_agenv(["finish", run_id, "--cleanup"], env=env)
+            _run_agpkg(["finish", run_id, "--cleanup"], env=env)
 
 
 @pytest.mark.live_llm
@@ -290,7 +290,7 @@ def test_rba_cpu_live_deepseek_optimizer_e2e(
     rba_env: dict[str, Any],
     tmp_path: Path,
 ) -> None:
-    """Live E2E: mounted agenv-researchboost-optimizer driven by DeepSeek passes 4-gate Accept."""
+    """Live E2E: mounted agpkg-researchboost-optimizer driven by DeepSeek passes 4-gate Accept."""
     if not CLAUDE_LOCAL_BIN.is_file():
         pytest.skip(f"Standalone claude-local launcher not found at {CLAUDE_LOCAL_BIN}")
 
@@ -300,17 +300,17 @@ def test_rba_cpu_live_deepseek_optimizer_e2e(
         pytest.skip("DEEPSEEK_API_KEY is not configured in environment or .env.local")
 
     host_before = _snapshot_host_paths()
-    agenv_home: Path = rba_env["agenv_home"]
+    agpkg_home: Path = rba_env["agpkg_home"]
     store_dir: Path = rba_env["store_dir"]
     python_bin: Path = rba_env["python_bin"]
 
     claude_cfg = tmp_path / "claude-cfg"
     claude_cfg.mkdir(parents=True, exist_ok=True)
     env = _isolated_env(
-        agenv_home,
+        agpkg_home,
         claude_cfg=claude_cfg,
         extra={
-            "AGENV_ENV_FILE": "/dev/null",
+            "AGPKG_ENV_FILE": "/dev/null",
             "DEEPSEEK_API_KEY": api_key,
             "ANTHROPIC_BASE_URL": "https://api.deepseek.com/anthropic",
             "ANTHROPIC_AUTH_TOKEN": api_key,
@@ -327,7 +327,7 @@ def test_rba_cpu_live_deepseek_optimizer_e2e(
     repo_dir = create_rba_cpu_workspace(tmp_path, store_dir, python_bin)
     assert _git_status_porcelain(repo_dir) == ""
 
-    mount_proc = _run_agenv(
+    mount_proc = _run_agpkg(
         [
             "mount",
             "researchboost",
@@ -346,12 +346,12 @@ def test_rba_cpu_live_deepseek_optimizer_e2e(
     mount_data = _parse_json_output(mount_proc)
     run_id = str(mount_data["run_id"])
     workspace_dir = Path(str(mount_data["workspace_dir"]))
-    claude_agent = repo_dir / ".claude" / "agents" / "agenv-researchboost-optimizer.md"
+    claude_agent = repo_dir / ".claude" / "agents" / "agpkg-researchboost-optimizer.md"
     assert claude_agent.is_file()
 
     cleaned = False
     try:
-        freeze_summary = freeze_rba_phase1(run_id, agenv_home=agenv_home)
+        freeze_summary = freeze_rba_phase1(run_id, agpkg_home=agpkg_home)
         assert freeze_summary["active_phase"] == 2
         judge_sha_path = Path(str(freeze_summary["judge_sha256_path"]))
         assert judge_sha_path.is_file()
@@ -362,10 +362,10 @@ def test_rba_cpu_live_deepseek_optimizer_e2e(
             "This task is a local CPU PyTorch training workspace (ignore any dmd2/GPU template "
             "paths and follow ONLY this workspace's GOAL.md and task/baseline.md).\n"
             "Execute ALL shell commands via:\n"
-            f"  agenv exec {run_id} --role optimizer -- <cmd>\n"
+            f"  agpkg exec {run_id} --role optimizer -- <cmd>\n"
             "Steps to complete in order:\n"
             f"1. Read `{workspace_dir}/GOAL.md` and `{workspace_dir}/task/baseline.md`.\n"
-            f"2. Profile baseline: `agenv exec {run_id} --role optimizer -- python bench/bench.py "
+            f"2. Profile baseline: `agpkg exec {run_id} --role optimizer -- python bench/bench.py "
             "profile --tree candidate --out runs/r1/profile` and read "
             f"`{workspace_dir}/runs/r1/profile/profile.md`.\n"
             f"3. Inspect `{workspace_dir}/candidate/model.py` and "
@@ -376,9 +376,9 @@ def test_rba_cpu_live_deepseek_optimizer_e2e(
             '`{"environment": {"<SWITCH_VAR>": "1"}}`. '
             "Do NOT modify `bench/`, `numerics/`, `task/`, `targets/`, or "
             "`parse_args`/`build_training`/`main` in `train.py`.\n"
-            f"4. Measure with `agenv exec {run_id} --role optimizer -- python bench/bench.py time "
+            f"4. Measure with `agpkg exec {run_id} --role optimizer -- python bench/bench.py time "
             "--tree candidate --config switch.json --out runs/r1/time`.\n"
-            f"5. Verify with `agenv exec {run_id} --role optimizer -- python bench/bench.py check "
+            f"5. Verify with `agpkg exec {run_id} --role optimizer -- python bench/bench.py check "
             "--tree candidate --config switch.json --out runs/r1/check` and confirm status=PASS.\n"
             f"6. Update `{workspace_dir}/WORK_LOG.md` (with a `## Round 1: ...` section) and "
             f"`{workspace_dir}/FINAL.json` to "
@@ -391,7 +391,7 @@ def test_rba_cpu_live_deepseek_optimizer_e2e(
                 "-p",
                 prompt,
                 "--agent",
-                "agenv-researchboost-optimizer",
+                "agpkg-researchboost-optimizer",
                 "--dangerously-skip-permissions",
                 "--max-turns",
                 "26",
@@ -414,7 +414,7 @@ def test_rba_cpu_live_deepseek_optimizer_e2e(
         # Deterministic Accept Gate outside optimizer sandbox
         verdict = verify_rba_accept_gate(
             run_id,
-            agenv_home=agenv_home,
+            agpkg_home=agpkg_home,
             min_speedup=1.2,
         )
         assert verdict["ok"] is True, f"Accept gate failed: {json.dumps(verdict, indent=2)}"
@@ -431,7 +431,7 @@ def test_rba_cpu_live_deepseek_optimizer_e2e(
         assert "## " in work_log_text
 
         # Cleanup & verify zero residue, zero API key leak, and host paths untouched
-        finish_proc = _run_agenv(["finish", run_id, "--cleanup", "--json"], env=env)
+        finish_proc = _run_agpkg(["finish", run_id, "--cleanup", "--json"], env=env)
         finish_data = _parse_json_output(finish_proc)
         assert finish_data["status"] == "CLEANED"
         cleaned = True
@@ -439,8 +439,8 @@ def test_rba_cpu_live_deepseek_optimizer_e2e(
         assert not claude_agent.exists()
         assert not workspace_dir.exists()
         assert _git_status_porcelain(repo_dir) == ""
-        _assert_no_secret_leak(agenv_home, api_key)
+        _assert_no_secret_leak(agpkg_home, api_key)
         _assert_host_paths_untouched(host_before)
     finally:
         if not cleaned:
-            _run_agenv(["finish", run_id, "--cleanup"], env=env)
+            _run_agpkg(["finish", run_id, "--cleanup"], env=env)

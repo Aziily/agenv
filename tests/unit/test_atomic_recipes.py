@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from agenv.bootloader import render_boot_md
-from agenv.flow import (
+from agpkg.bootloader import render_boot_md
+from agpkg.flow import (
     ChainStep,
     FlowDocument,
     GateStep,
@@ -19,8 +19,8 @@ from agenv.flow import (
     parse_flow_ref,
     resolve_flow_ref,
 )
-from agenv.lineage import load_workflow_playbook
-from agenv.schema import RunState, load_recipe
+from agpkg.lineage import load_workflow_playbook
+from agpkg.schema import RunState, load_recipe
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 RECIPES_DIR = REPO_ROOT / "recipes"
@@ -68,12 +68,12 @@ def test_atomic_recipe_contract_playbook_ref_and_boot_md(
 ) -> None:
     spec = ATOMIC_RECIPES[name]
     coord = str(spec["coord"])
-    agenv_home = tmp_path / "agenv-home"
-    monkeypatch.setenv("AGENV_HOME", str(agenv_home))
+    agpkg_home = tmp_path / "agpkg-home"
+    monkeypatch.setenv("AGPKG_HOME", str(agpkg_home))
 
-    rec, path = load_recipe(name, recipes_dir=RECIPES_DIR, agenv_home=agenv_home)
-    rec_c, path_c = load_recipe(coord, recipes_dir=RECIPES_DIR, agenv_home=agenv_home)
-    assert path == path_c == (RECIPES_DIR / name / "agenv.toml").resolve() and rec == rec_c
+    rec, path = load_recipe(name, recipes_dir=RECIPES_DIR, agpkg_home=agpkg_home)
+    rec_c, path_c = load_recipe(coord, recipes_dir=RECIPES_DIR, agpkg_home=agpkg_home)
+    assert path == path_c == (RECIPES_DIR / name / "agpkg.toml").resolve() and rec == rec_c
     assert rec.schema_version == "1.1" and rec.agent.integration_mode == "native_subagent"
     assert rec.agent.upstream_repo == "" and rec.agent.upstream_ref == ""
     assert rec.canonical_coord() == coord and rec.lineage.tier == "verified_live"
@@ -93,19 +93,19 @@ def test_atomic_recipe_contract_playbook_ref_and_boot_md(
     else:
         assert "file_write" in role.allowed_tools
 
-    pb = load_workflow_playbook(coord, recipes_dir=RECIPES_DIR, agenv_home=agenv_home)
+    pb = load_workflow_playbook(coord, recipes_dir=RECIPES_DIR, agpkg_home=agpkg_home)
     assert pb["coord"] == coord and pb["guide_source"] == "local://workflow.md"
     assert pb["guide_text"].strip() and len(pb["roles"]) == 1
 
     ref = resolve_flow_ref(
         parse_flow_ref(f"[agent] {name}"),
         recipes_dir=RECIPES_DIR,
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
         strict=True,
     )
     assert ref.canonical == f"[agent] {coord}" and ref.compact == f"[agent] {spec['kind']}::{name}"
 
-    run_dir = agenv_home / "runs" / f"run-atomic-{name}"
+    run_dir = agpkg_home / "runs" / f"run-atomic-{name}"
     ws_dir = tmp_path / f"ws-{name}"
     run_dir.mkdir(parents=True)
     ws_dir.mkdir()
@@ -126,9 +126,9 @@ def test_atomic_recipe_contract_playbook_ref_and_boot_md(
 def test_dev_ship_loop_flow_parses_and_roundtrips(tmp_path: Path) -> None:
     flow_path = FLOWS_DIR / "dev-ship-loop.flow.md"
     raw = flow_path.read_text(encoding="utf-8")
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
 
-    doc = load_flow_md(flow_path, recipes_dir=RECIPES_DIR, agenv_home=agenv_home)
+    doc = load_flow_md(flow_path, recipes_dir=RECIPES_DIR, agpkg_home=agpkg_home)
     assert doc.name == "dev-ship-loop" and doc.provenance == "flow::local::dev-ship-loop::main"
     assert len(doc.steps) == 5
     assert doc.steps[0].ref.canonical == "[agent] plan::local::brainstorm::main"
@@ -157,7 +157,7 @@ def test_dev_ship_loop_flow_parses_and_roundtrips(tmp_path: Path) -> None:
     ]
     formatted = format_flow_md(doc, canonical_refs=True)
     assert formatted == raw
-    assert parse_flow_md(formatted, recipes_dir=RECIPES_DIR, agenv_home=agenv_home) == doc
+    assert parse_flow_md(formatted, recipes_dir=RECIPES_DIR, agpkg_home=agpkg_home) == doc
     assert FlowDocument.from_ir_dict(doc.to_ir_dict()) == doc
     assert detect_flow_cycles(flow_path, base_root=REPO_ROOT) == [flow_path.resolve()]
 
@@ -165,9 +165,9 @@ def test_dev_ship_loop_flow_parses_and_roundtrips(tmp_path: Path) -> None:
 def test_optimize_and_simplify_flow_parses_and_roundtrips(tmp_path: Path) -> None:
     flow_path = FLOWS_DIR / "optimize-and-simplify.flow.md"
     raw = flow_path.read_text(encoding="utf-8")
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
 
-    doc = load_flow_md(flow_path, recipes_dir=RECIPES_DIR, agenv_home=agenv_home)
+    doc = load_flow_md(flow_path, recipes_dir=RECIPES_DIR, agpkg_home=agpkg_home)
     assert doc.name == "optimize-and-simplify"
     assert doc.provenance == "flow::local::optimize-and-simplify::main" and len(doc.steps) == 2
     assert isinstance(doc.steps[0], GateStep)
@@ -190,6 +190,6 @@ def test_optimize_and_simplify_flow_parses_and_roundtrips(tmp_path: Path) -> Non
     ]
     formatted = format_flow_md(doc, canonical_refs=True)
     assert formatted == raw
-    assert parse_flow_md(formatted, recipes_dir=RECIPES_DIR, agenv_home=agenv_home) == doc
+    assert parse_flow_md(formatted, recipes_dir=RECIPES_DIR, agpkg_home=agpkg_home) == doc
     assert FlowDocument.from_ir_dict(doc.to_ir_dict()) == doc
     assert detect_flow_cycles(flow_path, base_root=REPO_ROOT) == [flow_path.resolve()]

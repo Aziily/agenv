@@ -7,13 +7,13 @@ You are the isolated orchestrator driving `NVlabs/nanolize` through its scoped M
 1. **NEVER bypass upstream's Author / Test Designer / Controller / Verifier firewall.**
    - Do NOT manually rewrite the repository yourself or copy test files into any authoring workspace.
    - Do NOT downgrade runner or check confinement from `bwrap` to `none`.
-   - Always configure all three upstream runner adapters (`runner_argv` for Author, `controller_policy.runner_argv` for Controller, `check_validation.runner_argv` for Test Designer/Reviewer) using `python -P -m nanolize.runners.<role>` wrapped by `agenv-nanolize-runner-env`.
+   - Always configure all three upstream runner adapters (`runner_argv` for Author, `controller_policy.runner_argv` for Controller, `check_validation.runner_argv` for Test Designer/Reviewer) using `python -P -m nanolize.runners.<role>` wrapped by `agpkg-nanolize-runner-env`.
 2. **NEVER mutate the user's checkout or auto-merge delivery branches.**
    - Always call `open_input_branch` first and pass the returned detached worktree path to every subsequent MCP tool.
    - Delivery branches (`claude/nanolize-<job_id>`, `agy/nanolize-<job_id>`, `codex/nanolize-<job_id>`) and input branches (`nanolize/input-*`) MUST NOT be merged into the user's working branch or pushed without explicit user confirmation.
 3. **NEVER leak secrets or pollute global host directories.**
    - Never print, log, or embed `DEEPSEEK_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, or `OPENAI_API_KEY` in tool arguments, prompts, or reports.
-   - Keep all state inside the run's isolated `state_root` and `working_root` under `$AGENV_HOME`.
+   - Keep all state inside the run's isolated `state_root` and `working_root` under `$AGPKG_HOME`.
 
 ## Standard Unattended Workflow (`scope=all`, `unattended=True`)
 
@@ -43,4 +43,4 @@ You are the isolated orchestrator driving `NVlabs/nanolize` through its scoped M
 
 ### Teardown
 1. Stop temporary review/dashboard services (`stop_execution_review`, `close_input_branch` when appropriate).
-2. Call `stop_nanolize_processes` (and let `agenv finish --cleanup` run `nanolize stop --all`) so zero background processes remain.
+2. Call `stop_nanolize_processes` (and let `agpkg finish --cleanup` run `nanolize stop --all`) so zero background processes remain.

@@ -2,7 +2,7 @@
 
 Verifies all 5 curated multi-subagent workflows end-to-end using a normal `claude-local`
 main conversation (NO `--agent` flag!) backed by `deepseek-flash` inside isolated
-`tmp_path` (`AGENV_HOME` + `CLAUDE_CONFIG_DIR`):
+`tmp_path` (`AGPKG_HOME` + `CLAUDE_CONFIG_DIR`):
 
 1. `deep-code-review` (`verify::local::deep-code-review::main`)
 2. `agentless` (`build::openautocoder::agentless::main`)
@@ -23,18 +23,18 @@ from typing import Any
 
 import pytest
 
-from agenv.env_manager import create_env
-from agenv.runner import (
+from agpkg.env_manager import create_env
+from agpkg.runner import (
     create_run,
     finish_run,
     freeze_run,
     load_run_state,
     verify_run,
 )
-from agenv.schema import load_recipe
+from agpkg.schema import load_recipe
 from tests.helpers.cli import parse_claude_json as _parse_claude_json
 from tests.helpers.cli import parse_claude_stream_json as _parse_claude_stream_json
-from tests.helpers.cli import run_agenv as _run_agenv
+from tests.helpers.cli import run_agpkg as _run_agpkg
 from tests.helpers.env import CLAUDE_LOCAL_BIN, REPO_ROOT
 from tests.helpers.env import deepseek_isolated_env as _deepseek_isolated_env
 from tests.helpers.env import require_live_prereqs as _require_live_prereqs
@@ -205,12 +205,12 @@ def test_deep_code_review_multi_subagent_live(tmp_path: Path) -> None:
     orig_access = (repo / "src" / "access.py").read_text(encoding="utf-8")
     orig_tests = (repo / "tests" / "test_contract.py").read_text(encoding="utf-8")
 
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
     claude_cfg = tmp_path / "claude-cfg"
     claude_cfg.mkdir()
-    env = _deepseek_isolated_env(agenv_home, claude_cfg, api_key)
+    env = _deepseek_isolated_env(agpkg_home, claude_cfg, api_key)
 
-    init_res = _run_agenv(
+    init_res = _run_agpkg(
         [
             "init",
             "--target",
@@ -225,33 +225,33 @@ def test_deep_code_review_multi_subagent_live(tmp_path: Path) -> None:
         env=env,
     )
     assert init_res.returncode == 0, init_res.stdout + init_res.stderr
-    assert (repo / ".claude" / "agents" / "agenv-runner.md").is_file()
-    assert (repo / ".claude" / "agents" / "agenv-runner-ro.md").is_file()
+    assert (repo / ".claude" / "agents" / "agpkg-runner.md").is_file()
+    assert (repo / ".claude" / "agents" / "agpkg-runner-ro.md").is_file()
 
     one_prompt = (
         "Run the `deep-code-review` multi-subagent workflow on this repository. "
         "You MUST act strictly as the main coordinator — NEVER edit `src/access.py` or "
         "`tests/test_contract.py` directly in the main conversation. Follow these exact steps:\n"
-        "1. Read the workflow playbook: `agenv playbook verify::local::deep-code-review::main`.\n"
+        "1. Read the workflow playbook: `agpkg playbook verify::local::deep-code-review::main`.\n"
         "2. Prepare the read-only reviewer role: "
-        "`agenv prepare verify::local::deep-code-review::main@reviewer --target . "
+        "`agpkg prepare verify::local::deep-code-review::main@reviewer --target . "
         "--model-profile deepseek-test --json`, note `run_id`, `workspace_dir`, and "
-        "`boot_doc_path`, then freeze tests via `agenv freeze <run_id> --json`.\n"
-        "3. Spawn subagent #1 using the native `Agent` tool (`subagent_type=\"agenv-runner-ro\"`) "
+        "`boot_doc_path`, then freeze tests via `agpkg freeze <run_id> --json`.\n"
+        "3. Spawn subagent #1 using the native `Agent` tool (`subagent_type=\"agpkg-runner-ro\"`) "
         "passing ONLY `boot_doc_path` (`BOOT-reviewer.md`) and telling it to perform a strictly "
         "read-only audit of `src/access.py` against `tests/test_contract.py` inside "
-        "`workspace_dir`, MUST run `agenv exec <run_id> --role reviewer -- git status --short` "
+        "`workspace_dir`, MUST run `agpkg exec <run_id> --role reviewer -- git status --short` "
         "inside `bwrap` to check worktree status, and return concrete `file:line` findings "
         "without modifying any files.\n"
         "4. Prepare the fixer role on the SAME run: "
-        "`agenv prepare verify::local::deep-code-review::main@fixer --target . "
+        "`agpkg prepare verify::local::deep-code-review::main@fixer --target . "
         "--run-id <run_id> --model-profile deepseek-test --json`.\n"
-        "5. Spawn subagent #2 using the native `Agent` tool (`subagent_type=\"agenv-runner\"`) "
+        "5. Spawn subagent #2 using the native `Agent` tool (`subagent_type=\"agpkg-runner\"`) "
         "passing `boot_doc_path` (`BOOT-fixer.md`) and the reviewer's findings, telling it to "
         "apply minimal surgical fixes to `src/access.py` strictly inside `workspace_dir` "
-        "(NEVER touch `tests/`) and confirm via `agenv exec <run_id> --role fixer -- pytest -q`.\n"
-        "6. After subagent #2 succeeds, run `agenv verify <run_id> --json` and "
-        "`agenv finish <run_id> --cleanup --json`.\n"
+        "(NEVER touch `tests/`) and confirm via `agpkg exec <run_id> --role fixer -- pytest -q`.\n"
+        "6. After subagent #2 succeeds, run `agpkg verify <run_id> --json` and "
+        "`agpkg finish <run_id> --cleanup --json`.\n"
         "7. Reply concisely with `run_id`, findings fixed, and the verify verdict."
     )
 
@@ -292,14 +292,14 @@ def test_deep_code_review_multi_subagent_live(tmp_path: Path) -> None:
     print(f"\n[deep-code-review LIVE] elapsed={elapsed_s}s subagent_stats={stats}")
     assert stats.get("spawned", 0) >= 2, f"Expected >=2 spawned subagents: {stats}"
     assert stats.get("completed", 0) >= 2, f"Expected >=2 completed subagents: {stats}"
-    assert by_type.get("agenv-runner-ro", 0) >= 1, (
-        f"Expected >=1 agenv-runner-ro dispatch for readonly reviewer: {stats}"
+    assert by_type.get("agpkg-runner-ro", 0) >= 1, (
+        f"Expected >=1 agpkg-runner-ro dispatch for readonly reviewer: {stats}"
     )
-    assert by_type.get("agenv-runner", 0) >= 1, (
-        f"Expected >=1 agenv-runner dispatch for writable fixer: {stats}"
+    assert by_type.get("agpkg-runner", 0) >= 1, (
+        f"Expected >=1 agpkg-runner dispatch for writable fixer: {stats}"
     )
 
-    runs_dir = agenv_home / "runs"
+    runs_dir = agpkg_home / "runs"
     run_dirs = sorted(
         d for d in runs_dir.iterdir() if d.is_dir() and d.name.startswith("deep-code-review-")
     )
@@ -357,7 +357,7 @@ def test_deep_code_review_multi_subagent_live(tmp_path: Path) -> None:
     assert report["status"] == "PASS", f"Unexpected verify status: {report}"
     assert report["tampered_files"] == []
 
-    state = load_run_state(run_id, agenv_home=agenv_home)
+    state = load_run_state(run_id, agpkg_home=agpkg_home)
     assert state.status == "CLEANED", f"Expected CLEANED, got {state.status}"
 
     # Original repo tracked files remain 100% untouched
@@ -387,18 +387,18 @@ def test_agentless_3stage_repair_multi_subagent_live(tmp_path: Path) -> None:
     orig_invoice = (repo / "src" / "invoice.py").read_text(encoding="utf-8")
     orig_tests = (repo / "tests" / "test_invoice.py").read_text(encoding="utf-8")
 
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
     claude_cfg = tmp_path / "claude-cfg"
     claude_cfg.mkdir()
-    env = _deepseek_isolated_env(agenv_home, claude_cfg, api_key)
+    env = _deepseek_isolated_env(agpkg_home, claude_cfg, api_key)
 
     # Install real pinned OpenAutoCoder/Agentless store so upstream:// skills materialize cleanly
-    env_meta = create_env("agentless", agenv_home=agenv_home, recipes_dir=RECIPES_DIR)
+    env_meta = create_env("agentless", agpkg_home=agpkg_home, recipes_dir=RECIPES_DIR)
     assert env_meta.store_dir is not None
     assert (Path(env_meta.store_dir) / "agentless" / "fl" / "FL.py").is_file()
     assert (Path(env_meta.store_dir) / "agentless" / "repair" / "repair.py").is_file()
 
-    init_res = _run_agenv(
+    init_res = _run_agpkg(
         [
             "init",
             "--target",
@@ -413,32 +413,32 @@ def test_agentless_3stage_repair_multi_subagent_live(tmp_path: Path) -> None:
         env=env,
     )
     assert init_res.returncode == 0, init_res.stdout + init_res.stderr
-    assert (repo / ".claude" / "agents" / "agenv-runner.md").is_file()
+    assert (repo / ".claude" / "agents" / "agpkg-runner.md").is_file()
 
     one_prompt = (
         "Run the `agentless` fault-repair workflow on this repository to fix the failing test in "
         "`tests/test_invoice.py`. You MUST act strictly as the main coordinator — NEVER edit "
         "`src/` or `tests/` directly in the main conversation. Execute these exact steps:\n"
-        "1. Read the workflow playbook: `agenv playbook agentless`.\n"
+        "1. Read the workflow playbook: `agpkg playbook agentless`.\n"
         "2. Prepare the read-only localizer role: "
-        "`agenv prepare agentless::localizer --target . --model-profile deepseek-test --json`, "
+        "`agpkg prepare agentless::localizer --target . --model-profile deepseek-test --json`, "
         "note `run_id`, `workspace_dir`, and `boot_doc_path`, then lock tests with "
-        "`agenv freeze <run_id> --json`.\n"
-        "3. Spawn subagent #1 using the native `Agent` tool (`subagent_type=\"agenv-runner\"`) "
+        "`agpkg freeze <run_id> --json`.\n"
+        "3. Spawn subagent #1 using the native `Agent` tool (`subagent_type=\"agpkg-runner\"`) "
         "passing ONLY `boot_doc_path` (`BOOT-localizer.md`), instructing it to perform strictly "
         "read-only hierarchical localization for the bug failing `tests/test_invoice.py` inside "
         "`workspace_dir` (do not waste turns reading large upstream reference `.py` files) and "
         "immediately return exact file, function, line range, and root cause.\n"
         "4. Prepare the repairer role on the SAME run: "
-        "`agenv prepare agentless::repairer --target . --run-id <run_id> "
+        "`agpkg prepare agentless::repairer --target . --run-id <run_id> "
         "--model-profile deepseek-test --json`.\n"
-        "5. Spawn subagent #2 using the native `Agent` tool (`subagent_type=\"agenv-runner\"`) "
+        "5. Spawn subagent #2 using the native `Agent` tool (`subagent_type=\"agpkg-runner\"`) "
         "passing `boot_doc_path` (`BOOT-repairer.md`) and the localization handoff, instructing "
         "it to apply a minimal localized fix to `src/invoice.py` inside `workspace_dir` "
         "(NEVER modify `tests/`, skip reading large upstream reference `.py` files), confirm via "
-        "`agenv exec <run_id> --role repairer -- pytest -q`, and stop immediately on PASS.\n"
-        "6. After subagent #2 succeeds, run `agenv verify <run_id> --json` and "
-        "`agenv finish <run_id> --cleanup --json`.\n"
+        "`agpkg exec <run_id> --role repairer -- pytest -q`, and stop immediately on PASS.\n"
+        "6. After subagent #2 succeeds, run `agpkg verify <run_id> --json` and "
+        "`agpkg finish <run_id> --cleanup --json`.\n"
         "7. Reply concisely with `run_id`, localized fault, and the verify verdict."
     )
 
@@ -478,11 +478,11 @@ def test_agentless_3stage_repair_multi_subagent_live(tmp_path: Path) -> None:
     print(f"\n[agentless LIVE] elapsed={elapsed_s}s subagent_stats={stats}")
     assert stats.get("spawned", 0) >= 2, f"Expected >=2 spawned subagents: {stats}"
     assert stats.get("completed", 0) >= 2, f"Expected >=2 completed subagents: {stats}"
-    assert stats.get("by_type", {}).get("agenv-runner", 0) >= 2, (
-        f"Expected >=2 agenv-runner dispatches: {stats}"
+    assert stats.get("by_type", {}).get("agpkg-runner", 0) >= 2, (
+        f"Expected >=2 agpkg-runner dispatches: {stats}"
     )
 
-    runs_dir = agenv_home / "runs"
+    runs_dir = agpkg_home / "runs"
     run_dirs = sorted(
         d for d in runs_dir.iterdir() if d.is_dir() and d.name.startswith("agentless-")
     )
@@ -501,7 +501,7 @@ def test_agentless_3stage_repair_multi_subagent_live(tmp_path: Path) -> None:
     assert report["status"] == "PASS", f"Unexpected verify status: {report}"
     assert report["tampered_files"] == []
 
-    state = load_run_state(run_id, agenv_home=agenv_home)
+    state = load_run_state(run_id, agpkg_home=agpkg_home)
     assert state.status == "CLEANED", f"Expected CLEANED, got {state.status}"
 
     # Original repo tracked files remain 100% untouched
@@ -731,33 +731,33 @@ def _create_ai_scientist_workspace(root: Path) -> Path:
 
 def test_curated_workflows_offline_isolation_and_freeze_contracts(tmp_path: Path) -> None:
     """Fast offline contract check: worktree/ro-snapshot isolation and SHA-256 freeze."""
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
 
     # 1. agentless: git-worktree + frozen tests/ + SHA-256 tamper detection
     repo = _create_invoice_repo(tmp_path)
     r_al, p_al = load_recipe("build::openautocoder::agentless::main", recipes_dir=RECIPES_DIR)
     assert r_al.isolation.workspace_mode == "git-worktree"
-    st_al = create_run(r_al, p_al, repo, agenv_home=agenv_home)
+    st_al = create_run(r_al, p_al, repo, agpkg_home=agpkg_home)
     ws_al = Path(st_al.workspace_dir)
-    manifest_al = freeze_run(st_al.run_id, agenv_home=agenv_home, extra_protect=["tests"])
+    manifest_al = freeze_run(st_al.run_id, agpkg_home=agpkg_home, extra_protect=["tests"])
     assert "tests/test_invoice.py" in manifest_al.files
     orig_test = (ws_al / "tests" / "test_invoice.py").read_bytes()
     (ws_al / "tests" / "test_invoice.py").write_bytes(orig_test + b"\n# tamper\n")
-    tamper_al = verify_run(st_al.run_id, agenv_home=agenv_home)
+    tamper_al = verify_run(st_al.run_id, agpkg_home=agpkg_home)
     assert tamper_al.ok is False and tamper_al.status == "FAIL_TAMPERED"
     assert "tests/test_invoice.py" in tamper_al.tampered_files
-    finish_run(st_al.run_id, cleanup=True, agenv_home=agenv_home)
+    finish_run(st_al.run_id, cleanup=True, agpkg_home=agpkg_home)
 
     # 2. trailofbits-skills: ro-snapshot copies source without touching original repo
     r_tob, p_tob = load_recipe(
         "verify::trailofbits::trailofbits-skills::main", recipes_dir=RECIPES_DIR
     )
     assert r_tob.isolation.workspace_mode == "ro-snapshot"
-    st_tob = create_run(r_tob, p_tob, repo, agenv_home=agenv_home)
+    st_tob = create_run(r_tob, p_tob, repo, agpkg_home=agpkg_home)
     assert (Path(st_tob.workspace_dir) / "src" / "invoice.py").is_file()
-    ver_tob = verify_run(st_tob.run_id, agenv_home=agenv_home)
+    ver_tob = verify_run(st_tob.run_id, agpkg_home=agpkg_home)
     assert ver_tob.ok and ver_tob.tampered_files == []
-    finish_run(st_tob.run_id, cleanup=True, agenv_home=agenv_home)
+    finish_run(st_tob.run_id, cleanup=True, agpkg_home=agpkg_home)
 
 
 # ---------------------------------------------------------------------------
@@ -775,13 +775,13 @@ def test_pr_agent_review_improve_live(tmp_path: Path) -> None:
     orig_users = (repo / "src" / "users.py").read_text(encoding="utf-8")
     orig_tests = (repo / "tests" / "test_users.py").read_text(encoding="utf-8")
 
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
     claude_cfg = tmp_path / "claude-cfg"
     claude_cfg.mkdir()
-    env = _deepseek_isolated_env(agenv_home, claude_cfg, api_key)
+    env = _deepseek_isolated_env(agpkg_home, claude_cfg, api_key)
 
     # Real upstream env install & skill source verification
-    env_meta = create_env("pr-agent", agenv_home=agenv_home, recipes_dir=RECIPES_DIR)
+    env_meta = create_env("pr-agent", agpkg_home=agpkg_home, recipes_dir=RECIPES_DIR)
     assert env_meta.store_dir is not None
     store_dir = Path(env_meta.store_dir)
     assert (Path(env_meta.shims_dir) / "pr-agent").is_file()
@@ -790,7 +790,7 @@ def test_pr_agent_review_improve_live(tmp_path: Path) -> None:
     assert (store_dir / "pr_agent" / "settings" / "pr_add_docs.toml").is_file()
     assert (store_dir / "pr_agent" / "settings" / "pr_update_changelog_prompts.toml").is_file()
 
-    init_res = _run_agenv(
+    init_res = _run_agpkg(
         [
             "init",
             "--target",
@@ -805,19 +805,19 @@ def test_pr_agent_review_improve_live(tmp_path: Path) -> None:
         env=env,
     )
     assert init_res.returncode == 0, init_res.stdout + init_res.stderr
-    assert (repo / ".claude" / "agents" / "agenv-runner.md").is_file()
+    assert (repo / ".claude" / "agents" / "agpkg-runner.md").is_file()
 
     prompt = (
         "Run the `pr-agent` pull-request review and improvement workflow on this repository's "
         "feature branch diff (`main...HEAD`). You MUST act strictly as the main coordinator — "
         "NEVER edit `src/users.py` or `tests/test_users.py` directly in the main conversation. "
         "Execute these exact steps:\n"
-        "1. Read the workflow playbook: `agenv playbook verify::codium-ai::pr-agent::main`.\n"
+        "1. Read the workflow playbook: `agpkg playbook verify::codium-ai::pr-agent::main`.\n"
         "2. Prepare Phase 1 read-only reviewer: "
-        "`agenv prepare verify::codium-ai::pr-agent::main@reviewer --target . "
+        "`agpkg prepare verify::codium-ai::pr-agent::main@reviewer --target . "
         "--model-profile deepseek-test --json`. Note `run_id`, `workspace_dir`, `boot_doc_path`, "
         "and `run_dir` (the parent directory of `workspace_dir`).\n"
-        '3. Spawn subagent #1 using the native `Agent` tool (`subagent_type="agenv-runner"`) '
+        '3. Spawn subagent #1 using the native `Agent` tool (`subagent_type="agpkg-runner"`) '
         "passing ONLY `boot_doc_path` (`BOOT-reviewer.md`). Instruct it to:\n"
         "   - Audit the PR diff read-only via `git -C <workspace_dir> diff main...HEAD` and "
         "reading `src/users.py` + `tests/test_users.py` inside `<workspace_dir>` (strictly "
@@ -828,18 +828,18 @@ def test_pr_agent_review_improve_live(tmp_path: Path) -> None:
         "Security Issues, Correctness Bugs / Missing Guards with `file:line` citations, and "
         "Concrete Fix Recommendations), then stop immediately.\n"
         "4. Prepare Phase 2 improver on the SAME run: "
-        "`agenv prepare verify::codium-ai::pr-agent::main@improver --target . "
+        "`agpkg prepare verify::codium-ai::pr-agent::main@improver --target . "
         "--run-id <run_id> --model-profile deepseek-test --json`.\n"
-        '5. Spawn subagent #2 using the native `Agent` tool (`subagent_type="agenv-runner"`) '
+        '5. Spawn subagent #2 using the native `Agent` tool (`subagent_type="agpkg-runner"`) '
         "passing `boot_doc_path` (`BOOT-improver.md`) and the reviewer findings from "
         "`<run_dir>/PR_REVIEW.md`. Instruct it to:\n"
         "   - Apply minimal surgical fixes strictly to `src/users.py` inside `<workspace_dir>` "
         "(NEVER modify `tests/test_users.py`).\n"
-        "   - Run `agenv exec <run_id> --role improver -- pytest -q` inside bwrap and stop "
-        "immediately as soon as pytest passes (do NOT run `git diff` inside `agenv exec`; the "
-        "coordinator's `agenv verify` runs `git diff --check`).\n"
-        "6. After subagent #2 succeeds, run `agenv verify <run_id> --json` and "
-        "`agenv finish <run_id> --cleanup --json`.\n"
+        "   - Run `agpkg exec <run_id> --role improver -- pytest -q` inside bwrap and stop "
+        "immediately as soon as pytest passes (do NOT run `git diff` inside `agpkg exec`; the "
+        "coordinator's `agpkg verify` runs `git diff --check`).\n"
+        "6. After subagent #2 succeeds, run `agpkg verify <run_id> --json` and "
+        "`agpkg finish <run_id> --cleanup --json`.\n"
         "7. Reply concisely with `run_id`, findings fixed, and the verify verdict."
     )
 
@@ -878,11 +878,11 @@ def test_pr_agent_review_improve_live(tmp_path: Path) -> None:
     print(f"\n[pr-agent LIVE] elapsed={elapsed_s}s subagent_stats={stats}")
     assert stats.get("spawned", 0) >= 2, f"Expected >=2 spawned subagents: {stats}"
     assert stats.get("completed", 0) >= 2, f"Expected >=2 completed subagents: {stats}"
-    assert stats.get("by_type", {}).get("agenv-runner", 0) >= 2, (
-        f"Expected >=2 agenv-runner dispatches: {stats}"
+    assert stats.get("by_type", {}).get("agpkg-runner", 0) >= 2, (
+        f"Expected >=2 agpkg-runner dispatches: {stats}"
     )
 
-    runs_dir = agenv_home / "runs"
+    runs_dir = agpkg_home / "runs"
     run_dirs = sorted(
         d for d in runs_dir.iterdir() if d.is_dir() and d.name.startswith("pr-agent-")
     )
@@ -930,7 +930,7 @@ def test_pr_agent_review_improve_live(tmp_path: Path) -> None:
     assert report["verify_command"] == "git diff --check"
     assert report["verify_returncode"] == 0
 
-    state = load_run_state(run_id, agenv_home=agenv_home)
+    state = load_run_state(run_id, agpkg_home=agpkg_home)
     assert state.status == "CLEANED", f"Expected CLEANED, got {state.status}"
     assert not Path(state.workspace_dir).exists()
 
@@ -974,13 +974,13 @@ def test_storm_grounded_research_live(tmp_path: Path) -> None:
     research_ws = _create_storm_corpus_workspace(tmp_path)
     corpus_hashes_before = _sha256_tree(research_ws)
 
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
     claude_cfg = tmp_path / "claude-cfg"
     claude_cfg.mkdir()
-    env = _deepseek_isolated_env(agenv_home, claude_cfg, api_key)
+    env = _deepseek_isolated_env(agpkg_home, claude_cfg, api_key)
 
     # Real upstream env install (CPU-only PyTorch) & import verification
-    env_meta = create_env("storm", agenv_home=agenv_home, recipes_dir=RECIPES_DIR)
+    env_meta = create_env("storm", agpkg_home=agpkg_home, recipes_dir=RECIPES_DIR)
     assert env_meta.store_dir is not None
     store_dir = Path(env_meta.store_dir)
     python_shim = Path(env_meta.shims_dir) / "python"
@@ -1020,7 +1020,7 @@ def test_storm_grounded_research_live(tmp_path: Path) -> None:
             f"Expected CPU PyTorch build, got: {import_check.stdout}"
         )
 
-    init_res = _run_agenv(
+    init_res = _run_agpkg(
         [
             "init",
             "--target",
@@ -1035,19 +1035,19 @@ def test_storm_grounded_research_live(tmp_path: Path) -> None:
         env=env,
     )
     assert init_res.returncode == 0, init_res.stdout + init_res.stderr
-    assert (research_ws / ".claude" / "agents" / "agenv-runner.md").is_file()
+    assert (research_ws / ".claude" / "agents" / "agpkg-runner.md").is_file()
 
     prompt = (
         "Run the `storm` multi-perspective grounded research pipeline on the local `QuasarKV` "
         "corpus under `corpus/`. You MUST act strictly as the main coordinator — NEVER draft "
         "`conversation_log.json`, `storm_gen_outline.txt`, or `storm_gen_article_polished.md` "
         "directly in the main conversation. Execute these exact steps:\n"
-        "1. Read the workflow playbook: `agenv playbook research::stanford-oval::storm::main`.\n"
+        "1. Read the workflow playbook: `agpkg playbook research::stanford-oval::storm::main`.\n"
         "2. Prepare Phase 1 researcher: "
-        "`agenv prepare research::stanford-oval::storm::main@researcher --target . "
+        "`agpkg prepare research::stanford-oval::storm::main@researcher --target . "
         "--model-profile deepseek-test --json`. Note `run_id`, `workspace_dir`, `boot_doc_path`, "
         "and `run_dir` (parent directory of `workspace_dir`).\n"
-        '3. Spawn subagent #1 using the native `Agent` tool (`subagent_type="agenv-runner"`) '
+        '3. Spawn subagent #1 using the native `Agent` tool (`subagent_type="agpkg-runner"`) '
         "passing ONLY `boot_doc_path` (`BOOT-researcher.md`). Instruct it to:\n"
         "   - Read all 3 markdown notes under `<workspace_dir>/corpus/` (do NOT waste turns "
         "reading large upstream `.py` files).\n"
@@ -1057,12 +1057,12 @@ def test_storm_grounded_research_live(tmp_path: Path) -> None:
         "`corpus/02_benchmarks.md`, and `corpus/03_limitations.md`.\n"
         "   - Write a clean hierarchical outline to `<workspace_dir>/storm_gen_outline.txt`.\n"
         "4. Freeze Phase 1 evidence & outline: "
-        "`agenv freeze <run_id> --protect conversation_log.json "
+        "`agpkg freeze <run_id> --protect conversation_log.json "
         "--protect storm_gen_outline.txt --json`.\n"
         "5. Prepare Phase 2 writer on the SAME run: "
-        "`agenv prepare research::stanford-oval::storm::main@writer --target . "
+        "`agpkg prepare research::stanford-oval::storm::main@writer --target . "
         "--run-id <run_id> --model-profile deepseek-test --json`.\n"
-        '6. Spawn subagent #2 using the native `Agent` tool (`subagent_type="agenv-runner"`) '
+        '6. Spawn subagent #2 using the native `Agent` tool (`subagent_type="agpkg-runner"`) '
         "passing `boot_doc_path` (`BOOT-writer.md`). Instruct it to:\n"
         "   - Read frozen `<workspace_dir>/conversation_log.json` and "
         "`<workspace_dir>/storm_gen_outline.txt` (NEVER modify either frozen file; do NOT waste "
@@ -1070,10 +1070,10 @@ def test_storm_grounded_research_live(tmp_path: Path) -> None:
         "   - Write a concise, citation-backed technical synthesis strictly grounded in those "
         "frozen sources to `<workspace_dir>/storm_gen_article_polished.md` with inline citations "
         "referencing all 3 corpus notes.\n"
-        "7. After subagent #2 succeeds, run `agenv verify <run_id> --json`, copy "
+        "7. After subagent #2 succeeds, run `agpkg verify <run_id> --json`, copy "
         "`conversation_log.json`, `storm_gen_outline.txt`, and `storm_gen_article_polished.md` "
         "from `<workspace_dir>` into `<run_dir>/exports/`, and then run "
-        "`agenv finish <run_id> --cleanup --json`.\n"
+        "`agpkg finish <run_id> --cleanup --json`.\n"
         "8. Reply concisely with `run_id`, exported artifacts, and the verify verdict."
     )
 
@@ -1112,11 +1112,11 @@ def test_storm_grounded_research_live(tmp_path: Path) -> None:
     print(f"\n[storm LIVE] elapsed={elapsed_s}s subagent_stats={stats}")
     assert stats.get("spawned", 0) >= 2, f"Expected >=2 spawned subagents: {stats}"
     assert stats.get("completed", 0) >= 2, f"Expected >=2 completed subagents: {stats}"
-    assert stats.get("by_type", {}).get("agenv-runner", 0) >= 2, (
-        f"Expected >=2 agenv-runner dispatches: {stats}"
+    assert stats.get("by_type", {}).get("agpkg-runner", 0) >= 2, (
+        f"Expected >=2 agpkg-runner dispatches: {stats}"
     )
 
-    runs_dir = agenv_home / "runs"
+    runs_dir = agpkg_home / "runs"
     run_dirs = sorted(d for d in runs_dir.iterdir() if d.is_dir() and d.name.startswith("storm-"))
     assert len(run_dirs) == 1, f"Expected 1 storm run dir, found: {run_dirs}"
     run_dir = run_dirs[0]
@@ -1171,7 +1171,7 @@ def test_storm_grounded_research_live(tmp_path: Path) -> None:
     assert report["tampered_files"] == []
     assert report["missing_files"] == []
 
-    state = load_run_state(run_id, agenv_home=agenv_home)
+    state = load_run_state(run_id, agpkg_home=agpkg_home)
     assert state.status == "CLEANED", f"Expected CLEANED, got {state.status}"
     assert not Path(state.workspace_dir).exists()
 
@@ -1196,13 +1196,13 @@ def test_ai_scientist_v2_pipeline_live(tmp_path: Path) -> None:
     sci_ws = _create_ai_scientist_workspace(tmp_path)
     orig_hashes = _sha256_tree(sci_ws)
 
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
     claude_cfg = tmp_path / "claude-cfg"
     claude_cfg.mkdir()
-    env = _deepseek_isolated_env(agenv_home, claude_cfg, api_key)
+    env = _deepseek_isolated_env(agpkg_home, claude_cfg, api_key)
 
     # Real upstream env install & skill source verification
-    env_meta = create_env("ai-scientist-v2", agenv_home=agenv_home, recipes_dir=RECIPES_DIR)
+    env_meta = create_env("ai-scientist-v2", agpkg_home=agpkg_home, recipes_dir=RECIPES_DIR)
     assert env_meta.store_dir is not None
     store_dir = Path(env_meta.store_dir)
     python_shim = Path(env_meta.shims_dir) / "python"
@@ -1224,7 +1224,7 @@ def test_ai_scientist_v2_pipeline_live(tmp_path: Path) -> None:
     )
     assert import_check.returncode == 0, import_check.stdout + import_check.stderr
 
-    init_res = _run_agenv(
+    init_res = _run_agpkg(
         [
             "init",
             "--target",
@@ -1239,59 +1239,59 @@ def test_ai_scientist_v2_pipeline_live(tmp_path: Path) -> None:
         env=env,
     )
     assert init_res.returncode == 0, init_res.stdout + init_res.stderr
-    assert (sci_ws / ".claude" / "agents" / "agenv-runner.md").is_file()
+    assert (sci_ws / ".claude" / "agents" / "agpkg-runner.md").is_file()
 
     prompt = (
         "Run the `ai-scientist-v2` scientific discovery pipeline on this CPU-only experiment "
         "workspace (`data/measurements.csv` + `baseline.py`). You MUST act strictly as the main "
         "coordinator — NEVER write hypotheses, experiment scripts, `paper.md`, or `REVIEW.md` "
-        "directly in the main conversation. Execute these exact steps (combine adjacent `agenv` "
+        "directly in the main conversation. Execute these exact steps (combine adjacent `agpkg` "
         "shell commands with `&&` to stay concise):\n"
-        "1. Read the playbook: `agenv playbook research::sakanaai::ai-scientist-v2::main`.\n"
+        "1. Read the playbook: `agpkg playbook research::sakanaai::ai-scientist-v2::main`.\n"
         "2. Prepare Phase 1 `ideator` AND freeze `data/`: "
-        "`agenv prepare research::sakanaai::ai-scientist-v2::main@ideator --target . "
+        "`agpkg prepare research::sakanaai::ai-scientist-v2::main@ideator --target . "
         "--model-profile deepseek-test --json`, note `run_id`, `workspace_dir`, `boot_doc_path`, "
-        "and `run_dir` (parent of `workspace_dir`), then run `agenv freeze <run_id> --json`.\n"
-        '3. Spawn subagent #1 (`Agent` with `subagent_type="agenv-runner"`) passing ONLY '
+        "and `run_dir` (parent of `workspace_dir`), then run `agpkg freeze <run_id> --json`.\n"
+        '3. Spawn subagent #1 (`Agent` with `subagent_type="agpkg-runner"`) passing ONLY '
         "`BOOT-ideator.md`. Instruct it to stay very concise (2-3 tool calls max): read "
         "`data/measurements.csv` and `baseline.py` inside `<workspace_dir>` (do NOT run python "
         "scripts, do NOT read upstream `.py` files, NEVER modify `data/`), write a brief "
         "falsifiable hypothesis and quadratic-fit plan to "
         "`<workspace_dir>/ideation_scratch/hypothesis.md`, and stop immediately.\n"
         "4. Prepare Phase 2 `experimenter`: "
-        "`agenv prepare research::sakanaai::ai-scientist-v2::main@experimenter --target . "
+        "`agpkg prepare research::sakanaai::ai-scientist-v2::main@experimenter --target . "
         "--run-id <run_id> --model-profile deepseek-test --json`.\n"
-        '5. Spawn subagent #2 (`Agent` with `subagent_type="agenv-runner"`) passing '
+        '5. Spawn subagent #2 (`Agent` with `subagent_type="agpkg-runner"`) passing '
         "`BOOT-experimenter.md` and the hypothesis summary. Instruct it to stay concise: write "
         "a small (<60-line) `<workspace_dir>/run_experiment.py` comparing the linear baseline "
         "vs degree-2 quadratic fit (and degree-3 ablation) on `data/measurements.csv`, run it "
-        "ONCE via `agenv exec <run_id> --role experimenter -- python run_experiment.py` (inside "
+        "ONCE via `agpkg exec <run_id> --role experimenter -- python run_experiment.py` (inside "
         "`bwrap` with frozen read-only `data/`) to write `<workspace_dir>/logs/metrics.json` "
         "with numeric `baseline_mse` and `improved_mse` (`improved_mse < baseline_mse`), and "
         "stop immediately. Skip reading upstream `.py` files.\n"
         "6. Freeze `logs/` AND prepare Phase 3 `writer`: "
-        "`agenv freeze <run_id> --protect logs --json && agenv prepare "
+        "`agpkg freeze <run_id> --protect logs --json && agpkg prepare "
         "research::sakanaai::ai-scientist-v2::main@writer --target . --run-id <run_id> "
         "--model-profile deepseek-test --json`.\n"
-        '7. Spawn subagent #3 (`Agent` with `subagent_type="agenv-runner"`) passing '
+        '7. Spawn subagent #3 (`Agent` with `subagent_type="agpkg-runner"`) passing '
         "`BOOT-writer.md`. Instruct it to stay very fast (2-3 tool calls max): read "
         "`<workspace_dir>/logs/metrics.json` directly with `Read` (do NOT generate matplotlib "
         "PNG plots, do NOT run shell commands, do NOT read upstream `.py` files, NEVER modify "
         "`data/` or `logs/`), immediately write a concise ~250-word scientific report to "
         "`<workspace_dir>/paper.md` citing exact metrics, and stop.\n"
         "8. Prepare Phase 4 `reviewer`: "
-        "`agenv prepare research::sakanaai::ai-scientist-v2::main@reviewer --target . "
+        "`agpkg prepare research::sakanaai::ai-scientist-v2::main@reviewer --target . "
         "--run-id <run_id> --model-profile deepseek-test --json`.\n"
-        '9. Spawn subagent #4 (`Agent` with `subagent_type="agenv-runner"`) passing '
+        '9. Spawn subagent #4 (`Agent` with `subagent_type="agpkg-runner"`) passing '
         "`BOOT-reviewer.md`. Instruct it to stay fast (2-3 tool calls max): read "
         "`<workspace_dir>/paper.md` and `<workspace_dir>/logs/metrics.json` (strictly read-only "
         "— NEVER modify any file in `<workspace_dir>`; do NOT read `ideation_scratch/` or "
         "upstream `.py` files), write a concise structured peer review with numerical score "
         "(1-10), rigor check, and Accept/Revise/Reject verdict to `<run_dir>/REVIEW.md`, and "
         "stop.\n"
-        "10. Run `agenv verify <run_id> --json`, copy `ideation_scratch/hypothesis.md`, "
+        "10. Run `agpkg verify <run_id> --json`, copy `ideation_scratch/hypothesis.md`, "
         "`logs/metrics.json`, and `paper.md` from `<workspace_dir>` into `<run_dir>/exports/`, "
-        "and run `agenv finish <run_id> --cleanup --json`.\n"
+        "and run `agpkg finish <run_id> --cleanup --json`.\n"
         "11. Reply concisely with `run_id`, baseline vs improved MSE, review score, "
         "and verify verdict."
     )
@@ -1331,11 +1331,11 @@ def test_ai_scientist_v2_pipeline_live(tmp_path: Path) -> None:
     print(f"\n[ai-scientist-v2 LIVE] elapsed={elapsed_s}s subagent_stats={stats}")
     assert stats.get("spawned", 0) >= 2, f"Expected >=2 spawned subagents: {stats}"
     assert stats.get("completed", 0) >= 2, f"Expected >=2 completed subagents: {stats}"
-    assert stats.get("by_type", {}).get("agenv-runner", 0) >= 2, (
-        f"Expected >=2 agenv-runner dispatches: {stats}"
+    assert stats.get("by_type", {}).get("agpkg-runner", 0) >= 2, (
+        f"Expected >=2 agpkg-runner dispatches: {stats}"
     )
 
-    runs_dir = agenv_home / "runs"
+    runs_dir = agpkg_home / "runs"
     run_dirs = sorted(
         d for d in runs_dir.iterdir() if d.is_dir() and d.name.startswith("ai-scientist-v2-")
     )
@@ -1390,7 +1390,7 @@ def test_ai_scientist_v2_pipeline_live(tmp_path: Path) -> None:
     assert report["tampered_files"] == []
     assert report["missing_files"] == []
 
-    state = load_run_state(run_id, agenv_home=agenv_home)
+    state = load_run_state(run_id, agpkg_home=agpkg_home)
     assert state.status == "CLEANED", f"Expected CLEANED, got {state.status}"
     assert not Path(state.workspace_dir).exists()
 

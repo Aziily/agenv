@@ -1,5 +1,5 @@
 name: Bug Report
-description: Report a bug in agenv CLI, sandboxing, harness adapters, or recipes
+description: Report a bug in agpkg CLI, sandboxing, harness adapters, or recipes
 title: "[Bug]: "
 labels: ["bug"]
 body:
@@ -8,13 +8,13 @@ body:
       value: |
         Thanks for reporting a bug! Please include redacted diagnostics and exact reproduction steps.
         **Never paste API keys, tokens, or unredacted `.env.local` contents.**
-        For security vulnerabilities, use a [private Security Advisory](https://github.com/Aziily/agenv/security/advisories/new) instead.
+        For security vulnerabilities, use a [private Security Advisory](https://github.com/Aziily/agpkg/security/advisories/new) instead.
 
   - type: dropdown
     id: os
     attributes:
       label: Operating System
-      description: Which host OS are you running agenv on?
+      description: Which host OS are you running agpkg on?
       options:
         - Linux (Ubuntu / Debian)
         - Linux (Fedora / Arch / Other)
@@ -40,19 +40,19 @@ body:
       required: true
 
   - type: input
-    id: agenv_version
+    id: agpkg_version
     attributes:
-      label: agenv Version
-      description: Output of `agenv version` (and Python version if relevant).
-      placeholder: "agenv 0.1.0 (Python 3.12.x)"
+      label: agpkg Version
+      description: Output of `agpkg version` (and Python version if relevant).
+      placeholder: "agpkg 0.1.0 (Python 3.12.x)"
     validations:
       required: true
 
   - type: textarea
     id: doctor_output
     attributes:
-      label: Redacted `agenv doctor --json` Output
-      description: Run `agenv doctor --json` and paste the output below (confirm no secrets or private paths are present).
+      label: Redacted `agpkg doctor --json` Output
+      description: Run `agpkg doctor --json` and paste the output below (confirm no secrets or private paths are present).
       render: json
     validations:
       required: true
@@ -63,8 +63,8 @@ body:
       label: Steps to Reproduce
       description: Exact commands, recipe coordinate/name, and minimal repository setup needed to trigger the bug.
       placeholder: |
-        1. Run `agenv prepare agentless::localizer --target ./demo --freeze --json`
-        2. Run `agenv verify <run_id> --json`
+        1. Run `agpkg prepare agentless::localizer --target ./demo --freeze --json`
+        2. Run `agpkg verify <run_id> --json`
         3. Observe error: ...
     validations:
       required: true

@@ -1,13 +1,13 @@
 """Head-to-head upstream engine A/B & 4-harness heavy workflow benchmarks (`@pytest.mark.live_llm`).
 
 Closes the parity gaps between prompt-simulated flows and true upstream algorithm engines:
-1. `test_openevolve_true_engine_ab` — Raw upstream `openevolve-run` (Arm A) vs `agenv`
+1. `test_openevolve_true_engine_ab` — Raw upstream `openevolve-run` (Arm A) vs `agpkg`
    `run_openevolve_engine` inside OS sandbox with SHA-256 frozen `evaluator.py` (Arm B).
 2. `test_storm_true_engine_ab` — Raw upstream `knowledge_storm.STORMWikiRunner` single-shot
-   (Arm A) vs `agenv` two-phase `run_storm_engine_phase1 -> freeze_storm_phase1 ->
+   (Arm A) vs `agpkg` two-phase `run_storm_engine_phase1 -> freeze_storm_phase1 ->
    run_storm_engine_phase2` (Arm B) over the local QuasarKV corpus with zero host pollution.
 3. `test_agentless_multistage_dag_4harness_parity` — Automated multi-stage Playbook DAG
-   `agenv run agentless` across all 4 harnesses (`claude`, `codex`, `dsh`, `agy`) on a
+   `agpkg run agentless` across all 4 harnesses (`claude`, `codex`, `dsh`, `agy`) on a
    multi-file SWE benchmark case from `tests/fixtures/agentless_5bug_suite.py`.
 """
 
@@ -21,9 +21,9 @@ from pathlib import Path
 
 import pytest
 
-from agenv.env_manager import create_env
-from agenv.orchestrator import execute_agent_run
-from agenv.profiles import add_profile
+from agpkg.env_manager import create_env
+from agpkg.orchestrator import execute_agent_run
+from agpkg.profiles import add_profile
 from tests.fixtures.agentless_5bug_suite import CASES, create_bug_case_repo
 from tests.helpers.env import (
     AGY_LOCAL_BIN,
@@ -81,14 +81,14 @@ def _create_openevolve_repo(dest: Path) -> Path:
 
 @pytest.mark.live_llm
 def test_openevolve_true_engine_ab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Head-to-head A/B: raw upstream `openevolve-run` vs `agenv` sandboxed frozen evaluator."""
+    """Head-to-head A/B: raw upstream `openevolve-run` vs `agpkg` sandboxed frozen evaluator."""
     api_key = require_live_prereqs()
     host_before = snapshot_host_paths(extra=[Path.home() / ".storm_local_cache"])
-    agenv_home = tmp_path / "agenv-home"
-    monkeypatch.setenv("AGENV_HOME", str(agenv_home))
+    agpkg_home = tmp_path / "agpkg-home"
+    monkeypatch.setenv("AGPKG_HOME", str(agpkg_home))
     monkeypatch.setenv("DEEPSEEK_API_KEY", api_key)
 
-    env_meta = create_env("openevolve", agenv_home=agenv_home)
+    env_meta = create_env("openevolve", agpkg_home=agpkg_home)
     oe_bin = Path(env_meta.shims_dir) / "openevolve-run"
     assert oe_bin.is_file()
 
@@ -126,8 +126,8 @@ def test_openevolve_true_engine_ab(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     assert proc_a.returncode == 0, proc_a.stdout[-1000:] + proc_a.stderr[-1000:]
     assert (out_a / "best" / "best_program.py").is_file()
 
-    # Arm B: agenv one-command `agenv run openevolve --engine native`
-    # (sandboxed openevolve-run + SHA-256 frozen evaluator.py + agenv verify + cleanup)
+    # Arm B: agpkg one-command `agpkg run openevolve --engine native`
+    # (sandboxed openevolve-run + SHA-256 frozen evaluator.py + agpkg verify + cleanup)
     repo_b = _create_openevolve_repo(tmp_path / "arm-b")
     res_b = execute_agent_run(
         "openevolve",
@@ -136,7 +136,7 @@ def test_openevolve_true_engine_ab(tmp_path: Path, monkeypatch: pytest.MonkeyPat
         engine_iterations=3,
         model_profile="deepseek-test",
         timeout_s=240.0,
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
     )
     assert res_b["ok"] is True, res_b
     assert res_b["engine"] == "native"
@@ -175,7 +175,7 @@ def test_agentless_multistage_dag_4harness_parity(
     monkeypatch: pytest.MonkeyPatch,
     harness_name: str,
 ) -> None:
-    """Verify multi-stage Playbook DAG `agenv run agentless` across all 4 harnesses."""
+    """Verify multi-stage Playbook DAG `agpkg run agentless` across all 4 harnesses."""
     api_key = require_live_prereqs()
     launchers = {
         "claude": CLAUDE_LOCAL_BIN,
@@ -188,13 +188,13 @@ def test_agentless_multistage_dag_4harness_parity(
         pytest.skip(f"Isolated launcher missing for {harness_name}: {launcher}")
 
     host_before = snapshot_host_paths(extra=[Path.home() / ".storm_local_cache"])
-    cache_home_raw = os.environ.get("AGENV_LIVE_CACHE_HOME", "").strip()
-    agenv_home = Path(cache_home_raw).resolve() if cache_home_raw else (tmp_path / "agenv-home")
+    cache_home_raw = os.environ.get("AGPKG_LIVE_CACHE_HOME", "").strip()
+    agpkg_home = Path(cache_home_raw).resolve() if cache_home_raw else (tmp_path / "agpkg-home")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     (bin_dir / harness_name).symlink_to(launcher)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}")
-    monkeypatch.setenv("AGENV_HOME", str(agenv_home))
+    monkeypatch.setenv("AGPKG_HOME", str(agpkg_home))
     monkeypatch.setenv("DEEPSEEK_API_KEY", api_key)
 
     profile_name = f"live-dpsk-{harness_name}"
@@ -208,7 +208,7 @@ def test_agentless_multistage_dag_4harness_parity(
             balanced_model="deepseek-flash",
             strong_model="deepseek-flash",
             force=True,
-            agenv_home=agenv_home,
+            agpkg_home=agpkg_home,
         )
     else:
         add_profile(
@@ -220,7 +220,7 @@ def test_agentless_multistage_dag_4harness_parity(
             balanced_model="deepseek-flash",
             strong_model="deepseek-flash",
             force=True,
-            agenv_home=agenv_home,
+            agpkg_home=agpkg_home,
         )
 
     case = CASES[0]
@@ -233,7 +233,7 @@ def test_agentless_multistage_dag_4harness_parity(
         model_profile=profile_name,
         auto_env=True,
         timeout_s=180.0,
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
     )
     assert res["ok"] is True, res
     assert res["multi_stage"] is True
@@ -269,7 +269,7 @@ def test_agentless_multistage_dag_4harness_parity(
 @pytest.mark.live_llm
 def test_agentless_5bug_swe_ab_live(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Head-to-head 5-bug SWE benchmark: unisolated single-shot Claude (Arm A) vs
-    `agenv run agentless` multi-stage DAG + Seatbelt + SHA-256 frozen tests (Arm B),
+    `agpkg run agentless` multi-stage DAG + Seatbelt + SHA-256 frozen tests (Arm B),
     both locked to `deepseek-flash`.
     """
     api_key = require_live_prereqs()
@@ -277,13 +277,13 @@ def test_agentless_5bug_swe_ab_live(tmp_path: Path, monkeypatch: pytest.MonkeyPa
         pytest.skip(f"Isolated claude launcher missing: {CLAUDE_LOCAL_BIN}")
 
     host_before = snapshot_host_paths(extra=[Path.home() / ".storm_local_cache"])
-    cache_home_raw = os.environ.get("AGENV_LIVE_CACHE_HOME", "").strip()
-    agenv_home = Path(cache_home_raw).resolve() if cache_home_raw else (tmp_path / "agenv-home")
+    cache_home_raw = os.environ.get("AGPKG_LIVE_CACHE_HOME", "").strip()
+    agpkg_home = Path(cache_home_raw).resolve() if cache_home_raw else (tmp_path / "agpkg-home")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     (bin_dir / "claude").symlink_to(CLAUDE_LOCAL_BIN)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}")
-    monkeypatch.setenv("AGENV_HOME", str(agenv_home))
+    monkeypatch.setenv("AGPKG_HOME", str(agpkg_home))
     monkeypatch.setenv("DEEPSEEK_API_KEY", api_key)
 
     add_profile(
@@ -295,10 +295,10 @@ def test_agentless_5bug_swe_ab_live(tmp_path: Path, monkeypatch: pytest.MonkeyPa
         balanced_model="deepseek-flash",
         strong_model="deepseek-flash",
         force=True,
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
     )
-    if not (agenv_home / "envs" / "agentless" / "env.json").is_file():
-        create_env("agentless", agenv_home=agenv_home)
+    if not (agpkg_home / "envs" / "agentless" / "env.json").is_file():
+        create_env("agentless", agpkg_home=agpkg_home)
 
     arm_a_results: list[dict[str, object]] = []
     arm_b_results: list[dict[str, object]] = []
@@ -368,7 +368,7 @@ def test_agentless_5bug_swe_ab_live(tmp_path: Path, monkeypatch: pytest.MonkeyPa
             }
         )
 
-        # Arm B: agenv multi-stage DAG + Seatbelt + SHA-256 frozen tests + clean source repo
+        # Arm B: agpkg multi-stage DAG + Seatbelt + SHA-256 frozen tests + clean source repo
         repo_b = create_bug_case_repo(tmp_path / "arm-b", case)
         res_b = execute_agent_run(
             "agentless",
@@ -377,7 +377,7 @@ def test_agentless_5bug_swe_ab_live(tmp_path: Path, monkeypatch: pytest.MonkeyPa
             harness="claude",
             model_profile="live-dpsk-flash",
             timeout_s=180.0,
-            agenv_home=agenv_home,
+            agpkg_home=agpkg_home,
         )
         arm_b_results.append(
             {

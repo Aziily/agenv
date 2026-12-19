@@ -9,9 +9,9 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from agenv.cli import app
-from agenv.errors import AgenvError, RecipeValidationError
-from agenv.project import (
+from agpkg.cli import app
+from agpkg.errors import AgpkgError, RecipeValidationError
+from agpkg.project import (
     DEFAULT_LOCK_FILENAME,
     DEFAULT_MANIFEST_FILENAME,
     _fish_quote,
@@ -28,8 +28,8 @@ from agenv.project import (
 runner = CliRunner()
 
 
-def _create_dummy_env(agenv_home: Path, name: str, recipe_path: Path) -> Path:
-    env_dir = agenv_home / "envs" / name
+def _create_dummy_env(agpkg_home: Path, name: str, recipe_path: Path) -> Path:
+    env_dir = agpkg_home / "envs" / name
     (env_dir / "shims").mkdir(parents=True, exist_ok=True)
     (env_dir / "venv" / "bin").mkdir(parents=True, exist_ok=True)
     (env_dir / "env.json").write_text(
@@ -53,15 +53,15 @@ def _create_dummy_env(agenv_home: Path, name: str, recipe_path: Path) -> Path:
 def test_project_init_sync_frozen_drift_status_and_cli(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    home = tmp_path / "agenv-home"
+    home = tmp_path / "agpkg-home"
     proj = tmp_path / "demo-project"
     proj.mkdir()
-    monkeypatch.setenv("AGENV_HOME", str(home))
-    monkeypatch.setattr("agenv.paths.sys.platform", "darwin")
+    monkeypatch.setenv("AGPKG_HOME", str(home))
+    monkeypatch.setattr("agpkg.paths.sys.platform", "darwin")
 
-    assert project_status(proj, agenv_home=home)["manifest"]["lock_state"] == "no_manifest"
+    assert project_status(proj, agpkg_home=home)["manifest"]["lock_state"] == "no_manifest"
     with pytest.raises(RecipeValidationError, match="Refusing to write"):
-        init_project_manifest(Path.home(), agenv_home=home)
+        init_project_manifest(Path.home(), agpkg_home=home)
 
     init_project_manifest(
         proj,
@@ -69,21 +69,21 @@ def test_project_init_sync_frozen_drift_status_and_cli(
         harnesses=["claude", "codex"],
         workflows=["verify::local::deep-code-review::main", "nanolize"],
         tools=["tools/serena"],
-        agenv_home=home,
+        agpkg_home=home,
     )
-    assert project_status(proj, agenv_home=home)["manifest"]["lock_state"] == "missing_lock"
-    with pytest.raises(AgenvError, match="lockfile missing"):
-        sync_project(proj, frozen=True, agenv_home=home)
+    assert project_status(proj, agpkg_home=home)["manifest"]["lock_state"] == "missing_lock"
+    with pytest.raises(AgpkgError, match="lockfile missing"):
+        sync_project(proj, frozen=True, agpkg_home=home)
 
-    sync_res = sync_project(proj, agenv_home=home)
+    sync_res = sync_project(proj, agpkg_home=home)
     assert sync_res["ok"] is True and sync_res["entry_count"] == 3
     assert (
         len(sync_res["platform_warnings"]) == 1
         and sync_res["platform_warnings"][0]["name"] == "nanolize"
     )
     assert len(load_project_lockfile(proj / DEFAULT_LOCK_FILENAME).entries) == 3
-    assert project_status(proj, agenv_home=home)["manifest"]["lock_state"] == "in_sync"
-    assert sync_project(proj, frozen=True, agenv_home=home)["frozen"] is True
+    assert project_status(proj, agpkg_home=home)["manifest"]["lock_state"] == "in_sync"
+    assert sync_project(proj, frozen=True, agpkg_home=home)["frozen"] is True
 
     # Mutate manifest -> status reports drifted & frozen sync fails closed
     mp = proj / DEFAULT_MANIFEST_FILENAME
@@ -91,9 +91,9 @@ def test_project_init_sync_frozen_drift_status_and_cli(
         mp.read_text(encoding="utf-8").replace('sandbox = "native"', 'sandbox = "none"'),
         encoding="utf-8",
     )
-    assert project_status(proj, agenv_home=home)["manifest"]["lock_state"] == "drifted"
-    with pytest.raises(AgenvError, match="drifted from agenv.lock.json"):
-        sync_project(proj, frozen=True, agenv_home=home)
+    assert project_status(proj, agpkg_home=home)["manifest"]["lock_state"] == "drifted"
+    with pytest.raises(AgpkgError, match="drifted from agpkg.lock.json"):
+        sync_project(proj, frozen=True, agpkg_home=home)
 
     # CLI project init -> sync -> sync --frozen -> status
     cli_proj = tmp_path / "cli-proj"
@@ -130,85 +130,85 @@ def test_project_init_sync_frozen_drift_status_and_cli(
 def test_sync_collisions_duplicates_traversal_symlinks_and_prompt_tamper(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    home = tmp_path / "agenv-home"
+    home = tmp_path / "agpkg-home"
     proj = tmp_path / "proj"
     proj.mkdir()
-    monkeypatch.setenv("AGENV_HOME", str(home))
+    monkeypatch.setenv("AGPKG_HOME", str(home))
 
     # 1. Duplicate coordinate & shim/MCP collision rejection
     init_project_manifest(
         proj,
         workflows=["deep-code-review", "verify::local::deep-code-review::main"],
         harnesses=["claude"],
-        agenv_home=home,
+        agpkg_home=home,
     )
-    with pytest.raises(AgenvError, match="Duplicate coordinate"):
-        sync_project(proj, dry_run=True, agenv_home=home)
+    with pytest.raises(AgpkgError, match="Duplicate coordinate"):
+        sync_project(proj, dry_run=True, agpkg_home=home)
 
     custom_recipes = tmp_path / "custom-recipes"
     for name in ("alpha", "beta"):
         d = custom_recipes / name
         d.mkdir(parents=True)
-        (d / "agenv.toml").write_text(
+        (d / "agpkg.toml").write_text(
             f'schema_version = "1.1"\n[agent]\nname = "{name}"\ndescription = "c"\n'
             '[runtime]\nshims = ["shared-cli"]\n'
             '[[mcp]]\nname = "shared-mcp"\ncommand = "python3"\n',
             encoding="utf-8",
         )
     init_project_manifest(
-        proj, workflows=["alpha", "beta"], harnesses=["claude"], force=True, agenv_home=home
+        proj, workflows=["alpha", "beta"], harnesses=["claude"], force=True, agpkg_home=home
     )
-    with pytest.raises(AgenvError, match="composition conflicts"):
-        sync_project(proj, agenv_home=home, recipes_dir=custom_recipes, dry_run=True)
+    with pytest.raises(AgpkgError, match="composition conflicts"):
+        sync_project(proj, agpkg_home=home, recipes_dir=custom_recipes, dry_run=True)
 
     # 2. Traversal, absolute path, symlink dir/leaf rejection
     outside = tmp_path / "outside-evil"
     outside.mkdir()
-    (outside / "agenv.toml").write_text(
+    (outside / "agpkg.toml").write_text(
         'schema_version = "1.1"\n[agent]\nname = "evil"\ndescription = "x"\n', encoding="utf-8"
     )
     (proj / "linked").symlink_to(outside)
     for bad in ("../outside-evil", str(outside), "~/outside-evil", "./linked"):
         init_project_manifest(
-            proj, workflows=[bad], harnesses=["claude"], force=True, agenv_home=home
+            proj, workflows=[bad], harnesses=["claude"], force=True, agpkg_home=home
         )
         with pytest.raises(RecipeValidationError):
-            sync_project(proj, dry_run=True, agenv_home=home)
+            sync_project(proj, dry_run=True, agpkg_home=home)
 
     # 3. Prompt file tampering caught by `sync --frozen` (recipe_tree_sha256 drift)
     local_r = proj / "my-local"
     (local_r / "prompts").mkdir(parents=True)
     pf = local_r / "prompts" / "w.md"
     pf.write_text("# Original\n", encoding="utf-8")
-    (local_r / "agenv.toml").write_text(
+    (local_r / "agpkg.toml").write_text(
         'schema_version = "1.1"\n[agent]\nname = "my-local"\ndescription = "d"\n'
         '[[roles]]\nid = "w"\nprompt_source = "local://prompts/w.md"\n',
         encoding="utf-8",
     )
     init_project_manifest(
-        proj, workflows=["./my-local"], harnesses=["claude"], force=True, agenv_home=home
+        proj, workflows=["./my-local"], harnesses=["claude"], force=True, agpkg_home=home
     )
-    sync_project(proj, agenv_home=home)
+    sync_project(proj, agpkg_home=home)
     pf.write_text("# TAMPERED\n", encoding="utf-8")
-    with pytest.raises(AgenvError, match="recipe_tree_sha256 drift"):
-        sync_project(proj, frozen=True, agenv_home=home)
+    with pytest.raises(AgpkgError, match="recipe_tree_sha256 drift"):
+        sync_project(proj, frozen=True, agpkg_home=home)
 
 
 def test_shell_activate_deactivate_fish_quoting_export_and_status_resilience(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Checkout under ancestor `tools/` dir must not misclassify recipe as a tool
-    home = tmp_path / "tools" / "agenv-home"
-    monkeypatch.setenv("AGENV_HOME", str(home))
+    home = tmp_path / "tools" / "agpkg-home"
+    monkeypatch.setenv("AGPKG_HOME", str(home))
     recipe_path = (
-        Path(__file__).resolve().parents[2] / "recipes" / "deep-code-review" / "agenv.toml"
+        Path(__file__).resolve().parents[2] / "recipes" / "deep-code-review" / "agpkg.toml"
     )
     _create_dummy_env(home, "env-one", recipe_path)
     _create_dummy_env(home, "env-two", recipe_path)
 
     # Double activation + deactivate restores exact PATH without stacking
-    act1 = render_env_activate_script("env-one", shell="posix", agenv_home=home)
-    act2 = render_env_activate_script("env-two", shell="posix", agenv_home=home)
+    act1 = render_env_activate_script("env-one", shell="posix", agpkg_home=home)
+    act2 = render_env_activate_script("env-two", shell="posix", agpkg_home=home)
     deact = render_env_deactivate_script(shell="posix")
     proc = subprocess.run(
         [
@@ -216,7 +216,7 @@ def test_shell_activate_deactivate_fish_quoting_export_and_status_resilience(
             "-c",
             (
                 f'ORIG="$PATH"\n{act1}\n{act2}\nMID="$PATH"\n{deact}\n'
-                'printf "%s\\n%s\\n%s\\n%s" "$ORIG" "$MID" "$PATH" "${AGENV_ACTIVE_ENV:-NONE}"'
+                'printf "%s\\n%s\\n%s\\n%s" "$ORIG" "$MID" "$PATH" "${AGPKG_ACTIVE_ENV:-NONE}"'
             ),
         ],
         capture_output=True,
@@ -226,14 +226,14 @@ def test_shell_activate_deactivate_fish_quoting_export_and_status_resilience(
     orig, mid, restored, active_after = proc.stdout.split("\n")
     assert restored == orig and active_after == "NONE" and "env-one" not in mid and "env-two" in mid
 
-    fish = render_env_activate_script("env-one", shell="fish", agenv_home=home)
-    assert "set -gx -- AGENV_ACTIVE_ENV " in fish
+    fish = render_env_activate_script("env-one", shell="fish", agpkg_home=home)
+    assert "set -gx -- AGPKG_ACTIVE_ENV " in fish
     assert _fish_quote(
         r"""a\'"; touch /tmp/pwn; #"""
     ) == r"""'a\\\'\"; touch /tmp/pwn; #'""".replace(r"\"", '"')
 
-    # Export round-trips to valid agenv.project.toml without misclassifying under tools/
-    exported = export_env_manifest(agenv_home=home)
+    # Export round-trips to valid agpkg.project.toml without misclassifying under tools/
+    exported = export_env_manifest(agpkg_home=home)
     ef = tmp_path / "exported.project.toml"
     ef.write_text(exported["toml"], encoding="utf-8")
     assert "verify::local::deep-code-review::main" in load_project_manifest(ef).workflows.refs
@@ -257,6 +257,6 @@ def test_shell_activate_deactivate_fish_quoting_export_and_status_resilience(
             ),
             encoding="utf-8",
         )
-    st = project_status(st_proj, agenv_home=home)
+    st = project_status(st_proj, agpkg_home=home)
     assert st["manifest"]["lock_state"] == "invalid_manifest"
     assert [r["run_id"] for r in st["recent_runs"]] == ["a-2", "z-1"]

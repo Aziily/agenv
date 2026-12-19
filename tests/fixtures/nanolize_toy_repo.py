@@ -523,8 +523,8 @@ def create_nanolize_toy_repo(base_dir: Path) -> Path:
     )
 
     _git(repo_dir, "init", "-b", "main")
-    _git(repo_dir, "config", "user.name", "agenv-test")
-    _git(repo_dir, "config", "user.email", "agenv-test@example.invalid")
+    _git(repo_dir, "config", "user.name", "agpkg-test")
+    _git(repo_dir, "config", "user.email", "agpkg-test@example.invalid")
     _git(repo_dir, "add", "-A")
     _git(repo_dir, "commit", "-m", "Initial ledgerkit toy repository")
 

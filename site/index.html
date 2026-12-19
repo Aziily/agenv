@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>agenv — Isolated Environments for Coding Agents</title>
+  <title>agpkg — Isolated Environments for Coding Agents</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23059669'/%3E%3Ctext x='16' y='21' text-anchor='middle' fill='%23fff' font-family='sans-serif' font-size='15' font-weight='800'%3Eag%3C/text%3E%3C/svg%3E" />
-  <meta name="description" content="agenv — Isolated environments for coding agents. Install specialist open-source coding workflows into private $AGENV_HOME/envs/, run native subagents in ephemeral git-worktrees, and verify protected files on the host via SHA-256 — evaluated across 257 live runs (93 fair 6-upstream 3-way runs) and 3 native smokes." />
+  <meta name="description" content="agpkg — Isolated environments for coding agents. Install specialist open-source coding workflows into private $AGPKG_HOME/envs/, run native subagents in ephemeral git-worktrees, and verify protected files on the host via SHA-256 — evaluated across 257 live runs (93 fair 6-upstream 3-way runs) and 3 native smokes." />
   <link rel="stylesheet" href="./assets/styles.css" />
 </head>
 <body>
@@ -13,7 +13,7 @@
     <div class="topbar-left">
       <a class="brand" href="#overview">
         <span class="brand-mark">ag</span>
-        <span>agenv</span>
+        <span>agpkg</span>
       </a>
       <span class="version-pill mono">v0.1.0</span>
       <nav class="top-tabs" aria-label="Primary sections">
@@ -33,7 +33,7 @@
       </button>
       <button class="icon-btn" id="themeToggleBtn" title="Toggle Dark/Light Theme">☀️ Light</button>
       <a class="icon-btn" href="./llms.txt" target="_blank" rel="noopener">llms.txt</a>
-      <a class="icon-btn" href="https://github.com/Aziily/agenv" target="_blank" rel="noopener">GitHub ↗</a>
+      <a class="icon-btn" href="https://github.com/Aziily/agpkg" target="_blank" rel="noopener">GitHub ↗</a>
     </div>
   </header>
 
@@ -80,11 +80,11 @@
           <span>Python 3.11+ · MIT · Linux | macOS · 257 Live Runs (93 Fair 6-Upstream 3-Way) + 3 Native Smokes</span>
         </div>
         <h1>
-          agenv —
+          agpkg —
           <span class="gradient">Isolated Environments for Coding Agents</span>
         </h1>
         <p class="lead">
-          <strong>agenv</strong> (<code>pydantic</code> + <code>typer</code>, no daemon, no custom LLM loop) installs specialist open-source coding workflows into private <code>$AGENV_HOME/envs/</code> environments, runs them as native subagents inside ephemeral worktrees, and checks protected files on the host via SHA-256 before <code>git apply</code>.
+          <strong>agpkg</strong> (<code>pydantic</code> + <code>typer</code>, no daemon, no custom LLM loop) installs specialist open-source coding workflows into private <code>$AGPKG_HOME/envs/</code> environments, runs them as native subagents inside ephemeral worktrees, and checks protected files on the host via SHA-256 before <code>git apply</code>.
         </p>
 
         <div class="stats-grid" id="heroStats">
@@ -128,7 +128,7 @@
           <div class="canvas-toolbar">
             <div class="toolbar-group">
               <span class="mono" style="font-size:11.5px; font-weight:700; color:var(--emerald-ink);">MENTAL MODEL · VERIFICATION TRACE</span>
-              <span class="pill-yes mono">agenv-overview</span>
+              <span class="pill-yes mono">agpkg-overview</span>
             </div>
             <div class="toolbar-group">
               <button class="ctrl-btn primary" id="heroReplayBtn" type="button">↺ Replay Trace</button>
@@ -145,16 +145,16 @@
         <!-- 38s Product Walkthrough Video -->
         <div id="launch-demo" class="video-card">
           <div class="video-bar">
-            <span class="mono video-bar-title">▶ AGENV WALKTHROUGH (1080P · 38S · OVERVIEW → BLUEPRINT → RADAR → FLOW.MD)</span>
-            <a class="obs-open-link mono" href="./assets/agenv-launch-demo.mp4" target="_blank" rel="noopener">Download MP4 ↗</a>
+            <span class="mono video-bar-title">▶ AGPKG WALKTHROUGH (1080P · 38S · OVERVIEW → BLUEPRINT → RADAR → FLOW.MD)</span>
+            <a class="obs-open-link mono" href="./assets/agpkg-launch-demo.mp4" target="_blank" rel="noopener">Download MP4 ↗</a>
           </div>
-          <video controls playsinline preload="metadata" poster="./assets/agenv-launch-poster.png" style="display:block; width:100%; height:auto; background:#070B14;">
-            <source src="./assets/agenv-launch-demo.mp4" type="video/mp4" />
+          <video controls playsinline preload="metadata" poster="./assets/agpkg-launch-poster.png" style="display:block; width:100%; height:auto; background:#070B14;">
+            <source src="./assets/agpkg-launch-demo.mp4" type="video/mp4" />
           </video>
         </div>
 
         <div class="boundary-callout">
-          <strong>Why this exists:</strong> Running heavy specialist repos (<code>NVlabs/nanolize</code>, <code>ResearchBoost-Agent</code>, <code>OpenEvolve</code>, <code>Agentless</code>, <code>trailofbits/skills</code>, <code>oraios/serena</code>) directly in your main session inflates context up to <code>184.6k</code>–<code>239.1k</code> tokens, injects <code>83</code> MCP/plugin entries into main sessions, leaves tool debris &amp; failed edits (<code>30</code> Official / <code>17</code> Direct across the 6-upstream matrix), and mutates <code>27/31</code> live host repos before verification. On <code>packaging</code> (<code>128.5k</code> tokens), <code>Direct</code> exited <code>rc=1</code> after 22 turns at <code>121.9k</code> context leaving <code>pytest</code> hanging 60s (<code>0</code> passed), whereas <code>agenv</code> passed all <code>5,495</code> tests in <code>11.8s</code> at <code>13.8k</code> context with <code>0</code> host mutations.
+          <strong>Why this exists:</strong> Running heavy specialist repos (<code>NVlabs/nanolize</code>, <code>ResearchBoost-Agent</code>, <code>OpenEvolve</code>, <code>Agentless</code>, <code>trailofbits/skills</code>, <code>oraios/serena</code>) directly in your main session inflates context up to <code>184.6k</code>–<code>239.1k</code> tokens, injects <code>83</code> MCP/plugin entries into main sessions, leaves tool debris &amp; failed edits (<code>30</code> Official / <code>17</code> Direct across the 6-upstream matrix), and mutates <code>27/31</code> live host repos before verification. On <code>packaging</code> (<code>128.5k</code> tokens), <code>Direct</code> exited <code>rc=1</code> after 22 turns at <code>121.9k</code> context leaving <code>pytest</code> hanging 60s (<code>0</code> passed), whereas <code>agpkg</code> passed all <code>5,495</code> tests in <code>11.8s</code> at <code>13.8k</code> context with <code>0</code> host mutations.
         </div>
       </section>
 
@@ -162,19 +162,19 @@
       <section class="doc-section" id="news">
         <h2>News &amp; Roadmap</h2>
         <p class="lead">
-          Milestones and <code>v0.2.x</code> plan (full list in <a href="https://github.com/Aziily/agenv/blob/main/docs/ROADMAP.md" target="_blank" rel="noopener">docs/ROADMAP.md ↗</a>). <code>agenv</code> focuses on specialist capability workflows and has no plan to wrap generic coding agents.
+          Milestones and <code>v0.2.x</code> plan (full list in <a href="https://github.com/Aziily/agpkg/blob/main/docs/ROADMAP.md" target="_blank" rel="noopener">docs/ROADMAP.md ↗</a>). <code>agpkg</code> focuses on specialist capability workflows and has no plan to wrap generic coding agents.
         </p>
 
         <div class="mission-grid">
           <div class="mission-card">
             <div class="mission-card-kicker mono">2026-12-18 · 257 Live Runs</div>
             <h3>6-Upstream Fair 3-Way &amp; 100-Rep Timings</h3>
-            <p>Expanded fair 3-way evaluation (<code>93</code> runs / <code>31</code> per arm on <code>deepseek-flash</code>; <a href="https://github.com/Aziily/agenv/blob/main/docs/benchmarks/benchmark_results_20261218.json" target="_blank" rel="noopener">20261218.json ↗</a>) to all 6 external upstreams with 100-rep idle-CPU kernel timings, <code>0</code> debris &amp; <code>0</code> main MCP bloat (vs <code>30</code> / <code>83</code> Official), and <code>openevolve</code> <code>max_tokens</code> fix (<code>4096 → 16384</code>).</p>
+            <p>Expanded fair 3-way evaluation (<code>93</code> runs / <code>31</code> per arm on <code>deepseek-flash</code>; <a href="https://github.com/Aziily/agpkg/blob/main/docs/benchmarks/benchmark_results_20261218.json" target="_blank" rel="noopener">20261218.json ↗</a>) to all 6 external upstreams with 100-rep idle-CPU kernel timings, <code>0</code> debris &amp; <code>0</code> main MCP bloat (vs <code>30</code> / <code>83</code> Official), and <code>openevolve</code> <code>max_tokens</code> fix (<code>4096 → 16384</code>).</p>
           </div>
           <div class="mission-card">
             <div class="mission-card-kicker mono">2026-12-15 · Overhead Cut</div>
             <h3>One-Shot Freeze &amp; -44.3% Latency</h3>
-            <p>Bundled <code>agenv prepare --freeze</code>, 1,500-char <code>BOOT.md</code>, structured RO→RW handoff, and per-role <code>max_turns</code>: <code>Agentless</code> median latency dropped <code>156.2s → 87.0s</code> and large-repo combined tokens fell up to <code>-82.6%</code>.</p>
+            <p>Bundled <code>agpkg prepare --freeze</code>, 1,500-char <code>BOOT.md</code>, structured RO→RW handoff, and per-role <code>max_turns</code>: <code>Agentless</code> median latency dropped <code>156.2s → 87.0s</code> and large-repo combined tokens fell up to <code>-82.6%</code>.</p>
           </div>
           <div class="mission-card">
             <div class="mission-card-kicker mono">2026-12-14 · FLOW.md</div>
@@ -184,7 +184,7 @@
           <div class="mission-card">
             <div class="mission-card-kicker mono">2026-12-10 · v0.1.0</div>
             <h3>Isolated Envs &amp; Lockfiles</h3>
-            <p>Initial release: <code>$AGENV_HOME/envs/</code>, 4 native harness adapters, 11 built-in recipes + <code>serena</code> MCP pack, and <code>agenv.project.toml</code> + <code>agenv.lock.json</code>.</p>
+            <p>Initial release: <code>$AGPKG_HOME/envs/</code>, 4 native harness adapters, 11 built-in recipes + <code>serena</code> MCP pack, and <code>agpkg.project.toml</code> + <code>agpkg.lock.json</code>.</p>
           </div>
         </div>
 
@@ -199,7 +199,7 @@
       <section class="doc-section" id="benchmarks">
         <h2>Core Design &amp; 4-Part Evidence (257 Live Runs + 3 Native Smokes)</h2>
         <p class="lead">
-          All runs use <code>deepseek-flash</code> and report <strong>main-session peak context</strong>, <strong>combined total tokens (main + subagents)</strong>, <strong>Debris &amp; Failed Edits</strong>, <strong>Main MCP / Plugin Bloat</strong>, and <strong>Host Mutated Before Verify</strong> honestly (<a href="https://github.com/Aziily/agenv/blob/main/docs/benchmarks/benchmark_results_20261218.json" target="_blank" rel="noopener">benchmark_results_20261218.json ↗</a> · <a href="https://github.com/Aziily/agenv/blob/main/docs/benchmarks/BENCHMARKS.md" target="_blank" rel="noopener">BENCHMARKS.md ↗</a>).
+          All runs use <code>deepseek-flash</code> and report <strong>main-session peak context</strong>, <strong>combined total tokens (main + subagents)</strong>, <strong>Debris &amp; Failed Edits</strong>, <strong>Main MCP / Plugin Bloat</strong>, and <strong>Host Mutated Before Verify</strong> honestly (<a href="https://github.com/Aziily/agpkg/blob/main/docs/benchmarks/benchmark_results_20261218.json" target="_blank" rel="noopener">benchmark_results_20261218.json ↗</a> · <a href="https://github.com/Aziily/agpkg/blob/main/docs/benchmarks/BENCHMARKS.md" target="_blank" rel="noopener">BENCHMARKS.md ↗</a>).
         </p>
 
         <div class="obs-shell" id="benchmarkObservatory">
@@ -220,7 +220,7 @@
                 <img src="./assets/figures/01_context_isolation.svg" alt="Part 1: Log-x 10-repo context envelope and Bloat-to-0 lollipops (51 MCP, 21 LSP, 11 skills -> 0)" loading="lazy" />
               </div>
               <div class="obs-panel-bar">
-                <p class="obs-panel-note"><strong>Part 1 · Context Envelope &amp; Bloat→0 Isolation</strong> — Across 10 OSS repos (<code>1.8k–128.5k</code> tok), Direct spikes to <code>184.6k</code> (<code>tqdm</code>) and on <code>packaging</code> exited <code>rc=1</code> after 22 turns at <code>121.9k</code> context leaving <code>pytest</code> hanging 60s (<code>0</code> passed, <code>14</code> failed in-place edits), whereas <code>agenv</code> passed all <code>5,495</code> tests in <code>11.8s</code> at <code>13.8k</code> context. The Official <code>nanolize</code> 51-tool plugin hits <code>133.4k</code> med / <code>239.1k</code> max and <code>2.75M</code> total tokens. <code>agenv</code> holds main peak flat at <strong><code>13.8k</code> med</strong> (<code>-77.3%</code> vs Direct / <code>-89.0%</code> vs Official), zeroes main-session bloat (<code>51</code> MCP / <code>21</code> LSP / <code>11</code> skills → <code>0</code>), and cuts combined total tokens <strong><code>-48.0%</code> vs Official Plugin</strong> (<code>1.43M</code> vs <code>2.75M</code>) while transparently spending more total tokens than bare Direct (<code>1.24M</code> vs <code>0.56M</code>).</p>
+                <p class="obs-panel-note"><strong>Part 1 · Context Envelope &amp; Bloat→0 Isolation</strong> — Across 10 OSS repos (<code>1.8k–128.5k</code> tok), Direct spikes to <code>184.6k</code> (<code>tqdm</code>) and on <code>packaging</code> exited <code>rc=1</code> after 22 turns at <code>121.9k</code> context leaving <code>pytest</code> hanging 60s (<code>0</code> passed, <code>14</code> failed in-place edits), whereas <code>agpkg</code> passed all <code>5,495</code> tests in <code>11.8s</code> at <code>13.8k</code> context. The Official <code>nanolize</code> 51-tool plugin hits <code>133.4k</code> med / <code>239.1k</code> max and <code>2.75M</code> total tokens. <code>agpkg</code> holds main peak flat at <strong><code>13.8k</code> med</strong> (<code>-77.3%</code> vs Direct / <code>-89.0%</code> vs Official), zeroes main-session bloat (<code>51</code> MCP / <code>21</code> LSP / <code>11</code> skills → <code>0</code>), and cuts combined total tokens <strong><code>-48.0%</code> vs Official Plugin</strong> (<code>1.43M</code> vs <code>2.75M</code>) while transparently spending more total tokens than bare Direct (<code>1.24M</code> vs <code>0.56M</code>).</p>
                 <a class="obs-open-link mono" href="./assets/figures/01_context_isolation.svg" target="_blank" rel="noopener">Open SVG ↗</a>
               </div>
             </article>
@@ -230,7 +230,7 @@
                 <img src="./assets/figures/02_upstream_radar.svg" alt="Part 2: 6-Axis Capability Radar and 6-Upstream Parity across nanolize, ResearchBoost, OpenEvolve, Agentless, trailofbits, and Serena" loading="lazy" />
               </div>
               <div class="obs-panel-bar">
-                <p class="obs-panel-note"><strong>Part 2 · 6-Axis Capability Radar &amp; 6-Upstream Parity (93 Fair 3-Way Runs)</strong> — Across <code>nanolize</code>, <code>ResearchBoost</code> (100r idle-CPU), <code>OpenEvolve</code> (8 iters, <code>max_tokens=32768</code>, 100r), <code>Agentless</code> (6 bugs), <code>trailofbits/skills</code> (4 repos, 14 vulns), and <code>serena</code> (4 refactors, 21 LSP MCP), <code>agenv</code> scores <code>[86, 93, 100, 100, 100, 100]</code> vs Official <code>[95, 57, 8, 0, 0, 38]</code> and Direct <code>[88, 67, 29, 100, 32, 100]</code>, delivering <strong><code>0</code> Debris &amp; Failed Edits</strong> (vs <code>30</code> Off / <code>17</code> Dir), <strong><code>0</code> Main MCP/Skill Bloat</strong> (vs <code>83</code> Off), and <strong><code>0/31</code> Host Mutated Before Verify</strong> (vs <code>27/31</code> Off &amp; Dir), while honestly penalizing strict <code>150s</code>/<code>180s</code> timeouts.</p>
+                <p class="obs-panel-note"><strong>Part 2 · 6-Axis Capability Radar &amp; 6-Upstream Parity (93 Fair 3-Way Runs)</strong> — Across <code>nanolize</code>, <code>ResearchBoost</code> (100r idle-CPU), <code>OpenEvolve</code> (8 iters, <code>max_tokens=32768</code>, 100r), <code>Agentless</code> (6 bugs), <code>trailofbits/skills</code> (4 repos, 14 vulns), and <code>serena</code> (4 refactors, 21 LSP MCP), <code>agpkg</code> scores <code>[86, 93, 100, 100, 100, 100]</code> vs Official <code>[95, 57, 8, 0, 0, 38]</code> and Direct <code>[88, 67, 29, 100, 32, 100]</code>, delivering <strong><code>0</code> Debris &amp; Failed Edits</strong> (vs <code>30</code> Off / <code>17</code> Dir), <strong><code>0</code> Main MCP/Skill Bloat</strong> (vs <code>83</code> Off), and <strong><code>0/31</code> Host Mutated Before Verify</strong> (vs <code>27/31</code> Off &amp; Dir), while honestly penalizing strict <code>150s</code>/<code>180s</code> timeouts.</p>
                 <a class="obs-open-link mono" href="./assets/figures/02_upstream_radar.svg" target="_blank" rel="noopener">Open SVG ↗</a>
               </div>
             </article>
@@ -240,17 +240,17 @@
                 <img src="./assets/figures/03_flow_composition.svg" alt="Part 3: FLOW.md Pareto Frontier scatter on 6 compact packages and 4 realistic 24k-token 3-constraint services" loading="lazy" />
               </div>
               <div class="obs-panel-bar">
-                <p class="obs-panel-note"><strong>Part 3 · Composable Workflows (<code>FLOW.md</code> Pareto Frontier)</strong> — On 6 compact <code>~5k</code>-tok packages, single specialists fail coupled goals (<code>0/6</code>) while both Direct (<code>153.0x</code> / <code>-65.7%</code>, <code>74k</code> tot, <code>42</code> pre-verify host edits) and <code>agenv FLOW</code> (<code>112.7x</code> / <code>-58.6%</code>, <code>358k</code> tot, <code>0</code> host mut) reach <code>6/6</code>. On 4 realistic <code>~24k</code>-tok, 20-file services (<code>Security → Speed → Shrink</code>), 3-stage <code>FLOW.md</code> beats Direct <strong><code>170.2x</code> vs <code>54.1x</code> (<code>3.15x</code> faster)</strong>, <code>-83.6%</code> vs <code>-82.7%</code>, peak <code>18.7k</code> vs <code>32.5k</code> (<code>-42.3%</code>), and <strong><code>0/4</code> vs <code>4/4</code> pre-verify host mutations (<code>67</code> edits)</strong> (honest trade-off: <code>402k</code> vs <code>200k</code> total tokens, <code>104.1s</code> vs <code>35.6s</code>).</p>
+                <p class="obs-panel-note"><strong>Part 3 · Composable Workflows (<code>FLOW.md</code> Pareto Frontier)</strong> — On 6 compact <code>~5k</code>-tok packages, single specialists fail coupled goals (<code>0/6</code>) while both Direct (<code>153.0x</code> / <code>-65.7%</code>, <code>74k</code> tot, <code>42</code> pre-verify host edits) and <code>agpkg FLOW</code> (<code>112.7x</code> / <code>-58.6%</code>, <code>358k</code> tot, <code>0</code> host mut) reach <code>6/6</code>. On 4 realistic <code>~24k</code>-tok, 20-file services (<code>Security → Speed → Shrink</code>), 3-stage <code>FLOW.md</code> beats Direct <strong><code>170.2x</code> vs <code>54.1x</code> (<code>3.15x</code> faster)</strong>, <code>-83.6%</code> vs <code>-82.7%</code>, peak <code>18.7k</code> vs <code>32.5k</code> (<code>-42.3%</code>), and <strong><code>0/4</code> vs <code>4/4</code> pre-verify host mutations (<code>67</code> edits)</strong> (honest trade-off: <code>402k</code> vs <code>200k</code> total tokens, <code>104.1s</code> vs <code>35.6s</code>).</p>
                 <a class="obs-open-link mono" href="./assets/figures/03_flow_composition.svg" target="_blank" rel="noopener">Open SVG ↗</a>
               </div>
             </article>
 
             <article class="obs-panel" data-obs-panel="orchestration">
-              <div class="obs-svg-wrap" data-lightbox-src="./assets/figures/04_architecture_blueprint.svg" data-lightbox-alt="Part 4: Detailed agenv Systems Blueprint">
-                <img src="./assets/figures/04_architecture_blueprint.svg" alt="Part 4: agenv Systems Blueprint showing Host Process, $AGENV_HOME, OS Sandbox, Host SHA-256 Gate, and FLOW.md State Machine" loading="lazy" />
+              <div class="obs-svg-wrap" data-lightbox-src="./assets/figures/04_architecture_blueprint.svg" data-lightbox-alt="Part 4: Detailed agpkg Systems Blueprint">
+                <img src="./assets/figures/04_architecture_blueprint.svg" alt="Part 4: agpkg Systems Blueprint showing Host Process, $AGPKG_HOME, OS Sandbox, Host SHA-256 Gate, and FLOW.md State Machine" loading="lazy" />
               </div>
               <div class="obs-panel-bar">
-                <p class="obs-panel-note"><strong>Part 4 · Detailed Systems Blueprint</strong> — Nested trust boundaries: <code>Host Process</code> + <code>$AGENV_HOME/{envs,store,runs}</code> (40-char <code>upstream.lock</code> + <code>0600</code> scoped MCP) → <code>OS Sandbox</code> (<code>git worktree add --detach → seal_workspace()</code> + Seatbelt <code>6/6</code> denies / Linux <code>bwrap</code> + RO/RW subagents) → outside <code>Host SHA-256 O_NOFOLLOW Gate</code> (<code>PASS / TAMPERED exit 5</code>, <code>5/5</code> probes blocked) → <code>FLOW.md</code> <code>loop/hook/checkpoint/rollback</code>.</p>
+                <p class="obs-panel-note"><strong>Part 4 · Detailed Systems Blueprint</strong> — Nested trust boundaries: <code>Host Process</code> + <code>$AGPKG_HOME/{envs,store,runs}</code> (40-char <code>upstream.lock</code> + <code>0600</code> scoped MCP) → <code>OS Sandbox</code> (<code>git worktree add --detach → seal_workspace()</code> + Seatbelt <code>6/6</code> denies / Linux <code>bwrap</code> + RO/RW subagents) → outside <code>Host SHA-256 O_NOFOLLOW Gate</code> (<code>PASS / TAMPERED exit 5</code>, <code>5/5</code> probes blocked) → <code>FLOW.md</code> <code>loop/hook/checkpoint/rollback</code>.</p>
                 <a class="obs-open-link mono" href="./assets/figures/04_architecture_blueprint.svg" target="_blank" rel="noopener">Open SVG ↗</a>
               </div>
             </article>
@@ -264,7 +264,7 @@
               <span class="mono" style="font-size:11.5px; font-weight:700; color:var(--emerald-ink);">INTERACTIVE 6-AXIS RADAR</span>
               <div class="radar-pills" id="radarArmPills" role="tablist" aria-label="Select benchmark arm">
                 <button class="radar-pill active" data-arm="all" type="button">Compare All</button>
-                <button class="radar-pill" data-arm="agenv" type="button"><span class="dot" style="background:#10b981;"></span>agenv</button>
+                <button class="radar-pill" data-arm="agpkg" type="button"><span class="dot" style="background:#10b981;"></span>agpkg</button>
                 <button class="radar-pill" data-arm="official" type="button"><span class="dot" style="background:#f59e0b;"></span>Official</button>
                 <button class="radar-pill" data-arm="direct" type="button"><span class="dot" style="background:#f43f5e;"></span>Direct</button>
               </div>
@@ -290,7 +290,7 @@
             <tr>
               <th>Upstream Repo &amp; Scope</th>
               <th>Official Upstream Repo</th>
-              <th><code>agenv</code> Subagent</th>
+              <th><code>agpkg</code> Subagent</th>
               <th>Direct Prompt</th>
             </tr>
           </thead>
@@ -347,7 +347,7 @@
       <section class="doc-section" id="architecture">
         <h2>Systems Blueprint &amp; Trust-Boundary Inspector</h2>
         <p class="lead">
-          <code>agenv</code> compiles one declarative <code>agenv.toml</code> to native subagents across Claude Code (<code>Agent</code>), Codex CLI (<code>spawn_agent</code>), DeepSeek Harness (<code>subagent</code>), and Antigravity (<code>invoke_subagent</code>) without editing <code>~/.claude</code>, <code>~/.codex</code>, <code>~/.dsh</code>, or <code>~/.gemini</code>. <strong>Hover, focus, or click any trust boundary</strong> below to dim unrelated layers and inspect its isolation contract (full design in <a href="https://github.com/Aziily/agenv/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noopener">docs/ARCHITECTURE.md ↗</a>).
+          <code>agpkg</code> compiles one declarative <code>agpkg.toml</code> to native subagents across Claude Code (<code>Agent</code>), Codex CLI (<code>spawn_agent</code>), DeepSeek Harness (<code>subagent</code>), and Antigravity (<code>invoke_subagent</code>) without editing <code>~/.claude</code>, <code>~/.codex</code>, <code>~/.dsh</code>, or <code>~/.gemini</code>. <strong>Hover, focus, or click any trust boundary</strong> below to dim unrelated layers and inspect its isolation contract (full design in <a href="https://github.com/Aziily/agpkg/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noopener">docs/ARCHITECTURE.md ↗</a>).
         </p>
 
         <div class="canvas-panel" id="blueprintPanel">
@@ -355,7 +355,7 @@
             <div class="toolbar-group" id="bpLayerPills" role="tablist" aria-label="Trust boundary filter">
               <button class="ctrl-btn active" data-bp-layer="all" type="button">All Layers</button>
               <button class="ctrl-btn" data-bp-layer="host" type="button">Host Process</button>
-              <button class="ctrl-btn" data-bp-layer="store" type="button">$AGENV_HOME</button>
+              <button class="ctrl-btn" data-bp-layer="store" type="button">$AGPKG_HOME</button>
               <button class="ctrl-btn" data-bp-layer="sandbox" type="button">OS Sandbox</button>
               <button class="ctrl-btn" data-bp-layer="gate" type="button">SHA-256 Gate</button>
               <button class="ctrl-btn" data-bp-layer="flow" type="button">FLOW.md</button>
@@ -370,7 +370,7 @@
           <div class="stage-narration">
             <div>
               <div class="narration-title" id="archStepTitle">Systems Blueprint — All Trust Boundaries Active</div>
-              <p class="narration-desc" id="archStepDesc">Hover or focus Host Process, $AGENV_HOME, OS Sandbox, SHA-256 Gate, or FLOW.md to dim unrelated paths over 180ms and inspect the active isolation contract.</p>
+              <p class="narration-desc" id="archStepDesc">Hover or focus Host Process, $AGPKG_HOME, OS Sandbox, SHA-256 Gate, or FLOW.md to dim unrelated paths over 180ms and inspect the active isolation contract.</p>
             </div>
             <span class="step-counter mono" id="archStepCounter">5 BOUNDARIES</span>
           </div>
@@ -419,7 +419,7 @@
       <section class="doc-section" id="why-sandbox">
         <h2>Isolation Boundaries &amp; Host Verification</h2>
         <p>
-          Reasoning loops and process sandboxes stay inside your harness (macOS Seatbelt / Linux <code>bwrap</code> / permission modes). <code>agenv</code> adds the four deterministic controls missing from direct prompts and global plugins: ephemeral <code>git-worktree</code> / <code>ro-snapshot</code>, physical <code>hidden_paths</code> stripping + git-history sealing, host SHA-256 verification (<code>os.O_NOFOLLOW</code>, exit code <code>5</code> on any 1-byte tamper), and zero global dotfile edits.
+          Reasoning loops and process sandboxes stay inside your harness (macOS Seatbelt / Linux <code>bwrap</code> / permission modes). <code>agpkg</code> adds the four deterministic controls missing from direct prompts and global plugins: ephemeral <code>git-worktree</code> / <code>ro-snapshot</code>, physical <code>hidden_paths</code> stripping + git-history sealing, host SHA-256 verification (<code>os.O_NOFOLLOW</code>, exit code <code>5</code> on any 1-byte tamper), and zero global dotfile edits.
         </p>
 
         <table class="compare-table" id="sandboxCompareTable">
@@ -427,7 +427,7 @@
             <tr>
               <th style="width: 30%">Control</th>
               <th style="width: 35%">Direct Prompt / Global Plugin</th>
-              <th style="width: 35%"><code>agenv</code> Isolation Layer</th>
+              <th style="width: 35%"><code>agpkg</code> Isolation Layer</th>
             </tr>
           </thead>
           <tbody></tbody>
@@ -445,68 +445,68 @@
       <!-- 5. Installation & Quickstart -->
       <section class="doc-section" id="quickstart">
         <h2>Installation &amp; Quickstart</h2>
-        <p>Install via <code>pip install agenv</code> or <code>uv tool install agenv</code>. All core commands support <code>--json</code>:</p>
+        <p>Install via <code>pip install agpkg</code> or <code>uv tool install agpkg</code>. All core commands support <code>--json</code>:</p>
 
         <div class="verb-grid">
           <div class="verb-card">
-            <div class="verb-name mono">agenv install</div>
-            <div class="verb-desc">Create isolated <code>.venv</code>, CLI shims, and env-scoped <code>[[mcp]]</code> under <code>$AGENV_HOME/envs/</code>.</div>
+            <div class="verb-name mono">agpkg install</div>
+            <div class="verb-desc">Create isolated <code>.venv</code>, CLI shims, and env-scoped <code>[[mcp]]</code> under <code>$AGPKG_HOME/envs/</code>.</div>
           </div>
           <div class="verb-card">
-            <div class="verb-name mono">agenv quickstart</div>
+            <div class="verb-name mono">agpkg quickstart</div>
             <div class="verb-desc">Write project-local harness bootloaders with zero global dotfile edits.</div>
           </div>
           <div class="verb-card">
-            <div class="verb-name mono">agenv env</div>
+            <div class="verb-name mono">agpkg env</div>
             <div class="verb-desc">List, inspect (including <code>mcp_servers</code>), export, or remove isolated environments.</div>
           </div>
           <div class="verb-card">
-            <div class="verb-name mono">agenv run</div>
+            <div class="verb-name mono">agpkg run</div>
             <div class="verb-desc">Execute multi-stage recipes or native upstream engines (<code>--engine native</code>) in a worktree.</div>
           </div>
           <div class="verb-card">
-            <div class="verb-name mono">agenv flow</div>
+            <div class="verb-name mono">agpkg flow</div>
             <div class="verb-desc">Run multi-stage <code>.flow.md</code> pipelines on one shared worktree or render offline HTML canvases.</div>
           </div>
           <div class="verb-card">
-            <div class="verb-name mono">agenv apply</div>
+            <div class="verb-name mono">agpkg apply</div>
             <div class="verb-desc">Fail-closed landing: runs <code>git apply --check --binary</code> only on <code>verify PASS</code> diffs.</div>
           </div>
         </div>
 
         <div class="code-box">
           <button class="copy-btn" data-copy-target="condaFlowCode">Copy</button>
-          <pre class="mono" id="condaFlowCode"># 1. Install agenv and initialize project-local bootloaders (zero global dotfile edits)
-pip install agenv                                    # or: uv tool install agenv
-agenv doctor --json
-agenv install nanolize --dry-run
-agenv install serena --dry-run
-agenv quickstart --target . --harness claude,agy,codex,dsh --json
+          <pre class="mono" id="condaFlowCode"># 1. Install agpkg and initialize project-local bootloaders (zero global dotfile edits)
+pip install agpkg                                    # or: uv tool install agpkg
+agpkg doctor --json
+agpkg install nanolize --dry-run
+agpkg install serena --dry-run
+agpkg quickstart --target . --harness claude,agy,codex,dsh --json
 
 # 2. Configure non-secret model routing profile (stores env var name only) &amp; project lockfile
-agenv profile add live-flash --provider openai-compatible \
+agpkg profile add live-flash --provider openai-compatible \
   --base-url https://api.deepseek.com --api-key-env DEEPSEEK_API_KEY \
   --fast deepseek-flash --balanced deepseek-flash --strong deepseek-flash
-agenv profile use live-flash &amp;&amp; agenv profile check
-agenv project init --target . --harness claude,codex -w deep-code-review -w researchboost -t tools/serena
-agenv sync --target . --frozen --json
+agpkg profile use live-flash &amp;&amp; agpkg profile check
+agpkg project init --target . --harness claude,codex -w deep-code-review -w researchboost -t tools/serena
+agpkg sync --target . --frozen --json
 
 # 3. Run in an ephemeral worktree and land the verified patch
-agenv run deep-code-review --target . --task "Audit auth flow"
-agenv flow render flows/dev-ship-loop.flow.md -o dev-ship-loop.html
-agenv flow run flows/dev-ship-loop.flow.md --target . --task "Implement and verify feature"
-agenv apply &lt;run_id&gt; --check
-agenv apply &lt;run_id&gt; --branch feat/verified-change</pre>
+agpkg run deep-code-review --target . --task "Audit auth flow"
+agpkg flow render flows/dev-ship-loop.flow.md -o dev-ship-loop.html
+agpkg flow run flows/dev-ship-loop.flow.md --target . --task "Implement and verify feature"
+agpkg apply &lt;run_id&gt; --check
+agpkg apply &lt;run_id&gt; --branch feat/verified-change</pre>
         </div>
 
         <h3 id="cli-reference">4-Level Coordinates &amp; Lineage</h3>
         <div class="code-box">
           <button class="copy-btn" data-copy-target="lineageCode">Copy</button>
           <pre class="mono" id="lineageCode"># &lt;domain&gt;::&lt;source&gt;::&lt;name&gt;::&lt;branch&gt;[@&lt;role&gt;]
-agenv registry --json
-agenv recipe new my-agent --kind verify --from-repo github:owner/repo --install --json
-agenv derive optimize::dagroup-pku::researchboost::main --branch arm64-neon --overlay-notes "Apple Silicon NEON"
-agenv lineage --json &amp;&amp; agenv sync-check --strict --json</pre>
+agpkg registry --json
+agpkg recipe new my-agent --kind verify --from-repo github:owner/repo --install --json
+agpkg derive optimize::dagroup-pku::researchboost::main --branch arm64-neon --overlay-notes "Apple Silicon NEON"
+agpkg lineage --json &amp;&amp; agpkg sync-check --strict --json</pre>
         </div>
       </section>
 
@@ -520,7 +520,7 @@ agenv lineage --json &amp;&amp; agenv sync-check --strict --json</pre>
         <div class="verb-grid">
           <div class="verb-card">
             <div class="verb-name mono">bug / fix</div>
-            <div class="verb-desc">Attach redacted <code>agenv doctor --json</code> and minimal repro; <code>fix(&lt;scope&gt;):</code> PRs add a regression test and pass <code>ruff</code> + offline <code>pytest</code>.</div>
+            <div class="verb-desc">Attach redacted <code>agpkg doctor --json</code> and minimal repro; <code>fix(&lt;scope&gt;):</code> PRs add a regression test and pass <code>ruff</code> + offline <code>pytest</code>.</div>
           </div>
           <div class="verb-card">
             <div class="verb-name mono">feat</div>
@@ -528,7 +528,7 @@ agenv lineage --json &amp;&amp; agenv sync-check --strict --json</pre>
           </div>
           <div class="verb-card">
             <div class="verb-name mono">export</div>
-            <div class="verb-desc">Declarative packages only (<code>agenv.toml</code>, 40-char <code>upstream.lock</code>, <code>install.sh</code>, <code>workflow.md</code>, <code>prompts/</code>) with per-role <code>max_turns</code>; no per-repo Python glue in <code>src/agenv/integrations/</code>.</div>
+            <div class="verb-desc">Declarative packages only (<code>agpkg.toml</code>, 40-char <code>upstream.lock</code>, <code>install.sh</code>, <code>workflow.md</code>, <code>prompts/</code>) with per-role <code>max_turns</code>; no per-repo Python glue in <code>src/agpkg/integrations/</code>.</div>
           </div>
           <div class="verb-card">
             <div class="verb-name mono">PyPI OIDC Release</div>
@@ -538,12 +538,12 @@ agenv lineage --json &amp;&amp; agenv sync-check --strict --json</pre>
 
         <p style="margin-top:14px;">
           Docs:
-          <a href="https://github.com/Aziily/agenv/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noopener">ARCHITECTURE.md ↗</a> ·
-          <a href="https://github.com/Aziily/agenv/blob/main/docs/ROADMAP.md" target="_blank" rel="noopener">ROADMAP.md ↗</a> ·
-          <a href="https://github.com/Aziily/agenv/blob/main/docs/benchmarks/BENCHMARKS.md" target="_blank" rel="noopener">BENCHMARKS.md ↗</a> ·
-          <a href="https://github.com/Aziily/agenv/blob/main/docs/benchmarks/benchmark_results_20261218.json" target="_blank" rel="noopener">20261218.json ↗</a> ·
-          <a href="https://github.com/Aziily/agenv/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener">CONTRIBUTING.md ↗</a> ·
-          <a href="https://github.com/Aziily/agenv/blob/main/SECURITY.md" target="_blank" rel="noopener">SECURITY.md ↗</a>
+          <a href="https://github.com/Aziily/agpkg/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noopener">ARCHITECTURE.md ↗</a> ·
+          <a href="https://github.com/Aziily/agpkg/blob/main/docs/ROADMAP.md" target="_blank" rel="noopener">ROADMAP.md ↗</a> ·
+          <a href="https://github.com/Aziily/agpkg/blob/main/docs/benchmarks/BENCHMARKS.md" target="_blank" rel="noopener">BENCHMARKS.md ↗</a> ·
+          <a href="https://github.com/Aziily/agpkg/blob/main/docs/benchmarks/benchmark_results_20261218.json" target="_blank" rel="noopener">20261218.json ↗</a> ·
+          <a href="https://github.com/Aziily/agpkg/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener">CONTRIBUTING.md ↗</a> ·
+          <a href="https://github.com/Aziily/agpkg/blob/main/SECURITY.md" target="_blank" rel="noopener">SECURITY.md ↗</a>
         </p>
       </section>
 
@@ -551,7 +551,7 @@ agenv lineage --json &amp;&amp; agenv sync-check --strict --json</pre>
       <section class="doc-section" id="workflow-studio">
         <h2>Built-in Package Catalog &amp; Workflow Studio (11 Recipes + <code>serena</code>)</h2>
         <p class="lead">
-          Inspect how each built-in recipe (<code>plan</code> · <code>build</code> · <code>optimize</code> · <code>verify</code>) or env tool pack (<code>serena</code>) maps its upstream workflow (<strong>Layer A</strong>) onto <code>agenv</code>'s isolated environment, worktree, and verification gate (<strong>Layer B</strong>).
+          Inspect how each built-in recipe (<code>plan</code> · <code>build</code> · <code>optimize</code> · <code>verify</code>) or env tool pack (<code>serena</code>) maps its upstream workflow (<strong>Layer A</strong>) onto <code>agpkg</code>'s isolated environment, worktree, and verification gate (<strong>Layer B</strong>).
         </p>
 
         <div class="filter-bar" id="agentFilterBar">
@@ -588,9 +588,9 @@ agenv lineage --json &amp;&amp; agenv sync-check --strict --json</pre>
               <button class="ctrl-btn" id="wfResetBtn">↺ Reset</button>
             </div>
             <div class="toolbar-group" id="wfViewModeGroup">
-              <button class="ctrl-btn active" data-mode="dual">Dual-Layer (Upstream + agenv)</button>
+              <button class="ctrl-btn active" data-mode="dual">Dual-Layer (Upstream + agpkg)</button>
               <button class="ctrl-btn" data-mode="upstream">Upstream Only</button>
-              <button class="ctrl-btn" data-mode="agenv">agenv Overlay Only</button>
+              <button class="ctrl-btn" data-mode="agpkg">agpkg Overlay Only</button>
             </div>
           </div>
 
@@ -605,8 +605,8 @@ agenv lineage --json &amp;&amp; agenv sync-check --strict --json</pre>
           </div>
 
           <div style="padding:14px 18px; border-top:1px solid var(--border); background:var(--bg-elevated);">
-            <div style="font-size:12.5px; font-weight:700; color:var(--text-strong); margin-bottom:4px;">How agenv Adapts It</div>
-            <p id="studioWhyAgenv" style="margin:0 0 8px; font-size:13.5px; color:var(--text);"></p>
+            <div style="font-size:12.5px; font-weight:700; color:var(--text-strong); margin-bottom:4px;">How agpkg Adapts It</div>
+            <p id="studioWhyAgpkg" style="margin:0 0 8px; font-size:13.5px; color:var(--text);"></p>
             <div style="font-size:12.5px; font-weight:700; color:var(--emerald); margin-bottom:4px;">Benchmark Notes</div>
             <p id="studioBenchmark" style="margin:0; font-size:13px; color:var(--text-muted);"></p>
           </div>
@@ -628,31 +628,31 @@ agenv lineage --json &amp;&amp; agenv sync-check --strict --json</pre>
       <section class="doc-section" id="package-anatomy">
         <h2>Declarative Package Layout</h2>
         <p class="lead">
-          Each recipe under <code>recipes/&lt;name&gt;/</code> or tool pack under <code>tools/&lt;name&gt;/</code> is self-contained: <code>agenv.toml</code>, a 40-char Git SHA pin in <code>upstream.lock</code>, an idempotent <code>install.sh</code>, <code>workflow.md</code>, and role prompts.
+          Each recipe under <code>recipes/&lt;name&gt;/</code> or tool pack under <code>tools/&lt;name&gt;/</code> is self-contained: <code>agpkg.toml</code>, a 40-char Git SHA pin in <code>upstream.lock</code>, an idempotent <code>install.sh</code>, <code>workflow.md</code>, and role prompts.
         </p>
 
         <div class="pkg-anatomy-grid">
           <div class="pkg-tree-card">
             <pre class="mono">recipes/nanolize/              # tools/serena/, recipes/researchboost/ ...
-├── <span style="color:var(--accent-2);font-weight:700;">agenv.toml</span>                # .venv, shims, [[mcp]], roles, sandbox, freeze globs
-├── <span style="color:var(--amber);font-weight:700;">upstream.lock</span>             # 40-char Git SHA pin → $AGENV_HOME/store/
-├── <span style="color:var(--emerald);font-weight:700;">install.sh</span>                # bash install.sh == agenv install &lt;pkg&gt;
+├── <span style="color:var(--accent-2);font-weight:700;">agpkg.toml</span>                # .venv, shims, [[mcp]], roles, sandbox, freeze globs
+├── <span style="color:var(--amber);font-weight:700;">upstream.lock</span>             # 40-char Git SHA pin → $AGPKG_HOME/store/
+├── <span style="color:var(--emerald);font-weight:700;">install.sh</span>                # bash install.sh == agpkg install &lt;pkg&gt;
 ├── workflow.md               # Role topology &amp; handoff playbook
 └── prompts/                  # Read-only / writable role prompts</pre>
           </div>
           <div class="code-box" style="margin:0;">
             <button class="copy-btn" data-copy-target="pkgInstallCode">Copy</button>
-            <pre class="mono" id="pkgInstallCode">agenv install nanolize --dry-run
-agenv install researchboost
-agenv install serena
-agenv install github:org/my-agent
+            <pre class="mono" id="pkgInstallCode">agpkg install nanolize --dry-run
+agpkg install researchboost
+agpkg install serena
+agpkg install github:org/my-agent
 
 # Or run the package installer directly
 bash recipes/nanolize/install.sh --dry-run --json
 
 # Inspect or remove isolated env
-agenv env inspect nanolize --json
-agenv uninstall nanolize</pre>
+agpkg env inspect nanolize --json
+agpkg uninstall nanolize</pre>
           </div>
         </div>
       </section>

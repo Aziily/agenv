@@ -1,6 +1,6 @@
-// Interactive motion engine & UI controller for the agenv documentation site.
+// Interactive motion engine & UI controller for the agpkg documentation site.
 (() => {
-  const DATA = window.AGENV_SITE_DATA;
+  const DATA = window.AGPKG_SITE_DATA;
   if (!DATA) return;
 
   const $ = (sel, root = document) => root.querySelector(sel);
@@ -14,14 +14,14 @@
     document.documentElement.setAttribute("data-theme", theme);
     if (themeBtn) themeBtn.textContent = theme === "dark" ? "☀️ Light" : "🌙 Dark";
     try {
-      localStorage.setItem("agenv-docs-theme", theme);
+      localStorage.setItem("agpkg-docs-theme", theme);
     } catch {
       // ignore storage restrictions
     }
   };
   let savedTheme = "dark";
   try {
-    savedTheme = localStorage.getItem("agenv-docs-theme") || "dark";
+    savedTheme = localStorage.getItem("agpkg-docs-theme") || "dark";
   } catch {
     savedTheme = "dark";
   }
@@ -129,7 +129,7 @@
 
   runHeroCountUp();
 
-  // ---------- 0b. Interactive Animated Hero Mental Model (agenv-overview Verification Trace) ----------
+  // ---------- 0b. Interactive Animated Hero Mental Model (agpkg-overview Verification Trace) ----------
   const HERO_STEPS = [
     {
       idx: 0,
@@ -141,13 +141,13 @@
       idx: 1,
       title: "2 / 3 · ENV + SANDBOX",
       caption:
-        "<strong>Env + Sandbox</strong> — Pinned 40-char SHA checkout in <code>$AGENV_HOME/envs/</code>, detached <code>git-worktree</code>, physical <code>hidden_paths</code> strip + git-history seal, and native OS sandbox (Seatbelt <code>6/6</code> denies / Linux <code>bwrap</code>).",
+        "<strong>Env + Sandbox</strong> — Pinned 40-char SHA checkout in <code>$AGPKG_HOME/envs/</code>, detached <code>git-worktree</code>, physical <code>hidden_paths</code> strip + git-history seal, and native OS sandbox (Seatbelt <code>6/6</code> denies / Linux <code>bwrap</code>).",
     },
     {
       idx: 2,
       title: "3 / 3 · VERIFIED PATCH",
       caption:
-        "<strong>Verified Patch</strong> — Outside the sandbox, host <code>agenv verify</code> checks <code>O_NOFOLLOW</code> SHA-256 hashes (<code>5/5</code> probes blocked, exit <code>5</code> on 1-byte tamper) before fail-closed <code>git apply --check</code> with <code>0</code> debris.",
+        "<strong>Verified Patch</strong> — Outside the sandbox, host <code>agpkg verify</code> checks <code>O_NOFOLLOW</code> SHA-256 hashes (<code>5/5</code> probes blocked, exit <code>5</code> on 1-byte tamper) before fail-closed <code>git apply --check</code> with <code>0</code> debris.",
     },
   ];
 
@@ -160,7 +160,7 @@
     const stepBtn = $("#heroStepBtn");
 
     host.innerHTML = `
-      <svg viewBox="0 0 1120 310" role="img" aria-label="Interactive agenv overview: Host Session to Env + Sandbox to Verified Patch">
+      <svg viewBox="0 0 1120 310" role="img" aria-label="Interactive agpkg overview: Host Session to Env + Sandbox to Verified Patch">
         <!-- Step 1: Host Session -->
         <g class="hm-step" data-hm-step="0" tabindex="0" role="button" aria-label="Step 1: Host Session">
           <rect class="hm-step-box" x="24" y="24" width="312" height="262" rx="20" fill="var(--svg-node-bg)" stroke="var(--svg-node-stroke)" stroke-width="1.6"/>
@@ -391,26 +391,26 @@
         return `
           <line x1="${cx}" y1="${cy}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="var(--svg-grid)" stroke-width="1"/>
           <text x="${lx.toFixed(1)}" y="${(ly + yOff).toFixed(1)}" text-anchor="${anchor}" fill="var(--text-strong)" font-size="11.5" font-weight="700">${ax.label}</text>
-          <text id="radarAxisVal-${i}" x="${lx.toFixed(1)}" y="${(ly + yOff + 14).toFixed(1)}" text-anchor="${anchor}" fill="var(--emerald-ink)" font-size="10.5" font-weight="700" font-family="monospace">${rd.arms.agenv.values[i]}</text>
+          <text id="radarAxisVal-${i}" x="${lx.toFixed(1)}" y="${(ly + yOff + 14).toFixed(1)}" text-anchor="${anchor}" fill="var(--emerald-ink)" font-size="10.5" font-weight="700" font-family="monospace">${rd.arms.agpkg.values[i]}</text>
         `;
       })
       .join("");
 
     svgHost.innerHTML = `
-      <svg viewBox="0 0 480 400" role="img" aria-label="Interactive 6-axis capability radar comparing agenv, Official, and Direct">
+      <svg viewBox="0 0 480 400" role="img" aria-label="Interactive 6-axis capability radar comparing agpkg, Official, and Direct">
         ${ringsMarkup}
         ${spokesMarkup}
         <polygon id="radarPolyDirect" class="radar-poly" points="${pointsStr(rd.arms.direct.values)}" fill="#f43f5e" fill-opacity="0.09" stroke="#e11d48" stroke-width="2" stroke-linejoin="round"/>
         <polygon id="radarPolyOfficial" class="radar-poly" points="${pointsStr(rd.arms.official.values)}" fill="#f59e0b" fill-opacity="0.11" stroke="#d97706" stroke-width="2.2" stroke-dasharray="6 4" stroke-linejoin="round"/>
-        <polygon id="radarPolyAgenv" class="radar-poly" points="${pointsStr(rd.arms.agenv.values)}" fill="#10b981" fill-opacity="0.24" stroke="#059669" stroke-width="3" stroke-linejoin="round"/>
-        <polygon id="radarFocusMorph" points="${pointsStr(rd.arms.agenv.values)}" fill="#10b981" fill-opacity="0" stroke="#10b981" stroke-width="0" stroke-linejoin="round" pointer-events="none"/>
+        <polygon id="radarPolyAgpkg" class="radar-poly" points="${pointsStr(rd.arms.agpkg.values)}" fill="#10b981" fill-opacity="0.24" stroke="#059669" stroke-width="3" stroke-linejoin="round"/>
+        <polygon id="radarFocusMorph" points="${pointsStr(rd.arms.agpkg.values)}" fill="#10b981" fill-opacity="0" stroke="#10b981" stroke-width="0" stroke-linejoin="round" pointer-events="none"/>
         <g id="radarDotsLayer"></g>
       </svg>
     `;
 
     const polyDirect = $("#radarPolyDirect", svgHost);
     const polyOfficial = $("#radarPolyOfficial", svgHost);
-    const polyAgenv = $("#radarPolyAgenv", svgHost);
+    const polyAgpkg = $("#radarPolyAgpkg", svgHost);
     const polyMorph = $("#radarFocusMorph", svgHost);
     const dotsLayer = $("#radarDotsLayer", svgHost);
 
@@ -427,7 +427,7 @@
     }
 
     let currentArm = "all";
-    let currentMorphVals = rd.arms.agenv.values.slice();
+    let currentMorphVals = rd.arms.agpkg.values.slice();
     let animFrame = null;
 
     function renderDots(vals, color) {
@@ -444,12 +444,12 @@
       if (armKey === "all") {
         if (summaryEl) {
           summaryEl.innerHTML =
-            "<strong style='color:var(--emerald-ink);'>Compare All Arms (93 Fair 3-Way Runs)</strong> — Click <code>agenv</code>, <code>Official</code>, or <code>Direct</code> to morph the radar polygon and inspect exact 6-upstream parity scores.";
+            "<strong style='color:var(--emerald-ink);'>Compare All Arms (93 Fair 3-Way Runs)</strong> — Click <code>agpkg</code>, <code>Official</code>, or <code>Direct</code> to morph the radar polygon and inspect exact 6-upstream parity scores.";
         }
         rd.axes.forEach((_, i) => {
           const el = $(`#radarAxisVal-${i}`, svgHost);
           if (el) {
-            el.textContent = `${rd.arms.agenv.values[i]} / ${rd.arms.official.values[i]} / ${rd.arms.direct.values[i]}`;
+            el.textContent = `${rd.arms.agpkg.values[i]} / ${rd.arms.official.values[i]} / ${rd.arms.direct.values[i]}`;
             el.setAttribute("fill", "var(--emerald-ink)");
           }
         });
@@ -468,7 +468,7 @@
       }
 
       if (upListEl) {
-        const displayKey = armKey === "all" ? "agenv" : armKey;
+        const displayKey = armKey === "all" ? "agpkg" : armKey;
         const armColor = rd.arms[displayKey].stroke;
         upListEl.innerHTML = rd.upstreams
           .map((u) => {
@@ -531,8 +531,8 @@
       updateSideReadout(armKey);
 
       if (armKey === "all") {
-        polyAgenv.setAttribute("fill-opacity", "0.24");
-        polyAgenv.setAttribute("stroke-opacity", "1");
+        polyAgpkg.setAttribute("fill-opacity", "0.24");
+        polyAgpkg.setAttribute("stroke-opacity", "1");
         polyOfficial.setAttribute("fill-opacity", "0.11");
         polyOfficial.setAttribute("stroke-opacity", "0.95");
         polyDirect.setAttribute("fill-opacity", "0.09");
@@ -551,10 +551,10 @@
             const scale = (arr) => arr.map((v) => v * eased);
             polyDirect.setAttribute("points", pointsStr(scale(rd.arms.direct.values)));
             polyOfficial.setAttribute("points", pointsStr(scale(rd.arms.official.values)));
-            const agCur = scale(rd.arms.agenv.values);
-            polyAgenv.setAttribute("points", pointsStr(agCur));
+            const agCur = scale(rd.arms.agpkg.values);
+            polyAgpkg.setAttribute("points", pointsStr(agCur));
             currentMorphVals = agCur;
-            renderDots(agCur, rd.arms.agenv.stroke);
+            renderDots(agCur, rd.arms.agpkg.stroke);
             if (raw < 1) {
               animFrame = requestAnimationFrame(drawAll);
             } else {
@@ -563,22 +563,22 @@
           };
           polyDirect.setAttribute("points", pointsStr(zeros));
           polyOfficial.setAttribute("points", pointsStr(zeros));
-          polyAgenv.setAttribute("points", pointsStr(zeros));
+          polyAgpkg.setAttribute("points", pointsStr(zeros));
           animFrame = requestAnimationFrame(drawAll);
         } else {
           polyDirect.setAttribute("points", pointsStr(rd.arms.direct.values));
           polyOfficial.setAttribute("points", pointsStr(rd.arms.official.values));
-          polyAgenv.setAttribute("points", pointsStr(rd.arms.agenv.values));
-          currentMorphVals = rd.arms.agenv.values.slice();
-          renderDots(rd.arms.agenv.values, rd.arms.agenv.stroke);
+          polyAgpkg.setAttribute("points", pointsStr(rd.arms.agpkg.values));
+          currentMorphVals = rd.arms.agpkg.values.slice();
+          renderDots(rd.arms.agpkg.values, rd.arms.agpkg.stroke);
         }
         return;
       }
 
       // Single-arm focus: dim background polygons, morph highlighted polygon cleanly
       const target = rd.arms[armKey];
-      polyAgenv.setAttribute("fill-opacity", "0.03");
-      polyAgenv.setAttribute("stroke-opacity", "0.22");
+      polyAgpkg.setAttribute("fill-opacity", "0.03");
+      polyAgpkg.setAttribute("stroke-opacity", "0.22");
       polyOfficial.setAttribute("fill-opacity", "0.03");
       polyOfficial.setAttribute("stroke-opacity", "0.22");
       polyDirect.setAttribute("fill-opacity", "0.03");
@@ -601,7 +601,7 @@
 
     // Initial render + one-shot draw-on when scrolled into view
     updateSideReadout("all");
-    renderDots(rd.arms.agenv.values, rd.arms.agenv.stroke);
+    renderDots(rd.arms.agpkg.values, rd.arms.agpkg.stroke);
     let radarDrawn = false;
     const rObs = new IntersectionObserver(
       (entries) => {
@@ -623,13 +623,13 @@
       label: "Host Process",
       counter: "BOUNDARY 1 / 5 · HOST",
       title: "Host Process — Main Agent Session (0 Dotfile Edits · 0 Main MCP Bloat)",
-      desc: "Runs your primary coding harness (Claude Code, Codex CLI, DeepSeek Harness, or Antigravity) with a thin <200-word project-local bootloader. Invokes `agenv prepare --freeze` and never writes to `~/.claude`, `~/.codex`, `~/.dsh`, or `~/.gemini`.",
+      desc: "Runs your primary coding harness (Claude Code, Codex CLI, DeepSeek Harness, or Antigravity) with a thin <200-word project-local bootloader. Invokes `agpkg prepare --freeze` and never writes to `~/.claude`, `~/.codex`, `~/.dsh`, or `~/.gemini`.",
     },
     {
       id: "store",
-      label: "$AGENV_HOME",
+      label: "$AGPKG_HOME",
       counter: "BOUNDARY 2 / 5 · STORE",
-      title: "$AGENV_HOME — Isolated Env Store (envs/ · store/ · runs/)",
+      title: "$AGPKG_HOME — Isolated Env Store (envs/ · store/ · runs/)",
       desc: "Conda-style isolation root: `store/` holds immutable 40-char Git SHA upstream checkouts (`upstream.lock`), `envs/` holds private `.venv`, CLI shims, and env-scoped `[[mcp]]`, and `runs/<run_id>/` stores ephemeral worktrees, diffs, and `0600` config backups.",
     },
     {
@@ -644,7 +644,7 @@
       label: "SHA-256 Gate",
       counter: "BOUNDARY 4 / 5 · GATE",
       title: "Host SHA-256 Gate (Outside Sandbox) — Fail-Closed Anti-Tamper Certifier",
-      desc: "Runs outside the subagent sandbox in a zero-API-key allowlisted environment. `agenv verify` re-hashes every frozen file with `os.O_NOFOLLOW`: any 1-byte tamper exits `5` (`FAIL_TAMPERED`, `5/5` adversarial probes blocked) and drops the patch; only `PASS` unlocks `git apply --check --binary`.",
+      desc: "Runs outside the subagent sandbox in a zero-API-key allowlisted environment. `agpkg verify` re-hashes every frozen file with `os.O_NOFOLLOW`: any 1-byte tamper exits `5` (`FAIL_TAMPERED`, `5/5` adversarial probes blocked) and drops the patch; only `PASS` unlocks `git apply --check --binary`.",
     },
     {
       id: "flow",
@@ -667,7 +667,7 @@
     const resetBtn = $("#archResetBtn");
 
     host.innerHTML = `
-      <svg viewBox="0 0 1140 536" role="img" aria-label="Interactive agenv Systems Blueprint with 5 inspectable trust boundaries">
+      <svg viewBox="0 0 1140 536" role="img" aria-label="Interactive agpkg Systems Blueprint with 5 inspectable trust boundaries">
         <!-- Connectors (tagged with endpoints so unrelated edges dim smoothly over 180ms) -->
         <g class="bp-connector" data-bp-edges="host,store">
           <line x1="466" y1="68" x2="500" y2="68" stroke="var(--text-muted)" stroke-width="2.2" stroke-linecap="round"/>
@@ -702,15 +702,15 @@
           <text x="36" y="41" fill="var(--text-muted)" font-size="10.5" font-weight="800" font-family="monospace" letter-spacing="0.06em">HOST PROCESS · MAIN AGENT SESSION</text>
           <text x="36" y="67" fill="var(--text-strong)" font-size="15" font-weight="700">Claude · Codex · dsh · Antigravity</text>
           <rect x="36" y="80" width="208" height="24" rx="6" fill="var(--svg-inner-bg)" stroke="var(--svg-node-stroke)"/>
-          <text x="46" y="96" fill="var(--text)" font-size="11" font-family="monospace">agenv prepare --freeze</text>
+          <text x="46" y="96" fill="var(--text)" font-size="11" font-family="monospace">agpkg prepare --freeze</text>
           <rect x="256" y="80" width="192" height="24" rx="6" fill="var(--svg-emerald-bg)" stroke="var(--emerald-border)"/>
           <text x="352" y="96" text-anchor="middle" fill="var(--emerald-ink)" font-size="11" font-weight="700" font-family="monospace">0 dotfile · 0 MCP bloat</text>
         </g>
 
-        <!-- Layer 2: $AGENV_HOME -->
-        <g class="bp-layer" data-bp-node="store" tabindex="0" role="button" aria-label="AGENV_HOME store boundary">
+        <!-- Layer 2: $AGPKG_HOME -->
+        <g class="bp-layer" data-bp-node="store" tabindex="0" role="button" aria-label="AGPKG_HOME store boundary">
           <rect class="bp-outer" x="508" y="18" width="614" height="100" rx="14" fill="var(--svg-node-bg)" stroke="var(--svg-node-stroke)" stroke-width="1.8"/>
-          <text x="526" y="41" fill="var(--text-muted)" font-size="10.5" font-weight="800" font-family="monospace" letter-spacing="0.06em">$AGENV_HOME · ISOLATED ENV STORE</text>
+          <text x="526" y="41" fill="var(--text-muted)" font-size="10.5" font-weight="800" font-family="monospace" letter-spacing="0.06em">$AGPKG_HOME · ISOLATED ENV STORE</text>
           <rect x="526" y="54" width="182" height="50" rx="9" fill="var(--svg-inner-bg)" stroke="var(--svg-node-stroke)"/>
           <text x="538" y="74" fill="var(--text-strong)" font-size="12.5" font-weight="700" font-family="monospace">envs/</text>
           <text x="538" y="92" fill="var(--text-muted)" font-size="10.5" font-family="monospace">.venv + [[mcp]]</text>
@@ -771,7 +771,7 @@
           <text x="940" y="164" text-anchor="middle" fill="#FFFFFF" font-size="10" font-weight="800" font-family="monospace" letter-spacing="0.06em">HOST SHA-256 GATE (OUTSIDE)</text>
 
           <rect x="836" y="186" width="266" height="90" rx="12" fill="var(--svg-node-bg)" stroke="var(--emerald-border)" stroke-width="1.5"/>
-          <text x="852" y="211" fill="var(--emerald-ink)" font-size="13.5" font-weight="700" font-family="monospace">agenv verify</text>
+          <text x="852" y="211" fill="var(--emerald-ink)" font-size="13.5" font-weight="700" font-family="monospace">agpkg verify</text>
           <text x="852" y="233" fill="var(--text)" font-size="11" font-family="monospace">O_NOFOLLOW · SHA-256 freeze</text>
           <text x="852" y="253" fill="var(--text-muted)" font-size="11" font-family="monospace">tests/ &amp; bench/ · 5/5 blocked</text>
 
@@ -851,7 +851,7 @@
         if (titleEl) titleEl.textContent = "Systems Blueprint — All 5 Trust Boundaries Active";
         if (descEl) {
           descEl.textContent =
-            "Hover, focus, or click Host Process, $AGENV_HOME, OS Sandbox, SHA-256 Gate, or FLOW.md to dim unrelated paths over 180ms and inspect the active isolation contract.";
+            "Hover, focus, or click Host Process, $AGPKG_HOME, OS Sandbox, SHA-256 Gate, or FLOW.md to dim unrelated paths over 180ms and inspect the active isolation contract.";
         }
         if (counterEl) counterEl.textContent = "5 BOUNDARIES";
       } else {
@@ -1066,7 +1066,7 @@
         { id: "SHA-256 PASS", state: "active" },
         { id: "git apply --check", state: "active" },
       ],
-      title: "Host SHA-256 Gate · PASS → Fail-Closed Landing (`agenv apply`)",
+      title: "Host SHA-256 Gate · PASS → Fail-Closed Landing (`agpkg apply`)",
       desc: "Re-hashes every frozen test & benchmark file via `os.O_NOFOLLOW`, passes full suite in a zero-API-key allowlisted env, and unlocks `git apply --check --binary` with `0` debris.",
     },
     {
@@ -1098,7 +1098,7 @@
         { id: "tampered-edit (reverted)", state: "rolled" },
       ],
       title: "Tamper Simulation · 1-Byte Test Edit Caught → Exit 5 & Automatic Rollback",
-      desc: "Host SHA-256 Gate detects a 1-byte modification inside frozen `tests/` (`O_NOFOLLOW`), returns `FAIL_TAMPERED` (exit `5`), rolls the worktree back to `ckpt-2`, and permanently blocks `agenv apply`.",
+      desc: "Host SHA-256 Gate detects a 1-byte modification inside frozen `tests/` (`O_NOFOLLOW`), returns `FAIL_TAMPERED` (exit `5`), rolls the worktree back to `ckpt-2`, and permanently blocks `agpkg apply`.",
     },
   ];
 
@@ -1327,7 +1327,7 @@
         </td>
         <td>
           <span class="pill-yes">Host-Enforced</span>
-          <div style="font-size:12.5px; color:var(--text); margin-top:6px;">${row.agenvNote}</div>
+          <div style="font-size:12.5px; color:var(--text); margin-top:6px;">${row.agpkgNote}</div>
         </td>
       </tr>`
       )
@@ -1412,15 +1412,15 @@
 
   function maxWfSteps(agent) {
     if (wfMode === "upstream") return agent.upstreamFlow.length;
-    if (wfMode === "agenv") return agent.agenvFlow.length;
-    return Math.max(agent.upstreamFlow.length, agent.agenvFlow.length);
+    if (wfMode === "agpkg") return agent.agpkgFlow.length;
+    return Math.max(agent.upstreamFlow.length, agent.agpkgFlow.length);
   }
 
   function renderWorkflowSvg(agent) {
     const host = $("#wfSvgHost");
     if (!host) return;
     const showUp = wfMode === "dual" || wfMode === "upstream";
-    const showAg = wfMode === "dual" || wfMode === "agenv";
+    const showAg = wfMode === "dual" || wfMode === "agpkg";
     const svgH = wfMode === "dual" ? 316 : 168;
 
     const drawTrack = (steps, yTop, trackLabel, trackColor, prefix) => {
@@ -1488,9 +1488,9 @@
     if (showAg) {
       const yAg = showUp ? 198 : 36;
       agRes = drawTrack(
-        agent.agenvFlow,
+        agent.agpkgFlow,
         yAg,
-        "LAYER B · AGENV ISOLATION & OVERLAY",
+        "LAYER B · AGPKG ISOLATION & OVERLAY",
         "#10b981",
         "A"
       );
@@ -1511,7 +1511,7 @@
       svgBody += `
         <rect x="32" y="138" width="924" height="28" rx="8" fill="var(--svg-bar-bg)" stroke="rgba(245,158,11,0.35)" />
         <text x="494" y="156" text-anchor="middle" fill="var(--svg-bar-text)" font-size="11" font-weight="700" font-family="monospace">
-          agenv Control Plane Bridge: agenv.toml + upstream.lock  ⇄  Isolated env  ⇄  Native Harness Sandbox + Worktree  ⇄  SHA-256 Verify + apply
+          agpkg Control Plane Bridge: agpkg.toml + upstream.lock  ⇄  Isolated env  ⇄  Native Harness Sandbox + Worktree  ⇄  SHA-256 Verify + apply
         </text>
       `;
     }
@@ -1531,19 +1531,19 @@
   function updateWfNarration(agent) {
     const total = maxWfSteps(agent);
     const uIdx = Math.min(wfStep, agent.upstreamFlow.length - 1);
-    const aIdx = Math.min(wfStep, agent.agenvFlow.length - 1);
+    const aIdx = Math.min(wfStep, agent.agpkgFlow.length - 1);
     const u = agent.upstreamFlow[uIdx];
-    const a = agent.agenvFlow[aIdx];
+    const a = agent.agpkgFlow[aIdx];
 
     if (wfMode === "upstream") {
       $("#wfStepTitle").textContent = `[Upstream U${uIdx + 1}] ${u.title} (${u.role})`;
       $("#wfStepDesc").textContent = u.desc;
-    } else if (wfMode === "agenv") {
-      $("#wfStepTitle").textContent = `[agenv A${aIdx + 1}] ${a.title} (${a.role})`;
+    } else if (wfMode === "agpkg") {
+      $("#wfStepTitle").textContent = `[agpkg A${aIdx + 1}] ${a.title} (${a.role})`;
       $("#wfStepDesc").textContent = a.desc;
     } else {
-      $("#wfStepTitle").textContent = `Stage ${wfStep + 1} — Upstream "${u.title}" ⇄ agenv "${a.title}"`;
-      $("#wfStepDesc").textContent = `Upstream: ${u.desc} | agenv: ${a.desc}`;
+      $("#wfStepTitle").textContent = `Stage ${wfStep + 1} — Upstream "${u.title}" ⇄ agpkg "${a.title}"`;
+      $("#wfStepDesc").textContent = `Upstream: ${u.desc} | agpkg: ${a.desc}`;
     }
     $("#wfStepCounter").textContent = `${wfStep + 1} / ${total}`;
   }
@@ -1554,7 +1554,7 @@
     $("#studioPackaging").textContent = agent.packaging;
     $("#studioCoord").textContent = agent.coord + (agent.parent ? `  (derived from ${agent.parent})` : "");
     $("#studioSummary").textContent = agent.summary;
-    $("#studioWhyAgenv").textContent = agent.whyAgenv;
+    $("#studioWhyAgpkg").textContent = agent.whyAgpkg;
     $("#studioBenchmark").textContent = agent.benchmarkNote;
 
     const pills = [
@@ -1609,17 +1609,17 @@
     const scriptHint = agent.parent ? "" : `   # or: bash ${pkgDir}/install.sh`;
     const envCmd = agent.upstreamRepo
       ? `# 1. Conda-style isolated install (config + upstream.lock + .venv + shims + env [[mcp]])\n` +
-        `agenv install ${agent.shortName}${scriptHint}\n` +
-        `agenv env inspect ${agent.shortName} --json\n\n`
+        `agpkg install ${agent.shortName}${scriptHint}\n` +
+        `agpkg env inspect ${agent.shortName} --json\n\n`
       : "";
     $("#studioCmdCode").textContent =
       envCmd +
       `# ${envCmd ? "2" : "1"}. Run isolated workflow & land verified patch (zero global pollution)\n` +
-      `agenv playbook ${agent.coord}\n` +
+      `agpkg playbook ${agent.coord}\n` +
       (agent.kindGroup === "tool"
-        ? `agenv project init --target . -t ${pkgDir} && agenv sync --target . --json`
-        : `agenv run ${agent.coord} --target . --task "Your goal"\n` +
-          `agenv apply <run_id> --check && agenv apply <run_id> --branch feat/${agent.shortName}`);
+        ? `agpkg project init --target . -t ${pkgDir} && agpkg sync --target . --json`
+        : `agpkg run ${agent.coord} --target . --task "Your goal"\n` +
+          `agpkg apply <run_id> --check && agpkg apply <run_id> --branch feat/${agent.shortName}`);
 
     renderWorkflowSvg(agent);
     updateWfNarration(agent);
@@ -1778,7 +1778,7 @@
         </div>
         <div style="font-size:12.5px; color:var(--accent-2); margin-bottom:6px;" class="mono">${h.subagentMechanism}</div>
         <p style="font-size:12.5px; color:var(--text-muted); margin:0 0 8px;"><strong>Native Sandbox &amp; Permissions:</strong> ${h.nativeSandbox}</p>
-        <p style="font-size:12.5px; color:var(--text); margin:0 0 8px;"><strong>agenv Layer:</strong> ${h.agenvEnhancement}</p>
+        <p style="font-size:12.5px; color:var(--text); margin:0 0 8px;"><strong>agpkg Layer:</strong> ${h.agpkgEnhancement}</p>
         <div style="font-size:12px; color:var(--emerald-ink);">✓ ${h.liveProof}</div>
       </div>`
       )

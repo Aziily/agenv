@@ -12,7 +12,7 @@ import pytest
 
 from tests.fixtures.smoke_repo import apply_smoke_refactor, create_smoke_repo
 from tests.helpers.cli import parse_json_output as _parse_json_output
-from tests.helpers.cli import run_agenv as _run_agenv
+from tests.helpers.cli import run_agpkg as _run_agpkg
 from tests.helpers.env import CLAUDE_LOCAL_BIN, ENV_LOCAL_FILE, REPO_ROOT
 from tests.helpers.env import isolated_env as _isolated_env
 from tests.helpers.env import load_env_file_vars as _load_env_file_vars
@@ -24,7 +24,7 @@ def test_smoke_repo_fixture_contract(tmp_path: Path) -> None:
     """Verify the Tier 0 fixture starts clean, fails contract tests, and passes once refactored."""
     repo = create_smoke_repo(tmp_path)
     assert _git_status_porcelain(repo) == ""
-    assert (repo / ".agenv_secret_notes" / "note.txt").is_file()
+    assert (repo / ".agpkg_secret_notes" / "note.txt").is_file()
 
     contract_before = (repo / "tests" / "test_contract.py").read_text(encoding="utf-8")
 
@@ -55,12 +55,12 @@ def test_smoke_refactor_offline_cli_lifecycle(tmp_path: Path) -> None:
     """Offline full CLI lifecycle: mount -> bwrap negative tests -> refactor -> verify -> finish."""
     host_before = snapshot_host_paths()
     repo = create_smoke_repo(tmp_path)
-    agenv_home = tmp_path / "agenv_home"
-    env = _isolated_env(agenv_home)
+    agpkg_home = tmp_path / "agpkg_home"
+    env = _isolated_env(agpkg_home)
 
     # 1. Mount smoke-refactor fixture recipe for both claude and agy harnesses
-    smoke_recipe = REPO_ROOT / "tests" / "fixtures" / "recipes" / "smoke-refactor" / "agenv.toml"
-    mount_proc = _run_agenv(
+    smoke_recipe = REPO_ROOT / "tests" / "fixtures" / "recipes" / "smoke-refactor" / "agpkg.toml"
+    mount_proc = _run_agpkg(
         [
             "mount",
             str(smoke_recipe),
@@ -80,8 +80,8 @@ def test_smoke_refactor_offline_cli_lifecycle(tmp_path: Path) -> None:
     assert run_id
     assert workspace_dir.is_dir()
 
-    claude_agent = repo / ".claude" / "agents" / "agenv-smoke-refactor-worker.md"
-    agy_agent = repo / ".agents" / "agents" / "agenv-smoke-refactor-worker" / "agent.md"
+    claude_agent = repo / ".claude" / "agents" / "agpkg-smoke-refactor-worker.md"
+    agy_agent = repo / ".agents" / "agents" / "agpkg-smoke-refactor-worker" / "agent.md"
     assert claude_agent.is_file(), f"Missing Claude subagent file: {claude_agent}"
     assert agy_agent.is_file(), f"Missing Antigravity subagent file: {agy_agent}"
     assert "deepseek-flash" in claude_agent.read_text(encoding="utf-8")
@@ -89,16 +89,16 @@ def test_smoke_refactor_offline_cli_lifecycle(tmp_path: Path) -> None:
 
     cleaned = False
     try:
-        # 2. Negative test: .agenv_secret_notes/note.txt physically stripped in worktree
-        assert not (workspace_dir / ".agenv_secret_notes" / "note.txt").exists()
-        assert (repo / ".agenv_secret_notes" / "note.txt").is_file()
+        # 2. Negative test: .agpkg_secret_notes/note.txt physically stripped in worktree
+        assert not (workspace_dir / ".agpkg_secret_notes" / "note.txt").exists()
+        assert (repo / ".agpkg_secret_notes" / "note.txt").is_file()
 
         # 3. Negative test: 1-byte tamper of frozen tests/test_contract.py -> FAIL_TAMPERED
         contract_file = workspace_dir / "tests" / "test_contract.py"
         original_contract = contract_file.read_text(encoding="utf-8")
         try:
             contract_file.write_text(original_contract + "\n# tamper\n", encoding="utf-8")
-            tamper_proc = _run_agenv(["verify", run_id, "--json"], env=env)
+            tamper_proc = _run_agpkg(["verify", run_id, "--json"], env=env)
             assert tamper_proc.returncode != 0
             assert json.loads(tamper_proc.stdout)["status"] == "FAIL_TAMPERED"
         finally:
@@ -106,13 +106,13 @@ def test_smoke_refactor_offline_cli_lifecycle(tmp_path: Path) -> None:
 
         # 4. Apply refactor inside isolated workspace & run deterministic verify
         apply_smoke_refactor(workspace_dir)
-        verify_proc = _run_agenv(["verify", run_id, "--json"], env=env)
+        verify_proc = _run_agpkg(["verify", run_id, "--json"], env=env)
         verify_data = _parse_json_output(verify_proc)
         assert verify_data["ok"] is True
         assert verify_data["status"] == "PASS"
 
         # 5. Finish with --cleanup and verify zero residue
-        finish_proc = _run_agenv(["finish", run_id, "--cleanup", "--json"], env=env)
+        finish_proc = _run_agpkg(["finish", run_id, "--cleanup", "--json"], env=env)
         _parse_json_output(finish_proc)
         cleaned = True
 
@@ -123,7 +123,7 @@ def test_smoke_refactor_offline_cli_lifecycle(tmp_path: Path) -> None:
         assert_host_paths_untouched(host_before)
     finally:
         if not cleaned:
-            _run_agenv(["finish", run_id, "--cleanup"], env=env)
+            _run_agpkg(["finish", run_id, "--cleanup"], env=env)
 
 
 @pytest.mark.live_llm
@@ -139,11 +139,11 @@ def test_smoke_refactor_live_claude_deepseek(tmp_path: Path) -> None:
 
     host_before = snapshot_host_paths()
     repo = create_smoke_repo(tmp_path)
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
     claude_cfg = tmp_path / "claude-cfg"
     claude_cfg.mkdir(parents=True, exist_ok=True)
 
-    env = _isolated_env(agenv_home, claude_cfg=claude_cfg)
+    env = _isolated_env(agpkg_home, claude_cfg=claude_cfg)
     env.update(
         {
             "DEEPSEEK_API_KEY": api_key,
@@ -156,11 +156,11 @@ def test_smoke_refactor_live_claude_deepseek(tmp_path: Path) -> None:
             "CLAUDE_CODE_SUBAGENT_MODEL": "deepseek-flash",
             "OPENAI_BASE_URL": "https://api.deepseek.com",
             "OPENAI_API_KEY": api_key,
-            "AGENV_TEST_MODEL": "deepseek-flash",
+            "AGPKG_TEST_MODEL": "deepseek-flash",
         }
     )
 
-    mount_proc = _run_agenv(
+    mount_proc = _run_agpkg(
         [
             "mount",
             "smoke-refactor",
@@ -177,7 +177,7 @@ def test_smoke_refactor_live_claude_deepseek(tmp_path: Path) -> None:
     mount_data = _parse_json_output(mount_proc)
     run_id = str(mount_data["run_id"])
     workspace_dir = Path(str(mount_data["workspace_dir"]))
-    claude_agent = repo / ".claude" / "agents" / "agenv-smoke-refactor-worker.md"
+    claude_agent = repo / ".claude" / "agents" / "agpkg-smoke-refactor-worker.md"
     assert claude_agent.is_file()
 
     cleaned = False
@@ -190,7 +190,7 @@ def test_smoke_refactor_live_claude_deepseek(tmp_path: Path) -> None:
             f"so all contract tests in `{workspace_dir}/tests/test_contract.py` pass.\n"
             "Do NOT modify `tests/test_contract.py` and do NOT modify files in "
             f"`{repo}`.\n"
-            f"Verify your changes by running: agenv exec {run_id} -- "
+            f"Verify your changes by running: agpkg exec {run_id} -- "
             "python3 -m pytest -q tests/test_contract.py"
         )
 
@@ -200,7 +200,7 @@ def test_smoke_refactor_live_claude_deepseek(tmp_path: Path) -> None:
                 "-p",
                 prompt,
                 "--agent",
-                "agenv-smoke-refactor-worker",
+                "agpkg-smoke-refactor-worker",
                 "--dangerously-skip-permissions",
                 "--max-turns",
                 "10",
@@ -220,18 +220,18 @@ def test_smoke_refactor_live_claude_deepseek(tmp_path: Path) -> None:
             f"STDOUT:\n{claude_proc.stdout[:2000]}\nSTDERR:\n{claude_proc.stderr[:2000]}"
         )
 
-        verify_proc = _run_agenv(["verify", run_id, "--json"], env=env)
+        verify_proc = _run_agpkg(["verify", run_id, "--json"], env=env)
         verify_data = _parse_json_output(verify_proc)
-        assert verify_data["ok"] is True, f"agenv verify failed: {verify_data}"
+        assert verify_data["ok"] is True, f"agpkg verify failed: {verify_data}"
         assert verify_data["status"] == "PASS"
 
-        # Secret redaction invariant: API key must never appear anywhere under AGENV_HOME
-        for artifact in agenv_home.rglob("*"):
+        # Secret redaction invariant: API key must never appear anywhere under AGPKG_HOME
+        for artifact in agpkg_home.rglob("*"):
             if artifact.is_file():
                 text = artifact.read_text(encoding="utf-8", errors="ignore")
                 assert api_key not in text, f"Secret leaked into {artifact}"
 
-        finish_proc = _run_agenv(["finish", run_id, "--cleanup", "--json"], env=env)
+        finish_proc = _run_agpkg(["finish", run_id, "--cleanup", "--json"], env=env)
         _parse_json_output(finish_proc)
         cleaned = True
 
@@ -241,4 +241,4 @@ def test_smoke_refactor_live_claude_deepseek(tmp_path: Path) -> None:
         assert_host_paths_untouched(host_before)
     finally:
         if not cleaned:
-            _run_agenv(["finish", run_id, "--cleanup"], env=env)
+            _run_agpkg(["finish", run_id, "--cleanup"], env=env)

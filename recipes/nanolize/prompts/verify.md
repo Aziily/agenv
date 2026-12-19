@@ -4,7 +4,7 @@ You are executing Phase 3 (`nanolize::verify`, read-only) of an `NVlabs/nanolize
 
 ## Steps
 1. Read `<job_receipt_path>` from `Provisioned Run Assets` in `BOOT-verify.md`.
-2. Run deterministic verification via `agenv verify <run_id> --json`.
+2. Run deterministic verification via `agpkg verify <run_id> --json`.
 3. Report:
    - `ok`, `checks_passed`, `retained_check_count`, `failed_checks`
    - `original_tokens`, `delivered_tokens`, `reduction_pct`

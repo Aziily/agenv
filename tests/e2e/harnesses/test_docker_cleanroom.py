@@ -1,17 +1,17 @@
-"""Real clean-room non-root Docker container E2E test for agenv wheel installation & lifecycle.
+"""Real clean-room non-root Docker container E2E test for agpkg wheel installation & lifecycle.
 
 Builds a fresh `.whl` into `tmp_path` (never creating `dist/` in the repository), spins up a
 completely fresh non-root Docker container with ZERO host home mounts (mounting ONLY
 the built `.whl` read-only, `scripts/install.sh` read-only, and an empty fresh project directory),
 and proves end-to-end:
-  1. Fresh venv wheel installation (`agenv` from `.whl`).
-  2. `agenv version`, `agenv doctor --json`, `agenv registry --json` (15/15 `verified_live` from
+  1. Fresh venv wheel installation (`agpkg` from `.whl`).
+  2. `agpkg version`, `agpkg doctor --json`, `agpkg registry --json` (15/15 `verified_live` from
      bundled wheel recipes: 11 curated workflows + 4 atomic agents), and
-     `agenv playbook verify::local::deep-code-review::main --json`.
-  3. `agenv quickstart --target /work/demo --harness all --json` generating all 4 harnesses'
-     bootloader files (`agenv-runner`, `agenv-runner-ro`, `SKILL.md`, `AGENTS.md`).
-  4. Full offline workflow lifecycle (`agenv prepare smoke-refactor` -> `agenv freeze` ->
-     isolated fix -> `agenv verify` PASS -> `agenv finish --cleanup`) with untouched target repo
+     `agpkg playbook verify::local::deep-code-review::main --json`.
+  3. `agpkg quickstart --target /work/demo --harness all --json` generating all 4 harnesses'
+     bootloader files (`agpkg-runner`, `agpkg-runner-ro`, `SKILL.md`, `AGENTS.md`).
+  4. Full offline workflow lifecycle (`agpkg prepare smoke-refactor` -> `agpkg freeze` ->
+     isolated fix -> `agpkg verify` PASS -> `agpkg finish --cleanup`) with untouched target repo
      and zero dotfile pollution inside both the container and host.
 """
 
@@ -82,23 +82,23 @@ fi
 test -r /mnt/scripts/install.sh
 bash /mnt/scripts/install.sh --help >/dev/null
 
-# 1. Install agenv from the mounted wheel into a completely fresh venv
-export AGENV_HOME="/tmp/agenv-home"
+# 1. Install agpkg from the mounted wheel into a completely fresh venv
+export AGPKG_HOME="/tmp/agpkg-home"
 python3 -m venv /tmp/venv
 /tmp/venv/bin/pip install --quiet --no-input /mnt/wheel/*.whl pytest
 export PATH="/tmp/venv/bin:${PATH}"
 
 # 2. Core CLI introspection (version, doctor, 15/15 bundled verified_live registry, playbook)
-VERSION_OUT="$(agenv version)"
-echo "${VERSION_OUT}" | grep -q "^agenv "
+VERSION_OUT="$(agpkg version)"
+echo "${VERSION_OUT}" | grep -q "^agpkg "
 
 set +e
-DOCTOR_OUT="$(agenv doctor --json)"
+DOCTOR_OUT="$(agpkg doctor --json)"
 DOCTOR_RC=$?
 set -e
 
-REGISTRY_OUT="$(agenv registry --json)"
-PLAYBOOK_OUT="$(agenv playbook verify::local::deep-code-review::main --json)"
+REGISTRY_OUT="$(agpkg registry --json)"
+PLAYBOOK_OUT="$(agpkg playbook verify::local::deep-code-review::main --json)"
 
 # 3. Initialize a fresh uninitialized git repo inside /work/demo (no harness dotfiles)
 mkdir -p /work/demo/app /work/demo/tests
@@ -137,11 +137,11 @@ git -C /work/demo config user.email "cleanroom@example.test"
 git -C /work/demo add .
 git -C /work/demo commit -q -m "Initial buggy demo repo"
 
-# 4. Run agenv quickstart --harness all
-QUICKSTART_OUT="$(agenv quickstart --target /work/demo --harness all --json)"
+# 4. Run agpkg quickstart --harness all
+QUICKSTART_OUT="$(agpkg quickstart --target /work/demo --harness all --json)"
 
 # 5. Full offline workflow lifecycle: prepare -> freeze -> isolated fix -> verify -> finish
-PREPARE_OUT="$(agenv prepare smoke-refactor --target /work/demo --json)"
+PREPARE_OUT="$(agpkg prepare smoke-refactor --target /work/demo --json)"
 RUN_ID="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["run_id"])' "${PREPARE_OUT}")"
 WORKSPACE_DIR="$(
   python3 -c 'import json,sys; print(json.loads(sys.argv[1])["workspace_dir"])' "${PREPARE_OUT}"
@@ -151,7 +151,7 @@ BOOT_DOC_PATH="$(
 )"
 test -f "${BOOT_DOC_PATH}"
 
-FREEZE_OUT="$(agenv freeze "${RUN_ID}" --json)"
+FREEZE_OUT="$(agpkg freeze "${RUN_ID}" --json)"
 
 # Apply fix strictly inside isolated workspace_dir (never touch /work/demo or frozen tests)
 cat > "${WORKSPACE_DIR}/app/math_ops.py" <<'PYEOF'
@@ -165,19 +165,19 @@ def clamp(value: float, low: float, high: float) -> float:
     return value
 PYEOF
 
-# Default `agenv verify` must fail closed in a container without nested bwrap;
+# Default `agpkg verify` must fail closed in a container without nested bwrap;
 # passing explicit `--sandbox none` relies on the outer Docker container boundary.
 set +e
-VERIFY_FAIL_CLOSED_OUT="$(agenv verify "${RUN_ID}" --json)"
+VERIFY_FAIL_CLOSED_OUT="$(agpkg verify "${RUN_ID}" --json)"
 VERIFY_FAIL_CLOSED_RC=$?
 set -e
 if [[ "${VERIFY_FAIL_CLOSED_RC}" -eq 0 ]]; then
-  echo "ERROR: agenv verify silently degraded without bwrap!" >&2
+  echo "ERROR: agpkg verify silently degraded without bwrap!" >&2
   exit 1
 fi
 
-VERIFY_OUT="$(agenv verify "${RUN_ID}" --sandbox none --json)"
-FINISH_OUT="$(agenv finish "${RUN_ID}" --cleanup --json)"
+VERIFY_OUT="$(agpkg verify "${RUN_ID}" --sandbox none --json)"
+FINISH_OUT="$(agpkg finish "${RUN_ID}" --cleanup --json)"
 
 # Confirm worktree was removed and tracked files in /work/demo are untouched
 if [[ -e "${WORKSPACE_DIR}" ]]; then
@@ -223,7 +223,7 @@ from pathlib import Path
 home = Path(os.environ["HOME"])
 container_home_dotfiles = {
     rel: (home / rel).exists()
-    for rel in (".claude", ".codex", ".dsh", ".gemini", ".agenv")
+    for rel in (".claude", ".codex", ".dsh", ".gemini", ".agpkg")
 }
 
 summary = {
@@ -250,12 +250,12 @@ PYEOF
 @pytest.mark.docker_cleanroom
 @pytest.mark.skipif(not _docker_available(), reason="Docker daemon is not available")
 def test_docker_cleanroom_wheel_install_and_lifecycle(tmp_path: Path) -> None:
-    """Install built agenv wheel in a clean-room non-root Docker container and verify lifecycle."""
+    """Install built agpkg wheel in a clean-room non-root Docker container and verify lifecycle."""
     host_snap = snapshot_host_paths(
         extra=[
             Path.home() / ".gemini" / "antigravity-cli",
             Path.home() / ".cache" / "nanolize",
-            Path.home() / ".agenv",
+            Path.home() / ".agpkg",
         ]
     )
     dist_existed_before = (REPO_ROOT / "dist").exists()
@@ -275,8 +275,8 @@ def test_docker_cleanroom_wheel_install_and_lifecycle(tmp_path: Path) -> None:
     assert build_proc.returncode == 0, (
         f"uv build --wheel failed:\nSTDOUT:\n{build_proc.stdout}\nSTDERR:\n{build_proc.stderr}"
     )
-    wheels = sorted(wheel_dir.glob("agenv-*.whl"))
-    assert len(wheels) == 1, f"Expected exactly 1 agenv wheel in {wheel_dir}, got {wheels}"
+    wheels = sorted(wheel_dir.glob("agpkg-*.whl"))
+    assert len(wheels) == 1, f"Expected exactly 1 agpkg wheel in {wheel_dir}, got {wheels}"
 
     # 2. Build ephemeral non-root base image (python:3.12-slim + git + non-root user)
     base_image = "python:3.12-slim"
@@ -284,8 +284,8 @@ def test_docker_cleanroom_wheel_install_and_lifecycle(tmp_path: Path) -> None:
     uid = os.getuid() if os.getuid() > 0 else 10001
     gid = os.getgid() if os.getgid() > 0 else 10001
     run_suffix = uuid.uuid4().hex[:12]
-    image_tag = f"agenv-cleanroom-test:{run_suffix}"
-    container_name = f"agenv-cleanroom-run-{run_suffix}"
+    image_tag = f"agpkg-cleanroom-test:{run_suffix}"
+    container_name = f"agpkg-cleanroom-run-{run_suffix}"
     docker_ctx = tmp_path / "docker-ctx"
     docker_ctx.mkdir()
     (docker_ctx / "Dockerfile").write_text(
@@ -399,15 +399,15 @@ def test_docker_cleanroom_wheel_install_and_lifecycle(tmp_path: Path) -> None:
     # Assert non-root execution inside clean-room container
     assert summary["uid"] > 0
     assert summary["home"] == "/home/cleanuser"
-    assert summary["version"].startswith("agenv ")
+    assert summary["version"].startswith("agpkg ")
 
-    # Assert agenv doctor --json output structure & zero pollution inside container
+    # Assert agpkg doctor --json output structure & zero pollution inside container
     doctor = summary["doctor"]
-    assert doctor["agenv_version"] == "0.1.0"
+    assert doctor["agpkg_version"] == "0.1.0"
     assert doctor["binaries"]["git"]["available"] is True
     assert all(v is False for v in doctor["global_pollution_guard"].values())
 
-    # Assert agenv registry --json returns 15/15 verified_live from bundled wheel recipes
+    # Assert agpkg registry --json returns 15/15 verified_live from bundled wheel recipes
     # (11 curated workflows + 4 atomic agent primitives)
     registry = summary["registry"]
     entries = registry["recipes"]
@@ -431,28 +431,28 @@ def test_docker_cleanroom_wheel_install_and_lifecycle(tmp_path: Path) -> None:
         f"{[e.get('recipe_path') for e in entries]}"
     )
 
-    # Assert agenv playbook verify::local::deep-code-review::main --json
+    # Assert agpkg playbook verify::local::deep-code-review::main --json
     playbook = summary["playbook"]
     assert playbook["ok"] is True
     assert playbook["coord"] == "verify::local::deep-code-review::main"
     assert [r["id"] for r in playbook["roles"]] == ["triage", "reviewer", "fixer"]
 
-    # Assert agenv quickstart --target /work/demo --harness all --json generated all expected files
+    # Assert agpkg quickstart --target /work/demo --harness all --json generated all expected files
     quickstart = summary["quickstart"]
     assert quickstart["ok"] is True
     assert set(quickstart["selected_harnesses"]) == {"claude", "agy", "codex", "dsh"}
     expected_rel_files = [
-        ".claude/agents/agenv-runner.md",
-        ".claude/agents/agenv-runner-ro.md",
-        ".claude/skills/agenv/SKILL.md",
-        ".agents/agents/agenv-runner/agent.md",
-        ".agents/agents/agenv-runner-ro/agent.md",
-        ".agents/skills/agenv/SKILL.md",
-        ".codex/agents/agenv-runner.toml",
-        ".codex/agents/agenv-runner-ro.toml",
-        ".codex/skills/agenv/SKILL.md",
-        ".dsh/agenv-runner.yml",
-        ".dsh/skills/agenv/SKILL.md",
+        ".claude/agents/agpkg-runner.md",
+        ".claude/agents/agpkg-runner-ro.md",
+        ".claude/skills/agpkg/SKILL.md",
+        ".agents/agents/agpkg-runner/agent.md",
+        ".agents/agents/agpkg-runner-ro/agent.md",
+        ".agents/skills/agpkg/SKILL.md",
+        ".codex/agents/agpkg-runner.toml",
+        ".codex/agents/agpkg-runner-ro.toml",
+        ".codex/skills/agpkg/SKILL.md",
+        ".dsh/agpkg-runner.yml",
+        ".dsh/skills/agpkg/SKILL.md",
         "AGENTS.md",
     ]
     for rel in expected_rel_files:

@@ -16,14 +16,14 @@ from typing import Any
 
 import pytest
 
-from agenv.bridges import (
+from agpkg.bridges import (
     ResponsesToChatBridge,
     render_codex_bridge_config_toml,
     translate_chat_response_to_responses,
     translate_responses_request_to_chat,
 )
-from agenv.bridges._common import ReasoningCache
-from agenv.bridges.responses_proxy import extract_tool_namespaces
+from agpkg.bridges._common import ReasoningCache
+from agpkg.bridges.responses_proxy import extract_tool_namespaces
 
 
 class _MockChatUpstream:
@@ -422,7 +422,7 @@ def test_errors_redaction_413_chunked_and_502(caplog: pytest.LogCaptureFixture) 
             },
         )
 
-    caplog.set_level(logging.DEBUG, logger="agenv.bridges.responses_proxy")
+    caplog.set_level(logging.DEBUG, logger="agpkg.bridges.responses_proxy")
     with (
         _MockChatUpstream(upstream_fn) as upstream,
         ResponsesToChatBridge(
@@ -552,7 +552,7 @@ def test_midstream_disconnect_timeout_and_concurrent_requests(
                 },
             )
 
-    caplog.set_level(logging.WARNING, logger="agenv.bridges.responses_proxy")
+    caplog.set_level(logging.WARNING, logger="agpkg.bridges.responses_proxy")
     with (
         _MockChatUpstream(upstream_fn) as upstream,
         ResponsesToChatBridge(upstream.base_url, timeout_sec=0.12) as bridge,

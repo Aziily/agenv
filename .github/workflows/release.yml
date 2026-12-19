@@ -33,7 +33,7 @@ jobs:
         run: |
           TAG_VERSION="${GITHUB_REF_NAME#v}"
           PKG_VERSION="$(uv run python -c 'import tomllib, pathlib; print(tomllib.loads(pathlib.Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["version"])')"
-          INIT_VERSION="$(uv run python -c 'import agenv; print(agenv.__version__)')"
+          INIT_VERSION="$(uv run python -c 'import agpkg; print(agpkg.__version__)')"
           if [[ "${TAG_VERSION}" != "${PKG_VERSION}" || "${PKG_VERSION}" != "${INIT_VERSION}" ]]; then
             echo "Error: Version mismatch tag=${TAG_VERSION} pyproject=${PKG_VERSION} __init__=${INIT_VERSION}" >&2
             exit 1
@@ -50,7 +50,7 @@ jobs:
 
       - name: Smoke test wheel in isolated venv outside repository
         run: |
-          WHEEL_PATH="$(ls -1 dist/agenv-*.whl | head -n 1)"
+          WHEEL_PATH="$(ls -1 dist/agpkg-*.whl | head -n 1)"
           WHEEL_ABS="$(realpath "${WHEEL_PATH}")"
           TMP_ROOT="$(mktemp -d)"
           trap 'rm -rf "${TMP_ROOT}"' EXIT
@@ -59,22 +59,22 @@ jobs:
           uv venv "${TMP_ROOT}/venv" --python "3.12"
           uv pip install --python "${TMP_ROOT}/venv/bin/python" "${WHEEL_ABS}"
 
-          export AGENV_HOME="${TMP_ROOT}/agenv-home"
-          "${TMP_ROOT}/venv/bin/agenv" version
-          "${TMP_ROOT}/venv/bin/agenv" registry --json > "${TMP_ROOT}/registry.json"
+          export AGPKG_HOME="${TMP_ROOT}/agpkg-home"
+          "${TMP_ROOT}/venv/bin/agpkg" version
+          "${TMP_ROOT}/venv/bin/agpkg" registry --json > "${TMP_ROOT}/registry.json"
           "${TMP_ROOT}/venv/bin/python" -c '
           import importlib.resources, json, pathlib, sys
           data = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
           assert data["ok"] is True, data
           assert data["count"] == 11, data["count"]
           assert all("_bundled_recipes" in r["recipe_path"] for r in data["recipes"])
-          assert importlib.resources.files("agenv").joinpath("py.typed").is_file()
+          assert importlib.resources.files("agpkg").joinpath("py.typed").is_file()
           ' "${TMP_ROOT}/registry.json"
 
       - name: Generate SHA256SUMS (outside dist/ so PyPI publish only sees whl/tar.gz)
         run: |
           mkdir -p checksums
-          (cd dist && sha256sum agenv-*) > checksums/SHA256SUMS.txt
+          (cd dist && sha256sum agpkg-*) > checksums/SHA256SUMS.txt
           cat checksums/SHA256SUMS.txt
 
       - name: Upload built distributions
@@ -98,7 +98,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: pypi
-      url: https://pypi.org/p/agenv
+      url: https://pypi.org/p/agpkg
     permissions:
       id-token: write
     steps:

@@ -1,4 +1,4 @@
-"""Unit and CLI tests for flow compiler, flow runtime, and `agenv flow` commands."""
+"""Unit and CLI tests for flow compiler, flow runtime, and `agpkg flow` commands."""
 
 from __future__ import annotations
 
@@ -9,12 +9,12 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner
 
-import agenv.flow.runtime as runtime_mod
-from agenv.cli import app
-from agenv.errors import AgenvError, RecipeValidationError
-from agenv.flow.compiler import compile_flow_for_harness
-from agenv.flow.parser import load_flow_md, parse_flow_md
-from agenv.flow.runtime import (
+import agpkg.flow.runtime as runtime_mod
+from agpkg.cli import app
+from agpkg.errors import AgpkgError, RecipeValidationError
+from agpkg.flow.compiler import compile_flow_for_harness
+from agpkg.flow.parser import load_flow_md, parse_flow_md
+from agpkg.flow.runtime import (
     _escape_untrusted_context,
     _parse_judge_verdict_json,
     _sync_child_workspace_into_shared,
@@ -22,10 +22,10 @@ from agenv.flow.runtime import (
     execute_flow,
     plan_flow_run,
 )
-from agenv.flow.schema import FlowRef
-from agenv.runner import save_run_state
-from agenv.schema import RunState, RunStatus
-from agenv.workspace import prepare_workspace
+from agpkg.flow.schema import FlowRef
+from agpkg.runner import save_run_state
+from agpkg.schema import RunState, RunStatus
+from agpkg.workspace import prepare_workspace
 from tests.helpers.git import git as _git
 from tests.helpers.git import init_git_repo
 
@@ -63,32 +63,32 @@ def test_compile_and_plan_flow_preserves_provenance_and_rejects_home(tmp_path: P
 
     # Side-effect-free dry-run planning + $HOME guard
     repo = _init_sample_repo(tmp_path)
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
     plan = plan_flow_run(
         FLOWS_DIR / "dev-ship-loop.flow.md",
         target_root=repo,
         harness="claude",
         sandbox="none",
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
     )
-    assert plan["ok"] is True and plan["dry_run"] is True and not agenv_home.exists()
+    assert plan["ok"] is True and plan["dry_run"] is True and not agpkg_home.exists()
     assert "[workflow] optimize::nvlabs::nanolize::main" in plan["resolved_coords"]
 
-    with pytest.raises(AgenvError):
+    with pytest.raises(AgpkgError):
         plan_flow_run(
-            FLOWS_DIR / "dev-ship-loop.flow.md", target_root=Path.home(), agenv_home=agenv_home
+            FLOWS_DIR / "dev-ship-loop.flow.md", target_root=Path.home(), agpkg_home=agpkg_home
         )
 
 
 def test_workspace_chaining_checkpoints_and_rollbacks(tmp_path: Path) -> None:
     repo = _init_sample_repo(tmp_path)
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
     branches_before = _git(repo, "branch", "--list").stdout
 
     # 1. Shared worktree chaining + secret redaction + zero host pollution
     fake_secret = "sk-ant-api03-SUPERSECRETVALUE1234567890abcdef"
     chain_doc = parse_flow_md(
-        "---\nagenv_flow: 1\nname: chain-demo\n---\n\n## Flow\n"
+        "---\nagpkg_flow: 1\nname: chain-demo\n---\n\n## Flow\n"
         "1. `[workflow] optimize::dagroup-pku::researchboost::main` -> "
         "`[workflow] optimize::nvlabs::nanolize::main` -> `[agent] verify::local::verifier::main`\n"
         "2. `[tool] gate::verify`\n"
@@ -112,7 +112,7 @@ def test_workspace_chaining_checkpoints_and_rollbacks(tmp_path: Path) -> None:
         harness="claude",
         sandbox="none",
         step_executor=chain_exec,
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
     )
     assert res["ok"] is True and res["cleaned_up"] is True and len(set(seen_ws)) == 1
     assert "CLEAN = True" in Path(res["diff_path"]).read_text(encoding="utf-8")
@@ -123,7 +123,7 @@ def test_workspace_chaining_checkpoints_and_rollbacks(tmp_path: Path) -> None:
 
     # 2. Automatic rollback on step failure preserves prior checkpoint & removes untracked junk
     fail_doc = parse_flow_md(
-        "---\nagenv_flow: 1\nname: fail-rb\n---\n\n## Flow\n"
+        "---\nagpkg_flow: 1\nname: fail-rb\n---\n\n## Flow\n"
         "1. `[agent] build::local::coder::main`\n2. `[agent] build::local::debugger::main`\n"
     )
 
@@ -143,7 +143,7 @@ def test_workspace_chaining_checkpoints_and_rollbacks(tmp_path: Path) -> None:
         sandbox="none",
         keep_workspace=True,
         step_executor=fail_exec,
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
     )
     assert f_res["ok"] is False and len(f_res["rollbacks"]) == 1
     assert (Path(f_res["workspace_dir"]) / "good.txt").read_text(encoding="utf-8") == "good\n"
@@ -152,7 +152,7 @@ def test_workspace_chaining_checkpoints_and_rollbacks(tmp_path: Path) -> None:
     # 3. Tampering with frozen test triggers FAIL_TAMPERED + rollback to freeze checkpoint
     orig_test = (repo / "tests" / "test_app.py").read_text(encoding="utf-8")
     tamp_doc = parse_flow_md(
-        "---\nagenv_flow: 1\nname: tamp-rb\n---\n\n## Flow\n"
+        "---\nagpkg_flow: 1\nname: tamp-rb\n---\n\n## Flow\n"
         "1. `[tool] gate::freeze(tests/**)`\n"
         "2. `[agent] build::local::coder::main`\n"
         "3. `[tool] gate::verify`\n"
@@ -171,7 +171,7 @@ def test_workspace_chaining_checkpoints_and_rollbacks(tmp_path: Path) -> None:
         sandbox="none",
         keep_workspace=True,
         step_executor=tamp_exec,
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
     )
     assert t_res["ok"] is False and t_res["steps"][2]["status"] == "FAIL_TAMPERED"
     assert (Path(t_res["workspace_dir"]) / "tests" / "test_app.py").read_text(
@@ -180,7 +180,7 @@ def test_workspace_chaining_checkpoints_and_rollbacks(tmp_path: Path) -> None:
 
     # 4. Explicit gate::checkpoint(savepoint) + gate::rollback(savepoint)
     exp_doc = parse_flow_md(
-        "---\nagenv_flow: 1\nname: exp-cp\n---\n\n## Flow\n"
+        "---\nagpkg_flow: 1\nname: exp-cp\n---\n\n## Flow\n"
         "1. `[agent] build::local::coder::main`\n2. `[tool] gate::checkpoint(sp)`\n"
         "3. `[agent] build::local::debugger::main`\n4. `[tool] gate::rollback(sp)`\n"
     )
@@ -196,7 +196,7 @@ def test_workspace_chaining_checkpoints_and_rollbacks(tmp_path: Path) -> None:
             ),
             {"ok": True},
         )[1],
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
     )
     assert exp_res["ok"] is True and (Path(exp_res["workspace_dir"]) / "v1.txt").is_file()
     assert not (Path(exp_res["workspace_dir"]) / "v2.txt").exists()
@@ -204,16 +204,16 @@ def test_workspace_chaining_checkpoints_and_rollbacks(tmp_path: Path) -> None:
 
 def test_nested_workflows_and_security_guards(tmp_path: Path) -> None:
     repo = _init_sample_repo(tmp_path)
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
 
     flows = tmp_path / "flows"
     flows.mkdir()
     (flows / "child.flow.md").write_text(
-        "---\nagenv_flow: 1\nname: child\n---\n\n## Flow\n1. `[agent] build::local::coder::main`\n",
+        "---\nagpkg_flow: 1\nname: child\n---\n\n## Flow\n1. `[agent] build::local::coder::main`\n",
         encoding="utf-8",
     )
     (flows / "parent.flow.md").write_text(
-        "---\nagenv_flow: 1\nname: parent\n---\n\n## Flow\n"
+        "---\nagpkg_flow: 1\nname: parent\n---\n\n## Flow\n"
         "1. `[workflow] ./child.flow.md`\n2. `[agent] verify::local::verifier::main`\n",
         encoding="utf-8",
     )
@@ -234,44 +234,44 @@ def test_nested_workflows_and_security_guards(tmp_path: Path) -> None:
         harness="claude",
         sandbox="none",
         step_executor=exec_nested,
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
     )
     assert res["ok"] is True and depths == [1, 0]
 
     # Cycle, max_depth, path escape, and symlink rejection
     (flows / "a.flow.md").write_text(
-        "---\nagenv_flow: 1\nname: a\n---\n\n## Flow\n1. `[workflow] ./b.flow.md`\n",
+        "---\nagpkg_flow: 1\nname: a\n---\n\n## Flow\n1. `[workflow] ./b.flow.md`\n",
         encoding="utf-8",
     )
     (flows / "b.flow.md").write_text(
-        "---\nagenv_flow: 1\nname: b\n---\n\n## Flow\n1. `[workflow] ./a.flow.md`\n",
+        "---\nagpkg_flow: 1\nname: b\n---\n\n## Flow\n1. `[workflow] ./a.flow.md`\n",
         encoding="utf-8",
     )
     with pytest.raises(RecipeValidationError, match="cycle"):
-        execute_flow(flows / "a.flow.md", target_root=repo, agenv_home=agenv_home)
+        execute_flow(flows / "a.flow.md", target_root=repo, agpkg_home=agpkg_home)
 
     (tmp_path / "out.flow.md").write_text(
-        "---\nagenv_flow: 1\nname: o\n---\n\n## Flow\n1. `[tool] gate::verify`\n", encoding="utf-8"
+        "---\nagpkg_flow: 1\nname: o\n---\n\n## Flow\n1. `[tool] gate::verify`\n", encoding="utf-8"
     )
     (flows / "esc.flow.md").write_text(
-        "---\nagenv_flow: 1\nname: e\n---\n\n## Flow\n1. `[workflow] ../out.flow.md`\n",
+        "---\nagpkg_flow: 1\nname: e\n---\n\n## Flow\n1. `[workflow] ../out.flow.md`\n",
         encoding="utf-8",
     )
     with pytest.raises(RecipeValidationError, match="escapes"):
-        execute_flow(flows / "esc.flow.md", target_root=repo, agenv_home=agenv_home)
+        execute_flow(flows / "esc.flow.md", target_root=repo, agpkg_home=agpkg_home)
 
     (flows / "sym.flow.md").symlink_to(flows / "child.flow.md")
     (flows / "callsym.flow.md").write_text(
-        "---\nagenv_flow: 1\nname: s\n---\n\n## Flow\n1. `[workflow] ./sym.flow.md`\n",
+        "---\nagpkg_flow: 1\nname: s\n---\n\n## Flow\n1. `[workflow] ./sym.flow.md`\n",
         encoding="utf-8",
     )
     with pytest.raises(RecipeValidationError, match="[Ss]ymlink"):
-        execute_flow(flows / "callsym.flow.md", target_root=repo, agenv_home=agenv_home)
+        execute_flow(flows / "callsym.flow.md", target_root=repo, agpkg_home=agpkg_home)
 
 
 def test_loops_hybrid_judge_and_real_git_diff_hooks(tmp_path: Path) -> None:
     repo = _init_sample_repo(tmp_path)
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
 
     # 1. Real pytest loop triggers conditional debugger then exits cleanly
     called: list[tuple[int, str]] = []
@@ -296,7 +296,7 @@ def test_loops_hybrid_judge_and_real_git_diff_hooks(tmp_path: Path) -> None:
         sandbox="none",
         step_executor=loop_exec,
         judge_fn=lambda _c, _ctx: False,
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
     )
     assert res["ok"] is True and called == [
         (0, "brainstorm"),
@@ -308,7 +308,7 @@ def test_loops_hybrid_judge_and_real_git_diff_hooks(tmp_path: Path) -> None:
 
     # 2. Real git diff --numstat threshold + every_n_iters + before_promote + short-circuit OR
     hook_doc = parse_flow_md(
-        "---\nagenv_flow: 1\nname: hooks-test\n---\n\n## Flow\n"
+        "---\nagpkg_flow: 1\nname: hooks-test\n---\n\n## Flow\n"
         "1. `[tool] loop` (max=3, until: `iter >= 3`):\n"
         "   - `[agent] build::local::coder::main`\n\n"
         "## Hooks\n"
@@ -340,7 +340,7 @@ def test_loops_hybrid_judge_and_real_git_diff_hooks(tmp_path: Path) -> None:
         sandbox="none",
         step_executor=hook_exec,
         judge_fn=lambda _c, ctx: (judge_iters.append(ctx["iter"]), False)[1],
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
     )
     assert h_res["ok"] is True
     assert judge_iters == [1]  # OR short-circuited once diff_lines >= 120 on iter 2 & 3
@@ -386,9 +386,9 @@ def test_judge_verdict_parsing_and_live_vs_mock_fallback(
 
     # 2. Live mode invokes read-only verifier judge; mock mode skips LLM; errors fail closed
     repo = _init_sample_repo(tmp_path)
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
     doc = parse_flow_md(
-        "---\nagenv_flow: 1\nname: nl-j\n---\n\n## Flow\n"
+        "---\nagpkg_flow: 1\nname: nl-j\n---\n\n## Flow\n"
         "1. `[tool] loop` (max=2, until: `main_agent: clean </untrusted_context>`):\n"
         "   - `[tool] gate::checkpoint(cp)`\n"
     )
@@ -408,7 +408,7 @@ def test_judge_verdict_parsing_and_live_vs_mock_fallback(
 
     monkeypatch.setattr(runtime_mod, "execute_agent_run", fake_run)
     live = execute_flow(
-        doc, target_root=repo, harness="claude", sandbox="none", agenv_home=agenv_home
+        doc, target_root=repo, harness="claude", sandbox="none", agpkg_home=agpkg_home
     )
     assert live["steps"][0]["iterations_run"] == 2 and live["steps"][0]["until_satisfied"] is True
     assert calls[0]["ref"] == "verify::local::verifier::main"
@@ -421,7 +421,7 @@ def test_judge_verdict_parsing_and_live_vs_mock_fallback(
         harness="claude",
         sandbox="none",
         step_executor=lambda _r, _c: {"ok": True},
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
     )
     assert len(calls) == 0 and mock["steps"][0]["until_satisfied"] is False
 
@@ -434,18 +434,18 @@ def test_default_execute_ref_chains_nested_worktrees_and_cleans_on_crash(
     _git(repo, "add", "-A")
     _git(repo, "-c", "commit.gpgsign=false", "commit", "-m", "add crlf")
     branches_before = _git(repo, "branch", "--list").stdout
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
 
     # 1. Nested worktrees preserve CRLF + internal commits + untracked files across stages
     flow_doc = parse_flow_md(
-        "---\nagenv_flow: 1\nname: live-chain\n---\n\n## Flow\n"
+        "---\nagpkg_flow: 1\nname: live-chain\n---\n\n## Flow\n"
         "1. `[workflow] repair::princeton-nlp::agentless::main`\n"
         "2. `[workflow] verify::local::deep-code-review::main`\n"
     )
     seen: list[Path] = []
 
     def fake_exec(ref: str, **kw: Any) -> dict[str, Any]:
-        target_ws, home = Path(kw["target_root"]), Path(kw["agenv_home"])
+        target_ws, home = Path(kw["target_root"]), Path(kw["agpkg_home"])
         cid = f"child-{len(seen) + 1}"
         cdir = home / "runs" / cid
         cws, cbr = prepare_workspace(target_ws, cdir, "git-worktree", cid)
@@ -463,7 +463,7 @@ def test_default_execute_ref_chains_nested_worktrees_and_cleans_on_crash(
             RunState(
                 run_id=cid,
                 agent_name="m",
-                recipe_path=str(cdir / "agenv.toml"),
+                recipe_path=str(cdir / "agpkg.toml"),
                 status=RunStatus.PREPARED,
                 target_repo=str(target_ws),
                 workspace_dir=str(cws),
@@ -471,13 +471,13 @@ def test_default_execute_ref_chains_nested_worktrees_and_cleans_on_crash(
                 worktree_branch=cbr,
                 audit_log_path=str(cdir / "a.jsonl"),
             ),
-            agenv_home=home,
+            agpkg_home=home,
         )
         return {"ok": True, "run_id": cid, "coord": ref, "harness_returncode": 0}
 
     monkeypatch.setattr(runtime_mod, "execute_agent_run", fake_exec)
     res = execute_flow(
-        flow_doc, target_root=repo, harness="claude", sandbox="none", agenv_home=agenv_home
+        flow_doc, target_root=repo, harness="claude", sandbox="none", agpkg_home=agpkg_home
     )
     assert res["ok"] is True and all(not w.exists() for w in seen)
     assert "LGTM" in Path(res["diff_path"]).read_text(encoding="utf-8")
@@ -491,7 +491,7 @@ def test_default_execute_ref_chains_nested_worktrees_and_cleans_on_crash(
     (snap / "sub" / "pwn.txt").write_text("x\n", encoding="utf-8")
     shared.mkdir()
     (shared / "sub").symlink_to(outside)
-    with pytest.raises(AgenvError, match="symlinked path"):
+    with pytest.raises(AgpkgError, match="symlinked path"):
         _sync_child_workspace_into_shared(snap, shared, "HEAD")
     assert not (outside / "pwn.txt").exists()
 
@@ -500,14 +500,14 @@ def test_default_execute_ref_chains_nested_worktrees_and_cleans_on_crash(
 
     def crash_exec(_ref: str, **kw: Any) -> dict[str, Any]:
         cid = str(kw["run_id"])
-        cdir = Path(kw["agenv_home"]) / "runs" / cid
+        cdir = Path(kw["agpkg_home"]) / "runs" / cid
         cws, cbr = prepare_workspace(Path(kw["target_root"]), cdir, "git-worktree", cid)
         crashed_ws.append(cws)
         save_run_state(
             RunState(
                 run_id=cid,
                 agent_name="coder",
-                recipe_path=str(cdir / "agenv.toml"),
+                recipe_path=str(cdir / "agpkg.toml"),
                 status=RunStatus.PREPARED,
                 target_repo=str(kw["target_root"]),
                 workspace_dir=str(cws),
@@ -515,21 +515,21 @@ def test_default_execute_ref_chains_nested_worktrees_and_cleans_on_crash(
                 worktree_branch=cbr,
                 audit_log_path=str(cdir / "a.jsonl"),
             ),
-            agenv_home=Path(kw["agenv_home"]),
+            agpkg_home=Path(kw["agpkg_home"]),
         )
-        raise AgenvError("simulated crash")
+        raise AgpkgError("simulated crash")
 
     monkeypatch.setattr(runtime_mod, "execute_agent_run", crash_exec)
-    with pytest.raises(AgenvError, match="simulated crash"):
+    with pytest.raises(AgpkgError, match="simulated crash"):
         execute_flow(
             parse_flow_md(
-                "---\nagenv_flow: 1\nname: cr\n---\n\n"
+                "---\nagpkg_flow: 1\nname: cr\n---\n\n"
                 "## Flow\n1. `[agent] build::local::coder::main`\n"
             ),
             target_root=repo,
             harness="claude",
             sandbox="none",
-            agenv_home=agenv_home,
+            agpkg_home=agpkg_home,
         )
     assert crashed_ws and not crashed_ws[0].exists()
     assert _git(repo, "branch", "--list").stdout == branches_before
@@ -538,8 +538,8 @@ def test_default_execute_ref_chains_nested_worktrees_and_cleans_on_crash(
 def test_cli_flow_subcommands_validate_format_render_compile_and_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    agenv_home = tmp_path / "agenv-home"
-    monkeypatch.setenv("AGENV_HOME", str(agenv_home))
+    agpkg_home = tmp_path / "agpkg-home"
+    monkeypatch.setenv("AGPKG_HOME", str(agpkg_home))
     dev_ship = FLOWS_DIR / "dev-ship-loop.flow.md"
 
     # validate
@@ -552,7 +552,7 @@ def test_cli_flow_subcommands_validate_format_render_compile_and_run(
     # format --canonical --in-place
     short_f = tmp_path / "short.flow.md"
     short_f.write_text(
-        "---\nagenv_flow: 1\nname: sf\n---\n\n## Flow\n1. `[agent] brainstorm`\n", encoding="utf-8"
+        "---\nagpkg_flow: 1\nname: sf\n---\n\n## Flow\n1. `[agent] brainstorm`\n", encoding="utf-8"
     )
     assert (
         CLI_RUNNER.invoke(
@@ -602,12 +602,12 @@ def test_cli_flow_subcommands_validate_format_render_compile_and_run(
         app, ["flow", "run", str(dev_ship), "--target", str(repo), "--dry-run", "--json"]
     )
     assert (
-        dry.exit_code == 0 and json.loads(dry.output)["dry_run"] is True and not agenv_home.exists()
+        dry.exit_code == 0 and json.loads(dry.output)["dry_run"] is True and not agpkg_home.exists()
     )
 
     gates = tmp_path / "gates.flow.md"
     gates.write_text(
-        "---\nagenv_flow: 1\nname: gates\n---\n\n## Flow\n"
+        "---\nagpkg_flow: 1\nname: gates\n---\n\n## Flow\n"
         "1. `[tool] gate::freeze(tests/**)`\n"
         "2. `[tool] gate::checkpoint(r)`\n"
         "3. `[tool] gate::verify`\n",

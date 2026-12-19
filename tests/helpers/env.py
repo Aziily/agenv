@@ -125,8 +125,8 @@ def resolve_deepseek_config(env_file: Path = ENV_LOCAL_FILE) -> tuple[str | None
         or DEFAULT_DEEPSEEK_BASE_URL
     )
     model = (
-        os.environ.get("AGENV_TEST_MODEL", "").strip()
-        or file_vars.get("AGENV_TEST_MODEL", "").strip()
+        os.environ.get("AGPKG_TEST_MODEL", "").strip()
+        or file_vars.get("AGPKG_TEST_MODEL", "").strip()
         or DEFAULT_DEEPSEEK_MODEL
     )
     return api_key, base_url, model
@@ -146,7 +146,7 @@ def require_live_prereqs(
 
 
 def isolated_env(
-    agenv_home: Path,
+    agpkg_home: Path,
     *,
     claude_cfg: Path | None = None,
     xdg_cache_home: Path | None = None,
@@ -155,16 +155,16 @@ def isolated_env(
     extra: dict[str, str] | None = None,
 ) -> dict[str, str]:
     """Build a subprocess environment strictly isolated under `tmp_path`."""
-    cache_dir = xdg_cache_home or (agenv_home / "cache")
-    codex_dir = codex_home or (agenv_home / "codex-home")
-    dsh_dir = dsh_home or (agenv_home / "dsh-home")
+    cache_dir = xdg_cache_home or (agpkg_home / "cache")
+    codex_dir = codex_home or (agpkg_home / "codex-home")
+    dsh_dir = dsh_home or (agpkg_home / "dsh-home")
     cache_dir.mkdir(parents=True, exist_ok=True)
     codex_dir.mkdir(parents=True, exist_ok=True)
 
     env = os.environ.copy()
     venv_bin = str(Path(sys.executable).parent)
     env["PATH"] = f"{venv_bin}{os.pathsep}{env.get('PATH', '')}"
-    env["AGENV_HOME"] = str(agenv_home)
+    env["AGPKG_HOME"] = str(agpkg_home)
     env["XDG_CACHE_HOME"] = str(cache_dir)
     env["CODEX_HOME"] = str(codex_dir)
     env["DSH_HOME"] = str(dsh_dir)
@@ -176,7 +176,7 @@ def isolated_env(
 
 
 def deepseek_isolated_env(
-    agenv_home: Path,
+    agpkg_home: Path,
     claude_cfg: Path,
     api_key: str,
     *,
@@ -194,11 +194,11 @@ def deepseek_isolated_env(
         "CLAUDE_CODE_SUBAGENT_MODEL": "deepseek-flash",
         "OPENAI_BASE_URL": DEFAULT_DEEPSEEK_BASE_URL,
         "OPENAI_API_KEY": api_key,
-        "AGENV_TEST_MODEL": DEFAULT_DEEPSEEK_MODEL,
+        "AGPKG_TEST_MODEL": DEFAULT_DEEPSEEK_MODEL,
     }
     if extra:
         deepseek_vars.update(extra)
-    return isolated_env(agenv_home, claude_cfg=claude_cfg, extra=deepseek_vars)
+    return isolated_env(agpkg_home, claude_cfg=claude_cfg, extra=deepseek_vars)
 
 
 deepseek_claude_env = deepseek_isolated_env

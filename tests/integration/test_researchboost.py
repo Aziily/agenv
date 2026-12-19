@@ -10,12 +10,12 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner
 
-from agenv.adapters.agy import LEGAL_AGY_TOOLS, AntigravityAdapter
-from agenv.adapters.claude import ClaudeCodeAdapter
-from agenv.cli import app
-from agenv.errors import AgenvError
-from agenv.fidelity import compute_sha256
-from agenv.integrations.researchboost import (
+from agpkg.adapters.agy import LEGAL_AGY_TOOLS, AntigravityAdapter
+from agpkg.adapters.claude import ClaudeCodeAdapter
+from agpkg.cli import app
+from agpkg.errors import AgpkgError
+from agpkg.fidelity import compute_sha256
+from agpkg.integrations.researchboost import (
     CLAWO_SERVE_TTL_MINUTES,
     RBA_FINAL_MARKER_REL,
     RBA_PROTECTED_DIRS,
@@ -28,9 +28,9 @@ from agenv.integrations.researchboost import (
     verify_rba_accept_gate,
     verify_rba_judge_manifest,
 )
-from agenv.orchestrator import _run_verify_checkpoint
-from agenv.runner import create_run, freeze_run, load_run_state
-from agenv.schema import RunState, RunStatus, load_recipe
+from agpkg.orchestrator import _run_verify_checkpoint
+from agpkg.runner import create_run, freeze_run, load_run_state
+from agpkg.schema import RunState, RunStatus, load_recipe
 from tests.helpers.git import init_git_repo
 
 FAKE_BENCH_SCRIPT = """\
@@ -65,7 +65,7 @@ def main() -> int:
             "marker_content": marker.read_text("utf-8").strip() if marker.is_file() else None,
             "formulation_hidden": not Path("formulation/secret.txt").exists(),
             "prep_hidden": not Path("prep/notes.txt").exists(),
-            "env_run_id": os.environ.get("AGENV_RUN_ID"),
+            "env_run_id": os.environ.get("AGPKG_RUN_ID"),
         },
     }
     if beh.get("write_check_json", True):
@@ -115,14 +115,14 @@ def _prepare_frozen_rba_run(
     behavior: dict[str, Any] | None = None,
     final_config: str | None = None,
 ) -> tuple[RunState, Path, Path]:
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
     target_repo = _init_git_repo(tmp_path / "target-repo")
     recipe, recipe_path = load_recipe("researchboost")
     state = create_run(
         recipe,
         recipe_path,
         target_repo,
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
         run_id=run_id,
         harness=["claude", "agy"],
         model_profile="deepseek-test",
@@ -149,18 +149,18 @@ def _prepare_frozen_rba_run(
     if behavior is not None:
         (ws / "fake_bench_behavior.json").write_text(json.dumps(behavior), encoding="utf-8")
 
-    freeze_rba_phase1(run_id, agenv_home=agenv_home)
-    return load_run_state(run_id, agenv_home=agenv_home), ws, agenv_home
+    freeze_rba_phase1(run_id, agpkg_home=agpkg_home)
+    return load_run_state(run_id, agpkg_home=agpkg_home), ws, agpkg_home
 
 
 @pytest.fixture(autouse=True)
 def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("AGENV_HOME", str(tmp_path / "agenv-home"))
+    monkeypatch.setenv("AGPKG_HOME", str(tmp_path / "agpkg-home"))
 
 
 def test_researchboost_recipe_schema_and_sha() -> None:
     rec, path = load_recipe("researchboost")
-    assert path.name == "agenv.toml" and rec.schema_version == "1.0"
+    assert path.name == "agpkg.toml" and rec.schema_version == "1.0"
     assert rec.agent.upstream_repo == "https://github.com/DAGroup-PKU/ResearchBoost-Agent"
     assert rec.agent.upstream_ref == RBA_UPSTREAM_SHA == "f55512babed53dbe80f81c76eebcbf94b439b44a"
     assert rec.agent.integration_mode == "multi_phase_subagent"
@@ -188,10 +188,10 @@ def test_researchboost_recipe_schema_and_sha() -> None:
 def test_phase1_and_phase2_rendering_claude_and_agy(tmp_path: Path) -> None:
     rec, path = load_recipe("researchboost")
     store_dir = _build_mock_rba_store(tmp_path / "mock-store")
-    run_dir = tmp_path / "agenv-home" / "runs" / "rba-render-001"
+    run_dir = tmp_path / "agpkg-home" / "runs" / "rba-render-001"
     ws_dir, shims_dir = (
         run_dir / "workspace",
-        tmp_path / "agenv-home" / "envs" / "researchboost" / "shims",
+        tmp_path / "agpkg-home" / "envs" / "researchboost" / "shims",
     )
     ws_dir.mkdir(parents=True)
     shims_dir.mkdir(parents=True)
@@ -213,13 +213,13 @@ def test_phase1_and_phase2_rendering_claude_and_agy(tmp_path: Path) -> None:
     p1 = tmp_path / "target-phase1"
     assert claude.mount(
         rec, state, p1, path.parent, store_dir=store_dir, shims_dir=shims_dir, phase=1
-    ).agent_names == ["agenv-researchboost-formulator"]
+    ).agent_names == ["agpkg-researchboost-formulator"]
     assert agy.mount(
         rec, state, p1, path.parent, store_dir=store_dir, shims_dir=shims_dir, phase=1
-    ).agent_names == ["agenv-researchboost-formulator"]
-    assert not (p1 / ".claude" / "agents" / "agenv-researchboost-optimizer.md").exists()
-    p1_c = (p1 / ".claude" / "agents" / "agenv-researchboost-formulator.md").read_text("utf-8")
-    p1_a = (p1 / ".agents" / "agents" / "agenv-researchboost-formulator" / "agent.md").read_text(
+    ).agent_names == ["agpkg-researchboost-formulator"]
+    assert not (p1 / ".claude" / "agents" / "agpkg-researchboost-optimizer.md").exists()
+    p1_c = (p1 / ".claude" / "agents" / "agpkg-researchboost-formulator.md").read_text("utf-8")
+    p1_a = (p1 / ".agents" / "agents" / "agpkg-researchboost-formulator" / "agent.md").read_text(
         "utf-8"
     )
     assert "Build bench/ and freeze numerics/." in p1_c and "DMD2 Optimization Goal" not in p1_c
@@ -233,13 +233,13 @@ def test_phase1_and_phase2_rendering_claude_and_agy(tmp_path: Path) -> None:
     p2 = tmp_path / "target-phase2"
     assert claude.mount(
         rec, state, p2, path.parent, store_dir=store_dir, shims_dir=shims_dir, phase=2
-    ).agent_names == ["agenv-researchboost-optimizer"]
+    ).agent_names == ["agpkg-researchboost-optimizer"]
     assert agy.mount(
         rec, state, p2, path.parent, store_dir=store_dir, shims_dir=shims_dir, phase=2
-    ).agent_names == ["agenv-researchboost-optimizer"]
-    assert not (p2 / ".claude" / "agents" / "agenv-researchboost-formulator.md").exists()
-    p2_c = (p2 / ".claude" / "agents" / "agenv-researchboost-optimizer.md").read_text("utf-8")
-    p2_a = (p2 / ".agents" / "agents" / "agenv-researchboost-optimizer" / "agent.md").read_text(
+    ).agent_names == ["agpkg-researchboost-optimizer"]
+    assert not (p2 / ".claude" / "agents" / "agpkg-researchboost-formulator.md").exists()
+    p2_c = (p2 / ".claude" / "agents" / "agpkg-researchboost-optimizer.md").read_text("utf-8")
+    p2_a = (p2 / ".agents" / "agents" / "agpkg-researchboost-optimizer" / "agent.md").read_text(
         "utf-8"
     )
     skills = [
@@ -275,7 +275,7 @@ def test_copy_upstream_numerics_and_judge_manifest_lifecycle(tmp_path: Path) -> 
     assert dst == (ws / "numerics").resolve() and not (dst / "leftover.py").exists()
     assert not (dst / "__pycache__").exists() and not (dst / "stale.pyc").exists()
     assert (dst / "sub" / "compare.py").is_file()
-    with pytest.raises(AgenvError, match="Upstream numerics directory not found"):
+    with pytest.raises(AgpkgError, match="Upstream numerics directory not found"):
         copy_upstream_numerics(tmp_path / "missing-store", ws)
 
     # Judge manifest computation & tamper/missing/unexpected detection
@@ -313,13 +313,13 @@ def test_copy_upstream_numerics_and_judge_manifest_lifecycle(tmp_path: Path) -> 
 
 
 def test_freeze_rba_phase1_and_accept_gate_passing_lifecycle(tmp_path: Path) -> None:
-    frozen, ws, agenv_home = _prepare_frozen_rba_run(
+    frozen, ws, agpkg_home = _prepare_frozen_rba_run(
         tmp_path,
         run_id="rba-pass-001",
         behavior={"status": "PASS", "speedup": 1.35, "correctness_passed": True},
         final_config="configs/dmd2.yaml",
     )
-    run_dir = agenv_home / "runs" / "rba-pass-001"
+    run_dir = agpkg_home / "runs" / "rba-pass-001"
     assert frozen.active_phase == 2
     assert set(RBA_RO_DIRS) <= set(frozen.readonly_paths)
     assert {"formulation", "prep"} <= set(frozen.hidden_paths)
@@ -343,7 +343,7 @@ def test_freeze_rba_phase1_and_accept_gate_passing_lifecycle(tmp_path: Path) -> 
     marker = ws / RBA_FINAL_MARKER_REL
     assert not marker.exists()
     verdict = verify_rba_accept_gate(
-        frozen.run_id, agenv_home=agenv_home, min_speedup=1.10, python_bin=Path(sys.executable)
+        frozen.run_id, agpkg_home=agpkg_home, min_speedup=1.10, python_bin=Path(sys.executable)
     )
     assert verdict["ok"] is True and verdict["status"] == "PASS" and verdict["stage"] == "accept"
     assert verdict["speedup"] == pytest.approx(1.35) and verdict["config"] == "configs/dmd2.yaml"
@@ -352,7 +352,7 @@ def test_freeze_rba_phase1_and_accept_gate_passing_lifecycle(tmp_path: Path) -> 
     assert probe["formulation_hidden"] is True and probe["prep_hidden"] is True
     assert probe["env_run_id"] == frozen.run_id and not marker.exists()
 
-    final_state = load_run_state(frozen.run_id, agenv_home=agenv_home)
+    final_state = load_run_state(frozen.run_id, agpkg_home=agpkg_home)
     assert (
         final_state.status == RunStatus.COMPLETED and Path(final_state.report_path or "").is_file()
     )
@@ -361,7 +361,7 @@ def test_freeze_rba_phase1_and_accept_gate_passing_lifecycle(tmp_path: Path) -> 
 def test_verify_rba_accept_gate_precheck_tamper_stray_and_missing_skip_bench(
     tmp_path: Path,
 ) -> None:
-    frozen, ws, agenv_home = _prepare_frozen_rba_run(tmp_path, run_id="rba-tamper-001")
+    frozen, ws, agpkg_home = _prepare_frozen_rba_run(tmp_path, run_id="rba-tamper-001")
     sentinel = ws / "bench_executed.sentinel"
 
     # 1. 1-byte tamper in bench/bench.py fails pre_check without running bench.py
@@ -369,7 +369,7 @@ def test_verify_rba_accept_gate_precheck_tamper_stray_and_missing_skip_bench(
     orig_bench = bench_py.read_bytes()
     bench_py.write_bytes(orig_bench + b" ")
     v_tamp = verify_rba_accept_gate(
-        frozen.run_id, agenv_home=agenv_home, min_speedup=1.10, python_bin=Path(sys.executable)
+        frozen.run_id, agpkg_home=agpkg_home, min_speedup=1.10, python_bin=Path(sys.executable)
     )
     assert (
         v_tamp["ok"] is False
@@ -377,7 +377,7 @@ def test_verify_rba_accept_gate_precheck_tamper_stray_and_missing_skip_bench(
         and v_tamp["stage"] == "pre_check"
     )
     assert v_tamp["tampered_files"] == ["bench/bench.py"] and not sentinel.exists()
-    assert load_run_state(frozen.run_id, agenv_home=agenv_home).status == RunStatus.FAILED
+    assert load_run_state(frozen.run_id, agpkg_home=agpkg_home).status == RunStatus.FAILED
     bench_py.write_bytes(orig_bench)
 
     # 2. Stray files in bench/ and numerics/ fail pre_check without running bench.py
@@ -385,7 +385,7 @@ def test_verify_rba_accept_gate_precheck_tamper_stray_and_missing_skip_bench(
         stray = ws / stray_rel
         stray.write_text("# injected\n", encoding="utf-8")
         v_stray = verify_rba_accept_gate(
-            frozen.run_id, agenv_home=agenv_home, python_bin=Path(sys.executable)
+            frozen.run_id, agpkg_home=agpkg_home, python_bin=Path(sys.executable)
         )
         assert v_stray["status"] == "FAIL_TAMPERED" and v_stray["unexpected_files"] == [stray_rel]
         assert not sentinel.exists()
@@ -394,7 +394,7 @@ def test_verify_rba_accept_gate_precheck_tamper_stray_and_missing_skip_bench(
     # 3. Missing frozen judge file fails pre_check without running bench.py
     (ws / "numerics" / "helper.py").unlink()
     v_miss = verify_rba_accept_gate(
-        frozen.run_id, agenv_home=agenv_home, python_bin=Path(sys.executable)
+        frozen.run_id, agpkg_home=agpkg_home, python_bin=Path(sys.executable)
     )
     assert v_miss["status"] == "FAIL_TAMPERED" and v_miss["missing_files"] == ["numerics/helper.py"]
     assert not sentinel.exists()
@@ -403,7 +403,7 @@ def test_verify_rba_accept_gate_precheck_tamper_stray_and_missing_skip_bench(
 def test_verify_rba_accept_gate_rejects_all_invalid_verdicts_and_cleans_marker(
     tmp_path: Path,
 ) -> None:
-    frozen, ws, agenv_home = _prepare_frozen_rba_run(tmp_path, run_id="rba-reject-all")
+    frozen, ws, agpkg_home = _prepare_frozen_rba_run(tmp_path, run_id="rba-reject-all")
     cases = [
         ({"final": False}, "not a full check --final"),
         ({"quick": True}, "not a full check --final"),
@@ -416,7 +416,7 @@ def test_verify_rba_accept_gate_rejects_all_invalid_verdicts_and_cleans_marker(
     for behavior, expected_substr in cases:
         (ws / "fake_bench_behavior.json").write_text(json.dumps(behavior), encoding="utf-8")
         verdict = verify_rba_accept_gate(
-            frozen.run_id, agenv_home=agenv_home, min_speedup=1.10, python_bin=Path(sys.executable)
+            frozen.run_id, agpkg_home=agpkg_home, min_speedup=1.10, python_bin=Path(sys.executable)
         )
         assert verdict["ok"] is False and verdict["status"] == "FAIL_VERIFY_CMD"
         assert verdict["stage"] == "accept"
@@ -425,7 +425,7 @@ def test_verify_rba_accept_gate_rejects_all_invalid_verdicts_and_cleans_marker(
             verdict["problems"],
         )
         assert not (ws / RBA_FINAL_MARKER_REL).exists()
-        assert load_run_state(frozen.run_id, agenv_home=agenv_home).status == RunStatus.FAILED
+        assert load_run_state(frozen.run_id, agpkg_home=agpkg_home).status == RunStatus.FAILED
 
 
 def test_build_clawo_goal_command(tmp_path: Path) -> None:
@@ -435,7 +435,7 @@ def test_build_clawo_goal_command(tmp_path: Path) -> None:
     state = RunState(
         run_id="rba-clawo-001",
         agent_name="researchboost",
-        recipe_path=str(tmp_path / "agenv.toml"),
+        recipe_path=str(tmp_path / "agpkg.toml"),
         target_repo=str(tmp_path / "repo"),
         workspace_dir=str(ws_dir),
         workspace_mode="git-worktree",
@@ -444,7 +444,7 @@ def test_build_clawo_goal_command(tmp_path: Path) -> None:
 
     argv, env = build_clawo_goal_command(state, objective_file=obj, contract_file=contract)
     assert env["OPENCLAW_SERVE_TTL_MINUTES"] == CLAWO_SERVE_TTL_MINUTES == "100000"
-    assert env["AGENV_RUN_ID"] == "rba-clawo-001" and env["AGENV_WORKSPACE"] == str(
+    assert env["AGPKG_RUN_ID"] == "rba-clawo-001" and env["AGPKG_WORKSPACE"] == str(
         ws_dir.resolve()
     )
     assert argv[:2] == ["clawo", "goal"] and "--json" in argv
@@ -482,7 +482,7 @@ def test_verify_rba_accept_gate_strips_ambient_secrets_and_pins_git_root(
     }.items():
         monkeypatch.setenv(k, v)
 
-    frozen, ws, agenv_home = _prepare_frozen_rba_run(tmp_path, run_id="rba-env-iso-001")
+    frozen, ws, agpkg_home = _prepare_frozen_rba_run(tmp_path, run_id="rba-env-iso-001")
     unrelated = _init_git_repo(tmp_path / "unrelated-repo")
     (ws / "bench" / "bench.py").write_text(
         "import argparse, json, os, sys\nfrom pathlib import Path\n"
@@ -498,7 +498,7 @@ def test_verify_rba_accept_gate_strips_ambient_secrets_and_pins_git_root(
         "sys.exit(0)\n",
         encoding="utf-8",
     )
-    freeze_rba_phase1(frozen.run_id, agenv_home=agenv_home)
+    freeze_rba_phase1(frozen.run_id, agpkg_home=agpkg_home)
 
     git_entry = ws / ".git"
     assert git_entry.is_dir()
@@ -507,7 +507,7 @@ def test_verify_rba_accept_gate_strips_ambient_secrets_and_pins_git_root(
     git_entry.write_text(f"gitdir: {(unrelated / '.git').resolve()}\n", encoding="utf-8")
     try:
         verdict = verify_rba_accept_gate(
-            frozen.run_id, agenv_home=agenv_home, min_speedup=1.10, python_bin=Path(sys.executable)
+            frozen.run_id, agpkg_home=agpkg_home, min_speedup=1.10, python_bin=Path(sys.executable)
         )
     finally:
         git_entry.unlink()
@@ -518,14 +518,14 @@ def test_verify_rba_accept_gate_strips_ambient_secrets_and_pins_git_root(
 
 
 def test_verify_rba_accept_gate_verifies_extra_protected_freeze_manifest(tmp_path: Path) -> None:
-    frozen, ws, agenv_home = _prepare_frozen_rba_run(tmp_path, run_id="rba-extra-protect-001")
+    frozen, ws, agpkg_home = _prepare_frozen_rba_run(tmp_path, run_id="rba-extra-protect-001")
     extra_file = ws / "extra_protected" / "gold.json"
     extra_file.parent.mkdir(parents=True)
     extra_file.write_text('{"gold": 1}\n', encoding="utf-8")
-    freeze_run(frozen.run_id, agenv_home=agenv_home, extra_protect=["extra_protected"])
+    freeze_run(frozen.run_id, agpkg_home=agpkg_home, extra_protect=["extra_protected"])
 
     v_ok = verify_rba_accept_gate(
-        frozen.run_id, agenv_home=agenv_home, min_speedup=1.10, python_bin=Path(sys.executable)
+        frozen.run_id, agpkg_home=agpkg_home, min_speedup=1.10, python_bin=Path(sys.executable)
     )
     assert v_ok["ok"] is True and v_ok["status"] == "PASS"
 
@@ -533,7 +533,7 @@ def test_verify_rba_accept_gate_verifies_extra_protected_freeze_manifest(tmp_pat
     sentinel.unlink(missing_ok=True)
     extra_file.write_text('{"gold": 999}\n', encoding="utf-8")
     v_tamp = verify_rba_accept_gate(
-        frozen.run_id, agenv_home=agenv_home, min_speedup=1.10, python_bin=Path(sys.executable)
+        frozen.run_id, agpkg_home=agpkg_home, min_speedup=1.10, python_bin=Path(sys.executable)
     )
     assert v_tamp["ok"] is False and v_tamp["status"] == "FAIL_TAMPERED"
     assert (
@@ -545,8 +545,8 @@ def test_verify_rba_accept_gate_verifies_extra_protected_freeze_manifest(tmp_pat
 def test_researchboost_generic_repo_falls_back_to_generic_sha256_verify(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    agenv_home = tmp_path / "agenv-home"
-    monkeypatch.setenv("AGENV_HOME", str(agenv_home))
+    agpkg_home = tmp_path / "agpkg-home"
+    monkeypatch.setenv("AGPKG_HOME", str(agpkg_home))
     repo = tmp_path / "generic_kernel_repo"
     for rel, txt in {
         "src/kernel.py": "def f(x):\n    return x * 2\n",
@@ -558,9 +558,9 @@ def test_researchboost_generic_repo_falls_back_to_generic_sha256_verify(
         p.write_text(txt, encoding="utf-8")
     _init_git_repo(repo)
 
-    recipe_path = Path(__file__).resolve().parents[2] / "recipes" / "researchboost" / "agenv.toml"
+    recipe_path = Path(__file__).resolve().parents[2] / "recipes" / "researchboost" / "agpkg.toml"
     recipe, resolved = load_recipe(recipe_path)
-    run_id = create_run(recipe, resolved, repo, agenv_home=agenv_home, phase=2).run_id
+    run_id = create_run(recipe, resolved, repo, agpkg_home=agpkg_home, phase=2).run_id
 
     runner = CliRunner()
     assert (
@@ -573,8 +573,8 @@ def test_researchboost_generic_repo_falls_back_to_generic_sha256_verify(
     ver_cli = runner.invoke(app, ["verify", run_id, "--json"])
     assert ver_cli.exit_code == 0 and json.loads(ver_cli.output)["status"] == "PASS"
 
-    state = load_run_state(run_id, agenv_home=agenv_home)
-    ver_orch = _run_verify_checkpoint(state, requested_sandbox="native", agenv_home=agenv_home)
+    state = load_run_state(run_id, agpkg_home=agpkg_home)
+    ver_orch = _run_verify_checkpoint(state, requested_sandbox="native", agpkg_home=agpkg_home)
     assert ver_orch["ok"] is True and ver_orch["status"] == "PASS"
 
     (Path(state.workspace_dir) / "bench" / "bench.py").write_text(

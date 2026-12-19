@@ -17,7 +17,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from agenv.integrations.researchboost import copy_upstream_numerics
+from agpkg.integrations.researchboost import copy_upstream_numerics
 
 GITIGNORE_TEXT = """\
 __pycache__/
@@ -463,8 +463,8 @@ RESERVED_ENV_KEYS = frozenset(
         "PYTHONHOME",
         "LD_PRELOAD",
         "LD_LIBRARY_PATH",
-        "AGENV_RUN_ID",
-        "AGENV_WORKSPACE",
+        "AGPKG_RUN_ID",
+        "AGPKG_WORKSPACE",
         "OMP_NUM_THREADS",
         "MKL_NUM_THREADS",
         "OPENBLAS_NUM_THREADS",
@@ -1603,7 +1603,7 @@ def create_rba_cpu_workspace(
         (tree_dir / "model.py").write_text(REFERENCE_MODEL_PY, encoding="utf-8")
         (tree_dir / "train.py").write_text(TRAIN_PY, encoding="utf-8")
 
-    # 2. Copy real upstream numerics/ verbatim via agenv helper
+    # 2. Copy real upstream numerics/ verbatim via agpkg helper
     copy_upstream_numerics(upstream_store_dir, repo_dir)
 
     # 3. Write bench/ (real MLPAdapter + full 4-gate bench.py)
@@ -1655,8 +1655,8 @@ def create_rba_cpu_workspace(
 
     # 6. Git-initialize and commit cleanly with repo-local identity
     _git(repo_dir, "init", "-b", "main")
-    _git(repo_dir, "config", "user.name", "agenv-rba-fixture")
-    _git(repo_dir, "config", "user.email", "rba-fixture@agenv.local")
+    _git(repo_dir, "config", "user.name", "agpkg-rba-fixture")
+    _git(repo_dir, "config", "user.email", "rba-fixture@agpkg.local")
     _git(repo_dir, "add", ".")
     _git(repo_dir, "commit", "-m", "Initial frozen ResearchBoost CPU MLP baseline")
 

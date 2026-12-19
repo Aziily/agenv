@@ -4,10 +4,10 @@ In NVlabs/nanolize/README.md (line 116):
   | hukkin/tomli | tomli-nano | TOML parsing | Python | -46.7% | 17/17 | All |
 
 This test clones/copies the real upstream `hukkin/tomli` repository (NO pre-existing
-`capabilities.json`), initializes `agenv` via `agenv init --bootloader`, and starts a
+`capabilities.json`), initializes `agpkg` via `agpkg init --bootloader`, and starts a
 NORMAL Claude Code main conversation (NO `--agent` flag) that dispatches two isolated
-`agenv-runner` subagents (`nanolize::discover` -> `nanolize::run`), then runs deterministic
-`agenv verify` and `agenv finish --cleanup`.
+`agpkg-runner` subagents (`nanolize::discover` -> `nanolize::run`), then runs deterministic
+`agpkg verify` and `agpkg finish --cleanup`.
 """
 
 from __future__ import annotations
@@ -20,18 +20,18 @@ from pathlib import Path
 
 import pytest
 
-from agenv.env_manager import create_env
-from agenv.integrations.nanolize import verify_nanolize_job
-from agenv.runner import load_run_state
-from tests.helpers.cli import agenv_cmd as _agenv_cmd
+from agpkg.env_manager import create_env
+from agpkg.integrations.nanolize import verify_nanolize_job
+from agpkg.runner import load_run_state
+from tests.helpers.cli import agpkg_cmd as _agpkg_cmd
 from tests.helpers.cli import parse_claude_json as _parse_claude_json
 from tests.helpers.env import CLAUDE_LOCAL_BIN, REPO_ROOT
 from tests.helpers.env import deepseek_isolated_env as _isolated_env
 from tests.helpers.env import require_live_prereqs as _require_live_prereqs
 from tests.helpers.guards import assert_host_paths_untouched, snapshot_host_paths
 
-LOCAL_TOMLI_CACHE = Path("/tmp/agenv-real-bench/tomli")
-REPORT_OUT = Path("/tmp/agenv-ab/tomli_real_report.json")
+LOCAL_TOMLI_CACHE = Path("/tmp/agpkg-real-bench/tomli")
+REPORT_OUT = Path("/tmp/agpkg-ab/tomli_real_report.json")
 
 
 def _prepare_tomli_repo(dest: Path) -> tuple[Path, str]:
@@ -69,20 +69,20 @@ def _prepare_tomli_repo(dest: Path) -> tuple[Path, str]:
 
 @pytest.mark.live_llm
 def test_real_reported_repo_tomli_main_conversation_dispatch(tmp_path: Path) -> None:
-    """Run real upstream hukkin/tomli through normal Claude Code main conversation + agenv."""
+    """Run real upstream hukkin/tomli through normal Claude Code main conversation + agpkg."""
     api_key = _require_live_prereqs()
     host_before = snapshot_host_paths()
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
     claude_cfg = tmp_path / "claude-cfg"
     claude_cfg.mkdir()
-    env = _isolated_env(agenv_home, claude_cfg, api_key)
+    env = _isolated_env(agpkg_home, claude_cfg, api_key)
 
-    create_env("nanolize", agenv_home=agenv_home)
+    create_env("nanolize", agpkg_home=agpkg_home)
     repo_dir, tomli_sha = _prepare_tomli_repo(tmp_path)
 
     init_proc = subprocess.run(
         [
-            *_agenv_cmd(),
+            *_agpkg_cmd(),
             "init",
             "--target",
             str(repo_dir),
@@ -104,14 +104,14 @@ def test_real_reported_repo_tomli_main_conversation_dispatch(tmp_path: Path) -> 
     assert init_proc.returncode == 0, init_proc.stdout + init_proc.stderr
 
     main_prompt = (
-        "Simplify this real upstream Python repository (`hukkin/tomli`) using `agenv`'s "
+        "Simplify this real upstream Python repository (`hukkin/tomli`) using `agpkg`'s "
         "hierarchical `<pkg>::<role>` multi-subagent workflow for `nanolize`.\n\n"
         "You MUST act strictly as the main coordinator and MUST NOT edit repository code yourself. "
         "Execute these exact steps in order:\n"
-        "1. Run `agenv roles nanolize --json`.\n"
-        "2. Run `agenv prepare nanolize::discover --target . --model-profile deepseek-test --json` "
+        "1. Run `agpkg roles nanolize --json`.\n"
+        "2. Run `agpkg prepare nanolize::discover --target . --model-profile deepseek-test --json` "
         "and capture `run_id` and `boot_doc_path` (`BOOT-discover.md`).\n"
-        "3. Dispatch subagent #1 via the native `Agent` tool (`subagent_type=\"agenv-runner\"`) "
+        "3. Dispatch subagent #1 via the native `Agent` tool (`subagent_type=\"agpkg-runner\"`) "
         "passing `BOOT-discover.md`.\n"
         "   Tell subagent #1 that `hukkin/tomli` does NOT have a pre-existing `capabilities.json`, "
         "so after opening `nanolize input-branch`, it must author `<notes_dir>/manifest.json` "
@@ -130,17 +130,17 @@ def test_real_reported_repo_tomli_main_conversation_dispatch(tmp_path: Path) -> 
         "   - Verify the 3 checks pass on the worktree, verify `nanolize doctor` reports "
         "`source_inventory` ready, and write `<discovery_receipt_path>` with "
         "`\"scope\": \"core\"`.\n"
-        "4. Prepare Stage 02-05 on the SAME run: `agenv prepare nanolize::run --target . "
+        "4. Prepare Stage 02-05 on the SAME run: `agpkg prepare nanolize::run --target . "
         "--run-id <run_id> --model-profile deepseek-test --json` and capture `BOOT-run.md`.\n"
-        "5. Dispatch subagent #2 via the native `Agent` tool (`subagent_type=\"agenv-runner\"`) "
+        "5. Dispatch subagent #2 via the native `Agent` tool (`subagent_type=\"agpkg-runner\"`) "
         "passing `BOOT-run.md` so it runs `nanolize doctor`, skips redundant `runner-trial` "
         "(passing `--no-runner-trial` to `review` to save time while still using real "
         "`--strategy controller` and `bwrap`), runs unattended `review` + `review-submit` with "
         "`--scope core`, polls `job-status` until terminal, stops the review/input-branch, and "
         "writes `nanolize_job.json`.\n"
         "6. After subagent #2 completes, run deterministic verification: "
-        "`agenv verify <run_id> --json`.\n"
-        "7. Run `agenv finish <run_id> --cleanup --json`.\n"
+        "`agpkg verify <run_id> --json`.\n"
+        "7. Run `agpkg finish <run_id> --cleanup --json`.\n"
         "8. Reply with a compact JSON summary containing `run_id`, `job_id`, `verify_ok`, "
         "`original_tokens`, `delivered_tokens`, `reduction_pct`, and `retained_check_count`."
     )
@@ -173,9 +173,9 @@ def test_real_reported_repo_tomli_main_conversation_dispatch(tmp_path: Path) -> 
     stats = doc.get("subagent_stats") or {}
     assert stats.get("spawned", 0) >= 2, f"Expected >=2 spawned subagents: {stats}"
     assert stats.get("completed", 0) >= 2, f"Expected >=2 completed subagents: {stats}"
-    assert stats.get("by_type", {}).get("agenv-runner", 0) >= 2, stats
+    assert stats.get("by_type", {}).get("agpkg-runner", 0) >= 2, stats
 
-    run_dirs = [d for d in (agenv_home / "runs").iterdir() if d.is_dir()]
+    run_dirs = [d for d in (agpkg_home / "runs").iterdir() if d.is_dir()]
     assert len(run_dirs) == 1, f"Expected 1 run dir, found {run_dirs}"
     run_dir = run_dirs[0]
     run_id = run_dir.name
@@ -205,11 +205,11 @@ def test_real_reported_repo_tomli_main_conversation_dispatch(tmp_path: Path) -> 
     ).stdout.strip()
     assert diff_stat == "", f"tomli tracked files modified: {diff_stat}"
 
-    state = load_run_state(run_id, agenv_home=agenv_home)
+    state = load_run_state(run_id, agpkg_home=agpkg_home)
     assert state.status.value == "CLEANED"
 
     # Secret leak + zero host pollution checks
-    for p in agenv_home.rglob("*"):
+    for p in agpkg_home.rglob("*"):
         if not p.is_file() or ".venv" in p.parts or "test-env" in p.parts:
             continue
         assert p.name != "runner-env.json", f"runner-env.json leaked: {p}"
@@ -225,7 +225,7 @@ def test_real_reported_repo_tomli_main_conversation_dispatch(tmp_path: Path) -> 
             "reported_checks": "17/17",
             "reported_scope": "All",
         },
-        "agenv_live_run": {
+        "agpkg_live_run": {
             "run_id": run_id,
             "job_id": job_receipt["job_id"],
             "status": job_receipt.get("status"),

@@ -1,4 +1,4 @@
-/* SGLang / Mintlify-inspired modern developer documentation theme for agenv */
+/* SGLang / Mintlify-inspired modern developer documentation theme for agpkg */
 :root {
   --bg: #0b0f19;
   --bg-elevated: #111827;
@@ -407,7 +407,7 @@ h3 { font-size: 16.5px; font-weight: 700; color: var(--text-strong); margin: 20p
 .radar-pill.active[data-arm="all"] {
   background: var(--bg-hover); color: var(--text-strong); border-color: var(--accent);
 }
-.radar-pill.active[data-arm="agenv"] {
+.radar-pill.active[data-arm="agpkg"] {
   background: var(--emerald-soft); color: var(--emerald-ink); border-color: var(--emerald-border);
 }
 .radar-pill.active[data-arm="official"] {

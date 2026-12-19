@@ -11,9 +11,9 @@ A zero-dependency, single-role root-cause debugger designed to isolate failing t
 ## Recommended Usage
 
 ```text
-agenv prepare -> agenv freeze -> debugger -> agenv verify -> agenv finish --cleanup
+agpkg prepare -> agpkg freeze -> debugger -> agpkg verify -> agpkg finish --cleanup
 ```
 
 1. **Freeze Tests**: Ensure `tests/**` are SHA-256 protected before applying any fix.
-2. **Localize & Fix**: Invoke `debugger` with failing test output; it isolates the root cause, patches production code, and re-runs `agenv exec <run_id> --role debugger -- pytest -q`.
-3. **Verify**: Follow with `verify::local::verifier::main` and `agenv verify` to confirm zero regressions.
+2. **Localize & Fix**: Invoke `debugger` with failing test output; it isolates the root cause, patches production code, and re-runs `agpkg exec <run_id> --role debugger -- pytest -q`.
+3. **Verify**: Follow with `verify::local::verifier::main` and `agpkg verify` to confirm zero regressions.

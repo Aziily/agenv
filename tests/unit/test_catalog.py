@@ -6,17 +6,17 @@ import re
 import tomllib
 from pathlib import Path
 
-from agenv.adapters import (
+from agpkg.adapters import (
     LEGAL_AGY_MODELS,
     LEGAL_AGY_TOOLS,
     AntigravityAdapter,
     ClaudeCodeAdapter,
     resolve_prompt_source,
 )
-from agenv.adapters.codex import CodexAdapter
-from agenv.adapters.dsh import DSH_SKILL_NAME_RE, DshAdapter
-from agenv.lineage import get_lineage_tree, list_registry, load_workflow_playbook
-from agenv.schema import SHA40_RE, Recipe, RunState, load_recipe
+from agpkg.adapters.codex import CodexAdapter
+from agpkg.adapters.dsh import DSH_SKILL_NAME_RE, DshAdapter
+from agpkg.lineage import get_lineage_tree, list_registry, load_workflow_playbook
+from agpkg.schema import SHA40_RE, Recipe, RunState, load_recipe
 from tests.helpers.env import REPO_ROOT
 
 RECIPES_DIR = REPO_ROOT / "recipes"
@@ -112,7 +112,7 @@ def test_workflow_and_mcp_tool_isolation_and_fidelity_contracts() -> None:
         for r in (r_al.get_role("localizer"), r_al.get_role("repairer"), r_al.get_role("validator"))
     ] == [True, False, True]
 
-    r_serena, _ = load_recipe(TOOLS_DIR / "serena" / "agenv.toml")
+    r_serena, _ = load_recipe(TOOLS_DIR / "serena" / "agpkg.toml")
     assert r_serena.canonical_coord() == "code-nav::oraios::serena::main"
     assert r_serena.mcp[0].env.get("SERENA_HOME") == "{run_dir}/serena-home"
     assert r_serena.get_role("navigator").readonly is True
@@ -123,7 +123,7 @@ def test_all_4_adapters_dry_render_all_workflows_and_serena(tmp_path: Path) -> N
     for entry in list_registry(recipes_dir=RECIPES_DIR):
         rec, path = load_recipe(entry.coord, recipes_dir=RECIPES_DIR)
         targets.append((entry.coord.split("::")[2] + "-" + entry.branch, rec, path))
-    serena_rec, serena_path = load_recipe(TOOLS_DIR / "serena" / "agenv.toml")
+    serena_rec, serena_path = load_recipe(TOOLS_DIR / "serena" / "agpkg.toml")
     targets.append(("serena", serena_rec, serena_path))
 
     for slug, recipe, toml_path in targets:

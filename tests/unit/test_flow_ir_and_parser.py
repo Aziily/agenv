@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from agenv.errors import RecipeValidationError
-from agenv.flow import (
+from agpkg.errors import RecipeValidationError
+from agpkg.flow import (
     AgentStep,
     ChainStep,
     FlowDocument,
@@ -27,7 +27,7 @@ from agenv.flow import (
 
 SAMPLE_FLOW = (
     "---\n"
-    "agenv_flow: 1\n"
+    "agpkg_flow: 1\n"
     "name: dev-ship-loop\n"
     "provenance: flow::local::dev-ship-loop::main\n"
     "harnesses: [claude, agy, codex, dsh]\n"
@@ -120,23 +120,23 @@ def test_flow_ref_rejects_invalid_and_legacy_forms() -> None:
 
 
 def test_flow_ref_resolution_strict_and_soft(tmp_path: Path) -> None:
-    home = tmp_path / "agenv-home"
+    home = tmp_path / "agpkg-home"
     assert (
-        resolve_flow_ref("[workflow] researchboost", agenv_home=home).canonical
+        resolve_flow_ref("[workflow] researchboost", agpkg_home=home).canonical
         == "[workflow] optimize::dagroup-pku::researchboost::main"
     )
     assert (
-        resolve_flow_ref("[workflow] researchboost--asm-opt", agenv_home=home).canonical
+        resolve_flow_ref("[workflow] researchboost--asm-opt", agpkg_home=home).canonical
         == "[workflow] optimize::local::researchboost::asm-opt"
     )
-    dcr = resolve_flow_ref("[agent] deep-code-review@reviewer", agenv_home=home, strict=True)
+    dcr = resolve_flow_ref("[agent] deep-code-review@reviewer", agpkg_home=home, strict=True)
     assert dcr.canonical == "[agent] verify::local::deep-code-review::main@reviewer"
 
     with pytest.raises(RecipeValidationError, match="Unknown role"):
-        resolve_flow_ref("[agent] deep-code-review@nonexistent", agenv_home=home, strict=True)
+        resolve_flow_ref("[agent] deep-code-review@nonexistent", agpkg_home=home, strict=True)
     with pytest.raises(RecipeValidationError, match="Recipe not found"):
-        resolve_flow_ref("[agent] definitely-not-a-recipe", agenv_home=home, strict=True)
-    soft = resolve_flow_ref("[agent] definitely-not-a-recipe", agenv_home=home, strict=False)
+        resolve_flow_ref("[agent] definitely-not-a-recipe", agpkg_home=home, strict=True)
+    soft = resolve_flow_ref("[agent] definitely-not-a-recipe", agpkg_home=home, strict=False)
     assert soft.canonical == "[agent] definitely-not-a-recipe" and soft.provenance_kind is None
 
 
@@ -171,21 +171,21 @@ def test_condition_spec_rejects_empty_and_mixed_boolean_ops() -> None:
 
 
 def test_parse_full_flow_roundtrip_short_compact_and_while_syntax(tmp_path: Path) -> None:
-    home = tmp_path / "agenv-home"
-    doc = parse_flow_md(SAMPLE_FLOW, agenv_home=home)
+    home = tmp_path / "agpkg-home"
+    doc = parse_flow_md(SAMPLE_FLOW, agpkg_home=home)
     assert doc.name == "dev-ship-loop" and len(doc.steps) == 4 and len(doc.hooks) == 1
     assert isinstance(doc.steps[0], AgentStep) and isinstance(doc.steps[1], GateStep)
     assert isinstance(doc.steps[2], LoopStep) and isinstance(doc.steps[3], ChainStep)
 
     # Strict Markdown + JSON IR roundtrip invariance
     assert format_flow_md(doc) == SAMPLE_FLOW
-    assert parse_flow_md(format_flow_md(doc), agenv_home=home) == doc
+    assert parse_flow_md(format_flow_md(doc), agpkg_home=home) == doc
     assert FlowDocument.from_ir_dict(json.loads(json.dumps(doc.to_ir_dict()))) == doc
 
 
 def test_flow_compact_and_while_shorthand_roundtrip(tmp_path: Path) -> None:
-    home = tmp_path / "agenv-home"
-    doc = parse_flow_md(SAMPLE_FLOW, agenv_home=home)
+    home = tmp_path / "agpkg-home"
+    doc = parse_flow_md(SAMPLE_FLOW, agpkg_home=home)
     compact_md = format_flow_md(doc, compact_refs=True)
     assert (
         "`[agent] plan::brainstorm`" in compact_md
@@ -193,7 +193,7 @@ def test_flow_compact_and_while_shorthand_roundtrip(tmp_path: Path) -> None:
     )
     assert (
         format_flow_md(
-            parse_flow_md(compact_md, resolve_recipes=True, agenv_home=home), canonical_refs=True
+            parse_flow_md(compact_md, resolve_recipes=True, agpkg_home=home), canonical_refs=True
         )
         == SAMPLE_FLOW
     )
@@ -206,9 +206,9 @@ def test_flow_compact_and_while_shorthand_roundtrip(tmp_path: Path) -> None:
         .replace("`[tool] loop`", "`[tool] while`")
         .replace("`[tool] hook`", "[tool] hook")
     )
-    assert parse_flow_md(while_md, agenv_home=home) == doc
+    assert parse_flow_md(while_md, agpkg_home=home) == doc
     with pytest.raises(RecipeValidationError):
-        parse_flow_md(SAMPLE_FLOW.replace("`[agent] ", "`agent:"), agenv_home=home)
+        parse_flow_md(SAMPLE_FLOW.replace("`[agent] ", "`agent:"), agpkg_home=home)
 
 
 def test_nested_loops_custom_ids_and_special_payload_roundtrip() -> None:
@@ -256,7 +256,7 @@ def test_ir_and_markdown_fail_closed_on_tampered_or_invalid_inputs() -> None:
     # Invalid top-level & tampered FlowRef IR payloads
     for bad_ir in (
         "not-a-dict",
-        {"agenv_flow": 99, "name": "bad", "steps": []},
+        {"agpkg_flow": 99, "name": "bad", "steps": []},
         {
             "name": "x",
             "steps": [
@@ -351,7 +351,7 @@ def test_detect_flow_cycles_depth_escape_and_symlink_guards(tmp_path: Path) -> N
     def _write(path: Path, name: str, ref: str) -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(
-            f"---\nagenv_flow: 1\nname: {name}\n---\n\n## Flow\n1. `{ref}`\n", encoding="utf-8"
+            f"---\nagpkg_flow: 1\nname: {name}\n---\n\n## Flow\n1. `{ref}`\n", encoding="utf-8"
         )
         return path
 
@@ -369,7 +369,7 @@ def test_detect_flow_cycles_rejects_direct_mutual_escape_and_symlinks(tmp_path: 
     def _write(path: Path, name: str, ref: str) -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(
-            f"---\nagenv_flow: 1\nname: {name}\n---\n\n## Flow\n1. `{ref}`\n", encoding="utf-8"
+            f"---\nagpkg_flow: 1\nname: {name}\n---\n\n## Flow\n1. `{ref}`\n", encoding="utf-8"
         )
         return path
 

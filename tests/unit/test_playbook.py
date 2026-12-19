@@ -9,12 +9,12 @@ import pytest
 from pydantic import ValidationError
 from typer.testing import CliRunner
 
-from agenv.bootloader import init_harness, render_boot_md
-from agenv.cli import app
-from agenv.errors import RecipeValidationError
-from agenv.lineage import derive_recipe, load_workflow_playbook, render_recipe_toml
-from agenv.quickstart import build_one_prompt_templates
-from agenv.schema import (
+from agpkg.bootloader import init_harness, render_boot_md
+from agpkg.cli import app
+from agpkg.errors import RecipeValidationError
+from agpkg.lineage import derive_recipe, load_workflow_playbook, render_recipe_toml
+from agpkg.quickstart import build_one_prompt_templates
+from agpkg.schema import (
     AgentMeta,
     FidelitySpec,
     LineageSpec,
@@ -34,7 +34,7 @@ def _write_recipe_dir(
 ) -> Path:
     rdir = root / dirname
     rdir.mkdir(parents=True, exist_ok=True)
-    p = rdir / "agenv.toml"
+    p = rdir / "agpkg.toml"
     p.write_text(toml_text, encoding="utf-8")
     for rel, content in (extra or {}).items():
         dst = rdir / rel
@@ -65,7 +65,7 @@ def test_workflow_spec_toml_roundtrip_and_derive_preservation(tmp_path: Path) ->
             RoleSpec(id="fixer", phase=2, readonly=False, prompt_source="inline://Fix."),
         ],
     )
-    tp = tmp_path / "rich-wf" / "agenv.toml"
+    tp = tmp_path / "rich-wf" / "agpkg.toml"
     tp.parent.mkdir(parents=True)
     tp.write_text(render_recipe_toml(rich), encoding="utf-8")
     assert load_recipe(tp)[0] == rich
@@ -86,7 +86,7 @@ def test_workflow_spec_toml_roundtrip_and_derive_preservation(tmp_path: Path) ->
     )
     derive_recipe("audit::example::audit-flow::main", branch="rust-sec", recipes_dir=recipes_root)
     pb = load_workflow_playbook(
-        "audit::local::audit-flow::rust-sec", recipes_dir=recipes_root, agenv_home=tmp_path / "h"
+        "audit::local::audit-flow::rust-sec", recipes_dir=recipes_root, agpkg_home=tmp_path / "h"
     )
     assert pb["is_derivative"] is True and "Original Audit Playbook" in pb["guide_text"]
     assert "`audit::local::audit-flow::rust-sec@triage`" in pb["markdown"]
@@ -95,7 +95,7 @@ def test_workflow_spec_toml_roundtrip_and_derive_preservation(tmp_path: Path) ->
 
 def test_load_playbook_local_inline_upstream_fallback_and_escape_guard(tmp_path: Path) -> None:
     recipes_root = tmp_path / "recipes"
-    home = tmp_path / "agenv-home"
+    home = tmp_path / "agpkg-home"
     _write_recipe_dir(
         recipes_root,
         "local-wf",
@@ -107,13 +107,13 @@ def test_load_playbook_local_inline_upstream_fallback_and_escape_guard(tmp_path:
         '[[roles]]\nid = "reviewer"\nphase = 1\nreadonly = true\nprompt_source = "inline://R."\n',
         extra={"workflow.md": "Step 1: Run reviewer.\n"},
     )
-    pb1 = load_workflow_playbook("local-wf", recipes_dir=recipes_root, agenv_home=home)
+    pb1 = load_workflow_playbook("local-wf", recipes_dir=recipes_root, agpkg_home=home)
     pb4 = load_workflow_playbook(
-        "review::local::local-wf::main@fixer", recipes_dir=recipes_root, agenv_home=home
+        "review::local::local-wf::main@fixer", recipes_dir=recipes_root, agpkg_home=home
     )
     assert pb1 == pb4 and [r["id"] for r in pb1["roles"]] == ["reviewer", "fixer"]
     with pytest.raises(RecipeValidationError, match="Unknown role"):
-        load_workflow_playbook("local-wf::missing", recipes_dir=recipes_root, agenv_home=home)
+        load_workflow_playbook("local-wf::missing", recipes_dir=recipes_root, agpkg_home=home)
 
     # Upstream guide falls back before install, reads store after install, rejects traversal
     _write_recipe_dir(
@@ -123,8 +123,8 @@ def test_load_playbook_local_inline_upstream_fallback_and_escape_guard(tmp_path:
         f'upstream_repo = "https://github.com/example/up"\nupstream_ref = "{SAMPLE_SHA}"\n'
         '[workflow]\nguide = "upstream://README.md"\n',
     )
-    pb_miss = load_workflow_playbook("up-wf", recipes_dir=recipes_root, agenv_home=home)
-    assert "agenv env create up-wf" in pb_miss["guide_text"]
+    pb_miss = load_workflow_playbook("up-wf", recipes_dir=recipes_root, agpkg_home=home)
+    assert "agpkg env create up-wf" in pb_miss["guide_text"]
 
     store_dir = home / "store" / "up-wf"
     store_dir.mkdir(parents=True)
@@ -135,7 +135,7 @@ def test_load_playbook_local_inline_upstream_fallback_and_escape_guard(tmp_path:
     )
     assert (
         "Real Upstream Playbook"
-        in load_workflow_playbook("up-wf", recipes_dir=recipes_root, agenv_home=home)["guide_text"]
+        in load_workflow_playbook("up-wf", recipes_dir=recipes_root, agpkg_home=home)["guide_text"]
     )
 
     _write_recipe_dir(
@@ -149,14 +149,14 @@ def test_load_playbook_local_inline_upstream_fallback_and_escape_guard(tmp_path:
         json.dumps({"name": "evil-wf", "store_dir": str(store_dir)}), encoding="utf-8"
     )
     with pytest.raises(RecipeValidationError, match="escapes store_dir"):
-        load_workflow_playbook("evil-wf", recipes_dir=recipes_root, agenv_home=home)
+        load_workflow_playbook("evil-wf", recipes_dir=recipes_root, agpkg_home=home)
 
 
 def test_boot_workflow_context_thin_skill_and_cli_playbook(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    home = tmp_path / "agenv-home"
-    monkeypatch.setenv("AGENV_HOME", str(home))
+    home = tmp_path / "agpkg-home"
+    monkeypatch.setenv("AGPKG_HOME", str(home))
     run_dir = home / "runs" / "run-wf"
     run_dir.mkdir(parents=True)
     ws_dir, rdir = tmp_path / "ws", tmp_path / "recipe"
@@ -165,7 +165,7 @@ def test_boot_workflow_context_thin_skill_and_cli_playbook(
     state = RunState(
         run_id="run-wf",
         agent_name="flow-demo",
-        recipe_path=str(rdir / "agenv.toml"),
+        recipe_path=str(rdir / "agpkg.toml"),
         target_repo=str(tmp_path / "repo"),
         workspace_dir=str(ws_dir),
         workspace_mode="git-worktree",
@@ -185,14 +185,14 @@ def test_boot_workflow_context_thin_skill_and_cli_playbook(
     proj = tmp_path / "proj"
     proj.mkdir()
     init_harness(proj, ["claude"], bootloader=True)
-    skill = (proj / ".claude" / "skills" / "agenv" / "SKILL.md").read_text(encoding="utf-8")
-    assert "agenv playbook" in skill and len(skill.split()) < 200
+    skill = (proj / ".claude" / "skills" / "agpkg" / "SKILL.md").read_text(encoding="utf-8")
+    assert "agpkg playbook" in skill and len(skill.split()) < 200
     assert all(
-        "agenv playbook" in p
+        "agpkg playbook" in p
         for p in build_one_prompt_templates(proj, harnesses=["claude"]).values()
     )
 
-    # CLI `agenv playbook` Markdown, JSON, and missing error
+    # CLI `agpkg playbook` Markdown, JSON, and missing error
     r_md = runner.invoke(app, ["playbook", "deep-code-review"])
     assert r_md.exit_code == 0 and "# Workflow Playbook: `deep-code-review`" in r_md.output
     r_js = runner.invoke(

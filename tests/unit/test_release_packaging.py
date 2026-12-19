@@ -14,15 +14,15 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from agenv.errors import RecipeValidationError
-from agenv.lineage import (
+from agpkg.errors import RecipeValidationError
+from agpkg.lineage import (
     check_derivative_drift,
     derive_recipe,
     list_registry,
     rebase_derivative,
     render_recipe_toml,
 )
-from agenv.schema import (
+from agpkg.schema import (
     AgentMeta,
     LineageSpec,
     Recipe,
@@ -48,7 +48,7 @@ def _write_base_recipe(
     (recipe_dir / "prompts" / "optimizer.md").write_text(
         "Preserve Frozen Judge.\n", encoding="utf-8"
     )
-    toml_path = recipe_dir / "agenv.toml"
+    toml_path = recipe_dir / "agpkg.toml"
     toml_path.write_text(
         f'schema_version = "1.1"\n[agent]\nname = "{name}"\nversion = "0.1.0"\n'
         'description = "Base optimization agent"\n'
@@ -148,38 +148,38 @@ def test_rebase_derivative_syncs_sha_and_preserves_overlays(tmp_path: Path) -> N
         rebase_derivative("optimize::dagroup-pku::researchboost::main", recipes_dir=recipes_root)
 
 
-def test_derive_falls_back_to_agenv_home_and_overrides_registry(
+def test_derive_falls_back_to_agpkg_home_and_overrides_registry(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     outside_cwd = tmp_path / "outside-work"
     outside_cwd.mkdir()
-    agenv_home = tmp_path / "isolated-agenv-home"
+    agpkg_home = tmp_path / "isolated-agpkg-home"
     monkeypatch.chdir(outside_cwd)
-    monkeypatch.setenv("AGENV_HOME", str(agenv_home))
+    monkeypatch.setenv("AGPKG_HOME", str(agpkg_home))
 
     derived = derive_recipe(
-        "coder", branch="home-fallback", overlay_notes="Derived", agenv_home=agenv_home
+        "coder", branch="home-fallback", overlay_notes="Derived", agpkg_home=agpkg_home
     )
     expected = (
-        agenv_home / "recipes" / "derivatives" / "coder--home-fallback" / "agenv.toml"
+        agpkg_home / "recipes" / "derivatives" / "coder--home-fallback" / "agpkg.toml"
     ).resolve()
     assert Path(derived.recipe_path) == expected and expected.is_file()
-    assert resolve_recipe_path("coder--home-fallback", agenv_home=agenv_home) == expected
-    coords = [e.coord for e in list_registry(agenv_home=agenv_home)]
+    assert resolve_recipe_path("coder--home-fallback", agpkg_home=agpkg_home) == expected
+    coords = [e.coord for e in list_registry(agpkg_home=agpkg_home)]
     assert derived.coord in coords and len(coords) == len(set(coords))
 
     ro_recipes = outside_cwd / "recipes"
     ro_recipes.mkdir()
     ro_recipes.chmod(stat.S_IRUSR | stat.S_IXUSR)
     try:
-        derived_ro = derive_recipe("coder", branch="ro-fallback", agenv_home=agenv_home)
+        derived_ro = derive_recipe("coder", branch="ro-fallback", agpkg_home=agpkg_home)
         assert Path(derived_ro.recipe_path).is_relative_to(
-            (agenv_home / "recipes" / "derivatives").resolve()
+            (agpkg_home / "recipes" / "derivatives").resolve()
         )
     finally:
         ro_recipes.chmod(stat.S_IRWXU)
 
-    override_toml = agenv_home / "recipes" / "coder" / "agenv.toml"
+    override_toml = agpkg_home / "recipes" / "coder" / "agpkg.toml"
     override_toml.parent.mkdir(parents=True)
     override_toml.write_text(
         'schema_version = "1.1"\n[agent]\nname = "coder"\nversion = "0.9.9"\n'
@@ -187,9 +187,9 @@ def test_derive_falls_back_to_agenv_home_and_overrides_registry(
         'branch = "main"\ntier = "verified_live"\n',
         encoding="utf-8",
     )
-    assert resolve_recipe_path("coder", agenv_home=agenv_home) == override_toml.resolve()
+    assert resolve_recipe_path("coder", agpkg_home=agpkg_home) == override_toml.resolve()
     matches = [
-        e for e in list_registry(agenv_home=agenv_home) if e.coord == "build::local::coder::main"
+        e for e in list_registry(agpkg_home=agpkg_home) if e.coord == "build::local::coder::main"
     ]
     assert len(matches) == 1 and matches[0].recipe_path == str(override_toml.resolve())
 
@@ -211,13 +211,13 @@ def test_release_metadata_ci_and_moved_benchmark_reports() -> None:
         ".github/PULL_REQUEST_TEMPLATE.md",
         "docs/ADAPTER_GUIDE.md",
         "docs/DEVELOPMENT.md",
-        "src/agenv/py.typed",
+        "src/agpkg/py.typed",
     ):
         assert (REPO_ROOT / rel).is_file(), f"Missing OSS file: {rel}"
 
     pyproject = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert "Operating System :: MacOS" in pyproject
-    assert 'Documentation = "https://aziily.github.io/agenv/"' in pyproject
+    assert 'Documentation = "https://aziily.github.io/agpkg/"' in pyproject
 
     release_yml = (REPO_ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
     assert 'data["count"] == 11' in release_yml and "pypa/gh-action-pypi-publish" in release_yml
@@ -249,19 +249,19 @@ def test_real_wheel_build_and_isolated_venv_outside_repo(tmp_path: Path) -> None
         ["uv", "build", "--wheel", "--out-dir", str(dist_dir)], cwd=str(REPO_ROOT), timeout=120
     )
 
-    wheels = list(dist_dir.glob("agenv-*.whl"))
+    wheels = list(dist_dir.glob("agpkg-*.whl"))
     assert len(wheels) == 1
     wheel_path = wheels[0]
 
     with zipfile.ZipFile(wheel_path) as zf:
         names = set(zf.namelist())
     for member in (
-        "agenv/py.typed",
-        "agenv/_bundled_recipes/coder/agenv.toml",
-        "agenv/_bundled_recipes/coder/prompts/coder.md",
-        "agenv/_bundled_recipes/researchboost/agenv.toml",
-        "agenv/_bundled_recipes/derivatives/researchboost--asm-opt/agenv.toml",
-        "agenv/_bundled_recipes/derivatives/researchboost--asm-opt/prompts/asm_optimizer.md",
+        "agpkg/py.typed",
+        "agpkg/_bundled_recipes/coder/agpkg.toml",
+        "agpkg/_bundled_recipes/coder/prompts/coder.md",
+        "agpkg/_bundled_recipes/researchboost/agpkg.toml",
+        "agpkg/_bundled_recipes/derivatives/researchboost--asm-opt/agpkg.toml",
+        "agpkg/_bundled_recipes/derivatives/researchboost--asm-opt/prompts/asm_optimizer.md",
     ):
         assert member in names
 
@@ -271,12 +271,12 @@ def test_real_wheel_build_and_isolated_venv_outside_repo(tmp_path: Path) -> None
         ["uv", "pip", "install", "--python", str(venv_dir / "bin" / "python"), str(wheel_path)],
         timeout=120,
     )
-    agenv_bin = str(venv_dir / "bin" / "agenv")
+    agpkg_bin = str(venv_dir / "bin" / "agpkg")
 
-    isolated_home = tmp_path / "isolated-agenv-home"
-    env = {**os.environ, "AGENV_HOME": str(isolated_home)}
+    isolated_home = tmp_path / "isolated-agpkg-home"
+    env = {**os.environ, "AGPKG_HOME": str(isolated_home)}
 
-    reg = json.loads(_run_cmd([agenv_bin, "registry", "--json"], env=env))
+    reg = json.loads(_run_cmd([agpkg_bin, "registry", "--json"], env=env))
     assert reg["ok"] is True and reg["count"] == 11
     for entry in reg["recipes"]:
         assert entry["tier"] in ("verified_live", "install_tested", "experimental")
@@ -287,7 +287,7 @@ def test_real_wheel_build_and_isolated_venv_outside_repo(tmp_path: Path) -> None
     derived = json.loads(
         _run_cmd(
             [
-                agenv_bin,
+                agpkg_bin,
                 "derive",
                 "coder",
                 "--branch",
@@ -306,7 +306,7 @@ def test_real_wheel_build_and_isolated_venv_outside_repo(tmp_path: Path) -> None
         .is_relative_to((isolated_home / "recipes" / "derivatives").resolve())
     )
 
-    reg_after = json.loads(_run_cmd([agenv_bin, "registry", "--json"], env=env))
+    reg_after = json.loads(_run_cmd([agpkg_bin, "registry", "--json"], env=env))
     assert reg_after["count"] == 12
     assert any(r["coord"] == "build::local::coder::wheel-smoke" for r in reg_after["recipes"])
 
@@ -314,7 +314,7 @@ def test_real_wheel_build_and_isolated_venv_outside_repo(tmp_path: Path) -> None
     init_proj.mkdir()
     _run_cmd(
         [
-            agenv_bin,
+            agpkg_bin,
             "init",
             "--target",
             str(init_proj),
@@ -326,12 +326,12 @@ def test_real_wheel_build_and_isolated_venv_outside_repo(tmp_path: Path) -> None
         env=env,
     )
     for rel in (
-        ".claude/agents/agenv-runner.md",
-        ".claude/agents/agenv-runner-ro.md",
-        ".agents/agents/agenv-runner/agent.md",
-        ".agents/agents/agenv-runner-ro/agent.md",
-        ".codex/agents/agenv-runner.toml",
-        ".codex/agents/agenv-runner-ro.toml",
+        ".claude/agents/agpkg-runner.md",
+        ".claude/agents/agpkg-runner-ro.md",
+        ".agents/agents/agpkg-runner/agent.md",
+        ".agents/agents/agpkg-runner-ro/agent.md",
+        ".codex/agents/agpkg-runner.toml",
+        ".codex/agents/agpkg-runner-ro.toml",
     ):
         assert (init_proj / rel).is_file()
-    assert "preset-agenv-runner-ro" in (init_proj / ".dsh" / "agenv-runner.yml").read_text("utf-8")
+    assert "preset-agpkg-runner-ro" in (init_proj / ".dsh" / "agpkg-runner.yml").read_text("utf-8")

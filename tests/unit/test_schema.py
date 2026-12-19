@@ -1,4 +1,4 @@
-"""Unit tests for agenv.toml Schema Pydantic models and recipe path resolution."""
+"""Unit tests for agpkg.toml Schema Pydantic models and recipe path resolution."""
 
 from __future__ import annotations
 
@@ -7,8 +7,8 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from agenv.errors import RecipeValidationError
-from agenv.schema import (
+from agpkg.errors import RecipeValidationError
+from agpkg.schema import (
     AgentMeta,
     FidelitySpec,
     HarnessSpec,
@@ -22,8 +22,8 @@ from agenv.schema import (
 )
 from tests.helpers.env import REPO_ROOT
 
-SMOKE_RECIPE_TOML = REPO_ROOT / "tests" / "fixtures" / "recipes" / "smoke-refactor" / "agenv.toml"
-CODER_RECIPE_TOML = REPO_ROOT / "recipes" / "coder" / "agenv.toml"
+SMOKE_RECIPE_TOML = REPO_ROOT / "tests" / "fixtures" / "recipes" / "smoke-refactor" / "agpkg.toml"
+CODER_RECIPE_TOML = REPO_ROOT / "recipes" / "coder" / "agpkg.toml"
 VALID_SHA40 = "7924214e0b423096f5aa33aa61e98450fb0cdc4a"
 
 
@@ -37,7 +37,7 @@ def test_load_recipe_by_name_path_and_errors(tmp_path: Path) -> None:
 
     custom_dir = tmp_path / "custom" / "demo-agent"
     custom_dir.mkdir(parents=True)
-    custom_toml = custom_dir / "agenv.toml"
+    custom_toml = custom_dir / "agpkg.toml"
     custom_toml.write_text(
         'schema_version = "1.0"\n[agent]\nname = "demo-agent"\ndescription = "Demo"\n',
         encoding="utf-8",

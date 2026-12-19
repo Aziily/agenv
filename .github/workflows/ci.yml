@@ -42,7 +42,7 @@ jobs:
 
       - name: Verify wheel install in isolated venv outside repository
         run: |
-          WHEEL_PATH="$(ls -1 dist/agenv-*.whl | head -n 1)"
+          WHEEL_PATH="$(ls -1 dist/agpkg-*.whl | head -n 1)"
           WHEEL_ABS="$(realpath "$WHEEL_PATH")"
           TMP_ROOT="$(mktemp -d)"
           trap 'rm -rf "$TMP_ROOT"' EXIT
@@ -51,9 +51,9 @@ jobs:
           uv venv "$TMP_ROOT/venv" --python "${{ matrix.python-version }}"
           uv pip install --python "$TMP_ROOT/venv/bin/python" "$WHEEL_ABS"
 
-          export AGENV_HOME="$TMP_ROOT/agenv-home"
-          "$TMP_ROOT/venv/bin/agenv" --help
-          "$TMP_ROOT/venv/bin/agenv" registry --json > "$TMP_ROOT/registry.json"
+          export AGPKG_HOME="$TMP_ROOT/agpkg-home"
+          "$TMP_ROOT/venv/bin/agpkg" --help
+          "$TMP_ROOT/venv/bin/agpkg" registry --json > "$TMP_ROOT/registry.json"
           "$TMP_ROOT/venv/bin/python" -c '
           import json, pathlib, sys
           data = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
@@ -63,19 +63,19 @@ jobs:
           assert all("_bundled_recipes" in r["recipe_path"] for r in data["recipes"])
           ' "$TMP_ROOT/registry.json"
 
-          "$TMP_ROOT/venv/bin/agenv" derive coder \
+          "$TMP_ROOT/venv/bin/agpkg" derive coder \
             --branch ci-wheel-smoke \
             --overlay-notes "CI isolated wheel derive smoke test" \
             --json > "$TMP_ROOT/derive.json"
           "$TMP_ROOT/venv/bin/python" -c '
           import json, pathlib, sys
           data = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-          agenv_home = pathlib.Path(sys.argv[2]).resolve()
+          agpkg_home = pathlib.Path(sys.argv[2]).resolve()
           assert data["ok"] is True, data
           recipe_path = pathlib.Path(data["recipe_path"]).resolve()
           assert recipe_path.is_file()
-          assert recipe_path.is_relative_to(agenv_home / "recipes" / "derivatives")
-          ' "$TMP_ROOT/derive.json" "$AGENV_HOME"
+          assert recipe_path.is_relative_to(agpkg_home / "recipes" / "derivatives")
+          ' "$TMP_ROOT/derive.json" "$AGPKG_HOME"
 
   test-macos:
     runs-on: macos-latest
@@ -101,7 +101,7 @@ jobs:
         run: uv run ruff check .
 
       - name: Verify macOS doctor readiness
-        run: uv run agenv doctor --json
+        run: uv run agpkg doctor --json
 
       - name: Run offline pytest suite on macOS (unit + integration)
         run: uv run pytest tests/unit tests/integration -q

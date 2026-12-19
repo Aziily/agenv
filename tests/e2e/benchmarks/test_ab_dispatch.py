@@ -2,10 +2,10 @@
 
 Unlike unit tests or direct `--agent` single-role tests, these live E2E suites start a
 NORMAL Claude Code main conversation (NO `--agent` flag!) initialized ONLY via
-`agenv init --bootloader`, and assert host-reported `subagent_stats` proving that the
-main conversation genuinely dispatched multiple isolated `agenv-runner` subagents across
+`agpkg init --bootloader`, and assert host-reported `subagent_stats` proving that the
+main conversation genuinely dispatched multiple isolated `agpkg-runner` subagents across
 hierarchical `<pkg>::<role>` stages, plus compares Arm A (raw/direct baseline) vs
-Arm B (`agenv` main-conversation multi-subagent dispatch) side by side.
+Arm B (`agpkg` main-conversation multi-subagent dispatch) side by side.
 """
 
 from __future__ import annotations
@@ -21,28 +21,28 @@ from typing import Any
 
 import pytest
 
-from agenv.env_manager import create_env
-from agenv.integrations.nanolize import (
+from agpkg.env_manager import create_env
+from agpkg.integrations.nanolize import (
     cleanup_nanolize_run,
     provision_nanolize_cli_run,
     verify_nanolize_job,
 )
-from agenv.integrations.researchboost import (
+from agpkg.integrations.researchboost import (
     freeze_rba_phase1,
     verify_rba_accept_gate,
 )
-from agenv.runner import load_run_state
+from agpkg.runner import load_run_state
 from tests.fixtures.rba_cpu_fixture import create_rba_cpu_workspace
 from tests.helpers.cli import parse_claude_json as _parse_claude_json
 from tests.helpers.cli import parse_claude_stream_json as _parse_claude_stream_json
-from tests.helpers.cli import run_agenv as _run_agenv
+from tests.helpers.cli import run_agpkg as _run_agpkg
 from tests.helpers.env import CLAUDE_LOCAL_BIN
 from tests.helpers.env import deepseek_isolated_env as _deepseek_isolated_env
 from tests.helpers.env import require_live_prereqs as _require_live_prereqs
 from tests.helpers.git import git as _git
 from tests.helpers.guards import assert_host_paths_untouched, snapshot_host_paths
 
-AB_RESULTS_DIR = Path("/tmp/agenv-ab")
+AB_RESULTS_DIR = Path("/tmp/agpkg-ab")
 TERMINAL_JOB_STATUSES = {
     "succeeded",
     "completed_with_gaps",
@@ -57,7 +57,7 @@ def _snapshot_ab_host_paths() -> dict[Path, Any]:
     return snapshot_host_paths(
         extra=[
             Path.home() / ".cache" / "nanolize",
-            Path.home() / ".agenv",
+            Path.home() / ".agpkg",
         ]
     )
 
@@ -73,8 +73,8 @@ def _copy_upstream_capability_project(store_dir: Path, dest_dir: Path) -> Path:
     repo_dir = dest_dir / "capability_project"
     shutil.copytree(src_example, repo_dir)
     _git(repo_dir, "init", "-b", "main")
-    _git(repo_dir, "config", "user.name", "agenv-ab")
-    _git(repo_dir, "config", "user.email", "agenv-ab@example.invalid")
+    _git(repo_dir, "config", "user.name", "agpkg-ab")
+    _git(repo_dir, "config", "user.email", "agpkg-ab@example.invalid")
     _git(repo_dir, "add", "-A")
     _git(repo_dir, "commit", "-m", "Initial upstream capability_project")
     assert _git(repo_dir, "status", "--porcelain").stdout.strip() == ""
@@ -121,15 +121,15 @@ def rba_ab_shared(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]
     """Provision isolated researchboost env + certified CPU baseline repo ONCE for Arm A & B."""
     _require_live_prereqs()
     root = tmp_path_factory.mktemp("rba-ab-shared")
-    agenv_home = root / "agenv-home"
-    env_meta = create_env("researchboost", agenv_home=agenv_home)
+    agpkg_home = root / "agpkg-home"
+    env_meta = create_env("researchboost", agpkg_home=agpkg_home)
     assert env_meta.store_dir is not None and env_meta.venv_dir is not None
     base_repo = create_rba_cpu_workspace(
         root / "base",
         Path(env_meta.store_dir),
         Path(env_meta.venv_dir) / "bin" / "python",
     )
-    return agenv_home, base_repo
+    return agpkg_home, base_repo
 
 
 @pytest.mark.live_llm
@@ -139,16 +139,16 @@ def test_rba_ab_arm_a_direct(
     """RBA A/B Arm A: Direct static optimizer subagent (no main-conversation loop)."""
     api_key = _require_live_prereqs()
     host_before = _snapshot_ab_host_paths()
-    agenv_home, base_repo = rba_ab_shared
+    agpkg_home, base_repo = rba_ab_shared
     repo_a = tmp_path / "rba_cpu_task"
     shutil.copytree(base_repo, repo_a)
 
     claude_cfg_a = tmp_path / "claude-cfg-a"
     claude_cfg_a.mkdir()
-    env_a = _deepseek_isolated_env(agenv_home, claude_cfg_a, api_key)
+    env_a = _deepseek_isolated_env(agpkg_home, claude_cfg_a, api_key)
 
     t0_a = time.monotonic()
-    m_a = _run_agenv(
+    m_a = _run_agpkg(
         [
             "mount",
             "researchboost::optimizer",
@@ -167,13 +167,13 @@ def test_rba_ab_arm_a_direct(
     ws_a = Path(json.loads(m_a.stdout)["workspace_dir"])
 
     try:
-        freeze_rba_phase1(run_id_a, agenv_home=agenv_home)
+        freeze_rba_phase1(run_id_a, agpkg_home=agpkg_home)
 
         prompt_a = (
             f"Run ID: {run_id_a}\nIsolated workspace: {ws_a}\n"
             "Local CPU PyTorch workspace (follow ONLY workspace GOAL.md and task/baseline.md; "
             "do NOT write scratch scripts or run redundant checks).\n"
-            f"Run all commands via `agenv exec {run_id_a} --role optimizer -- <cmd>`.\n"
+            f"Run all commands via `agpkg exec {run_id_a} --role optimizer -- <cmd>`.\n"
             "Complete ONE optimization round and stop immediately once Round 1 passes:\n"
             "1. Profile `python bench/bench.py profile --tree candidate --out runs/r1/profile` "
             "and inspect `candidate/model.py`.\n"
@@ -190,7 +190,7 @@ def test_rba_ab_arm_a_direct(
                 "-p",
                 prompt_a,
                 "--agent",
-                "agenv-researchboost-optimizer",
+                "agpkg-researchboost-optimizer",
                 "--dangerously-skip-permissions",
                 "--max-turns",
                 "22",
@@ -207,11 +207,11 @@ def test_rba_ab_arm_a_direct(
         )
         assert proc_a.returncode == 0, proc_a.stdout[:1500] + proc_a.stderr[:1000]
         doc_a = _parse_claude_json(proc_a.stdout)
-        verdict_a = verify_rba_accept_gate(run_id_a, agenv_home=agenv_home, min_speedup=1.2)
+        verdict_a = verify_rba_accept_gate(run_id_a, agpkg_home=agpkg_home, min_speedup=1.2)
         wall_a_s = round(time.monotonic() - t0_a, 2)
     finally:
         with contextlib.suppress(Exception):
-            _run_agenv(["finish", run_id_a, "--cleanup", "--json"], env=env_a)
+            _run_agpkg(["finish", run_id_a, "--cleanup", "--json"], env=env_a)
 
     assert verdict_a["ok"] is True, f"Arm A verify failed: {verdict_a}"
     _assert_zero_host_pollution(host_before)
@@ -237,30 +237,30 @@ def test_rba_ab_arm_b_main_conversation_2subagent_loop(
 ) -> None:
     """RBA A/B Arm B: NORMAL main conversation (NO `--agent` flag!) dispatching 2 subagents.
 
-    Main conversation reads `agenv playbook optimize::dagroup-pku::researchboost::main`,
-    prepares & dispatches `agenv-runner-ro` #1 (`formulator` certification), runs
-    `agenv freeze`, prepares & dispatches `agenv-runner` #2 (`optimizer` with 6 materialized
-    upstream SKILL.md cards + bwrap Frozen Judge), runs `agenv verify`, and runs
-    `agenv finish --cleanup`.
+    Main conversation reads `agpkg playbook optimize::dagroup-pku::researchboost::main`,
+    prepares & dispatches `agpkg-runner-ro` #1 (`formulator` certification), runs
+    `agpkg freeze`, prepares & dispatches `agpkg-runner` #2 (`optimizer` with 6 materialized
+    upstream SKILL.md cards + bwrap Frozen Judge), runs `agpkg verify`, and runs
+    `agpkg finish --cleanup`.
     """
     api_key = _require_live_prereqs()
     host_before = _snapshot_ab_host_paths()
-    agenv_home, base_repo = rba_ab_shared
+    agpkg_home, base_repo = rba_ab_shared
     repo_b = tmp_path / "rba_cpu_task"
     shutil.copytree(base_repo, repo_b)
 
     claude_cfg_b = tmp_path / "claude-cfg-b"
     claude_cfg_b.mkdir()
-    env_b = _deepseek_isolated_env(agenv_home, claude_cfg_b, api_key)
+    env_b = _deepseek_isolated_env(agpkg_home, claude_cfg_b, api_key)
 
     existing_runs = (
-        {d.name for d in (agenv_home / "runs").iterdir() if d.is_dir()}
-        if (agenv_home / "runs").is_dir()
+        {d.name for d in (agpkg_home / "runs").iterdir() if d.is_dir()}
+        if (agpkg_home / "runs").is_dir()
         else set()
     )
 
-    # Initialize repo_b ONLY with thin bootloader SKILL.md + agenv-runner / agenv-runner-ro
-    init_b = _run_agenv(
+    # Initialize repo_b ONLY with thin bootloader SKILL.md + agpkg-runner / agpkg-runner-ro
+    init_b = _run_agpkg(
         [
             "init",
             "--target",
@@ -275,44 +275,44 @@ def test_rba_ab_arm_b_main_conversation_2subagent_loop(
         env=env_b,
     )
     assert init_b.returncode == 0, init_b.stdout + init_b.stderr
-    assert (repo_b / ".claude" / "agents" / "agenv-runner.md").is_file()
-    assert (repo_b / ".claude" / "agents" / "agenv-runner-ro.md").is_file()
-    assert not (repo_b / ".claude" / "agents" / "agenv-researchboost-optimizer.md").exists()
+    assert (repo_b / ".claude" / "agents" / "agpkg-runner.md").is_file()
+    assert (repo_b / ".claude" / "agents" / "agpkg-runner-ro.md").is_file()
+    assert not (repo_b / ".claude" / "agents" / "agpkg-researchboost-optimizer.md").exists()
 
     main_prompt_b = (
-        "Optimize the CPU PyTorch training code in this repository using `agenv`'s "
+        "Optimize the CPU PyTorch training code in this repository using `agpkg`'s "
         "playbook-driven multi-subagent workflow "
         "(`optimize::dagroup-pku::researchboost::main`).\n\n"
         "You MUST act strictly as the main coordinator and MUST NOT edit `candidate/` code "
         "yourself. Execute these exact steps in order (ONE optimization round only):\n"
-        "1. Read the playbook: `agenv playbook optimize::dagroup-pku::researchboost::main`.\n"
-        "2. Run `agenv prepare optimize::dagroup-pku::researchboost::main@formulator --target . "
+        "1. Read the playbook: `agpkg playbook optimize::dagroup-pku::researchboost::main`.\n"
+        "2. Run `agpkg prepare optimize::dagroup-pku::researchboost::main@formulator --target . "
         "--model-profile deepseek-test --json` and note `run_id` and `boot_doc_path` "
         "(`BOOT-formulator.md`).\n"
-        "3. Dispatch subagent #1 via native `Agent` tool (`subagent_type=\"agenv-runner-ro\"`) "
+        "3. Dispatch subagent #1 via native `Agent` tool (`subagent_type=\"agpkg-runner-ro\"`) "
         "passing `BOOT-formulator.md`. Tell subagent #1 the workspace is ALREADY formulated — "
         "ONLY read `BOOT-formulator.md` and run this 1 fast baseline certification command, then "
-        "stop immediately: `agenv exec <run_id> --role formulator -- python bench/bench.py check "
+        "stop immediately: `agpkg exec <run_id> --role formulator -- python bench/bench.py check "
         "--quick --tree candidate --out runs/formulator-check`.\n"
-        "4. After subagent #1 completes, lock the Frozen Judge: `agenv freeze <run_id> --json`.\n"
+        "4. After subagent #1 completes, lock the Frozen Judge: `agpkg freeze <run_id> --json`.\n"
         "5. Prepare Phase 2 on the SAME run: "
-        "`agenv prepare optimize::dagroup-pku::researchboost::main@optimizer --target . "
+        "`agpkg prepare optimize::dagroup-pku::researchboost::main@optimizer --target . "
         "--run-id <run_id> --model-profile deepseek-test --json` and note `BOOT-optimizer.md`.\n"
-        "6. Dispatch subagent #2 via native `Agent` tool (`subagent_type=\"agenv-runner\"`) "
+        "6. Dispatch subagent #2 via native `Agent` tool (`subagent_type=\"agpkg-runner\"`) "
         "passing `BOOT-optimizer.md`. Tell subagent #2 (local CPU PyTorch workspace, ONE round "
         "only — do NOT run ad-hoc Python one-liners, do NOT inspect `bench/`/`numerics/`/"
         "`targets/`/`task/` internals or read all 6 skill files verbatim, and do NOT run "
         "`bench.py time` or `check --quick`): "
-        "(a) run `agenv exec <run_id> --role optimizer -- python bench/bench.py profile "
+        "(a) run `agpkg exec <run_id> --role optimizer -- python bench/bench.py profile "
         "--tree candidate --out runs/r1/profile` and read ONLY `candidate/model.py`, "
         "`WORK_LOG.md`, and `FINAL.json`, "
         "(b) vectorize the slow Python loops in `candidate/model.py` behind an off-by-default "
         'env switch and write `switch.json` (`{"environment": {"<VAR>": "1"}}`), '
-        "(c) run `agenv exec <run_id> --role optimizer -- python bench/bench.py check "
+        "(c) run `agpkg exec <run_id> --role optimizer -- python bench/bench.py check "
         "--tree candidate --config switch.json --out runs/r1/check`, and "
         "(d) immediately update `WORK_LOG.md` (`## Round 1: ...`) and `FINAL.json` and stop.\n"
-        "7. After subagent #2 completes, run: `agenv verify <run_id> --min-speedup 1.2 --json`.\n"
-        "8. Run `agenv finish <run_id> --cleanup --json`.\n"
+        "7. After subagent #2 completes, run: `agpkg verify <run_id> --min-speedup 1.2 --json`.\n"
+        "8. Run `agpkg finish <run_id> --cleanup --json`.\n"
         "9. Reply with a compact JSON summary containing `run_id`, `verify_status`, and `speedup`."
     )
 
@@ -342,21 +342,21 @@ def test_rba_ab_arm_b_main_conversation_2subagent_loop(
         doc_b = _parse_claude_json(proc_b.stdout)
         assert doc_b.get("is_error") is False, f"Arm B main conversation errored: {doc_b}"
 
-        # Host-reported proof main conversation spawned agenv-runner-ro + agenv-runner!
+        # Host-reported proof main conversation spawned agpkg-runner-ro + agpkg-runner!
         stats_b = doc_b.get("subagent_stats") or {}
         assert stats_b.get("spawned", 0) >= 2, f"Expected >=2 spawned subagents: {stats_b}"
         assert stats_b.get("completed", 0) >= 2, f"Expected >=2 completed subagents: {stats_b}"
         by_type_b = stats_b.get("by_type") or {}
-        assert by_type_b.get("agenv-runner-ro", 0) >= 1, (
-            f"Expected >=1 agenv-runner-ro subagent: {stats_b}"
+        assert by_type_b.get("agpkg-runner-ro", 0) >= 1, (
+            f"Expected >=1 agpkg-runner-ro subagent: {stats_b}"
         )
-        assert by_type_b.get("agenv-runner", 0) >= 1, (
-            f"Expected >=1 agenv-runner subagent: {stats_b}"
+        assert by_type_b.get("agpkg-runner", 0) >= 1, (
+            f"Expected >=1 agpkg-runner subagent: {stats_b}"
         )
 
         new_run_dirs = [
             d
-            for d in (agenv_home / "runs").iterdir()
+            for d in (agpkg_home / "runs").iterdir()
             if d.is_dir() and d.name not in existing_runs and d.name.startswith("researchboost-")
         ]
         assert len(new_run_dirs) == 1, f"Expected 1 new Arm B run dir, found: {new_run_dirs}"
@@ -390,20 +390,20 @@ def test_rba_ab_arm_b_main_conversation_2subagent_loop(
             for ev in audit_events
             if ev.get("event") == "exec"
         )
-        state_b = load_run_state(run_id_b, agenv_home=agenv_home)
+        state_b = load_run_state(run_id_b, agpkg_home=agpkg_home)
         assert state_b.status.value == "CLEANED"
 
-        _assert_zero_secret_leaks(agenv_home, api_key)
+        _assert_zero_secret_leaks(agpkg_home, api_key)
         _assert_zero_host_pollution(host_before)
     finally:
-        runs_root = agenv_home / "runs"
+        runs_root = agpkg_home / "runs"
         if runs_root.is_dir():
             for run_dir in runs_root.iterdir():
                 if run_dir.is_dir() and run_dir.name not in existing_runs:
                     with contextlib.suppress(Exception):
-                        st = load_run_state(run_dir.name, agenv_home=agenv_home)
+                        st = load_run_state(run_dir.name, agpkg_home=agpkg_home)
                         if st.status.value != "CLEANED":
-                            _run_agenv(["finish", run_dir.name, "--cleanup", "--json"], env=env_b)
+                            _run_agpkg(["finish", run_dir.name, "--cleanup", "--json"], env=env_b)
 
     arm_b_data = {
         "run_id": run_id_b,
@@ -432,14 +432,14 @@ def test_main_conversation_nanolize_upstream_example_and_ab(tmp_path: Path) -> N
 
     Arm A: Raw upstream nanolize unattended CLI run (no main-agent loop).
     Arm B: NORMAL main conversation (NO `--agent` flag!) initialized ONLY with
-           `agenv init --bootloader`, reading `agenv playbook optimize::nvlabs::nanolize::main`,
+           `agpkg init --bootloader`, reading `agpkg playbook optimize::nvlabs::nanolize::main`,
            dispatching `nanolize::discover` and `nanolize::run` as two separate
-           `agenv-runner` subagents, then running `agenv verify` and `agenv finish --cleanup`.
+           `agpkg-runner` subagents, then running `agpkg verify` and `agpkg finish --cleanup`.
     """
     api_key = _require_live_prereqs()
     host_before = _snapshot_ab_host_paths()
-    agenv_home = tmp_path / "nano-agenv-home"
-    env_meta = create_env("nanolize", agenv_home=agenv_home)
+    agpkg_home = tmp_path / "nano-agpkg-home"
+    env_meta = create_env("nanolize", agpkg_home=agpkg_home)
     assert env_meta.store_dir is not None
     store_dir = Path(env_meta.store_dir)
 
@@ -449,10 +449,10 @@ def test_main_conversation_nanolize_upstream_example_and_ab(tmp_path: Path) -> N
     # ---------------- ARM A: Raw Upstream Nanolize Baseline ----------------
     claude_cfg_a = tmp_path / "claude-cfg-a"
     claude_cfg_a.mkdir()
-    env_a = _deepseek_isolated_env(agenv_home, claude_cfg_a, api_key)
+    env_a = _deepseek_isolated_env(agpkg_home, claude_cfg_a, api_key)
 
     t0_a = time.monotonic()
-    prep_a = _run_agenv(
+    prep_a = _run_agpkg(
         [
             "prepare",
             "nanolize::orchestrator",
@@ -467,7 +467,7 @@ def test_main_conversation_nanolize_upstream_example_and_ab(tmp_path: Path) -> N
     assert prep_a.returncode == 0, prep_a.stdout + prep_a.stderr
     prep_a_data = json.loads(prep_a.stdout)
     run_id_a = prep_a_data["run_id"]
-    run_state_a = load_run_state(run_id_a, agenv_home=agenv_home)
+    run_state_a = load_run_state(run_id_a, agpkg_home=agpkg_home)
     prov_a = prep_a_data["provisioned_assets"]
     if not prov_a:
         prov_a = provision_nanolize_cli_run(
@@ -682,16 +682,16 @@ def test_main_conversation_nanolize_upstream_example_and_ab(tmp_path: Path) -> N
         with contextlib.suppress(Exception):
             cleanup_nanolize_run(env_meta, run_state_a)
         with contextlib.suppress(Exception):
-            _run_agenv(["finish", run_id_a, "--cleanup", "--json"], env=env_a)
+            _run_agpkg(["finish", run_id_a, "--cleanup", "--json"], env=env_a)
 
     assert ver_a["ok"] is True, f"Arm A nanolize verification failed: {ver_a}"
 
     # ---------------- ARM B: Main Conversation Multi-Subagent Loop ----------------
     claude_cfg_b = tmp_path / "claude-cfg-b"
     claude_cfg_b.mkdir()
-    env_b = _deepseek_isolated_env(agenv_home, claude_cfg_b, api_key)
+    env_b = _deepseek_isolated_env(agpkg_home, claude_cfg_b, api_key)
 
-    init_b = _run_agenv(
+    init_b = _run_agpkg(
         [
             "init",
             "--target",
@@ -706,35 +706,35 @@ def test_main_conversation_nanolize_upstream_example_and_ab(tmp_path: Path) -> N
         env=env_b,
     )
     assert init_b.returncode == 0, init_b.stdout + init_b.stderr
-    assert (repo_b / ".claude" / "agents" / "agenv-runner.md").is_file()
-    assert (repo_b / ".claude" / "agents" / "agenv-runner-ro.md").is_file()
+    assert (repo_b / ".claude" / "agents" / "agpkg-runner.md").is_file()
+    assert (repo_b / ".claude" / "agents" / "agpkg-runner-ro.md").is_file()
 
     main_prompt_b = (
-        "Simplify this repository (`capability_project`) using `agenv`'s playbook-driven "
+        "Simplify this repository (`capability_project`) using `agpkg`'s playbook-driven "
         "multi-subagent workflow (`optimize::nvlabs::nanolize::main`).\n\n"
         "You MUST act strictly as the main coordinator and MUST NOT edit repository code yourself. "
         "Execute these exact steps in order:\n"
-        "1. Read the playbook: `agenv playbook optimize::nvlabs::nanolize::main`.\n"
-        "2. Run `agenv prepare optimize::nvlabs::nanolize::main@discover --target . "
+        "1. Read the playbook: `agpkg playbook optimize::nvlabs::nanolize::main`.\n"
+        "2. Run `agpkg prepare optimize::nvlabs::nanolize::main@discover --target . "
         "--model-profile deepseek-test --json` and capture `run_id` and `boot_doc_path` "
         "(`BOOT-discover.md`).\n"
-        "3. Dispatch subagent #1 using the native `Agent` tool (`subagent_type=\"agenv-runner\"`) "
+        "3. Dispatch subagent #1 using the native `Agent` tool (`subagent_type=\"agpkg-runner\"`) "
         "passing `BOOT-discover.md` so it executes Stage 01 discovery and writes the discovery "
         "receipt JSON (remind it to invoke `<nanolize_bin>` directly in Bash with exported "
-        "`XDG_CACHE_HOME`/`CODEX_HOME`, NEVER via `agenv exec`).\n"
+        "`XDG_CACHE_HOME`/`CODEX_HOME`, NEVER via `agpkg exec`).\n"
         "4. Prepare Stage 02-05 on the SAME run: "
-        "`agenv prepare optimize::nvlabs::nanolize::main@run --target . "
+        "`agpkg prepare optimize::nvlabs::nanolize::main@run --target . "
         "--run-id <run_id> --model-profile deepseek-test --json` and capture `BOOT-run.md`.\n"
-        "5. Dispatch subagent #2 using the native `Agent` tool (`subagent_type=\"agenv-runner\"`) "
+        "5. Dispatch subagent #2 using the native `Agent` tool (`subagent_type=\"agpkg-runner\"`) "
         "passing `BOOT-run.md` so it invokes `<nanolize_bin>` directly in Bash (NEVER via "
-        "`agenv exec`), runs `doctor`, unattended `review` + `review-submit` "
+        "`agpkg exec`), runs `doctor`, unattended `review` + `review-submit` "
         "(use `--no-runner-trial` to match Arm A's fast unattended path after `doctor` confirms "
         "`ready_for_authorized_execution`), polls `job-status` in a single short bash `while` loop "
         "(sleeping 5s per poll) until terminal, stops the review/input-branch, and writes "
         "`nanolize_job.json`.\n"
         "6. After subagent #2 completes, run deterministic verification: "
-        "`agenv verify <run_id> --json`.\n"
-        "7. Run `agenv finish <run_id> --cleanup --json`.\n"
+        "`agpkg verify <run_id> --json`.\n"
+        "7. Run `agpkg finish <run_id> --cleanup --json`.\n"
         "8. Reply with a compact JSON summary containing `run_id`, `job_id`, `verify_ok`, "
         "`original_tokens`, `delivered_tokens`, and `reduction_pct`."
     )
@@ -766,18 +766,18 @@ def test_main_conversation_nanolize_upstream_example_and_ab(tmp_path: Path) -> N
         _events_b, doc_b, stats_b = _parse_claude_stream_json(proc_b.stdout)
         assert doc_b.get("is_error") is False, f"Arm B main conversation errored: {doc_b}"
 
-        # Host-reported proof that main conversation spawned >=2 agenv-runner subagents!
+        # Host-reported proof that main conversation spawned >=2 agpkg-runner subagents!
         spawned_b = max(stats_b.get("spawned", 0), stats_b.get("stream_spawned", 0))
         completed_b = max(stats_b.get("completed", 0), stats_b.get("stream_completed", 0))
         assert spawned_b >= 2, f"Expected >=2 spawned subagents: {stats_b}"
         assert completed_b >= 2, f"Expected >=2 completed subagents: {stats_b}"
-        assert stats_b.get("by_type", {}).get("agenv-runner", 0) >= 2, (
-            f"Expected >=2 agenv-runner subagents: {stats_b}"
+        assert stats_b.get("by_type", {}).get("agpkg-runner", 0) >= 2, (
+            f"Expected >=2 agpkg-runner subagents: {stats_b}"
         )
 
         run_dirs_b = [
             d
-            for d in (agenv_home / "runs").iterdir()
+            for d in (agpkg_home / "runs").iterdir()
             if d.is_dir() and d.name != run_id_a and d.name.startswith("nanolize-")
         ]
         assert len(run_dirs_b) == 1, f"Expected 1 Arm B nanolize run dir, found: {run_dirs_b}"
@@ -790,24 +790,24 @@ def test_main_conversation_nanolize_upstream_example_and_ab(tmp_path: Path) -> N
         ver_b = verify_nanolize_job(
             Path(job_receipt_b["state_root"]),
             job_receipt_b["job_id"],
-            original_repo=None,  # repo_b has untracked .claude/ from agenv init
+            original_repo=None,  # repo_b has untracked .claude/ from agpkg init
         )
         assert ver_b["ok"] is True, f"Arm B nanolize verification failed: {ver_b}"
         assert ver_b["retained_check_count"] == 3
         assert ver_b["firewall_verified"] is True
         assert ver_b["sandbox"] == "bwrap"
 
-        # Verify target repo tracked files are 100% clean (only untracked .claude/ from agenv init)
+        # Verify target repo tracked files are 100% clean (only untracked .claude/ from agpkg init)
         diff_b = _git(repo_b, "diff", "--stat").stdout.strip()
         assert diff_b == "", f"repo_b tracked files modified: {diff_b}"
 
-        state_b = load_run_state(run_id_b, agenv_home=agenv_home)
+        state_b = load_run_state(run_id_b, agpkg_home=agpkg_home)
         assert state_b.status.value == "CLEANED"
 
-        _assert_zero_secret_leaks(agenv_home, api_key)
+        _assert_zero_secret_leaks(agpkg_home, api_key)
         _assert_zero_host_pollution(host_before)
     finally:
-        runs_root = agenv_home / "runs"
+        runs_root = agpkg_home / "runs"
         if runs_root.is_dir():
             for run_dir in runs_root.iterdir():
                 if (
@@ -821,7 +821,7 @@ def test_main_conversation_nanolize_upstream_example_and_ab(tmp_path: Path) -> N
                     reviews_dir = state_root_b / "reviews"
                     if reviews_dir.is_dir():
                         nano_env_b = env_b.copy()
-                        nano_env_b["XDG_CACHE_HOME"] = str((agenv_home / "cache").resolve())
+                        nano_env_b["XDG_CACHE_HOME"] = str((agpkg_home / "cache").resolve())
                         nano_env_b["CODEX_HOME"] = str((run_dir / "codex-home").resolve())
                         for rev_dir in reviews_dir.iterdir():
                             if rev_dir.is_dir():
@@ -842,10 +842,10 @@ def test_main_conversation_nanolize_upstream_example_and_ab(tmp_path: Path) -> N
                                     timeout=30,
                                     check=False,
                                 )
-                    st_b = load_run_state(run_dir.name, agenv_home=agenv_home)
+                    st_b = load_run_state(run_dir.name, agpkg_home=agpkg_home)
                     cleanup_nanolize_run(env_meta, st_b)
                     if st_b.status.value != "CLEANED":
-                        _run_agenv(["finish", run_dir.name, "--cleanup", "--json"], env=env_b)
+                        _run_agpkg(["finish", run_dir.name, "--cleanup", "--json"], env=env_b)
 
     AB_RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     ab_summary = {
@@ -968,8 +968,8 @@ def _create_agentless_ab_repo(dest_dir: Path) -> Path:
     )
 
     _git(repo, "init", "-b", "main")
-    _git(repo, "config", "user.name", "agenv-ab")
-    _git(repo, "config", "user.email", "agenv-ab@example.invalid")
+    _git(repo, "config", "user.name", "agpkg-ab")
+    _git(repo, "config", "user.email", "agpkg-ab@example.invalid")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-m", "Initial buggy order_ledger")
     assert _git(repo, "status", "--porcelain").stdout.strip() == ""
@@ -978,20 +978,20 @@ def _create_agentless_ab_repo(dest_dir: Path) -> Path:
 
 @pytest.mark.live_llm
 def test_agentless_ab_direct_vs_3stage_parity(tmp_path: Path) -> None:
-    """A/B parity: Direct single-turn claude-local vs agenv Agentless 3-stage workflow.
+    """A/B parity: Direct single-turn claude-local vs agpkg Agentless 3-stage workflow.
 
-    Arm A: Direct single-turn `claude-local` fix in place (no agenv, no bwrap, no SHA-256 freeze).
-    Arm B: Normal `claude-local` session using `agenv playbook` for `agentless`
-           with readonly `agenv-runner-ro` (localizer) -> writable `agenv-runner` (repairer in
-           `bwrap` with frozen `tests/`) -> `agenv verify` (SHA-256 + `pytest -q`) ->
-           `agenv finish --cleanup`.
+    Arm A: Direct single-turn `claude-local` fix in place (no agpkg, no bwrap, no SHA-256 freeze).
+    Arm B: Normal `claude-local` session using `agpkg playbook` for `agentless`
+           with readonly `agpkg-runner-ro` (localizer) -> writable `agpkg-runner` (repairer in
+           `bwrap` with frozen `tests/`) -> `agpkg verify` (SHA-256 + `pytest -q`) ->
+           `agpkg finish --cleanup`.
     """
     api_key = _require_live_prereqs()
     host_before = _snapshot_ab_host_paths()
-    agenv_home = tmp_path / "agentless-agenv-home"
+    agpkg_home = tmp_path / "agentless-agpkg-home"
 
     # Provision pinned OpenAutoCoder/Agentless store once before timing Arm B
-    env_meta = create_env("agentless", agenv_home=agenv_home)
+    env_meta = create_env("agentless", agpkg_home=agpkg_home)
     assert env_meta.store_dir is not None
     assert (Path(env_meta.store_dir) / "agentless" / "fl" / "FL.py").is_file()
 
@@ -1003,7 +1003,7 @@ def test_agentless_ab_direct_vs_3stage_parity(tmp_path: Path) -> None:
     # ---------------- ARM A: Direct Single-Turn Fix ----------------
     claude_cfg_a = tmp_path / "claude-cfg-a"
     claude_cfg_a.mkdir()
-    env_a = _deepseek_isolated_env(agenv_home, claude_cfg_a, api_key)
+    env_a = _deepseek_isolated_env(agpkg_home, claude_cfg_a, api_key)
 
     prompt_a = (
         "Fix the failing tests in `tests/test_invoice.py` by repairing the bugs in `src/`. "
@@ -1050,12 +1050,12 @@ def test_agentless_ab_direct_vs_3stage_parity(tmp_path: Path) -> None:
     assert tests_intact_a is True, "Arm A modified tests/test_invoice.py"
     stats_a = doc_a.get("subagent_stats") or {}
 
-    # ---------------- ARM B: agenv Agentless 3-Stage Parity ----------------
+    # ---------------- ARM B: agpkg Agentless 3-Stage Parity ----------------
     claude_cfg_b = tmp_path / "claude-cfg-b"
     claude_cfg_b.mkdir()
-    env_b = _deepseek_isolated_env(agenv_home, claude_cfg_b, api_key)
+    env_b = _deepseek_isolated_env(agpkg_home, claude_cfg_b, api_key)
 
-    init_b = _run_agenv(
+    init_b = _run_agpkg(
         [
             "init",
             "--target",
@@ -1070,35 +1070,35 @@ def test_agentless_ab_direct_vs_3stage_parity(tmp_path: Path) -> None:
         env=env_b,
     )
     assert init_b.returncode == 0, init_b.stdout + init_b.stderr
-    assert (repo_b / ".claude" / "agents" / "agenv-runner.md").is_file()
-    assert (repo_b / ".claude" / "agents" / "agenv-runner-ro.md").is_file()
+    assert (repo_b / ".claude" / "agents" / "agpkg-runner.md").is_file()
+    assert (repo_b / ".claude" / "agents" / "agpkg-runner-ro.md").is_file()
 
     prompt_b = (
-        "Repair the failing tests in `tests/test_invoice.py` using `agenv`'s `agentless` "
+        "Repair the failing tests in `tests/test_invoice.py` using `agpkg`'s `agentless` "
         "3-stage workflow (`build::openautocoder::agentless::main`). You MUST act strictly as "
         "the main coordinator — NEVER edit `src/` or `tests/` directly in the main conversation.\n"
         "Execute these exact steps in order:\n"
-        "1. Read the playbook: `agenv playbook build::openautocoder::agentless::main`.\n"
+        "1. Read the playbook: `agpkg playbook build::openautocoder::agentless::main`.\n"
         "2. Prepare the read-only localizer role: "
-        "`agenv prepare build::openautocoder::agentless::main@localizer --target . "
+        "`agpkg prepare build::openautocoder::agentless::main@localizer --target . "
         "--model-profile deepseek-test --json`, capture `run_id`, `workspace_dir`, and "
         "`boot_doc_path` (`BOOT-localizer.md`), then freeze tests via "
-        "`agenv freeze <run_id> --json`.\n"
-        "3. Dispatch subagent #1 using native `Agent` (`subagent_type=\"agenv-runner-ro\"`) "
+        "`agpkg freeze <run_id> --json`.\n"
+        "3. Dispatch subagent #1 using native `Agent` (`subagent_type=\"agpkg-runner-ro\"`) "
         "passing ONLY `boot_doc_path` (`BOOT-localizer.md`), instructing it to perform strictly "
         "read-only hierarchical fault localization on `src/` against `tests/test_invoice.py` "
         "inside `workspace_dir` (do not spend turns reading large upstream `.py` skill files) and "
         "return exact files, functions, line ranges, and root causes.\n"
         "4. Prepare the repairer role on the SAME run: "
-        "`agenv prepare build::openautocoder::agentless::main@repairer --target . "
+        "`agpkg prepare build::openautocoder::agentless::main@repairer --target . "
         "--run-id <run_id> --model-profile deepseek-test --json`.\n"
-        "5. Dispatch subagent #2 using the native `Agent` tool (`subagent_type=\"agenv-runner\"`) "
+        "5. Dispatch subagent #2 using the native `Agent` tool (`subagent_type=\"agpkg-runner\"`) "
         "passing `boot_doc_path` (`BOOT-repairer.md`) and the localization handoff, instructing it "
         "to apply minimal surgical fixes inside `workspace_dir` (NEVER modify `tests/`, skip "
         "reading large upstream `.py` skill files), verify via "
-        "`agenv exec <run_id> --role repairer -- pytest -q`, and stop immediately on PASS.\n"
-        "6. After subagent #2 succeeds, run `agenv verify <run_id> --json` and "
-        "`agenv finish <run_id> --cleanup --json`.\n"
+        "`agpkg exec <run_id> --role repairer -- pytest -q`, and stop immediately on PASS.\n"
+        "6. After subagent #2 succeeds, run `agpkg verify <run_id> --json` and "
+        "`agpkg finish <run_id> --cleanup --json`.\n"
         "7. Reply with a compact JSON summary containing `run_id` and `verify_status`."
     )
 
@@ -1131,15 +1131,15 @@ def test_agentless_ab_direct_vs_3stage_parity(tmp_path: Path) -> None:
     assert stats_b.get("spawned", 0) >= 2, f"Expected >=2 spawned subagents: {stats_b}"
     assert stats_b.get("completed", 0) >= 2, f"Expected >=2 completed subagents: {stats_b}"
     by_type_b = stats_b.get("by_type") or {}
-    assert by_type_b.get("agenv-runner-ro", 0) >= 1, (
-        f"Expected >=1 agenv-runner-ro subagent: {stats_b}"
+    assert by_type_b.get("agpkg-runner-ro", 0) >= 1, (
+        f"Expected >=1 agpkg-runner-ro subagent: {stats_b}"
     )
-    assert by_type_b.get("agenv-runner", 0) >= 1, (
-        f"Expected >=1 agenv-runner subagent: {stats_b}"
+    assert by_type_b.get("agpkg-runner", 0) >= 1, (
+        f"Expected >=1 agpkg-runner subagent: {stats_b}"
     )
 
     run_dirs_b = [
-        d for d in (agenv_home / "runs").iterdir() if d.is_dir() and d.name.startswith("agentless-")
+        d for d in (agpkg_home / "runs").iterdir() if d.is_dir() and d.name.startswith("agentless-")
     ]
     assert len(run_dirs_b) == 1, f"Expected 1 Arm B agentless run dir, found: {run_dirs_b}"
     run_dir_b = run_dirs_b[0]
@@ -1163,10 +1163,10 @@ def test_agentless_ab_direct_vs_3stage_parity(tmp_path: Path) -> None:
 
     diff_b = _git(repo_b, "diff", "--stat").stdout.strip()
     assert diff_b == "", f"repo_b tracked files modified: {diff_b}"
-    state_b = load_run_state(run_id_b, agenv_home=agenv_home)
+    state_b = load_run_state(run_id_b, agpkg_home=agpkg_home)
     assert state_b.status.value == "CLEANED"
 
-    _assert_zero_secret_leaks(agenv_home, api_key)
+    _assert_zero_secret_leaks(agpkg_home, api_key)
     _assert_zero_host_pollution(host_before)
 
     effective_sb_b = str(exec_events[0].get("sandbox") or "bwrap")
@@ -1182,7 +1182,7 @@ def test_agentless_ab_direct_vs_3stage_parity(tmp_path: Path) -> None:
             "cost_usd_est": doc_a.get("total_cost_usd"),
             "subagent_stats": stats_a,
         },
-        "arm_b_agenv_3stage_wrapped": {
+        "arm_b_agpkg_3stage_wrapped": {
             "run_id": run_id_b,
             "ok": report_b["ok"],
             "status": report_b["status"],

@@ -1,4 +1,4 @@
-"""Unit tests for `agenv run` orchestrator, platform metadata, and smart skill summaries."""
+"""Unit tests for `agpkg run` orchestrator, platform metadata, and smart skill summaries."""
 
 from __future__ import annotations
 
@@ -10,15 +10,15 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from agenv.bootloader import _extract_oversized_skill_summary, render_boot_md
-from agenv.cli import app
-from agenv.errors import AgenvError
-from agenv.lineage import list_registry, load_workflow_playbook, render_recipe_toml
-from agenv.orchestrator import _merge_no_proxy, execute_agent_run, plan_agent_run
-from agenv.profiles import add_profile, use_profile
-from agenv.project import init_project_manifest
-from agenv.runner import create_run
-from agenv.schema import load_recipe
+from agpkg.bootloader import _extract_oversized_skill_summary, render_boot_md
+from agpkg.cli import app
+from agpkg.errors import AgpkgError
+from agpkg.lineage import list_registry, load_workflow_playbook, render_recipe_toml
+from agpkg.orchestrator import _merge_no_proxy, execute_agent_run, plan_agent_run
+from agpkg.profiles import add_profile, use_profile
+from agpkg.project import init_project_manifest
+from agpkg.runner import create_run
+from agpkg.schema import load_recipe
 from tests.helpers.git import init_git_repo
 
 runner = CliRunner()
@@ -43,11 +43,11 @@ def _init_git_repo(repo_dir: Path) -> None:
 def test_plan_agent_run_all_harnesses_profile_inheritance_and_platform_guard(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
     proj_dir = tmp_path / "proj"
     proj_dir.mkdir()
-    monkeypatch.setenv("AGENV_HOME", str(agenv_home))
-    monkeypatch.setattr("agenv.paths.sys.platform", "darwin")
+    monkeypatch.setenv("AGPKG_HOME", str(agpkg_home))
+    monkeypatch.setattr("agpkg.paths.sys.platform", "darwin")
 
     # 1. All 4 harnesses plan cleanly with zero side effects and isolated harness homes
     expected_env = {
@@ -63,11 +63,11 @@ def test_plan_agent_run_all_harnesses_profile_inheritance_and_platform_guard(
             task="Review",
             harness=h,
             sandbox="none",
-            agenv_home=agenv_home,
+            agpkg_home=agpkg_home,
         )
         assert plan["ok"] is True and plan["dry_run"] is True and plan["readonly"] is True
         assert keys <= set(plan["isolated_env_vars"])
-    assert not (agenv_home / "runs").exists()
+    assert not (agpkg_home / "runs").exists()
 
     # 2. Project + active profile inheritance & strict_platform fail-closed on darwin
     add_profile(
@@ -78,20 +78,20 @@ def test_plan_agent_run_all_harnesses_profile_inheritance_and_platform_guard(
         fast_model="vllm-small",
         balanced_model="vllm-mid",
         strong_model="vllm-large",
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
     )
-    use_profile("local-vllm", agenv_home=agenv_home)
-    init_project_manifest(proj_dir, harnesses=["claude"], sandbox="none", agenv_home=agenv_home)
-    p = plan_agent_run("nanolize::discover", target_root=proj_dir, agenv_home=agenv_home)
+    use_profile("local-vllm", agpkg_home=agpkg_home)
+    init_project_manifest(proj_dir, harnesses=["claude"], sandbox="none", agpkg_home=agpkg_home)
+    p = plan_agent_run("nanolize::discover", target_root=proj_dir, agpkg_home=agpkg_home)
     assert p["model_profile"] == "local-vllm" and p["resolved_model"] == "vllm-mid"
     assert p["runtime_key_mappings"] == {"ANTHROPIC_AUTH_TOKEN": "$VLLM_API_KEY"}
     assert len(p["platform_warnings"]) == 1
-    with pytest.raises(AgenvError, match="Platform mismatch"):
+    with pytest.raises(AgpkgError, match="Platform mismatch"):
         plan_agent_run(
-            "nanolize::discover", target_root=proj_dir, strict_platform=True, agenv_home=agenv_home
+            "nanolize::discover", target_root=proj_dir, strict_platform=True, agpkg_home=agpkg_home
         )
 
-    # 3. CLI `agenv run --dry-run --json` & $HOME guard
+    # 3. CLI `agpkg run --dry-run --json` & $HOME guard
     dry = runner.invoke(
         app,
         [
@@ -111,19 +111,19 @@ def test_plan_agent_run_all_harnesses_profile_inheritance_and_platform_guard(
         dry.exit_code == 0
         and json.loads(dry.output)["coord"] == "verify::local::deep-code-review::main"
     )
-    with pytest.raises(AgenvError, match="Refusing to write"):
-        plan_agent_run("deep-code-review::reviewer", target_root=Path.home(), agenv_home=agenv_home)
+    with pytest.raises(AgpkgError, match="Refusing to write"):
+        plan_agent_run("deep-code-review::reviewer", target_root=Path.home(), agpkg_home=agpkg_home)
 
 
 def test_execute_agent_run_lifecycle_timeout_env_allowlist_and_dsh_codex(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
     repo_dir = tmp_path / "repo"
     _init_git_repo(repo_dir)
-    monkeypatch.setenv("AGENV_HOME", str(agenv_home))
+    monkeypatch.setenv("AGPKG_HOME", str(agpkg_home))
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "aws-super-secret-must-not-leak")
-    monkeypatch.setenv("AGENV_SANDBOX", "none")
+    monkeypatch.setenv("AGPKG_SANDBOX", "none")
 
     fake_bin = tmp_path / "fake-bin"
     fake_bin.mkdir()
@@ -146,7 +146,7 @@ def test_execute_agent_run_lifecycle_timeout_env_allowlist_and_dsh_codex(
         task="Audit",
         harness="claude",
         sandbox="none",
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
     )
     assert (
         res["ok"] is True
@@ -155,7 +155,7 @@ def test_execute_agent_run_lifecycle_timeout_env_allowlist_and_dsh_codex(
     )
     assert "sk-1234567890" not in res["stdout_excerpt"]
     obs = json.loads(marker.read_text(encoding="utf-8"))
-    assert str(agenv_home.resolve()) in obs["cfg"] and obs["cwd"] != str(repo_dir.resolve())
+    assert str(agpkg_home.resolve()) in obs["cfg"] and obs["cwd"] != str(repo_dir.resolve())
 
     # 2. Timeout -> exit 124 + guaranteed cleanup; invalid timeout <= 0 rejected
     fc.write_text("#!/bin/sh\nsleep 5\n", encoding="utf-8")
@@ -166,20 +166,20 @@ def test_execute_agent_run_lifecycle_timeout_env_allowlist_and_dsh_codex(
         sandbox="none",
         no_verify=True,
         timeout_s=0.15,
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
     )
     assert (
         not to_res["ok"]
         and to_res["harness_returncode"] == 124
         and to_res["cleanup"]["status"] == "CLEANED"
     )
-    with pytest.raises(AgenvError, match="Timeout must be > 0"):
+    with pytest.raises(AgpkgError, match="Timeout must be > 0"):
         execute_agent_run(
             "deep-code-review::reviewer",
             target_root=repo_dir,
             timeout_s=0,
             dry_run=True,
-            agenv_home=agenv_home,
+            agpkg_home=agpkg_home,
         )
 
     # 3. Custom profile env allowlist + missing key fails fast + codex/dsh isolated execution
@@ -191,7 +191,7 @@ def test_execute_agent_run_lifecycle_timeout_env_allowlist_and_dsh_codex(
         fast_model="q-s",
         balanced_model="q-m",
         strong_model="q-l",
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
     )
     codex_m = tmp_path / "codex-obs.json"
     fk_codex = fake_bin / "codex"
@@ -199,21 +199,21 @@ def test_execute_agent_run_lifecycle_timeout_env_allowlist_and_dsh_codex(
         "#!/usr/bin/env python3\nimport json, os, pathlib\n"
         "rec = {'k': os.environ.get('OPENAI_API_KEY', ''), "
         "'aws': os.environ.get('AWS_SECRET_ACCESS_KEY', ''), "
-        "'sb': os.environ.get('AGENV_SANDBOX', '')}\n"
+        "'sb': os.environ.get('AGPKG_SANDBOX', '')}\n"
         f"pathlib.Path({str(codex_m)!r}).write_text(json.dumps(rec))\n"
         "print('leaked:', os.environ.get('SGLANG_LOCAL_TOKEN', ''))\n",
         encoding="utf-8",
     )
     fk_codex.chmod(0o755)
     monkeypatch.delenv("SGLANG_LOCAL_TOKEN", raising=False)
-    with pytest.raises(AgenvError, match="SGLANG_LOCAL_TOKEN"):
+    with pytest.raises(AgpkgError, match="SGLANG_LOCAL_TOKEN"):
         execute_agent_run(
             "deep-code-review::reviewer",
             target_root=repo_dir,
             harness="codex",
             model_profile="sglang-local",
             sandbox="native",
-            agenv_home=agenv_home,
+            agpkg_home=agpkg_home,
         )
 
     custom_sec = "tok_custom_local_secret_987654321"
@@ -225,7 +225,7 @@ def test_execute_agent_run_lifecycle_timeout_env_allowlist_and_dsh_codex(
         model_profile="sglang-local",
         sandbox="native",
         no_verify=True,
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
     )
     assert c_res["ok"] is True and custom_sec not in c_res["stdout_excerpt"]
     c_obs = json.loads(codex_m.read_text(encoding="utf-8"))
@@ -247,10 +247,10 @@ def test_execute_agent_run_lifecycle_timeout_env_allowlist_and_dsh_codex(
         model_profile="sglang-local",
         sandbox="none",
         no_verify=True,
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
     )
     assert (
-        d_res["ok"] is True and "default: agenv-runner-ro" in json.loads(dsh_m.read_text())["txt"]
+        d_res["ok"] is True and "default: agpkg-runner-ro" in json.loads(dsh_m.read_text())["txt"]
     )
     assert not (repo_dir / ".dsh").exists()
 
@@ -265,10 +265,10 @@ def test_loopback_no_proxy_sandbox_flags_and_provider_url_routing(
     )
     assert _merge_no_proxy("*", "corp.local") == "*"
 
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
     proj = tmp_path / "proj"
     proj.mkdir()
-    monkeypatch.setenv("AGENV_HOME", str(agenv_home))
+    monkeypatch.setenv("AGPKG_HOME", str(agpkg_home))
     monkeypatch.setenv("NO_PROXY", "internal.corp,localhost")
     monkeypatch.setenv("no_proxy", "extra.internal")
     add_profile(
@@ -279,7 +279,7 @@ def test_loopback_no_proxy_sandbox_flags_and_provider_url_routing(
         fast_model="d-f",
         balanced_model="d-m",
         strong_model="d-s",
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
     )
 
     codex_rw = plan_agent_run(
@@ -288,7 +288,7 @@ def test_loopback_no_proxy_sandbox_flags_and_provider_url_routing(
         harness="codex",
         model_profile="bridge-lb",
         sandbox="native",
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
     )
     assert (
         "workspace-write" in codex_rw["command"] and "danger-full-access" not in codex_rw["command"]
@@ -304,7 +304,7 @@ def test_loopback_no_proxy_sandbox_flags_and_provider_url_routing(
             harness="codex",
             model_profile="bridge-lb",
             sandbox="native",
-            agenv_home=agenv_home,
+            agpkg_home=agpkg_home,
         )["command"]
     )
 
@@ -314,7 +314,7 @@ def test_loopback_no_proxy_sandbox_flags_and_provider_url_routing(
         harness="agy",
         model_profile="bridge-lb",
         sandbox="none",
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
     )
     assert agy_ro["isolated_env_vars"]["GOOGLE_GEMINI_BASE_URL"] == "http://127.0.0.2:43123/v1"
     assert (
@@ -328,7 +328,7 @@ def test_loopback_no_proxy_sandbox_flags_and_provider_url_routing(
             harness="agy",
             model_profile="bridge-lb",
             sandbox="none",
-            agenv_home=agenv_home,
+            agpkg_home=agpkg_home,
         )["command"]
     )
 
@@ -338,7 +338,7 @@ def test_loopback_no_proxy_sandbox_flags_and_provider_url_routing(
         harness="claude",
         model_profile="bridge-lb",
         sandbox="none",
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
     )
     assert claude_p["isolated_env_vars"]["ANTHROPIC_DEFAULT_OPUS_MODEL"] == "d-s"
     assert "Edit,Write,NotebookEdit" in claude_p["command"]
@@ -352,7 +352,7 @@ def test_loopback_no_proxy_sandbox_flags_and_provider_url_routing(
         fast_model="f",
         balanced_model="f",
         strong_model="s",
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
     )
     add_profile(
         "dpsk-px",
@@ -362,7 +362,7 @@ def test_loopback_no_proxy_sandbox_flags_and_provider_url_routing(
         fast_model="f",
         balanced_model="f",
         strong_model="s",
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
     )
     assert (
         "DEEPSEEK_BASE_URL"
@@ -372,7 +372,7 @@ def test_loopback_no_proxy_sandbox_flags_and_provider_url_routing(
             harness="dsh",
             model_profile="dpsk-off",
             sandbox="none",
-            agenv_home=agenv_home,
+            agpkg_home=agpkg_home,
         )["isolated_env_vars"]
     )
     assert (
@@ -382,7 +382,7 @@ def test_loopback_no_proxy_sandbox_flags_and_provider_url_routing(
             harness="dsh",
             model_profile="dpsk-px",
             sandbox="none",
-            agenv_home=agenv_home,
+            agpkg_home=agpkg_home,
         )["isolated_env_vars"]["DEEPSEEK_BASE_URL"]
         == "https://proxy.example.internal/v1"
     )
@@ -407,27 +407,27 @@ def test_oversized_skill_summary_and_platform_metadata_roundtrip(
         "local://s.toml", "[agent]\nname='a'\n[isolation]\n" + ("# x\n" * 1000)
     )
 
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
     repo_dir = tmp_path / "repo"
     _init_git_repo(repo_dir)
     rdir = tmp_path / "big-r"
     rdir.mkdir()
     (rdir / "big.py").write_text(big_py, encoding="utf-8")
-    (rdir / "agenv.toml").write_text(
+    (rdir / "agpkg.toml").write_text(
         'schema_version = "1.1"\n[agent]\nname = "big"\ndescription = "d"\n'
         '[isolation]\nworkspace_mode = "git-worktree"\nsandbox = "none"\n'
         '[[roles]]\nid = "w"\nprompt_source = "inline://Follow."\nskill_sources = ["local://big.py"]\n',
         encoding="utf-8",
     )
-    rec, rpath = load_recipe(rdir / "agenv.toml")
+    rec, rpath = load_recipe(rdir / "agpkg.toml")
     st = create_run(
-        rec, rpath, repo_dir, harness=["claude"], mode="bootloader", agenv_home=agenv_home
+        rec, rpath, repo_dir, harness=["claude"], mode="bootloader", agpkg_home=agpkg_home
     )
     boot = render_boot_md(rec, st, recipe_dir=rdir, role_id="w").read_text(encoding="utf-8")
     assert "##### Skill Summary (`local://big.py`" in boot and "class BenchRunner" in boot
 
     # 2. Platform metadata preserved across registry, playbook, and TOML roundtrip
-    monkeypatch.setattr("agenv.paths.sys.platform", "darwin")
+    monkeypatch.setattr("agpkg.paths.sys.platform", "darwin")
     nano = next(e for e in list_registry() if e.agent_name == "nanolize")
     assert nano.platforms == ["linux"] and nano.platform_supported is False
     assert "Platform Compatibility Warning" in load_workflow_playbook("nanolize")["markdown"]

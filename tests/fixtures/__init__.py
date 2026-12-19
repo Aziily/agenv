@@ -1,4 +1,4 @@
-"""Reusable test fixtures for agenv."""
+"""Reusable test fixtures for agpkg."""
 
 from __future__ import annotations
 

@@ -13,13 +13,13 @@ from typing import Any
 
 import pytest
 
-from agenv.adapters.dsh import (
+from agpkg.adapters.dsh import (
     DshAdapter,
     build_dsh_headless_command,
     render_cordis_overlay_yaml,
 )
-from agenv.runner import create_run, finish_run, freeze_run, verify_run
-from agenv.schema import load_recipe
+from agpkg.runner import create_run, finish_run, freeze_run, verify_run
+from agpkg.schema import load_recipe
 from tests.fixtures.multi_role_fixture import build_multi_role_fixture
 from tests.fixtures.smoke_repo import create_smoke_repo
 from tests.helpers.env import DSH_LOCAL_BIN, NODE24_BIN, REPO_ROOT
@@ -52,10 +52,10 @@ def test_dsh_local_live_smoke_refactor_e2e(tmp_path: Path) -> None:
     repo = create_smoke_repo(tmp_path)
     assert _git_status_porcelain(repo) == ""
 
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
     dsh_home = tmp_path / "dsh-home"
     dsh_agents_home = tmp_path / "dsh-agents"
-    recipe_path = REPO_ROOT / "recipes" / "smoke-refactor" / "agenv.toml"
+    recipe_path = REPO_ROOT / "recipes" / "smoke-refactor" / "agpkg.toml"
     recipe, resolved_recipe_path = load_recipe(recipe_path)
     recipe_dir = resolved_recipe_path.parent
 
@@ -65,11 +65,11 @@ def test_dsh_local_live_smoke_refactor_e2e(tmp_path: Path) -> None:
         target_repo=repo,
         harness=["dsh"],
         model_profile="deepseek-test",
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
     )
     run_id = run_state.run_id
     workspace_dir = Path(run_state.workspace_dir)
-    run_dir = agenv_home / "runs" / run_id
+    run_dir = agpkg_home / "runs" / run_id
 
     artifacts = DshAdapter().mount(
         recipe,
@@ -83,7 +83,7 @@ def test_dsh_local_live_smoke_refactor_e2e(tmp_path: Path) -> None:
 
     overlay_path = run_dir / "dsh-overlay.yml"
     assert overlay_path.is_file()
-    assert (repo / ".dsh" / "skills" / "agenv-smoke-refactor-worker" / "SKILL.md").is_file()
+    assert (repo / ".dsh" / "skills" / "agpkg-smoke-refactor-worker" / "SKILL.md").is_file()
 
     prompt = (
         "You are working inside an isolated git worktree at the current working directory. "
@@ -108,7 +108,7 @@ def test_dsh_local_live_smoke_refactor_e2e(tmp_path: Path) -> None:
     env = os.environ.copy()
     venv_bin = str(Path(sys.executable).parent)
     env["PATH"] = f"{venv_bin}{os.pathsep}{env.get('PATH', '')}"
-    env["AGENV_HOME"] = str(agenv_home)
+    env["AGPKG_HOME"] = str(agpkg_home)
     env["DSH_HOME"] = str(dsh_home)
     env["DSH_AGENTS_HOME"] = str(dsh_agents_home)
     env["DEEPSEEK_API_KEY"] = api_key
@@ -148,7 +148,7 @@ def test_dsh_local_live_smoke_refactor_e2e(tmp_path: Path) -> None:
         )
 
         # (b) Deterministic verify_run proves pytest passed & frozen contract test is unmodified
-        report = verify_run(run_id, agenv_home=agenv_home)
+        report = verify_run(run_id, agpkg_home=agpkg_home)
         assert report.ok is True and report.status == "PASS", (
             f"verify_run failed: status={report.status}, "
             f"tampered={report.tampered_files}, "
@@ -178,10 +178,10 @@ def test_dsh_local_live_smoke_refactor_e2e(tmp_path: Path) -> None:
         )
 
         # Cleanup removes generated .dsh/skills and worktree cleanly
-        finish_run(run_id, cleanup=True, agenv_home=agenv_home)
+        finish_run(run_id, cleanup=True, agpkg_home=agpkg_home)
         cleaned = True
         assert _git_status_porcelain(repo) == ""
-        assert not (repo / ".dsh" / "skills" / "agenv-smoke-refactor-worker" / "SKILL.md").exists()
+        assert not (repo / ".dsh" / "skills" / "agpkg-smoke-refactor-worker" / "SKILL.md").exists()
 
         # (c) Zero secret leaks in tmp_path & zero host global pollution
         _assert_no_secret_in_tree(tmp_path, api_key)
@@ -191,7 +191,7 @@ def test_dsh_local_live_smoke_refactor_e2e(tmp_path: Path) -> None:
     finally:
         if not cleaned:
             with contextlib.suppress(Exception):
-                finish_run(run_id, cleanup=True, agenv_home=agenv_home)
+                finish_run(run_id, cleanup=True, agpkg_home=agpkg_home)
 
 
 def _collect_dsh_child_session_headers(dsh_home: Path) -> list[dict[str, Any]]:
@@ -259,7 +259,7 @@ def test_dsh_local_native_multi_subagent_dispatch_e2e(tmp_path: Path) -> None:
     repo = create_smoke_repo(tmp_path)
     assert _git_status_porcelain(repo) == ""
 
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
     dsh_home = tmp_path / "dsh-home"
     dsh_agents_home = tmp_path / "dsh-agents"
     recipe_dir = tmp_path / "multi-role-recipe"
@@ -271,11 +271,11 @@ def test_dsh_local_native_multi_subagent_dispatch_e2e(tmp_path: Path) -> None:
         target_repo=repo,
         harness=["dsh"],
         model_profile="deepseek-test",
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
     )
     run_id = run_state.run_id
     workspace_dir = Path(run_state.workspace_dir)
-    run_dir = agenv_home / "runs" / run_id
+    run_dir = agpkg_home / "runs" / run_id
 
     artifacts = DshAdapter().mount(
         recipe,
@@ -287,8 +287,8 @@ def test_dsh_local_native_multi_subagent_dispatch_e2e(tmp_path: Path) -> None:
     run_state.mcp_configs = [str(p) for p in artifacts.mcp_configs]
     (run_dir / "state.json").write_text(run_state.model_dump_json(indent=2), encoding="utf-8")
 
-    reviewer_preset = "agenv-multi-role-demo-reviewer"
-    fixer_preset = "agenv-multi-role-demo-fixer"
+    reviewer_preset = "agpkg-multi-role-demo-reviewer"
+    fixer_preset = "agpkg-multi-role-demo-fixer"
     assert artifacts.agent_names == [reviewer_preset, fixer_preset]
 
     overlay_path = run_dir / "dsh-overlay.yml"
@@ -330,7 +330,7 @@ def test_dsh_local_native_multi_subagent_dispatch_e2e(tmp_path: Path) -> None:
     env = os.environ.copy()
     venv_bin = str(Path(sys.executable).parent)
     env["PATH"] = f"{venv_bin}{os.pathsep}{env.get('PATH', '')}"
-    env["AGENV_HOME"] = str(agenv_home)
+    env["AGPKG_HOME"] = str(agpkg_home)
     env["DSH_HOME"] = str(dsh_home)
     env["DSH_AGENTS_HOME"] = str(dsh_agents_home)
     env["DEEPSEEK_API_KEY"] = api_key
@@ -429,7 +429,7 @@ def test_dsh_local_native_multi_subagent_dispatch_e2e(tmp_path: Path) -> None:
             f"got {child_headers}"
         )
 
-        report = verify_run(run_id, agenv_home=agenv_home)
+        report = verify_run(run_id, agpkg_home=agpkg_home)
         assert report.ok is True and report.status == "PASS" and report.tampered_files == [], (
             f"verify_run failed: status={report.status}, "
             f"tampered={report.tampered_files}, "
@@ -457,7 +457,7 @@ def test_dsh_local_native_multi_subagent_dispatch_e2e(tmp_path: Path) -> None:
             "Original target repo was unexpectedly modified; changes must stay in worktree!"
         )
 
-        finish_run(run_id, cleanup=True, agenv_home=agenv_home)
+        finish_run(run_id, cleanup=True, agpkg_home=agpkg_home)
         cleaned = True
         assert _git_status_porcelain(repo) == ""
         for gen_file in artifacts.generated_files:
@@ -470,7 +470,7 @@ def test_dsh_local_native_multi_subagent_dispatch_e2e(tmp_path: Path) -> None:
     finally:
         if not cleaned:
             with contextlib.suppress(Exception):
-                finish_run(run_id, cleanup=True, agenv_home=agenv_home)
+                finish_run(run_id, cleanup=True, agpkg_home=agpkg_home)
 
 
 def _read_audit_entries(run_dir: Path) -> list[dict[str, Any]]:
@@ -501,11 +501,11 @@ def test_dsh_real_catalog_deep_code_review_with_bwrap_live(tmp_path: Path) -> No
     repo = create_smoke_repo(tmp_path)
     assert _git_status_porcelain(repo) == ""
 
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
     dsh_home = tmp_path / "dsh-home"
     dsh_agents_home = tmp_path / "dsh-agents"
 
-    recipe_path = REPO_ROOT / "recipes" / "deep-code-review" / "agenv.toml"
+    recipe_path = REPO_ROOT / "recipes" / "deep-code-review" / "agpkg.toml"
     recipe, resolved_recipe_path = load_recipe(recipe_path)
     recipe_dir = resolved_recipe_path.parent
     assert recipe.canonical_coord() == "verify::local::deep-code-review::main"
@@ -516,13 +516,13 @@ def test_dsh_real_catalog_deep_code_review_with_bwrap_live(tmp_path: Path) -> No
         target_repo=repo,
         harness=["dsh"],
         model_profile="deepseek-test",
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
     )
     run_id = run_state.run_id
     workspace_dir = Path(run_state.workspace_dir)
-    run_dir = agenv_home / "runs" / run_id
+    run_dir = agpkg_home / "runs" / run_id
 
-    manifest = freeze_run(run_id, agenv_home=agenv_home)
+    manifest = freeze_run(run_id, agpkg_home=agpkg_home)
     assert "tests/test_contract.py" in manifest.files
 
     artifacts = DshAdapter().mount(
@@ -535,8 +535,8 @@ def test_dsh_real_catalog_deep_code_review_with_bwrap_live(tmp_path: Path) -> No
     run_state.mcp_configs = [str(p) for p in artifacts.mcp_configs]
     (run_dir / "state.json").write_text(run_state.model_dump_json(indent=2), encoding="utf-8")
 
-    reviewer_preset = "agenv-deep-code-review-reviewer"
-    fixer_preset = "agenv-deep-code-review-fixer"
+    reviewer_preset = "agpkg-deep-code-review-reviewer"
+    fixer_preset = "agpkg-deep-code-review-fixer"
     assert reviewer_preset in artifacts.agent_names
     assert fixer_preset in artifacts.agent_names
 
@@ -588,7 +588,7 @@ def test_dsh_real_catalog_deep_code_review_with_bwrap_live(tmp_path: Path) -> No
         f"the current working directory (`run_id={run_id}`).\n"
         "CRITICAL RULES:\n"
         "- Do NOT edit, write, or create any source files yourself!\n"
-        "- Do NOT run `agenv exec` yourself — delegate sandboxed verification to the fixer "
+        "- Do NOT run `agpkg exec` yourself — delegate sandboxed verification to the fixer "
         "subagent.\n"
         "Execute these exact steps using the native `subagent` tool:\n"
         f"1. First, invoke `subagent` with `agent_preset=\"{reviewer_preset}\"` and "
@@ -603,14 +603,14 @@ def test_dsh_real_catalog_deep_code_review_with_bwrap_live(tmp_path: Path) -> No
         "   - Apply minimal surgical fixes to `pkg/calculator.py` and `pkg/formatter.py` "
         "(NEVER modify `tests/test_contract.py`),\n"
         f"   - MANDATORY: verify all tests pass inside bubblewrap by executing:\n"
-        f"     `agenv exec {run_id} --role fixer -- pytest -q`\n"
-        "   - Stop immediately once that `agenv exec` command exits 0 and report the test output.\n"
+        f"     `agpkg exec {run_id} --role fixer -- pytest -q`\n"
+        "   - Stop immediately once that `agpkg exec` command exits 0 and report the test output.\n"
         "Wait for the fixer subagent to finish.\n"
-        "3. Finally, reply concisely with both subagent outcomes and the `agenv exec` result."
+        "3. Finally, reply concisely with both subagent outcomes and the `agpkg exec` result."
     )
 
     # On macOS, Apple Seatbelt forbids nesting `sandbox-exec` inside an outer
-    # `workspace-write` Seatbelt sandbox, so let `agenv exec` own the Seatbelt boundary.
+    # `workspace-write` Seatbelt sandbox, so let `agpkg exec` own the Seatbelt boundary.
     dsh_perm_mode = "danger-full-access" if sys.platform == "darwin" else "workspace-write"
     cmd = build_dsh_headless_command(
         overlay_path=overlay_path,
@@ -619,14 +619,14 @@ def test_dsh_real_catalog_deep_code_review_with_bwrap_live(tmp_path: Path) -> No
         dsh_bin=str(DSH_LOCAL_BIN),
         permission_mode=dsh_perm_mode,
         approval_policy="never",
-        add_dirs=[workspace_dir, agenv_home],
+        add_dirs=[workspace_dir, agpkg_home],
         json_output=True,
     )
 
     env = os.environ.copy()
     venv_bin = str(Path(sys.executable).parent)
     env["PATH"] = f"{venv_bin}{os.pathsep}{env.get('PATH', '')}"
-    env["AGENV_HOME"] = str(agenv_home)
+    env["AGPKG_HOME"] = str(agpkg_home)
     env["DSH_HOME"] = str(dsh_home)
     env["DSH_AGENTS_HOME"] = str(dsh_agents_home)
     env["DEEPSEEK_API_KEY"] = api_key
@@ -687,12 +687,12 @@ def test_dsh_real_catalog_deep_code_review_with_bwrap_live(tmp_path: Path) -> No
             for ev in events
             if ev.get("type") == "tool_call" and ev.get("tool") in {"write", "edit", "apply_patch"}
         ]
-        coordinator_agenv_exec_calls = [
+        coordinator_agpkg_exec_calls = [
             ev
             for ev in events
             if ev.get("type") == "tool_call"
             and ev.get("tool") == "bash"
-            and "agenv exec" in json.dumps(ev.get("input", {}))
+            and "agpkg exec" in json.dumps(ev.get("input", {}))
         ]
 
         child_headers = _collect_dsh_child_session_headers(dsh_home)
@@ -721,7 +721,7 @@ def test_dsh_real_catalog_deep_code_review_with_bwrap_live(tmp_path: Path) -> No
             f"child_session_headers={len(child_headers)} ({child_header_presets}, "
             f"depths={child_depths}) "
             f"coordinator_direct_edits={len(coordinator_file_edits)} "
-            f"coordinator_agenv_exec={len(coordinator_agenv_exec_calls)} "
+            f"coordinator_agpkg_exec={len(coordinator_agpkg_exec_calls)} "
             f"fixer_bwrap_ok={fixer_bwrap_summary}"
         )
 
@@ -741,9 +741,9 @@ def test_dsh_real_catalog_deep_code_review_with_bwrap_live(tmp_path: Path) -> No
         assert not coordinator_file_edits, (
             f"Coordinator edited files directly instead of delegating: {coordinator_file_edits}"
         )
-        assert not coordinator_agenv_exec_calls, (
-            f"Coordinator ran agenv exec directly instead of fixer subagent: "
-            f"{coordinator_agenv_exec_calls}"
+        assert not coordinator_agpkg_exec_calls, (
+            f"Coordinator ran agpkg exec directly instead of fixer subagent: "
+            f"{coordinator_agpkg_exec_calls}"
         )
         assert len(child_headers) >= 2, (
             f"Expected >= 2 durable child session headers in {dsh_home}/sessions; "
@@ -761,7 +761,7 @@ def test_dsh_real_catalog_deep_code_review_with_bwrap_live(tmp_path: Path) -> No
             f"subagent; got: {audit_entries}"
         )
 
-        report = verify_run(run_id, agenv_home=agenv_home)
+        report = verify_run(run_id, agpkg_home=agpkg_home)
         assert report.ok is True and report.status == "PASS" and report.tampered_files == [], (
             f"verify_run failed: status={report.status}, "
             f"tampered={report.tampered_files}, "
@@ -789,7 +789,7 @@ def test_dsh_real_catalog_deep_code_review_with_bwrap_live(tmp_path: Path) -> No
             "Original target repo was unexpectedly modified; changes must stay in worktree!"
         )
 
-        finish_run(run_id, cleanup=True, agenv_home=agenv_home)
+        finish_run(run_id, cleanup=True, agpkg_home=agpkg_home)
         cleaned = True
         assert _git_status_porcelain(repo) == ""
         for gen_file in artifacts.generated_files:
@@ -802,4 +802,4 @@ def test_dsh_real_catalog_deep_code_review_with_bwrap_live(tmp_path: Path) -> No
     finally:
         if not cleaned:
             with contextlib.suppress(Exception):
-                finish_run(run_id, cleanup=True, agenv_home=agenv_home)
+                finish_run(run_id, cleanup=True, agpkg_home=agpkg_home)

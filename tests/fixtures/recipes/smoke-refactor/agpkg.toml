@@ -1,0 +1,53 @@
+schema_version = "1.0"
+
+[agent]
+name = "smoke-refactor"
+version = "0.1.0"
+description = "Tier 0 offline smoke fixture: refactor a 3-file Python repository while preserving frozen contract tests."
+upstream_repo = ""
+upstream_ref = ""
+integration_mode = "native_subagent"
+
+[lineage]
+kind = "build"
+source = "local"
+branch = "main"
+tier = "verified_live"
+
+[workflow]
+guide = "local://workflow.md"
+recommended_flow = ["freeze", "worker", "verify"]
+notes = "Tier 0 smoke fixture: freeze tests/test_contract.py, run worker inside an isolated worktree with .agpkg_secret_notes hidden, and confirm deterministic agpkg verify PASS."
+
+[runtime]
+python = ">=3.11"
+system_bins = ["git"]
+install_steps = []
+shims = []
+env_passthrough = []
+
+[isolation]
+workspace_mode = "git-worktree"
+sandbox = "native"
+readonly_paths = ["tests/test_contract.py"]
+hidden_paths = [".agpkg_secret_notes"]
+gpu_passthrough = false
+
+[fidelity]
+hash_protected_globs = ["tests/test_contract.py"]
+verify_command = "python3 -m pytest -q tests/test_contract.py"
+cleanup_command = ""
+preserve_roles = true
+
+[harness]
+capabilities = ["file_read", "file_write", "shell_exec", "search"]
+isolate_parent_context = true
+model_tier = "fast"
+max_turns = 12
+
+[[roles]]
+id = "worker"
+description = "Refactor pkg/calculator.py and pkg/formatter.py to satisfy the frozen contract tests in tests/test_contract.py."
+prompt_source = "local://prompts/worker.md"
+readonly = false
+allowed_tools = ["file_read", "file_write", "shell_exec", "search"]

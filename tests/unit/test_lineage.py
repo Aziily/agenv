@@ -7,15 +7,15 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from agenv.errors import RecipeValidationError
-from agenv.lineage import (
+from agpkg.errors import RecipeValidationError
+from agpkg.lineage import (
     check_derivative_drift,
     derive_recipe,
     get_lineage_tree,
     list_registry,
     resolve_coord,
 )
-from agenv.schema import (
+from agpkg.schema import (
     AgentCoord,
     AgentMeta,
     LineageSpec,
@@ -37,7 +37,7 @@ ALT_SHA = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 def _write_base_rba(recipes_root: Path, *, upstream_ref: str = RBA_SHA) -> Path:
     rba_dir = recipes_root / "researchboost"
     rba_dir.mkdir(parents=True, exist_ok=True)
-    toml_path = rba_dir / "agenv.toml"
+    toml_path = rba_dir / "agpkg.toml"
     toml_path.write_text(
         f'schema_version = "1.1"\n[agent]\nname = "researchboost"\ndescription = "RBA"\n'
         f'upstream_repo = "https://github.com/DAGroup-PKU/ResearchBoost-Agent"\n'
@@ -146,7 +146,7 @@ def test_parse_agent_coord_rejects_malformed_inputs() -> None:
 
 def test_builtin_asm_opt_derivative_and_derive_roundtrip(tmp_path: Path) -> None:
     expected = (
-        REPO_ROOT / "recipes" / "derivatives" / "researchboost--asm-opt" / "agenv.toml"
+        REPO_ROOT / "recipes" / "derivatives" / "researchboost--asm-opt" / "agpkg.toml"
     ).resolve()
     by_coord, p1 = load_recipe("optimize::local::researchboost::asm-opt")
     by_slug, p2 = load_recipe("researchboost--asm-opt")
@@ -204,7 +204,7 @@ def test_orphaned_derivatives_and_ambiguous_coord_rejection(tmp_path: Path) -> N
     for br, sha in (("a", RBA_SHA), ("b", ALT_SHA)):
         d = orphan_root / "derivatives" / f"orphan--{br}"
         d.mkdir(parents=True)
-        (d / "agenv.toml").write_text(
+        (d / "agpkg.toml").write_text(
             f'schema_version = "1.1"\n[agent]\nname = "orphan"\ndescription = "o"\n'
             f'upstream_repo = "https://github.com/o/orphan"\nupstream_ref = "{sha}"\n'
             f'[lineage]\nkind = "optimize"\nsource = "local"\nbranch = "{br}"\n'

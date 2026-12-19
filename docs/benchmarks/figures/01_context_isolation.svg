@@ -22,7 +22,7 @@
 <circle cx="912" cy="38" r="5.5" fill="#E11D48"/>
 <text x="924" y="42" class="lbl" fill="#BE123C">Direct</text>
 <circle cx="1002" cy="38" r="5.5" fill="#059669"/>
-<text x="1014" y="42" class="lbl" fill="#047857">agenv Subagent</text>
+<text x="1014" y="42" class="lbl" fill="#047857">agpkg Subagent</text>
 <rect x="36" y="68" width="740" height="406" rx="16" fill="#FFFFFF" stroke="#E6E4DD"/>
 <line x1="104.0" y1="418.0" x2="704.0" y2="418.0" stroke="#EAE7DF" stroke-width="1"/>
 <text x="92.0" y="422.0" text-anchor="end" class="mono-sm" fill="#64748B">0k</text>
@@ -94,7 +94,7 @@
 <line x1="210" y1="312" x2="210" y2="385.6" stroke="#059669" stroke-width="1.6" stroke-dasharray="3 3"/>
 <rect x="110" y="248" width="202" height="64" rx="12" fill="#ECFDF5" stroke="#A7F3D0" stroke-width="1.4"/>
 <text x="124" y="289" class="hero-num" font-size="27" fill="#047857">13.8k</text>
-<text x="218" y="275" class="lbl" font-size="12" fill="#047857">agenv flat</text>
+<text x="218" y="275" class="lbl" font-size="12" fill="#047857">agpkg flat</text>
 <text x="218" y="292" class="mono-sm" font-size="10.2" fill="#64748B">-89% vs Off.</text>
 <rect x="796" y="68" width="368" height="406" rx="16" fill="#FFFFFF" stroke="#E6E4DD"/>
 <text x="824" y="104" class="sec">Main-Session Bloat → 0</text>

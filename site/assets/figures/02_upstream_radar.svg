@@ -18,7 +18,7 @@
   <rect x="0.5" y="0.5" width="1199" height="559" rx="17.5" fill="none" stroke="#E6E4DD"/>
 <text x="36" y="44" class="title">6-Axis Capability Radar &amp; 6-Upstream Parity</text>
 <circle cx="792" cy="38" r="5.5" fill="#059669"/>
-<text x="804" y="42" class="lbl" fill="#047857">agenv</text>
+<text x="804" y="42" class="lbl" fill="#047857">agpkg</text>
 <circle cx="888" cy="38" r="5.5" fill="#D97706"/>
 <text x="900" y="42" class="lbl" fill="#B45309">Official</text>
 <circle cx="996" cy="38" r="5.5" fill="#E11D48"/>
@@ -68,7 +68,7 @@
 <circle cx="182.2" cy="215.0" r="5.2" fill="#059669" stroke="#FFFFFF" stroke-width="1.8"/>
 <rect x="636" y="68" width="528" height="456" rx="16" fill="#FFFFFF" stroke="#E6E4DD"/>
 <text x="664" y="104" class="sec">6-Upstream Quality Parity</text>
-<text x="1136" y="104" text-anchor="end" class="mono-sm" fill="#64748B">normalized 0–100 · agenv win/parity</text>
+<text x="1136" y="104" text-anchor="end" class="mono-sm" fill="#64748B">normalized 0–100 · agpkg win/parity</text>
 <line x1="896.0" y1="126" x2="896.0" y2="466" stroke="#EAE7DF" stroke-width="1" stroke-dasharray="3 3"/>
 <text x="896.0" y="484" text-anchor="middle" class="mono-sm" font-size="10" fill="#94A3B8">50</text>
 <line x1="994.0" y1="126" x2="994.0" y2="466" stroke="#EAE7DF" stroke-width="1" stroke-dasharray="3 3"/>

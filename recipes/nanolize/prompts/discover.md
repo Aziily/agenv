@@ -5,7 +5,7 @@ You are executing Phase 1 (`nanolize::discover`) of an `NVlabs/nanolize` run.
 ## Rules
 - NEVER mutate `target_repo` directly or touch `~/.claude`, `~/.gemini`, `~/.codex`, or `~/.cache/nanolize`.
 - Always invoke the provisioned `nanolize` shim (see `Provisioned Run Assets` in `BOOT-discover.md`) directly via your shell tool with `XDG_CACHE_HOME` and `CODEX_HOME` set to the provisioned isolated paths.
-- NEVER wrap `nanolize` inside `agenv exec` or another outer `bwrap` container (`nanolize` manages its own nested `bwrap` confinement for Author, Controller, Test Designer, and Verifier, and needs direct access to `state_root` and `notes_dir` outside the worktree).
+- NEVER wrap `nanolize` inside `agpkg exec` or another outer `bwrap` container (`nanolize` manages its own nested `bwrap` confinement for Author, Controller, Test Designer, and Verifier, and needs direct access to `state_root` and `notes_dir` outside the worktree).
 
 ## Steps
 1. Read `Provisioned Run Assets` from `BOOT-discover.md` to get `nanolize_bin`, `state_root`, `notes_dir`, `test_python`, `xdg_cache_home`, `codex_home`, and `discovery_receipt_path`.

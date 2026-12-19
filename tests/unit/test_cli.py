@@ -1,4 +1,4 @@
-"""CLI contract tests covering all public `agenv` commands and JSON outputs."""
+"""CLI contract tests covering all public `agpkg` commands and JSON outputs."""
 
 from __future__ import annotations
 
@@ -10,10 +10,10 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from agenv import __version__
-from agenv.cli import _emit_json, app
-from agenv.errors import RecipeValidationError
-from agenv.schema import parse_agent_ref
+from agpkg import __version__
+from agpkg.cli import _emit_json, app
+from agpkg.errors import RecipeValidationError
+from agpkg.schema import parse_agent_ref
 from tests.helpers.git import init_git_repo
 
 runner = CliRunner()
@@ -43,7 +43,7 @@ def test_version_doctor_and_cross_platform_isolation_cli(
 
     # Simulated darwin isolation_runtime + missing required binary fails closed (exit 1)
     monkeypatch.setattr(
-        "agenv.cli.probe_isolation_runtime",
+        "agpkg.cli.probe_isolation_runtime",
         lambda: {
             "platform": "darwin",
             "mode": "native",
@@ -55,7 +55,7 @@ def test_version_doctor_and_cross_platform_isolation_cli(
         },
     )
     monkeypatch.setattr(
-        "agenv.cli._probe_binary",
+        "agpkg.cli._probe_binary",
         lambda name: (
             {"available": True, "path": f"/usr/bin/{name}"}
             if name in ("git", "uv")
@@ -67,7 +67,7 @@ def test_version_doctor_and_cross_platform_isolation_cli(
     assert "native harness subagent" in runner.invoke(app, ["doctor"]).output
 
     monkeypatch.setattr(
-        "agenv.cli._probe_binary",
+        "agpkg.cli._probe_binary",
         lambda name: (
             {"available": True, "path": "/usr/bin/uv"}
             if name == "uv"
@@ -97,7 +97,7 @@ def test_registry_lineage_derive_rebase_and_sync_check_cli(tmp_path: Path) -> No
     recipes_root = tmp_path / "recipes"
     base_dir = recipes_root / "my-opt"
     base_dir.mkdir(parents=True)
-    base_toml = base_dir / "agenv.toml"
+    base_toml = base_dir / "agpkg.toml"
     base_toml.write_text(
         f'schema_version = "1.1"\n[agent]\nname = "my-opt"\ndescription = "Base"\n'
         f'upstream_repo = "https://github.com/example/my-opt"\nupstream_ref = "{RBA_SHA}"\n'
@@ -182,10 +182,10 @@ def test_quickstart_and_init_all_four_harnesses_cli(tmp_path: Path) -> None:
     assert r_qs.exit_code == 0, r_qs.output
     qs = json.loads(r_qs.output)
     assert qs["selected_harnesses"] == ["claude", "agy", "codex", "dsh"]
-    assert (proj / ".claude" / "agents" / "agenv-runner-ro.md").is_file()
-    assert (proj / ".agents" / "agents" / "agenv-runner-ro" / "agent.md").is_file()
-    assert (proj / ".codex" / "agents" / "agenv-runner-ro.toml").is_file()
-    assert "preset-agenv-runner-ro" in (proj / ".dsh" / "agenv-runner.yml").read_text(
+    assert (proj / ".claude" / "agents" / "agpkg-runner-ro.md").is_file()
+    assert (proj / ".agents" / "agents" / "agpkg-runner-ro" / "agent.md").is_file()
+    assert (proj / ".codex" / "agents" / "agpkg-runner-ro.toml").is_file()
+    assert "preset-agpkg-runner-ro" in (proj / ".dsh" / "agpkg-runner.yml").read_text(
         encoding="utf-8"
     )
 
@@ -204,9 +204,9 @@ def test_quickstart_and_init_all_four_harnesses_cli(tmp_path: Path) -> None:
         ).exit_code
         == 0
     )
-    assert not (proj2 / ".claude" / "agents" / "agenv-runner-ro.md").exists()
-    assert not (proj2 / ".codex" / "agents" / "agenv-runner-ro.toml").exists()
-    assert not (proj2 / ".dsh" / "agenv-runner.yml").exists()
+    assert not (proj2 / ".claude" / "agents" / "agpkg-runner-ro.md").exists()
+    assert not (proj2 / ".codex" / "agents" / "agpkg-runner-ro.toml").exists()
+    assert not (proj2 / ".dsh" / "agpkg-runner.yml").exists()
 
 
 def test_roles_prepare_max_turns_mount_and_finish_mcp_restore_cli(tmp_path: Path) -> None:
@@ -229,7 +229,7 @@ def test_roles_prepare_max_turns_mount_and_finish_mcp_restore_cli(tmp_path: Path
         },
         message="init",
     )
-    env = {"AGENV_HOME": str(tmp_path / "agenv-home")}
+    env = {"AGPKG_HOME": str(tmp_path / "agpkg-home")}
     for args in (
         ["prepare", "coder", "--target", str(repo), "--run-id", "../evil", "--json"],
         ["exec", "../evil", "--json", "--", "true"],
@@ -270,7 +270,7 @@ def test_roles_prepare_max_turns_mount_and_finish_mcp_restore_cli(tmp_path: Path
             app, ["prepare", "deep-code-review::triage", "--target", str(repo), "--json"], env=env
         ).output
     )
-    assert d_ro["max_turns"] == 16 and d_ro["agent_names"] == ["agenv-runner-ro"]
+    assert d_ro["max_turns"] == 16 and d_ro["agent_names"] == ["agpkg-runner-ro"]
     d_rw = json.loads(
         runner.invoke(
             app,
@@ -286,7 +286,7 @@ def test_roles_prepare_max_turns_mount_and_finish_mcp_restore_cli(tmp_path: Path
             env=env,
         ).output
     )
-    assert d_rw["max_turns"] == 25 and d_rw["agent_names"] == ["agenv-runner"]
+    assert d_rw["max_turns"] == 25 and d_rw["agent_names"] == ["agpkg-runner"]
     assert (
         runner.invoke(app, ["finish", d_ro["run_id"], "--cleanup", "--json"], env=env).exit_code
         == 0
@@ -295,7 +295,7 @@ def test_roles_prepare_max_turns_mount_and_finish_mcp_restore_cli(tmp_path: Path
     # 4. `mount --harness all` merges & `finish --cleanup` restores user Codex TOML config
     mcp_dir = tmp_path / "mcp-demo"
     mcp_dir.mkdir()
-    (mcp_dir / "agenv.toml").write_text(
+    (mcp_dir / "agpkg.toml").write_text(
         'schema_version = "1.1"\n[agent]\nname = "mcp-demo"\ndescription = "d"\n'
         '[[mcp]]\nname = "demo_srv"\ncommand = "demo-cli"\nargs = ["serve"]\n'
         '[[roles]]\nid = "worker"\nprompt_source = "inline://Use MCP."\n'
@@ -308,7 +308,7 @@ def test_roles_prepare_max_turns_mount_and_finish_mcp_restore_cli(tmp_path: Path
 
     r_mount = runner.invoke(
         app,
-        ["mount", str(mcp_dir / "agenv.toml"), "--target", str(repo), "--harness", "all", "--json"],
+        ["mount", str(mcp_dir / "agpkg.toml"), "--target", str(repo), "--harness", "all", "--json"],
         env=env,
     )
     assert r_mount.exit_code == 0, r_mount.output
@@ -337,7 +337,7 @@ def test_exec_inspect_run_sandbox_validation_and_emit_json_redaction(
     # exec --sandbox none + inspect-run JSON & human output
     repo = tmp_path / "repo"
     _init_git_repo(repo)
-    env = {"AGENV_HOME": str(tmp_path / "agenv-home")}
+    env = {"AGPKG_HOME": str(tmp_path / "agpkg-home")}
     run_id = json.loads(
         runner.invoke(
             app, ["prepare", "coder::coder", "--target", str(repo), "--json"], env=env
@@ -357,7 +357,7 @@ def test_exec_inspect_run_sandbox_validation_and_emit_json_redaction(
 
 
 def test_recipe_add_list_rm_and_prepare_cli(tmp_path: Path) -> None:
-    env = {"AGENV_HOME": str(tmp_path / "agenv-home")}
+    env = {"AGPKG_HOME": str(tmp_path / "agpkg-home")}
     assert (
         json.loads(runner.invoke(app, ["recipe", "list", "--json"], env=env).output)["count"] == 0
     )
@@ -365,7 +365,7 @@ def test_recipe_add_list_rm_and_prepare_cli(tmp_path: Path) -> None:
     ext_dir = tmp_path / "ext-flow"
     (ext_dir / "prompts").mkdir(parents=True)
     (ext_dir / "prompts" / "auditor.md").write_text("Audit read-only.\n", encoding="utf-8")
-    (ext_dir / "agenv.toml").write_text(
+    (ext_dir / "agpkg.toml").write_text(
         'schema_version = "1.1"\n[agent]\nname = "ext-audit"\ndescription = "Ext"\n'
         '[lineage]\nkind = "audit"\nsource = "community"\nbranch = "main"\n'
         '[[roles]]\nid = "auditor"\nreadonly = true\nprompt_source = "local://prompts/auditor.md"\n'
@@ -384,7 +384,7 @@ def test_recipe_add_list_rm_and_prepare_cli(tmp_path: Path) -> None:
     r_prep = runner.invoke(
         app, ["prepare", "ext-audit::auditor", "--target", str(repo), "--json"], env=env
     )
-    assert r_prep.exit_code == 0 and json.loads(r_prep.output)["agent_names"] == ["agenv-runner-ro"]
+    assert r_prep.exit_code == 0 and json.loads(r_prep.output)["agent_names"] == ["agpkg-runner-ro"]
     runner.invoke(
         app, ["finish", json.loads(r_prep.output)["run_id"], "--cleanup", "--json"], env=env
     )
@@ -394,7 +394,7 @@ def test_recipe_add_list_rm_and_prepare_cli(tmp_path: Path) -> None:
     init_git_repo(
         git_src,
         files={
-            "recipes/sub/agenv.toml": (ext_dir / "agenv.toml").read_text(encoding="utf-8"),
+            "recipes/sub/agpkg.toml": (ext_dir / "agpkg.toml").read_text(encoding="utf-8"),
             "recipes/sub/prompts/auditor.md": "Git auditor.\n",
         },
         message="add sub",
@@ -432,8 +432,8 @@ def test_bridge_responses_and_gemini_cli_dispatch(monkeypatch: pytest.MonkeyPatc
 
     cap_resp: dict[str, object] = {}
     cap_gem: dict[str, object] = {}
-    monkeypatch.setattr("agenv.cli.run_responses_bridge", lambda **kw: cap_resp.update(kw))
-    monkeypatch.setattr("agenv.cli.run_gemini_bridge", lambda **kw: cap_gem.update(kw))
+    monkeypatch.setattr("agpkg.cli.run_responses_bridge", lambda **kw: cap_resp.update(kw))
+    monkeypatch.setattr("agpkg.cli.run_gemini_bridge", lambda **kw: cap_gem.update(kw))
     monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-bridge-test-key-000")
 
     assert (
@@ -492,11 +492,11 @@ def test_bridge_responses_and_gemini_cli_dispatch(monkeypatch: pytest.MonkeyPatc
 
     # Non-loopback host rejection surfaces as exit code 2
     monkeypatch.setattr(
-        "agenv.cli.run_responses_bridge",
+        "agpkg.cli.run_responses_bridge",
         lambda **_kw: (_ for _ in ()).throw(ValueError("loopback hosts only")),
     )
     monkeypatch.setattr(
-        "agenv.cli.run_gemini_bridge",
+        "agpkg.cli.run_gemini_bridge",
         lambda **_kw: (_ for _ in ()).throw(ValueError("loopback hosts only")),
     )
     assert runner.invoke(app, ["bridge", "responses", "--host", "0.0.0.0"]).exit_code == 2

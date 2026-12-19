@@ -1,27 +1,27 @@
 # Harness Adapter Authoring Guide
 
-This guide explains how to implement a new `HarnessAdapter` in `agenv` so any coding agent harness (for example **Cursor**, **Windsurf**, **OpenCode**, or **Gemini CLI**) can run `agenv` Workflow Agents with zero host dotfile pollution, role-scoped tool isolation, and deterministic cleanup.
+This guide explains how to implement a new `HarnessAdapter` in `agpkg` so any coding agent harness (for example **Cursor**, **Windsurf**, **OpenCode**, or **Gemini CLI**) can run `agpkg` Workflow Agents with zero host dotfile pollution, role-scoped tool isolation, and deterministic cleanup.
 
 ---
 
 ## 1. Architecture Overview
 
-`agenv` compiles declarative Schema v1.0 / v1.1 `agenv.toml` recipes into **project-local** native subagent definitions and scoped MCP configurations. Every harness integration touches six clean integration points:
+`agpkg` compiles declarative Schema v1.0 / v1.1 `agpkg.toml` recipes into **project-local** native subagent definitions and scoped MCP configurations. Every harness integration touches six clean integration points:
 
 | Module | Responsibility |
 | --- | --- |
-| `src/agenv/schema.py` | Add the new harness identifier to `HarnessName = Literal[...]` |
-| `src/agenv/adapters/<name>.py` | Implement `HarnessAdapter` subclass (`mount()`), tool/model mapping, MCP merge & restore helpers, and bootloader file rendering |
-| `src/agenv/adapters/__init__.py` | Register the adapter in `get_adapter()` and export public helpers |
-| `src/agenv/bootloader.py` | Wire zero-restart bootloader generation (`agenv-runner`, `agenv-runner-ro`, thin `agenv` skill) in `init_harness()` |
-| `src/agenv/quickstart.py` | Add binary detection probes in `ALL_HARNESSES` / `_HARNESS_PROBES` |
-| `src/agenv/runner.py` & `src/agenv/sandbox.py` | Allow project-local directory pruning in `_prune_empty_harness_parents()`, register restore manifest filenames in `_FORBIDDEN_SECRET_FILENAMES`, and mask the harness's global host dotdir in `_HOST_HIDDEN_DOTDIRS` |
+| `src/agpkg/schema.py` | Add the new harness identifier to `HarnessName = Literal[...]` |
+| `src/agpkg/adapters/<name>.py` | Implement `HarnessAdapter` subclass (`mount()`), tool/model mapping, MCP merge & restore helpers, and bootloader file rendering |
+| `src/agpkg/adapters/__init__.py` | Register the adapter in `get_adapter()` and export public helpers |
+| `src/agpkg/bootloader.py` | Wire zero-restart bootloader generation (`agpkg-runner`, `agpkg-runner-ro`, thin `agpkg` skill) in `init_harness()` |
+| `src/agpkg/quickstart.py` | Add binary detection probes in `ALL_HARNESSES` / `_HARNESS_PROBES` |
+| `src/agpkg/runner.py` & `src/agpkg/sandbox.py` | Allow project-local directory pruning in `_prune_empty_harness_parents()`, register restore manifest filenames in `_FORBIDDEN_SECRET_FILENAMES`, and mask the harness's global host dotdir in `_HOST_HIDDEN_DOTDIRS` |
 
 Use the four built-in adapters as reference implementations:
-- **Markdown + YAML frontmatter + JSON MCP**: `src/agenv/adapters/claude.py` (`.claude/agents/*.md`, `.mcp.json`)
-- **Per-agent directories + strict tool allowlist + JSON MCP**: `src/agenv/adapters/agy.py` (`.agents/agents/<name>/agent.md`, `.agents/mcp_config.json`)
-- **TOML role definitions + TOML MCP section merge/restore**: `src/agenv/adapters/codex.py` (`.codex/agents/*.toml`, `.codex/config.toml`)
-- **Overlay YAML + headless runner command**: `src/agenv/adapters/dsh.py` (`.dsh/`)
+- **Markdown + YAML frontmatter + JSON MCP**: `src/agpkg/adapters/claude.py` (`.claude/agents/*.md`, `.mcp.json`)
+- **Per-agent directories + strict tool allowlist + JSON MCP**: `src/agpkg/adapters/agy.py` (`.agents/agents/<name>/agent.md`, `.agents/mcp_config.json`)
+- **TOML role definitions + TOML MCP section merge/restore**: `src/agpkg/adapters/codex.py` (`.codex/agents/*.toml`, `.codex/config.toml`)
+- **Overlay YAML + headless runner command**: `src/agpkg/adapters/dsh.py` (`.dsh/`)
 
 ---
 
@@ -29,11 +29,11 @@ Use the four built-in adapters as reference implementations:
 
 ### Required `mount()` Contract
 
-Subclass `HarnessAdapter` from `src/agenv/adapters/base.py`:
+Subclass `HarnessAdapter` from `src/agpkg/adapters/base.py`:
 
 ```python
 from pathlib import Path
-from agenv.adapters.base import (
+from agpkg.adapters.base import (
     HarnessAdapter,
     MountArtifacts,
     build_mcp_server_entries,
@@ -45,8 +45,8 @@ from agenv.adapters.base import (
     resolve_model,
     resolve_run_dir,
 )
-from agenv.paths import write_redacted_text
-from agenv.schema import Capability, HarnessName, Recipe, RunState
+from agpkg.paths import write_redacted_text
+from agpkg.schema import Capability, HarnessName, Recipe, RunState
 
 
 class OpenCodeAdapter(HarnessAdapter):
@@ -121,11 +121,11 @@ class OpenCodeAdapter(HarnessAdapter):
 
 ### Unmount / Cleanup Lifecycle
 
-`agenv` performs deterministic unmounting inside `agenv finish <run_id> --cleanup` (`src/agenv/runner.py:finish_run()`):
+`agpkg` performs deterministic unmounting inside `agpkg finish <run_id> --cleanup` (`src/agpkg/runner.py:finish_run()`):
 
-1. **MCP restoration**: Iterates over `state.metadata["mcp_restore_manifests"]` and invokes `restore_mcp_config()` (`src/agenv/adapters/base.py`).
+1. **MCP restoration**: Iterates over `state.metadata["mcp_restore_manifests"]` and invokes `restore_mcp_config()` (`src/agpkg/adapters/base.py`).
    - If the harness config file did **not** exist before mounting, `restore_mcp_config()` deletes it.
-   - If it **did** exist before mounting, `restore_mcp_config()` removes only the keys `agenv` added and restores any overwritten server blocks (preserving pre-existing user entries and secrets verbatim).
+   - If it **did** exist before mounting, `restore_mcp_config()` removes only the keys `agpkg` added and restores any overwritten server blocks (preserving pre-existing user entries and secrets verbatim).
 2. **Generated artifact removal**: Unlinks every path tracked in `MountArtifacts.generated_files` and newly created `MountArtifacts.mcp_configs`, skipping pre-existing configs that were restored in step 1.
 3. **Empty parent directory pruning**: `_prune_empty_harness_parents()` removes empty project-local directories inside `target_root` (add your harness's project-local folder name, e.g. `".opencode"`, to the allowlist in `runner.py` — never allow global `$HOME` dotdirs).
 
@@ -133,19 +133,19 @@ If your harness requires custom unmount logic beyond file unlinking and JSON/TOM
 
 ---
 
-## 3. Zero-Restart Bootloader Files (`agenv-runner` & `agenv-runner-ro`)
+## 3. Zero-Restart Bootloader Files (`agpkg-runner` & `agpkg-runner-ro`)
 
-Instead of restarting a coding harness whenever a new recipe is mounted, `agenv init --target . --harness <name> --bootloader` writes **three reusable project-local files** once per repository:
+Instead of restarting a coding harness whenever a new recipe is mounted, `agpkg init --target . --harness <name> --bootloader` writes **three reusable project-local files** once per repository:
 
-1. **Thin control-plane skill (`agenv`)**: Teaches the host main agent the 4-step playbook orchestration loop (`agenv registry`, `agenv playbook <ref>`, `agenv prepare`, `agenv verify`, `agenv finish --cleanup`).
-2. **`agenv-runner` (writable subagent)**:
+1. **Thin control-plane skill (`agpkg`)**: Teaches the host main agent the 4-step playbook orchestration loop (`agpkg registry`, `agpkg playbook <ref>`, `agpkg prepare`, `agpkg verify`, `agpkg finish --cleanup`).
+2. **`agpkg-runner` (writable subagent)**:
    - Granted file read/edit/write, search, and shell execution tools.
-   - Instructed to read `BOOT.md` / `BOOT-<role>.md` first, stay strictly inside `workspace_dir`, and run all shell commands via `agenv exec <run_id> --role <role> -- <cmd>`.
-3. **`agenv-runner-ro` (read-only subagent)**:
+   - Instructed to read `BOOT.md` / `BOOT-<role>.md` first, stay strictly inside `workspace_dir`, and run all shell commands via `agpkg exec <run_id> --role <role> -- <cmd>`.
+3. **`agpkg-runner-ro` (read-only subagent)**:
    - Granted **only** read/search/shell tools — **file write and edit tools MUST be omitted** at the harness schema level.
    - Used for all `readonly: true` roles (`reviewer`, `triage`, `localizer`, `auditor`, `verify`).
 
-Follow `render_codex_bootloader_files()` in `src/agenv/adapters/codex.py` or `_render_claude_runner()` / `_render_claude_runner_ro()` in `src/agenv/bootloader.py` when implementing your harness's bootloader generator, and wire it into `init_harness()`.
+Follow `render_codex_bootloader_files()` in `src/agpkg/adapters/codex.py` or `_render_claude_runner()` / `_render_claude_runner_ro()` in `src/agpkg/bootloader.py` when implementing your harness's bootloader generator, and wire it into `init_harness()`.
 
 ---
 
@@ -186,7 +186,7 @@ def map_opencode_tools(
     return tools
 ```
 
-**Critical invariant**: Always enforce an explicit `LEGAL_*_TOOLS` allowlist if the target harness rejects or hangs on unknown tool names (see `LEGAL_AGY_TOOLS` in `src/agenv/adapters/agy.py`).
+**Critical invariant**: Always enforce an explicit `LEGAL_*_TOOLS` allowlist if the target harness rejects or hangs on unknown tool names (see `LEGAL_AGY_TOOLS` in `src/agpkg/adapters/agy.py`).
 
 ### Model Tier Resolution
 
@@ -198,10 +198,10 @@ Map `ModelTier` (`"fast"`, `"balanced"`, `"strong"`) for both `"default"` and `"
 
 When a recipe declares `[[mcp]]` servers:
 
-1. **JSON configs** (e.g., `.mcp.json`, `.cursor/mcp.json`, `.opencode/mcp.json`): reuse `merge_mcp_json_config()` and `restore_json_mcp_config()` from `src/agenv/adapters/base.py`. They automatically preserve pre-existing servers and write restore manifests atomically with mode `0600` (`atomic_write_private_text` with `O_NOFOLLOW`).
-2. **Non-JSON configs** (e.g., TOML or YAML): follow `merge_codex_mcp_config()` / `restore_codex_mcp_config()` in `src/agenv/adapters/codex.py` and register the format dispatch in `base.py:restore_mcp_config()`.
-3. **Sandbox masking**: Add every restore manifest filename your adapter writes to `_FORBIDDEN_SECRET_FILENAMES` in `src/agenv/sandbox.py` so `bwrap`, `seatbelt`, and `docker` sandboxes cannot read backed-up host MCP credentials.
-4. **Redacted writes**: Always write generated subagent Markdown/TOML/YAML files with `write_redacted_text()` or `write_redacted_json()` from `src/agenv/paths.py`.
+1. **JSON configs** (e.g., `.mcp.json`, `.cursor/mcp.json`, `.opencode/mcp.json`): reuse `merge_mcp_json_config()` and `restore_json_mcp_config()` from `src/agpkg/adapters/base.py`. They automatically preserve pre-existing servers and write restore manifests atomically with mode `0600` (`atomic_write_private_text` with `O_NOFOLLOW`).
+2. **Non-JSON configs** (e.g., TOML or YAML): follow `merge_codex_mcp_config()` / `restore_codex_mcp_config()` in `src/agpkg/adapters/codex.py` and register the format dispatch in `base.py:restore_mcp_config()`.
+3. **Sandbox masking**: Add every restore manifest filename your adapter writes to `_FORBIDDEN_SECRET_FILENAMES` in `src/agpkg/sandbox.py` so `bwrap`, `seatbelt`, and `docker` sandboxes cannot read backed-up host MCP credentials.
+4. **Redacted writes**: Always write generated subagent Markdown/TOML/YAML files with `write_redacted_text()` or `write_redacted_json()` from `src/agpkg/paths.py`.
 
 ---
 
@@ -212,7 +212,7 @@ Add a dedicated test module under `tests/unit/test_<harness>_adapter.py` (and up
 - [ ] **Home-directory guard**: `adapter.mount(..., target_root=Path.home())` raises `RecipeValidationError` without writing any files.
 - [ ] **Tool mapping**: Every `Capability` maps to verified legal tool names; `readonly=True` strips all write/edit tools.
 - [ ] **Model resolution**: `"fast"`, `"balanced"`, and `"strong"` resolve for supported profiles; unknown `model_profile` fails closed with `RecipeValidationError`.
-- [ ] **Bootloader generation**: `agenv init --target <tmp> --harness <name> --bootloader` creates `agenv-runner`, `agenv-runner-ro` (with zero write tools), and the thin `agenv` control-plane skill strictly inside `<tmp>`.
+- [ ] **Bootloader generation**: `agpkg init --target <tmp> --harness <name> --bootloader` creates `agpkg-runner`, `agpkg-runner-ro` (with zero write tools), and the thin `agpkg` control-plane skill strictly inside `<tmp>`.
 - [ ] **Prompt & skill safety**: `local://` and `upstream://` path traversal (`../`) raises `RecipeValidationError`.
 - [ ] **MCP merge & restore**:
   - Newly created config is deleted on `finish_run(cleanup=True)` and empty parent harness dirs are pruned.

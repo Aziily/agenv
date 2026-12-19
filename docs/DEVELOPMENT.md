@@ -1,4 +1,4 @@
-# `agenv` Developer Guide
+# `agpkg` Developer Guide
 
 This guide covers portable local development, cross-platform sandboxing (Linux and macOS), isolated coding harness setup, protocol bridges, and test execution with **zero host dotfile pollution**.
 
@@ -25,20 +25,20 @@ Required on all platforms:
 - **Primary**: Apple Seatbelt (`/usr/bin/sandbox-exec`), preinstalled on macOS. Recipes specifying `sandbox = "bwrap"` or `"auto"` automatically resolve to `seatbelt` on macOS (or `docker` if Seatbelt is unavailable) and fail closed rather than downgrading to `none`.
 - **Optional**: Docker Desktop, OrbStack, or Colima (`docker`) for `--sandbox docker`.
 
-You can explicitly select a sandbox backend per run via `AGENV_SANDBOX` (`bwrap`, `seatbelt`, `docker`, or `auto`):
+You can explicitly select a sandbox backend per run via `AGPKG_SANDBOX` (`bwrap`, `seatbelt`, `docker`, or `auto`):
 
 ```bash
-AGENV_SANDBOX=docker uv run agenv exec <run_id> -- pytest -q
+AGPKG_SANDBOX=docker uv run agpkg exec <run_id> -- pytest -q
 ```
 
 ### Bootstrap Repository
 
 ```bash
-git clone https://github.com/Aziily/agenv.git
-cd agenv
+git clone https://github.com/Aziily/agpkg.git
+cd agpkg
 uv sync --dev
 bash scripts/install.sh --check
-uv run agenv doctor --json
+uv run agpkg doctor --json
 ```
 
 ---
@@ -47,10 +47,10 @@ uv run agenv doctor --json
 
 During development and live E2E verification, **never** let test runs read or mutate your personal `~/.claude`, `~/.gemini`, `~/.codex`, `~/.dsh`, or `~/.config` directories.
 
-Keep isolated harness state under a configurable root (`$AGENV_HARNESS_DIR`, defaulting to `${HOME}/.agenv-harnesses`) and expose thin local wrapper scripts in `~/bin/`:
+Keep isolated harness state under a configurable root (`$AGPKG_HARNESS_DIR`, defaulting to `${HOME}/.agpkg-harnesses`) and expose thin local wrapper scripts in `~/bin/`:
 
 ```bash
-mkdir -p ~/bin "${AGENV_HARNESS_DIR:-${HOME}/.agenv-harnesses}"
+mkdir -p ~/bin "${AGPKG_HARNESS_DIR:-${HOME}/.agpkg-harnesses}"
 export PATH="${HOME}/bin:${PATH}"
 ```
 
@@ -62,7 +62,7 @@ Create executable wrappers (`chmod +x ~/bin/*-local`) tailored to the harnesses 
 ```bash
 #!/usr/bin/env bash
 set -euo pipefail
-HARNESS_ROOT="${AGENV_HARNESS_DIR:-${HOME}/.agenv-harnesses}"
+HARNESS_ROOT="${AGPKG_HARNESS_DIR:-${HOME}/.agpkg-harnesses}"
 mkdir -p "${HARNESS_ROOT}/claude"
 export CLAUDE_CONFIG_DIR="${HARNESS_ROOT}/claude"
 exec claude "$@"
@@ -72,7 +72,7 @@ exec claude "$@"
 ```bash
 #!/usr/bin/env bash
 set -euo pipefail
-HARNESS_ROOT="${AGENV_HARNESS_DIR:-${HOME}/.agenv-harnesses}"
+HARNESS_ROOT="${AGPKG_HARNESS_DIR:-${HOME}/.agpkg-harnesses}"
 mkdir -p "${HARNESS_ROOT}/codex"
 export CODEX_HOME="${HARNESS_ROOT}/codex"
 exec codex "$@"
@@ -82,7 +82,7 @@ exec codex "$@"
 ```bash
 #!/usr/bin/env bash
 set -euo pipefail
-HARNESS_ROOT="${AGENV_HARNESS_DIR:-${HOME}/.agenv-harnesses}"
+HARNESS_ROOT="${AGPKG_HARNESS_DIR:-${HOME}/.agpkg-harnesses}"
 mkdir -p "${HARNESS_ROOT}/dsh"
 export DSH_HOME="${HARNESS_ROOT}/dsh"
 exec dsh "$@"
@@ -92,13 +92,13 @@ exec dsh "$@"
 ```bash
 #!/usr/bin/env bash
 set -euo pipefail
-HARNESS_ROOT="${AGENV_HARNESS_DIR:-${HOME}/.agenv-harnesses}"
+HARNESS_ROOT="${AGPKG_HARNESS_DIR:-${HOME}/.agpkg-harnesses}"
 mkdir -p "${HARNESS_ROOT}/agy-home"
 export HOME="${HARNESS_ROOT}/agy-home"
 exec agy "$@"
 ```
 
-Both `scripts/install.sh` and `agenv doctor` automatically detect standard harness binaries on `PATH` as well as `~/bin/*-local` launchers.
+Both `scripts/install.sh` and `agpkg doctor` automatically detect standard harness binaries on `PATH` as well as `~/bin/*-local` launchers.
 
 ---
 
@@ -121,14 +121,14 @@ uv run python scripts/check_deepseek.py
 
 ### Local Loopback Protocol Bridges
 
-`agenv` includes stdlib-only loopback bridges (strictly bound to `127.0.0.1`, `localhost`, or `::1`) for harnesses that speak the OpenAI Responses API (`codex`) or Gemini API (`agy`):
+`agpkg` includes stdlib-only loopback bridges (strictly bound to `127.0.0.1`, `localhost`, or `::1`) for harnesses that speak the OpenAI Responses API (`codex`) or Gemini API (`agy`):
 
 ```bash
 # OpenAI Responses API bridge (for codex)
-uv run agenv bridge responses --host 127.0.0.1 --port 0
+uv run agpkg bridge responses --host 127.0.0.1 --port 0
 
 # Gemini API / LLM Gateway bridge (for agy)
-uv run agenv bridge gemini --host 127.0.0.1 --port 0
+uv run agpkg bridge gemini --host 127.0.0.1 --port 0
 ```
 
 ---
@@ -161,7 +161,7 @@ uv run pytest -m "live_llm" -v
 
 ### Test Authoring Invariants
 
-1. **Always isolate state**: Point `AGENV_HOME` and harness config dirs (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `DSH_HOME`) to `tmp_path`.
+1. **Always isolate state**: Point `AGPKG_HOME` and harness config dirs (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `DSH_HOME`) to `tmp_path`.
 2. **Never modify host dotfiles**: Add host dotfile assertions when testing CLI, mount, init, or installer flows.
 3. **Never weaken sandbox or fidelity guards**: Surface missing tools or sandbox failures explicitly; never silently fall back to `sandbox = "none"`.
 4. **Mark live/Docker tests accurately**: Decorate API-calling tests with `@pytest.mark.live_llm` (using budget-friendly default models, explicit `--max-turns`, and strict timeouts) and Docker container tests with `@pytest.mark.docker_cleanroom` (cleaning up containers and pulled images in `finally`).

@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from agenv.errors import RecipeValidationError
-from agenv.quickstart import (
+from agpkg.errors import RecipeValidationError
+from agpkg.quickstart import (
     ALL_HARNESSES,
     build_one_prompt_templates,
     detect_installed_harnesses,
@@ -51,12 +51,12 @@ def test_detect_harnesses_and_one_prompt_templates(tmp_path: Path) -> None:
     for prompt in templates.values():
         for needle in (
             str(tmp_path / "my-app"),
-            "agenv playbook",
-            "agenv-runner-ro",
+            "agpkg playbook",
+            "agpkg-runner-ro",
             "optimize::local::researchboost::asm-opt@optimizer",
             "trailofbits-skills::auditor",
-            "agenv verify",
-            "agenv finish",
+            "agpkg verify",
+            "agpkg finish",
         ):
             assert needle in prompt
 
@@ -76,39 +76,39 @@ def test_detect_harnesses_and_one_prompt_templates(tmp_path: Path) -> None:
 
 def test_run_quickstart_all_four_harnesses_and_home_guard(tmp_path: Path) -> None:
     with pytest.raises(RecipeValidationError, match=r"\$HOME"):
-        run_quickstart(Path.home(), harnesses=["claude"], agenv_home=tmp_path / "home")
+        run_quickstart(Path.home(), harnesses=["claude"], agpkg_home=tmp_path / "home")
 
     target = tmp_path / "demo-project"
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
     res = run_quickstart(
         target,
         harnesses=["claude", "agy", "codex", "dsh"],
         model_profile="default",
         bootloader=True,
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
     )
     assert json.dumps(res) and res["ok"] is True
     assert Path(res["target_root"]) == target.resolve()
-    assert Path(res["agenv_home"]) == agenv_home.resolve()
+    assert Path(res["agpkg_home"]) == agpkg_home.resolve()
     assert res["selected_harnesses"] == ["claude", "agy", "codex", "dsh"]
     assert res["available_recipes_count"] >= 11
     assert "optimize::local::researchboost::asm-opt" in res["available_recipes"]
     assert "verify::local::deep-code-review::main" in res["available_recipes"]
 
     for rel in (
-        ".claude/skills/agenv/SKILL.md",
-        ".claude/agents/agenv-runner.md",
-        ".claude/agents/agenv-runner-ro.md",
-        ".agents/skills/agenv/SKILL.md",
-        ".agents/agents/agenv-runner/agent.md",
-        ".agents/agents/agenv-runner-ro/agent.md",
-        ".codex/skills/agenv/SKILL.md",
-        ".codex/agents/agenv-runner.toml",
-        ".codex/agents/agenv-runner-ro.toml",
-        ".dsh/skills/agenv/SKILL.md",
+        ".claude/skills/agpkg/SKILL.md",
+        ".claude/agents/agpkg-runner.md",
+        ".claude/agents/agpkg-runner-ro.md",
+        ".agents/skills/agpkg/SKILL.md",
+        ".agents/agents/agpkg-runner/agent.md",
+        ".agents/agents/agpkg-runner-ro/agent.md",
+        ".codex/skills/agpkg/SKILL.md",
+        ".codex/agents/agpkg-runner.toml",
+        ".codex/agents/agpkg-runner-ro.toml",
+        ".dsh/skills/agpkg/SKILL.md",
     ):
         assert (target / rel).is_file(), f"missing {rel}"
-    assert "preset-agenv-runner-ro" in (target / ".dsh" / "agenv-runner.yml").read_text("utf-8")
+    assert "preset-agpkg-runner-ro" in (target / ".dsh" / "agpkg-runner.yml").read_text("utf-8")
 
     recheck = detect_installed_harnesses(workspace_root=target)
     assert all(recheck[h]["bootloader_installed"] is True for h in ALL_HARNESSES)
@@ -120,7 +120,7 @@ def test_run_quickstart_auto_detection_fallback(
 ) -> None:
     target = tmp_path / "auto-proj"
     monkeypatch.setattr(
-        "agenv.quickstart.detect_installed_harnesses",
+        "agpkg.quickstart.detect_installed_harnesses",
         lambda workspace_root=None: {
             h: {
                 "harness": h,
@@ -132,9 +132,9 @@ def test_run_quickstart_auto_detection_fallback(
             for h in ALL_HARNESSES
         },
     )
-    res = run_quickstart(target, agenv_home=tmp_path / "agenv-home")
+    res = run_quickstart(target, agpkg_home=tmp_path / "agpkg-home")
     assert res["selected_harnesses"] == ["claude"]
-    assert (target / ".claude" / "skills" / "agenv" / "SKILL.md").is_file()
+    assert (target / ".claude" / "skills" / "agpkg" / "SKILL.md").is_file()
 
 
 def test_install_sh_syntax_check_dry_run_and_guards(tmp_path: Path) -> None:
@@ -142,7 +142,7 @@ def test_install_sh_syntax_check_dry_run_and_guards(tmp_path: Path) -> None:
     assert subprocess.run(["bash", "-n", str(INSTALL_SH)], capture_output=True).returncode == 0
 
     chk = subprocess.run(["bash", str(INSTALL_SH), "--check"], capture_output=True, text=True)
-    assert chk.returncode == 0 and "agenv prerequisite check:" in chk.stdout
+    assert chk.returncode == 0 and "agpkg prerequisite check:" in chk.stdout
 
     dry_home, dry_proj = tmp_path / "dry-home", tmp_path / "dry-proj"
     dry = subprocess.run(
@@ -150,7 +150,7 @@ def test_install_sh_syntax_check_dry_run_and_guards(tmp_path: Path) -> None:
             "bash",
             str(INSTALL_SH),
             "--dry-run",
-            "--agenv-home",
+            "--agpkg-home",
             str(dry_home),
             "--init-target",
             str(dry_proj),
@@ -171,7 +171,7 @@ def test_install_sh_syntax_check_dry_run_and_guards(tmp_path: Path) -> None:
     )
     assert (
         home_ref.returncode != 0
-        and "Refusing to initialize agenv directly inside $HOME" in home_ref.stderr
+        and "Refusing to initialize agpkg directly inside $HOME" in home_ref.stderr
     )
 
     bad_h = subprocess.run(
@@ -192,10 +192,10 @@ def test_readme_and_quickstart_docs_complete_and_secret_free() -> None:
             "agy",
             "codex",
             "dsh",
-            "agenv registry",
-            "agenv derive",
-            "agenv lineage",
-            "agenv sync-check",
+            "agpkg registry",
+            "agpkg derive",
+            "agpkg lineage",
+            "agpkg sync-check",
             "optimize::local::researchboost::asm-opt",
         ):
             assert needle in text, f"{label} missing {needle}"

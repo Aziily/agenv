@@ -15,10 +15,10 @@ def git_env() -> dict[str, str]:
             "GIT_CONFIG_GLOBAL": os.devnull,
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_TERMINAL_PROMPT": "0",
-            "GIT_AUTHOR_NAME": "agenv test",
-            "GIT_AUTHOR_EMAIL": "agenv-test@example.com",
-            "GIT_COMMITTER_NAME": "agenv test",
-            "GIT_COMMITTER_EMAIL": "agenv-test@example.com",
+            "GIT_AUTHOR_NAME": "agpkg test",
+            "GIT_AUTHOR_EMAIL": "agpkg-test@example.com",
+            "GIT_COMMITTER_NAME": "agpkg test",
+            "GIT_COMMITTER_EMAIL": "agpkg-test@example.com",
         }
     )
     return env
@@ -51,8 +51,8 @@ def init_git_repo(
     repo_dir.mkdir(parents=True, exist_ok=True)
     env = git_env()
     git(repo_dir, "init", "-b", "main", env=env)
-    git(repo_dir, "config", "user.name", "agenv test", env=env)
-    git(repo_dir, "config", "user.email", "agenv-test@example.com", env=env)
+    git(repo_dir, "config", "user.name", "agpkg test", env=env)
+    git(repo_dir, "config", "user.email", "agpkg-test@example.com", env=env)
 
     entries = files if files is not None else {"README.md": "# sample repo\n"}
     for rel_path, content in entries.items():

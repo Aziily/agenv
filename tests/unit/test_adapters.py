@@ -21,7 +21,7 @@ from pathlib import Path
 
 import pytest
 
-from agenv.adapters import (
+from agpkg.adapters import (
     LEGAL_AGY_MODELS,
     LEGAL_AGY_TOOLS,
     AntigravityAdapter,
@@ -36,13 +36,13 @@ from agenv.adapters import (
     restore_agy_mcp_config,
     restore_mcp_config,
 )
-from agenv.adapters.agy import merge_agy_mcp_config
-from agenv.adapters.base import (
+from agpkg.adapters.agy import merge_agy_mcp_config
+from agpkg.adapters.base import (
     merge_mcp_json_config,
     restore_json_mcp_config,
     upsert_agents_md_block,
 )
-from agenv.adapters.codex import (
+from agpkg.adapters.codex import (
     CODEX_MAX_SKILL_NAME_LEN,
     merge_codex_mcp_config,
     render_codex_bootloader_files,
@@ -51,7 +51,7 @@ from agenv.adapters.codex import (
     resolve_codex_model,
     restore_codex_mcp_config,
 )
-from agenv.adapters.dsh import (
+from agpkg.adapters.dsh import (
     DSH_PROVIDER_ID,
     DSH_SKILL_NAME_RE,
     build_dsh_headless_command,
@@ -59,9 +59,9 @@ from agenv.adapters.dsh import (
     render_dsh_bootloader_files,
     resolve_dsh_model,
 )
-from agenv.bootloader import init_harness, render_boot_md
-from agenv.errors import RecipeValidationError
-from agenv.schema import (
+from agpkg.bootloader import init_harness, render_boot_md
+from agpkg.errors import RecipeValidationError
+from agpkg.schema import (
     AgentMeta,
     FidelitySpec,
     HarnessSpec,
@@ -280,8 +280,8 @@ def test_claude_adapter_multi_phase_default_role_and_mcp(
     )
     adapter = ClaudeCodeAdapter()
     art_p1 = adapter.mount(recipe, state, target_repo, recipe_dir, shims_dir=shims_dir, phase=1)
-    assert art_p1.agent_names == ["agenv-researchboost-formulator"]
-    p1_text = (target_repo / ".claude" / "agents" / "agenv-researchboost-formulator.md").read_text(
+    assert art_p1.agent_names == ["agpkg-researchboost-formulator"]
+    p1_text = (target_repo / ".claude" / "agents" / "agpkg-researchboost-formulator.md").read_text(
         encoding="utf-8"
     )
     p1_fm = _extract_frontmatter(p1_text)
@@ -307,7 +307,7 @@ def test_claude_adapter_multi_phase_default_role_and_mcp(
         ),
     )
     art_def = adapter.mount(simple, state, target_repo, recipe_dir)
-    assert art_def.agent_names == ["agenv-simple-tool"]
+    assert art_def.agent_names == ["agpkg-simple-tool"]
 
 
 def test_agy_adapter_calibration_readonly_tools_and_mcp_restore(tmp_path: Path) -> None:
@@ -344,7 +344,7 @@ def test_agy_adapter_calibration_readonly_tools_and_mcp_restore(tmp_path: Path) 
     assert str(mcp_path) in art.mcp_restore_manifests
 
     worker_text = (
-        target_repo / ".agents" / "agents" / "agenv-smoke-refactor-worker" / "agent.md"
+        target_repo / ".agents" / "agents" / "agpkg-smoke-refactor-worker" / "agent.md"
     ).read_text(encoding="utf-8")
     worker_fm = _extract_frontmatter(worker_text)
     assert (
@@ -356,7 +356,7 @@ def test_agy_adapter_calibration_readonly_tools_and_mcp_restore(tmp_path: Path) 
 
     auditor_fm = _extract_frontmatter(
         (
-            target_repo / ".agents" / "agents" / "agenv-smoke-refactor-auditor" / "agent.md"
+            target_repo / ".agents" / "agents" / "agpkg-smoke-refactor-auditor" / "agent.md"
         ).read_text(encoding="utf-8")
     )
     assert "  - read_file" in auditor_fm and "  - send_message" in auditor_fm
@@ -393,7 +393,7 @@ def test_codex_adapter_toml_escaping_mount_trusted_paths_and_mcp_restore(tmp_pat
     # 1. TOML escaping, forbidden keys, and canonical trusted_paths dedupe
     raw_instr = 'Line 1 """triple"""\nLine 2 \\backslashes\\\nLine 3 quote"'
     rendered = render_codex_role_toml(
-        name="agenv-esc",
+        name="agpkg-esc",
         description="Escaping",
         developer_instructions=raw_instr,
         model="gpt-5.4",
@@ -428,10 +428,10 @@ def test_codex_adapter_mount_skills_and_fresh_mcp_restore(tmp_path: Path) -> Non
     (shims_dir / "demo-cli").write_text("#!/bin/sh\necho ok\n", encoding="utf-8")
     recipe = _make_multi_role_recipe(recipe_dir)
     art = CodexAdapter().mount(recipe, state, target_repo, recipe_dir, shims_dir=shims_dir)
-    assert art.agent_names == ["agenv-demo-agent-worker", "agenv-demo-agent-auditor"]
+    assert art.agent_names == ["agpkg-demo-agent-worker", "agpkg-demo-agent-auditor"]
 
     aud_cfg = tomllib.loads(
-        (target_repo / ".codex" / "agents" / "agenv-demo-agent-auditor.toml").read_text(
+        (target_repo / ".codex" / "agents" / "agpkg-demo-agent-auditor.toml").read_text(
             encoding="utf-8"
         )
     )
@@ -470,7 +470,7 @@ def test_codex_mcp_merge_preserves_user_secrets_and_aot_rules(tmp_path: Path) ->
         target_repo,
         run_dir_aot,
         {
-            "agenv_new": {"command": "/opt/new", "args": []},
+            "agpkg_new": {"command": "/opt/new", "args": []},
             "shared_srv": {"command": "/opt/shared", "args": []},
         },
         run_id="run-aot",
@@ -486,7 +486,7 @@ def test_codex_mcp_merge_preserves_user_secrets_and_aot_rules(tmp_path: Path) ->
         fh.write('\n[[custom_hooks]]\nevent = "post_tool"\n')
     assert restore_codex_mcp_config(manifest) is True
     restored = tomllib.loads(config_toml.read_text(encoding="utf-8"))
-    assert "agenv_new" not in restored["mcp_servers"]
+    assert "agpkg_new" not in restored["mcp_servers"]
     assert restored["mcp_servers"]["shared_srv"]["command"] == "old-shared"
     assert restored["rules"] == [{"pattern": "pytest*", "decision": "allow"}]
     assert restored["custom_hooks"] == [{"event": "post_tool"}]
@@ -519,13 +519,13 @@ def test_dsh_adapter_mount_overlay_and_resolved_headless_command(tmp_path: Path)
 
     overlay_path = run_dir / "dsh-overlay.yml"
     overlay_text = overlay_path.read_text(encoding="utf-8")
-    assert "sk-" not in overlay_text and "preset-agenv-demo-agent-auditor" in overlay_text
+    assert "sk-" not in overlay_text and "preset-agpkg-demo-agent-auditor" in overlay_text
     parsed = parse_dsh_yaml_if_available(overlay_text)
     if parsed is not None:
         rows = {r["id"]: r for r in parsed[0]["insert"]}
-        assert rows["mcp-agenv-demo-mcp"]["config"]["serverName"] == "demo_mcp"
+        assert rows["mcp-agpkg-demo-mcp"]["config"]["serverName"] == "demo_mcp"
         aud_plugins = {
-            p["name"]: p for p in rows["preset-agenv-demo-agent-auditor"]["config"]["plugins"]
+            p["name"]: p for p in rows["preset-agpkg-demo-agent-auditor"]["config"]["plugins"]
         }
         assert "@deepseek-ai/dsh-tool-bash" not in aud_plugins
 
@@ -591,30 +591,30 @@ def test_bootloader_4_harnesses_and_zero_home_pollution(
         assert not (fake_home / dot).exists()
 
     for skill in (
-        proj / ".claude" / "skills" / "agenv" / "SKILL.md",
-        proj / ".agents" / "skills" / "agenv" / "SKILL.md",
-        proj / ".codex" / "skills" / "agenv" / "SKILL.md",
-        proj / ".dsh" / "skills" / "agenv" / "SKILL.md",
+        proj / ".claude" / "skills" / "agpkg" / "SKILL.md",
+        proj / ".agents" / "skills" / "agpkg" / "SKILL.md",
+        proj / ".codex" / "skills" / "agpkg" / "SKILL.md",
+        proj / ".dsh" / "skills" / "agpkg" / "SKILL.md",
     ):
         txt = skill.read_text(encoding="utf-8")
-        assert len(txt.split()) < 200 and "agenv-runner-ro" in txt
+        assert len(txt.split()) < 200 and "agpkg-runner-ro" in txt
 
-    assert (proj / ".claude" / "agents" / "agenv-runner-ro.md").is_file()
-    assert (proj / ".agents" / "agents" / "agenv-runner-ro" / "agent.md").is_file()
+    assert (proj / ".claude" / "agents" / "agpkg-runner-ro.md").is_file()
+    assert (proj / ".agents" / "agents" / "agpkg-runner-ro" / "agent.md").is_file()
     ro_codex = tomllib.loads(
-        (proj / ".codex" / "agents" / "agenv-runner-ro.toml").read_text(encoding="utf-8")
+        (proj / ".codex" / "agents" / "agpkg-runner-ro.toml").read_text(encoding="utf-8")
     )
     assert ro_codex["features"]["shell_tool"] is False
-    assert "preset-agenv-runner-ro" in (proj / ".dsh" / "agenv-runner.yml").read_text(
+    assert "preset-agpkg-runner-ro" in (proj / ".dsh" / "agpkg-runner.yml").read_text(
         encoding="utf-8"
     )
 
     # 3. `codex` + `dsh` AGENTS.md coexistence in BOTH orders (codex->dsh and dsh->codex)
     agents_text = (proj / "AGENTS.md").read_text(encoding="utf-8")
     assert "# Existing Repo Instructions" in agents_text
-    assert agents_text.count("<!-- BEGIN agenv -->") == 1
-    assert agents_text.count("<!-- BEGIN agenv:codex -->") == 1
-    assert agents_text.count("<!-- BEGIN agenv:dsh -->") == 1
+    assert agents_text.count("<!-- BEGIN agpkg -->") == 1
+    assert agents_text.count("<!-- BEGIN agpkg:codex -->") == 1
+    assert agents_text.count("<!-- BEGIN agpkg:dsh -->") == 1
 
 
 def test_agents_md_coexistence_reverse_order_and_no_bootloader_mode(tmp_path: Path) -> None:
@@ -624,17 +624,17 @@ def test_agents_md_coexistence_reverse_order_and_no_bootloader_mode(tmp_path: Pa
     render_codex_bootloader_files(rev, model_profile="default")
     render_dsh_bootloader_files(rev, model_profile="default")
     rev_text = (rev / "AGENTS.md").read_text(encoding="utf-8")
-    assert rev_text.count("<!-- BEGIN agenv -->") == 1
-    assert rev_text.count("<!-- BEGIN agenv:dsh -->") == 1
-    assert rev_text.count("<!-- BEGIN agenv:codex -->") == 1
+    assert rev_text.count("<!-- BEGIN agpkg -->") == 1
+    assert rev_text.count("<!-- BEGIN agpkg:dsh -->") == 1
+    assert rev_text.count("<!-- BEGIN agpkg:codex -->") == 1
 
     # 4. bootloader=False omits runners across all 4 harnesses
     no_boot = tmp_path / "no-boot"
     no_boot.mkdir()
     init_harness(no_boot, ["claude", "agy", "codex", "dsh"], bootloader=False)
-    assert not (no_boot / ".claude" / "agents" / "agenv-runner.md").exists()
-    assert not (no_boot / ".codex" / "agents" / "agenv-runner.toml").exists()
-    assert not (no_boot / ".dsh" / "agenv-runner.yml").exists()
+    assert not (no_boot / ".claude" / "agents" / "agpkg-runner.md").exists()
+    assert not (no_boot / ".codex" / "agents" / "agpkg-runner.toml").exists()
+    assert not (no_boot / ".dsh" / "agpkg-runner.yml").exists()
 
 
 def test_render_boot_md_redaction_ro_wording_and_skill_slug_dedupe(
@@ -668,12 +668,12 @@ def test_render_boot_md_redaction_ro_wording_and_skill_slug_dedupe(
         encoding="utf-8"
     )
     assert "PHASE2_ONLY" not in boot_rw and secret not in boot_rw and "[REDACTED]" in boot_rw
-    assert "**Recommended Bootloader Subagent**: `agenv-runner`" in boot_rw
+    assert "**Recommended Bootloader Subagent**: `agpkg-runner`" in boot_rw
 
     boot_ro = render_boot_md(recipe, state, recipe_dir=recipe_dir, role_id="auditor").read_text(
         encoding="utf-8"
     )
-    assert "**Recommended Bootloader Subagent**: `agenv-runner-ro`" in boot_ro
+    assert "**Recommended Bootloader Subagent**: `agpkg-runner-ro`" in boot_ro
     assert "do NOT modify any files" in boot_ro
     assert (run_dir / "skills" / "auditor" / "audit" / "SKILL.md").is_file()
     assert (run_dir / "skills" / "auditor" / "audit-2" / "SKILL.md").is_file()
@@ -696,11 +696,11 @@ def test_mcp_json_idempotency_0600_fail_closed_and_symlink_parent_rejection(tmp_
     orig = {"mcpServers": {"user_srv": {"command": "u", "env": {"K": user_secret}}}}
     cfg.write_text(json.dumps(orig), encoding="utf-8")
     rm = tmp_path / "restore.json"
-    merge_mcp_json_config(cfg, rm, {"s1": {"command": "1", "env": {"S": "sk-agenv-redact-987654"}}})
+    merge_mcp_json_config(cfg, rm, {"s1": {"command": "1", "env": {"S": "sk-agpkg-redact-987654"}}})
     merge_mcp_json_config(cfg, rm, {"s2": {"command": "2"}})
     assert stat.S_IMODE(rm.stat().st_mode) == 0o600
     assert user_secret in cfg.read_text(encoding="utf-8")
-    assert "sk-agenv-redact-987654" not in cfg.read_text(encoding="utf-8")
+    assert "sk-agpkg-redact-987654" not in cfg.read_text(encoding="utf-8")
     assert restore_mcp_config(rm) is True
     assert json.loads(cfg.read_text(encoding="utf-8")) == orig
 
@@ -760,7 +760,7 @@ def test_dsh_local_dump_config_validates_overlay_if_installed(tmp_path: Path) ->
                 str(DSH_LOCAL),
                 "headless",
                 "--patch",
-                str(dsh_dir / ".dsh" / "agenv-runner.yml"),
+                str(dsh_dir / ".dsh" / "agpkg-runner.yml"),
                 "--dump-config",
             ],
             env={
@@ -773,4 +773,4 @@ def test_dsh_local_dump_config_validates_overlay_if_installed(tmp_path: Path) ->
             check=True,
             timeout=30,
         )
-        assert "preset-agenv-runner-ro" in proc.stdout
+        assert "preset-agpkg-runner-ro" in proc.stdout

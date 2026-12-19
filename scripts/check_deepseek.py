@@ -25,7 +25,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "src"))
 
-from agenv.redaction import redact_secrets  # noqa: E402
+from agpkg.redaction import redact_secrets  # noqa: E402
 
 
 def _load_env_file(path: Path) -> None:
@@ -81,7 +81,7 @@ def main() -> int:
     parser.add_argument(
         "--model",
         default=None,
-        help="Model ID to test (defaults to AGENV_TEST_MODEL or deepseek-flash).",
+        help="Model ID to test (defaults to AGPKG_TEST_MODEL or deepseek-flash).",
     )
     args = parser.parse_args()
 
@@ -96,7 +96,7 @@ def main() -> int:
         )
         return 2
 
-    model = args.model or os.environ.get("AGENV_TEST_MODEL") or "deepseek-flash"
+    model = args.model or os.environ.get("AGPKG_TEST_MODEL") or "deepseek-flash"
     openai_base = os.environ.get("OPENAI_BASE_URL", "https://api.deepseek.com").rstrip("/")
     anthropic_base = os.environ.get(
         "ANTHROPIC_BASE_URL", "https://api.deepseek.com/anthropic"

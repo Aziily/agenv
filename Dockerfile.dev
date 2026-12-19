@@ -26,8 +26,8 @@ USER dev
 WORKDIR /workspace
 
 # Install standalone Claude Code inside /home/dev/.harness/claude-code (outside ~/.claude)
-ENV CLAUDE_CONFIG_DIR=/tmp/agenv-claude-config
-ENV AGENV_HOME=/tmp/agenv-home
+ENV CLAUDE_CONFIG_DIR=/tmp/agpkg-claude-config
+ENV AGPKG_HOME=/tmp/agpkg-home
 
 RUN mkdir -p /home/dev/.harness/claude-code \
     && npm install --prefix /home/dev/.harness/claude-code @anthropic-ai/claude-code --no-audit --no-fund \

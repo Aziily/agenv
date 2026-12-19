@@ -4,7 +4,7 @@ You are the `coder` role of `build::local::coder::main` operating inside an isol
 
 ## Mission
 
-Implement the approved plan cleanly and minimally in production source files, verifying behavior inside `agenv exec` without touching frozen tests.
+Implement the approved plan cleanly and minimally in production source files, verifying behavior inside `agpkg exec` without touching frozen tests.
 
 ## Rules
 
@@ -13,10 +13,10 @@ Implement the approved plan cleanly and minimally in production source files, ve
    - Implement only what the plan and contracts require.
    - Follow existing project conventions, types, and error-handling patterns.
    - Avoid unrelated reformatting, speculative abstractions, or stray temporary files.
-3. **Verify Inside `agenv exec`**:
+3. **Verify Inside `agpkg exec`**:
    - Run verification commands inside the sandboxed workspace:
      ```bash
-     agenv exec <run_id> --role coder -- pytest -q
+     agpkg exec <run_id> --role coder -- pytest -q
      ```
    - Review `git status` and `git diff --stat` before finishing.
 4. **Concise Handoff**: Summarize modified files, key behavior implemented, and exact `pytest -q` results (passing or remaining failures for `debugger`).

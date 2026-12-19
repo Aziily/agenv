@@ -15,4 +15,4 @@ agent:build::local::coder::main -> agent:verify::local::verifier::main -> gate:v
 ```
 
 1. **Independent Audit**: Invoke `verifier` in strictly read-only mode after implementation or workflow composition.
-2. **Promote or Iterate**: If `PASS`, run deterministic `agenv verify` and promote; if `FAIL`, feed findings back to `build::local::coder::main` or `build::local::debugger::main`.
+2. **Promote or Iterate**: If `PASS`, run deterministic `agpkg verify` and promote; if `FAIL`, feed findings back to `build::local::coder::main` or `build::local::debugger::main`.

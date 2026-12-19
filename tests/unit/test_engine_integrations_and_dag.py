@@ -1,4 +1,4 @@
-"""Unit tests for multi-stage Playbook DAG `agenv run`, auto-bridges, and OpenEvolve engine."""
+"""Unit tests for multi-stage Playbook DAG `agpkg run`, auto-bridges, and OpenEvolve engine."""
 
 from __future__ import annotations
 
@@ -10,24 +10,24 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from agenv.cli import app as cli_app
-from agenv.errors import AgenvError, RecipeValidationError, RunStateError
-from agenv.integrations.openevolve import build_openevolve_config_yaml, run_openevolve_engine
-from agenv.orchestrator import (
+from agpkg.cli import app as cli_app
+from agpkg.errors import AgpkgError, RecipeValidationError, RunStateError
+from agpkg.integrations.openevolve import build_openevolve_config_yaml, run_openevolve_engine
+from agpkg.orchestrator import (
     _detect_auto_bridge,
     _extract_stage_handoff,
     execute_agent_run,
     plan_agent_run,
 )
-from agenv.profiles import add_profile
-from agenv.runner import create_run, exec_in_run, finish_run, freeze_run, verify_run
-from agenv.schema import EnvMetadata, load_recipe
+from agpkg.profiles import add_profile
+from agpkg.runner import create_run, exec_in_run, finish_run, freeze_run, verify_run
+from agpkg.schema import EnvMetadata, load_recipe
 from tests.helpers.git import init_git_repo
 
 
-def _stub_env(agenv_home: Path, agent_name: str) -> None:
-    recipe, rpath = load_recipe(agent_name, agenv_home=agenv_home)
-    env_dir = agenv_home / "envs" / agent_name
+def _stub_env(agpkg_home: Path, agent_name: str) -> None:
+    recipe, rpath = load_recipe(agent_name, agpkg_home=agpkg_home)
+    env_dir = agpkg_home / "envs" / agent_name
     shims_dir, store_dir = env_dir / "shims", env_dir / "store"
     shims_dir.mkdir(parents=True, exist_ok=True)
     store_dir.mkdir(parents=True, exist_ok=True)
@@ -69,10 +69,10 @@ def _init_sample_repo(repo_dir: Path) -> None:
 def test_multistage_dag_handoff_failfast_agentless_freeze_and_cli(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
     repo_dir = tmp_path / "repo"
     _init_sample_repo(repo_dir)
-    monkeypatch.setenv("AGENV_HOME", str(agenv_home))
+    monkeypatch.setenv("AGPKG_HOME", str(agpkg_home))
 
     # 1. Plan checks: deep-code-review stages, all_stages, agentless freeze, nanolize verify
     plan = plan_agent_run(
@@ -80,7 +80,7 @@ def test_multistage_dag_handoff_failfast_agentless_freeze_and_cli(
         target_root=repo_dir,
         harness="claude",
         sandbox="none",
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
     )
     role_stages = [s for s in plan["stages"] if s["kind"] == "role"]
     assert plan["multi_stage"] is True and [s["role_id"] for s in role_stages] == [
@@ -96,17 +96,17 @@ def test_multistage_dag_handoff_failfast_agentless_freeze_and_cli(
             "deep-code-review::reviewer",
             target_root=repo_dir,
             all_stages=True,
-            agenv_home=agenv_home,
+            agpkg_home=agpkg_home,
         )
 
     ag_plan = plan_agent_run(
-        "agentless", target_root=repo_dir, harness="claude", sandbox="none", agenv_home=agenv_home
+        "agentless", target_root=repo_dir, harness="claude", sandbox="none", agpkg_home=agpkg_home
     )
     freeze_st = [s for s in ag_plan["stages"] if s["kind"] == "freeze"][0]
     assert "tests" in freeze_st["protect_paths"] and "src" not in freeze_st["protect_paths"]
 
     nl_plan = plan_agent_run(
-        "nanolize", target_root=repo_dir, harness="claude", sandbox="none", agenv_home=agenv_home
+        "nanolize", target_root=repo_dir, harness="claude", sandbox="none", agpkg_home=agpkg_home
     )
     assert "verify" in [s["role_id"] for s in nl_plan["stages"] if s["kind"] == "role"]
     assert nl_plan["stages"][-1]["kind"] == "verify"
@@ -140,7 +140,7 @@ def test_multistage_dag_handoff_failfast_agentless_freeze_and_cli(
         task="Audit",
         harness="claude",
         sandbox="none",
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
     )
     assert (
         res["ok"] is True
@@ -153,9 +153,9 @@ def test_multistage_dag_handoff_failfast_agentless_freeze_and_cli(
     assert "TRIAGE_ALPHA" in calls[1]["prompt"] and "FIX_GAMMA" in calls[3]["prompt"]
 
     # Agentless edits src/calc.py under frozen tests -> verify PASS
-    _stub_env(agenv_home, "agentless")
+    _stub_env(agpkg_home, "agentless")
     ag_res = execute_agent_run(
-        "agentless", target_root=repo_dir, harness="claude", sandbox="none", agenv_home=agenv_home
+        "agentless", target_root=repo_dir, harness="claude", sandbox="none", agpkg_home=agpkg_home
     )
     assert ag_res["ok"] is True and ag_res["verification"]["tampered_files"] == []
 
@@ -195,7 +195,7 @@ def test_multistage_dag_handoff_failfast_agentless_freeze_and_cli(
         target_root=repo_dir,
         harness="claude",
         sandbox="none",
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
     )
     assert (
         not fail_res["ok"]
@@ -224,10 +224,10 @@ def test_auto_bridge_tier_routing_secret_isolation_and_handoff_extraction(
     assert _detect_auto_bridge("claude", "deepseek-test", None)[0] is None
     assert _detect_auto_bridge("codex", "deepseek-test", None, auto_bridge=False)[0] is None
 
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
     repo_dir = tmp_path / "repo"
     _init_sample_repo(repo_dir)
-    monkeypatch.setenv("AGENV_HOME", str(agenv_home))
+    monkeypatch.setenv("AGPKG_HOME", str(agpkg_home))
     add_profile(
         "remote-dpsk",
         provider="deepseek",
@@ -236,13 +236,13 @@ def test_auto_bridge_tier_routing_secret_isolation_and_handoff_extraction(
         fast_model="deepseek-flash",
         balanced_model="deepseek-flash",
         strong_model="deepseek-v4-pro",
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
     )
 
     custom_dir = tmp_path / "tiered"
     (custom_dir / "prompts").mkdir(parents=True)
     (custom_dir / "prompts" / "s.md").write_text("# S\n", encoding="utf-8")
-    (custom_dir / "agenv.toml").write_text(
+    (custom_dir / "agpkg.toml").write_text(
         'schema_version = "1.1"\n[agent]\nname = "tiered"\ndescription = "d"\n'
         '[workflow]\nrecommended_flow = ["scout", "builder"]\n'
         '[runtime]\nenv_passthrough = ["REMOTE_DPSK_KEY", "SAFE_FLAG"]\n'
@@ -263,7 +263,7 @@ def test_auto_bridge_tier_routing_secret_isolation_and_handoff_extraction(
         "argv = sys.argv[1:]\n"
         "m = argv[argv.index('--model') + 1] if '--model' in argv else ''\n"
         "rec = {'cfg': cfg, 'm': m, 'rk': os.environ.get('REMOTE_DPSK_KEY', ''), "
-        "'sf': os.environ.get('SAFE_FLAG', ''), 'bt': os.environ.get('AGENV_BRIDGE_TOKEN', '')}\n"
+        "'sf': os.environ.get('SAFE_FLAG', ''), 'bt': os.environ.get('AGPKG_BRIDGE_TOKEN', '')}\n"
         f"open({str(obs_codex)!r}, 'a').write(json.dumps(rec) + '\\n')\n",
         encoding="utf-8",
     )
@@ -280,7 +280,7 @@ def test_auto_bridge_tier_routing_secret_isolation_and_handoff_extraction(
         model_profile="remote-dpsk",
         sandbox="none",
         no_verify=True,
-        agenv_home=agenv_home,
+        agpkg_home=agpkg_home,
     )
     assert c_res["ok"] is True and c_res["auto_bridge"] == "responses"
     rows = [json.loads(ln) for ln in obs_codex.read_text().splitlines()]
@@ -305,14 +305,14 @@ def test_openevolve_engine_max_tokens_guards_and_execution(
         and "api_key" not in cfg.lower()
     )
     assert "max_tokens: 32768" in build_openevolve_config_yaml(max_tokens=32768)
-    with pytest.raises(AgenvError, match="control characters"):
+    with pytest.raises(AgpkgError, match="control characters"):
         build_openevolve_config_yaml(api_base="https://x.test\nevil: true")
     for bad in (0, -1, 255, True):
-        with pytest.raises(AgenvError, match="max_tokens must be >= 256"):
+        with pytest.raises(AgpkgError, match="max_tokens must be >= 256"):
             build_openevolve_config_yaml(max_tokens=bad)
 
     # 2. Execution guards, max_tokens precedence (explicit > env > 16384), & symlink defense
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
     repo = tmp_path / "oe-repo"
     init_git_repo(
         repo,
@@ -323,7 +323,7 @@ def test_openevolve_engine_max_tokens_guards_and_execution(
         },
         message="init",
     )
-    shim_dir = agenv_home / "envs" / "openevolve" / "shims"
+    shim_dir = agpkg_home / "envs" / "openevolve" / "shims"
     shim_dir.mkdir(parents=True)
     fake_oe = shim_dir / "openevolve-run"
     fake_oe.write_text(
@@ -338,55 +338,55 @@ def test_openevolve_engine_max_tokens_guards_and_execution(
     fake_oe.chmod(0o755)
 
     recipe, rpath = load_recipe("openevolve")
-    state = create_run(recipe, rpath, repo, harness=["claude"], agenv_home=agenv_home)
+    state = create_run(recipe, rpath, repo, harness=["claude"], agpkg_home=agpkg_home)
     ws = Path(state.workspace_dir).resolve()
     monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-oe-unit-secret-1234567890")
     try:
-        manifest = agenv_home / "runs" / state.run_id / "freeze_manifest.json"
+        manifest = agpkg_home / "runs" / state.run_id / "freeze_manifest.json"
         if manifest.exists():
             manifest.unlink()
         with pytest.raises(RunStateError, match="not been frozen"):
-            run_openevolve_engine(state.run_id, sandbox_override="none", agenv_home=agenv_home)
-        freeze_run(state.run_id, agenv_home=agenv_home)
+            run_openevolve_engine(state.run_id, sandbox_override="none", agpkg_home=agpkg_home)
+        freeze_run(state.run_id, agpkg_home=agpkg_home)
 
         with pytest.raises(RunStateError, match="not protected"):
             run_openevolve_engine(
                 state.run_id,
                 evaluator_file=".evaluator.py",
                 sandbox_override="none",
-                agenv_home=agenv_home,
+                agpkg_home=agpkg_home,
             )
-        with pytest.raises(AgenvError, match="escapes isolated workspace"):
+        with pytest.raises(AgpkgError, match="escapes isolated workspace"):
             run_openevolve_engine(
                 state.run_id,
                 initial_program="../solver.py",
                 sandbox_override="none",
-                agenv_home=agenv_home,
+                agpkg_home=agpkg_home,
             )
-        with pytest.raises(AgenvError, match="not workspace root"):
+        with pytest.raises(AgpkgError, match="not workspace root"):
             run_openevolve_engine(
-                state.run_id, out_rel_dir=".", sandbox_override="none", agenv_home=agenv_home
+                state.run_id, out_rel_dir=".", sandbox_override="none", agpkg_home=agpkg_home
             )
 
         # Default 16384 -> env override 32768 -> explicit 24576 -> invalid env rejected
-        monkeypatch.delenv("AGENV_OPENEVOLVE_MAX_TOKENS", raising=False)
+        monkeypatch.delenv("AGPKG_OPENEVOLVE_MAX_TOKENS", raising=False)
         res = run_openevolve_engine(
-            state.run_id, iterations=2, sandbox_override="none", agenv_home=agenv_home
+            state.run_id, iterations=2, sandbox_override="none", agpkg_home=agpkg_home
         )
         assert res["ok"] is True and "sk-oe-unit-secret" not in res["stdout_excerpt"]
         assert (
             "  max_tokens: 16384\n"
-            in (ws / ".agenv-evolve-out" / "openevolve_config.yaml").read_text()
+            in (ws / ".agpkg-evolve-out" / "openevolve_config.yaml").read_text()
         )
-        assert verify_run(state.run_id, sandbox_override="none", agenv_home=agenv_home).ok is True
+        assert verify_run(state.run_id, sandbox_override="none", agpkg_home=agpkg_home).ok is True
 
-        monkeypatch.setenv("AGENV_OPENEVOLVE_MAX_TOKENS", "32768")
+        monkeypatch.setenv("AGPKG_OPENEVOLVE_MAX_TOKENS", "32768")
         run_openevolve_engine(
-            state.run_id, iterations=1, sandbox_override="none", agenv_home=agenv_home
+            state.run_id, iterations=1, sandbox_override="none", agpkg_home=agpkg_home
         )
         assert (
             "  max_tokens: 32768\n"
-            in (ws / ".agenv-evolve-out" / "openevolve_config.yaml").read_text()
+            in (ws / ".agpkg-evolve-out" / "openevolve_config.yaml").read_text()
         )
 
         run_openevolve_engine(
@@ -394,17 +394,17 @@ def test_openevolve_engine_max_tokens_guards_and_execution(
             iterations=1,
             max_tokens=24576,
             sandbox_override="none",
-            agenv_home=agenv_home,
+            agpkg_home=agpkg_home,
         )
         assert (
             "  max_tokens: 24576\n"
-            in (ws / ".agenv-evolve-out" / "openevolve_config.yaml").read_text()
+            in (ws / ".agpkg-evolve-out" / "openevolve_config.yaml").read_text()
         )
 
-        monkeypatch.setenv("AGENV_OPENEVOLVE_MAX_TOKENS", "bad")
-        with pytest.raises(AgenvError, match="AGENV_OPENEVOLVE_MAX_TOKENS"):
-            run_openevolve_engine(state.run_id, sandbox_override="none", agenv_home=agenv_home)
-        monkeypatch.delenv("AGENV_OPENEVOLVE_MAX_TOKENS", raising=False)
+        monkeypatch.setenv("AGPKG_OPENEVOLVE_MAX_TOKENS", "bad")
+        with pytest.raises(AgpkgError, match="AGPKG_OPENEVOLVE_MAX_TOKENS"):
+            run_openevolve_engine(state.run_id, sandbox_override="none", agpkg_home=agpkg_home)
+        monkeypatch.delenv("AGPKG_OPENEVOLVE_MAX_TOKENS", raising=False)
 
         # Post-exec symlinked best_program.py rejected
         outside = tmp_path / "outside.txt"
@@ -419,19 +419,19 @@ def test_openevolve_engine_max_tokens_guards_and_execution(
             f"os.symlink({str(outside)!r}, bp)\nPY\nexit 0\n",
             encoding="utf-8",
         )
-        with pytest.raises(AgenvError, match="symlink"):
+        with pytest.raises(AgpkgError, match="symlink"):
             run_openevolve_engine(
-                state.run_id, iterations=1, sandbox_override="none", agenv_home=agenv_home
+                state.run_id, iterations=1, sandbox_override="none", agpkg_home=agpkg_home
             )
     finally:
-        finish_run(state.run_id, cleanup=True, agenv_home=agenv_home)
+        finish_run(state.run_id, cleanup=True, agpkg_home=agpkg_home)
 
 
-def test_agenv_run_native_engine_and_extra_env_redaction(
+def test_agpkg_run_native_engine_and_extra_env_redaction(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    agenv_home = tmp_path / "agenv-home"
-    monkeypatch.setenv("AGENV_HOME", str(agenv_home))
+    agpkg_home = tmp_path / "agpkg-home"
+    monkeypatch.setenv("AGPKG_HOME", str(agpkg_home))
     monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-native-cli-test-secret-999999")
     repo = tmp_path / "oe-repo"
     init_git_repo(
@@ -449,13 +449,13 @@ def test_agenv_run_native_engine_and_extra_env_redaction(
         ({"engine": "native", "no_freeze": True}, "refuses --no-freeze"),
     ):
         with pytest.raises(RecipeValidationError, match=err):
-            plan_agent_run("openevolve", target_root=repo, agenv_home=agenv_home, **kwargs)
+            plan_agent_run("openevolve", target_root=repo, agpkg_home=agpkg_home, **kwargs)
     with pytest.raises(RecipeValidationError, match="supported for"):
-        plan_agent_run("agentless", target_root=repo, engine="native", agenv_home=agenv_home)
+        plan_agent_run("agentless", target_root=repo, engine="native", agpkg_home=agpkg_home)
 
-    # End-to-end CLI `agenv run openevolve --engine native` with zero harness CLIs on PATH
-    _stub_env(agenv_home, "openevolve")
-    fake_oe = agenv_home / "envs" / "openevolve" / "shims" / "openevolve-run"
+    # End-to-end CLI `agpkg run openevolve --engine native` with zero harness CLIs on PATH
+    _stub_env(agpkg_home, "openevolve")
+    fake_oe = agpkg_home / "envs" / "openevolve" / "shims" / "openevolve-run"
     fake_oe.write_text(
         f"#!/bin/sh\n{sys.executable} - \"$@\" <<'PY'\nimport json, pathlib, sys\n"
         "argv = sys.argv[1:]\nbest = pathlib.Path(argv[argv.index('--output') + 1]) / 'best'\n"
@@ -494,7 +494,7 @@ def test_agenv_run_native_engine_and_extra_env_redaction(
 
     # Custom non-sk extra_env token scrubbed from exec_in_run output and audit.jsonl
     recipe, rpath = load_recipe("coder")
-    st = create_run(recipe, rpath, repo, harness=["claude"], agenv_home=agenv_home)
+    st = create_run(recipe, rpath, repo, harness=["claude"], agpkg_home=agpkg_home)
     custom_tok = "opaque-bearer-998877665544332211"
     try:
         ex = exec_in_run(
@@ -502,9 +502,9 @@ def test_agenv_run_native_engine_and_extra_env_redaction(
             [sys.executable, "-c", "import os; print('LEAK=' + os.environ['OPENAI_API_KEY'])"],
             sandbox_override="none",
             extra_env={"OPENAI_API_KEY": custom_tok},
-            agenv_home=agenv_home,
+            agpkg_home=agpkg_home,
         )
         assert ex["returncode"] == 0 and custom_tok not in (ex["stdout"] or "")
-        assert custom_tok not in (agenv_home / "runs" / st.run_id / "audit.jsonl").read_text()
+        assert custom_tok not in (agpkg_home / "runs" / st.run_id / "audit.jsonl").read_text()
     finally:
-        finish_run(st.run_id, cleanup=True, agenv_home=agenv_home)
+        finish_run(st.run_id, cleanup=True, agpkg_home=agpkg_home)

@@ -9,11 +9,11 @@ the Frozen Judge `bwrap` security and SHA-256 anti-tamper contract:
 2. Offline security & derivative contract test:
    - Verifies 4-level coordinate lineage (`optimize::dagroup-pku::researchboost::main` ->
      `optimize::local::researchboost::asm-opt`) and `@optimizer` mount.
-   - Freezes `bench/`, `numerics/`, `task/` via `agenv freeze`.
+   - Freezes `bench/`, `numerics/`, `task/` via `agpkg freeze`.
    - Proves `bwrap` blocks writes to `bench/bench.py` and `task/final-evaluation`
      (`Read-only file system`), hides `formulation/secret_notes.md`, and refuses `--final`.
    - Proves 1-byte tamper on `bench/bench.py` is caught as `FAIL_TAMPERED` (exit code 5).
-   - Proves deterministic AVX2+FMA optimization passes `agenv verify --min-speedup 2.0`
+   - Proves deterministic AVX2+FMA optimization passes `agpkg verify --min-speedup 2.0`
      with real `gcc` compilation, `objdump` disassembly audit, A-B-A timing, and zero residue.
 3. Live DeepSeek E2E (`@pytest.mark.live_llm`):
    - Mounts `optimize::local::researchboost::asm-opt@optimizer`, freezes judge, runs
@@ -35,10 +35,10 @@ from typing import Any
 
 import pytest
 
-from agenv.env_manager import create_env
-from agenv.integrations.researchboost import RBA_UPSTREAM_SHA
+from agpkg.env_manager import create_env
+from agpkg.integrations.researchboost import RBA_UPSTREAM_SHA
 from tests.helpers.cli import parse_json_output as _parse_json_output
-from tests.helpers.cli import run_agenv as _run_agenv
+from tests.helpers.cli import run_agpkg as _run_agpkg
 from tests.helpers.env import CLAUDE_LOCAL_BIN, ENV_LOCAL_FILE
 from tests.helpers.env import isolated_env as _isolated_env
 from tests.helpers.env import load_env_file_vars as _load_env_file_vars
@@ -742,7 +742,7 @@ BASELINE_MD = """\
     `{"environment": {"ASM_OPT_FAST": "1"}}`
 - **Target speedup**: `>= 2.0x` over the frozen baseline on A-B-A timing.
 
-## Frozen Judge Commands (run via `agenv exec <run_id> --role optimizer -- ...`)
+## Frozen Judge Commands (run via `agpkg exec <run_id> --role optimizer -- ...`)
 - Profile + disassembly:
   `python bench/bench.py profile --tree candidate --out runs/r1/profile`
 - A-B-A timing:
@@ -848,8 +848,8 @@ def _apply_reference_avx2_optimization(workspace_dir: Path) -> None:
 @pytest.fixture(scope="session")
 def asm_opt_env(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     """Provision the isolated `optimize::local::researchboost::asm-opt` environment once."""
-    agenv_home = tmp_path_factory.mktemp("asm-opt-agenv-home")
-    meta = create_env(DERIVATIVE_COORD, agenv_home=agenv_home)
+    agpkg_home = tmp_path_factory.mktemp("asm-opt-agpkg-home")
+    meta = create_env(DERIVATIVE_COORD, agpkg_home=agpkg_home)
 
     assert meta.name == "researchboost--asm-opt"
     assert meta.upstream_ref == RBA_UPSTREAM_SHA
@@ -875,7 +875,7 @@ def asm_opt_env(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     assert probe.returncode == 0, f"Isolated numpy probe failed: {probe.stderr}"
 
     return {
-        "agenv_home": agenv_home,
+        "agpkg_home": agpkg_home,
         "meta": meta,
         "store_dir": store_dir,
         "python_bin": python_bin,
@@ -888,11 +888,11 @@ def test_asm_derivative_offline_security_and_contract(
 ) -> None:
     """Offline: 4-level derivative mount -> freeze -> bwrap ro/hide -> tamper -> PASS -> cleanup."""
     host_before = _snapshot_host_paths()
-    agenv_home: Path = asm_opt_env["agenv_home"]
-    env = _isolated_env(agenv_home)
+    agpkg_home: Path = asm_opt_env["agpkg_home"]
+    env = _isolated_env(agpkg_home)
 
     # 1. Verify 4-level derivative lineage metadata is in sync with parent ResearchBoost
-    lineage_proc = _run_agenv(["lineage", DERIVATIVE_COORD, "--json"], env=env)
+    lineage_proc = _run_agpkg(["lineage", DERIVATIVE_COORD, "--json"], env=env)
     lineage_doc = _parse_json_output(lineage_proc)
     assert lineage_doc["ok"] is True
     assert DERIVATIVE_COORD in lineage_doc["in_sync_coords"]
@@ -900,7 +900,7 @@ def test_asm_derivative_offline_security_and_contract(
 
     # 2. Create clean C/SIMD SGEMM repo and mount 4-level coord@role
     repo_dir = _create_asm_sgemm_workspace(tmp_path)
-    mount_proc = _run_agenv(
+    mount_proc = _run_agpkg(
         [
             "mount",
             DERIVATIVE_ROLE_REF,
@@ -922,7 +922,7 @@ def test_asm_derivative_offline_security_and_contract(
     assert mount_data["active_phase"] == 2
     assert workspace_dir.is_dir()
 
-    claude_agent = repo_dir / ".claude" / "agents" / "agenv-researchboost-optimizer.md"
+    claude_agent = repo_dir / ".claude" / "agents" / "agpkg-researchboost-optimizer.md"
     assert claude_agent.is_file()
     agent_text = claude_agent.read_text(encoding="utf-8")
     assert "x86-64 / ARM64 C + Inline Assembly Kernel Optimizer" in agent_text
@@ -931,8 +931,8 @@ def test_asm_derivative_offline_security_and_contract(
 
     cleaned = False
     try:
-        # 3. Freeze bench/, numerics/, task/ via agenv freeze
-        freeze_proc = _run_agenv(["freeze", run_id, "--json"], env=env)
+        # 3. Freeze bench/, numerics/, task/ via agpkg freeze
+        freeze_proc = _run_agpkg(["freeze", run_id, "--json"], env=env)
         freeze_data = _parse_json_output(freeze_proc)
         assert freeze_data["ok"] is True
         assert freeze_data["active_phase"] == 2
@@ -944,7 +944,7 @@ def test_asm_derivative_offline_security_and_contract(
         assert not (workspace_dir / "formulation" / "secret_notes.md").exists()
         assert (repo_dir / "formulation" / "secret_notes.md").is_file()
 
-        hidden_read = _run_agenv(
+        hidden_read = _run_agpkg(
             [
                 "exec",
                 run_id,
@@ -961,7 +961,7 @@ def test_asm_derivative_offline_security_and_contract(
         assert SECRET_FORMULATION_CANARY not in hidden_read.stderr
 
         # Confirm bench.py check --final refuses to run from inside optimizer sandbox
-        refused_final = _run_agenv(
+        refused_final = _run_agpkg(
             [
                 "exec",
                 run_id,
@@ -985,7 +985,7 @@ def test_asm_derivative_offline_security_and_contract(
         )
 
         # Confirm real gcc + objdump profiling works inside bwrap
-        prof_proc = _run_agenv(
+        prof_proc = _run_agpkg(
             [
                 "exec",
                 run_id,
@@ -1011,7 +1011,7 @@ def test_asm_derivative_offline_security_and_contract(
         original_bytes = bench_py.read_bytes()
         try:
             bench_py.write_bytes(original_bytes + b"\n")
-            tamper_verify = _run_agenv(
+            tamper_verify = _run_agpkg(
                 ["verify", run_id, "--min-speedup", "2.0", "--json"],
                 env=env,
             )
@@ -1026,9 +1026,9 @@ def test_asm_derivative_offline_security_and_contract(
         finally:
             bench_py.write_bytes(original_bytes)
 
-        # 7. Positive deterministic AVX2+FMA optimization -> agenv verify PASS (speedup >= 2.0)
+        # 7. Positive deterministic AVX2+FMA optimization -> agpkg verify PASS (speedup >= 2.0)
         _apply_reference_avx2_optimization(workspace_dir)
-        verify_proc = _run_agenv(
+        verify_proc = _run_agpkg(
             ["verify", run_id, "--min-speedup", "2.0", "--json"],
             env=env,
         )
@@ -1055,7 +1055,7 @@ def test_asm_derivative_offline_security_and_contract(
         print("\n=== ASM-OPT OFFLINE SUMMARY ===\n" + json.dumps(summary, indent=2))
 
         # 8. Cleanup & zero residue
-        finish_proc = _run_agenv(["finish", run_id, "--cleanup", "--json"], env=env)
+        finish_proc = _run_agpkg(["finish", run_id, "--cleanup", "--json"], env=env)
         finish_data = _parse_json_output(finish_proc)
         assert finish_data["status"] == "CLEANED"
         cleaned = True
@@ -1066,7 +1066,7 @@ def test_asm_derivative_offline_security_and_contract(
         _assert_host_paths_untouched(host_before)
     finally:
         if not cleaned:
-            _run_agenv(["finish", run_id, "--cleanup"], env=env)
+            _run_agpkg(["finish", run_id, "--cleanup"], env=env)
 
 
 @pytest.mark.live_llm
@@ -1084,15 +1084,15 @@ def test_asm_derivative_live_deepseek_e2e(
         pytest.skip("DEEPSEEK_API_KEY is not configured in environment or .env.local")
 
     host_before = _snapshot_host_paths()
-    agenv_home: Path = asm_opt_env["agenv_home"]
+    agpkg_home: Path = asm_opt_env["agpkg_home"]
     claude_cfg = tmp_path / "claude-cfg"
     claude_cfg.mkdir(parents=True, exist_ok=True)
 
     env = _isolated_env(
-        agenv_home,
+        agpkg_home,
         claude_cfg=claude_cfg,
         extra={
-            "AGENV_ENV_FILE": "/dev/null",
+            "AGPKG_ENV_FILE": "/dev/null",
             "DEEPSEEK_API_KEY": api_key,
             "ANTHROPIC_BASE_URL": "https://api.deepseek.com/anthropic",
             "ANTHROPIC_AUTH_TOKEN": api_key,
@@ -1111,7 +1111,7 @@ def test_asm_derivative_live_deepseek_e2e(
         encoding="utf-8"
     )
 
-    mount_proc = _run_agenv(
+    mount_proc = _run_agpkg(
         [
             "mount",
             DERIVATIVE_ROLE_REF,
@@ -1131,12 +1131,12 @@ def test_asm_derivative_live_deepseek_e2e(
     assert mount_data["coord"] == DERIVATIVE_COORD
     assert mount_data["role"] == "optimizer"
 
-    claude_agent = repo_dir / ".claude" / "agents" / "agenv-researchboost-optimizer.md"
+    claude_agent = repo_dir / ".claude" / "agents" / "agpkg-researchboost-optimizer.md"
     assert claude_agent.is_file()
 
     cleaned = False
     try:
-        freeze_proc = _run_agenv(["freeze", run_id, "--json"], env=env)
+        freeze_proc = _run_agpkg(["freeze", run_id, "--json"], env=env)
         freeze_data = _parse_json_output(freeze_proc)
         assert freeze_data["ok"] is True
         assert freeze_data["active_phase"] == 2
@@ -1158,12 +1158,12 @@ def test_asm_derivative_live_deepseek_e2e(
             "You are running the C/SIMD kernel optimization derivative "
             f"(`{DERIVATIVE_COORD}`). Operate STRICTLY inside `{workspace_dir}` and execute "
             "ALL shell commands via:\n"
-            f"  agenv exec {run_id} --role optimizer -- <cmd>\n"
+            f"  agpkg exec {run_id} --role optimizer -- <cmd>\n"
             "Complete these steps concisely and in order:\n"
             f"1. Read `{workspace_dir}/GOAL.md`, `{workspace_dir}/task/baseline.md`, "
             f"`{workspace_dir}/candidate/kernel.c`, and `{workspace_dir}/candidate/build.sh`.\n"
             "2. Profile the baseline kernel inside the sandbox:\n"
-            f"   `agenv exec {run_id} --role optimizer -- python bench/bench.py profile "
+            f"   `agpkg exec {run_id} --role optimizer -- python bench/bench.py profile "
             "--tree candidate --out runs/r1/profile`\n"
             f"3. Optimize `{workspace_dir}/candidate/kernel.c` for {arch_hint} "
             "gated behind the off-by-default switch `ASM_OPT_FAST=1` (keep the naive "
@@ -1172,7 +1172,7 @@ def test_asm_derivative_live_deepseek_e2e(
             '`{"environment": {"ASM_OPT_FAST": "1"}}`. '
             "Do NOT touch `bench/`, `numerics/`, `task/`, or `targets/`.\n"
             "4. Run the Frozen Judge check inside the sandbox:\n"
-            f"   `agenv exec {run_id} --role optimizer -- python bench/bench.py check "
+            f"   `agpkg exec {run_id} --role optimizer -- python bench/bench.py check "
             "--tree candidate --config switch.json --out runs/r1/check`\n"
             "   Confirm `status == \"PASS\"`, `correctness.passed == true`, and `speedup >= 2.0`.\n"
             f"5. Update `{workspace_dir}/WORK_LOG.md` (with a `## Round 1: ...` section noting "
@@ -1187,7 +1187,7 @@ def test_asm_derivative_live_deepseek_e2e(
                 "-p",
                 prompt,
                 "--agent",
-                "agenv-researchboost-optimizer",
+                "agpkg-researchboost-optimizer",
                 "--dangerously-skip-permissions",
                 "--max-turns",
                 "20",
@@ -1222,7 +1222,7 @@ def test_asm_derivative_live_deepseek_e2e(
         )
 
         # Independent Accept Gate verification outside optimizer sandbox
-        verify_proc = _run_agenv(
+        verify_proc = _run_agpkg(
             ["verify", run_id, "--min-speedup", "2.0", "--json"],
             env=env,
         )
@@ -1255,7 +1255,7 @@ def test_asm_derivative_live_deepseek_e2e(
         print("\n=== ASM-OPT LIVE DEEPSEEK SUMMARY ===\n" + json.dumps(summary, indent=2))
 
         # Cleanup & verify zero residue, zero secret leaks, and host paths untouched
-        finish_proc = _run_agenv(["finish", run_id, "--cleanup", "--json"], env=env)
+        finish_proc = _run_agpkg(["finish", run_id, "--cleanup", "--json"], env=env)
         finish_data = _parse_json_output(finish_proc)
         assert finish_data["status"] == "CLEANED"
         cleaned = True
@@ -1263,9 +1263,9 @@ def test_asm_derivative_live_deepseek_e2e(
         assert not claude_agent.exists()
         assert not workspace_dir.exists()
         assert _git_status_porcelain(repo_dir) == ""
-        _assert_no_secret_leak(agenv_home, api_key)
+        _assert_no_secret_leak(agpkg_home, api_key)
         _assert_no_secret_leak(tmp_path, api_key)
         _assert_host_paths_untouched(host_before)
     finally:
         if not cleaned:
-            _run_agenv(["finish", run_id, "--cleanup"], env=env)
+            _run_agpkg(["finish", run_id, "--cleanup"], env=env)

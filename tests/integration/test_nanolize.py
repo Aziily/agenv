@@ -12,8 +12,8 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from agenv.cli import app
-from agenv.integrations import (
+from agpkg.cli import app
+from agpkg.integrations import (
     NANOLIZE_UPSTREAM_SHA,
     cleanup_nanolize_run,
     install_runner_env_shim,
@@ -21,7 +21,7 @@ from agenv.integrations import (
     probe_nanolize_mcp_stdio,
     verify_nanolize_job,
 )
-from agenv.schema import EnvMetadata, RunState, load_recipe
+from agpkg.schema import EnvMetadata, RunState, load_recipe
 from tests.helpers.git import init_git_repo
 
 runner = CliRunner()
@@ -37,8 +37,8 @@ def _init_git_repo(repo_dir: Path) -> Path:
 
 
 def _make_run_and_env(tmp_path: Path) -> tuple[RunState, EnvMetadata, Path]:
-    agenv_home = tmp_path / "agenv-home"
-    env_dir = agenv_home / "envs" / "nanolize"
+    agpkg_home = tmp_path / "agpkg-home"
+    env_dir = agpkg_home / "envs" / "nanolize"
     venv_dir, shims_dir = env_dir / ".venv", env_dir / "shims"
     (venv_dir / "bin").mkdir(parents=True, exist_ok=True)
     shims_dir.mkdir(parents=True, exist_ok=True)
@@ -46,7 +46,7 @@ def _make_run_and_env(tmp_path: Path) -> tuple[RunState, EnvMetadata, Path]:
 
     target_repo = _init_git_repo(tmp_path / "target-repo")
     run_id = "nanolize-test-001"
-    run_dir = agenv_home / "runs" / run_id
+    run_dir = agpkg_home / "runs" / run_id
     ws_dir = run_dir / "workspace"
     ws_dir.mkdir(parents=True, exist_ok=True)
 
@@ -57,7 +57,7 @@ def _make_run_and_env(tmp_path: Path) -> tuple[RunState, EnvMetadata, Path]:
         recipe_path=str(recipe_path),
         upstream_repo=recipe.agent.upstream_repo,
         upstream_ref=recipe.agent.upstream_ref,
-        store_dir=str(agenv_home / "store" / "nanolize"),
+        store_dir=str(agpkg_home / "store" / "nanolize"),
         env_dir=str(env_dir),
         venv_dir=str(venv_dir),
         shims_dir=str(shims_dir),
@@ -75,7 +75,7 @@ def _make_run_and_env(tmp_path: Path) -> tuple[RunState, EnvMetadata, Path]:
         sandbox="native",
         audit_log_path=str(run_dir / "audit.jsonl"),
     )
-    return run_state, env_meta, agenv_home
+    return run_state, env_meta, agpkg_home
 
 
 def test_nanolize_recipe_schema_and_sha() -> None:
@@ -109,7 +109,7 @@ def test_nanolize_recipe_schema_and_sha() -> None:
     assert len(rec.mcp) == 1 and rec.mcp[0].name == "nanolize"
     assert rec.mcp[0].command == "nanolize" and rec.mcp[0].args == ["serve"]
     assert rec.mcp[0].env == {
-        "XDG_CACHE_HOME": "{agenv_home}/cache",
+        "XDG_CACHE_HOME": "{agpkg_home}/cache",
         "CODEX_HOME": "{run_dir}/codex-home",
     }
     assert set(rec.role_ids()) == {"orchestrator", "discover", "run", "verify"}
@@ -134,7 +134,7 @@ def test_install_runner_env_shim_injects_env_preserves_protected_and_zero_secret
     tmp_path: Path,
 ) -> None:
     shim = install_runner_env_shim(tmp_path / "env", python_bin=Path(sys.executable))
-    assert shim == (tmp_path / "env").resolve() / "shims" / "agenv-nanolize-runner-env"
+    assert shim == (tmp_path / "env").resolve() / "shims" / "agpkg-nanolize-runner-env"
     assert stat.S_IMODE(shim.stat().st_mode) == 0o755
 
     secret_val = "sk-test-deepseek-unit-secret-99999"
@@ -145,7 +145,7 @@ def test_install_runner_env_shim_injects_env_preserves_protected_and_zero_secret
             {
                 "ANTHROPIC_AUTH_TOKEN": secret_val,
                 "ANTHROPIC_BASE_URL": "https://api.deepseek.com/anthropic",
-                "AGENV_EXTRA_PATH": extra_bin,
+                "AGPKG_EXTRA_PATH": extra_bin,
                 "NANOLIZE_PRIVATE_PATHS": "/evil/overwrite",
                 "NANOLIZE_PRIVATE_PATHS_JSON": '["/evil/overwrite"]',
                 "NANOLIZE_RUNNER_DEADLINE": "999999",
@@ -211,7 +211,7 @@ def test_prepare_nanolize_run_assets_schema_and_bwrap_invariants(tmp_path: Path)
     assert env_payload["ANTHROPIC_AUTH_TOKEN"] == secret_val
     assert env_payload["ANTHROPIC_MODEL"] == "deepseek-flash"
     assert "UNRELATED_HOST_VAR" not in env_payload
-    assert str(fake_claude_dir) in env_payload["AGENV_EXTRA_PATH"].split(os.pathsep)
+    assert str(fake_claude_dir) in env_payload["AGPKG_EXTRA_PATH"].split(os.pathsep)
 
     settings_path = Path(assets["settings_path"])
     settings_raw = settings_path.read_text(encoding="utf-8")
@@ -280,7 +280,7 @@ def test_prepare_nanolize_run_assets_schema_and_bwrap_invariants(tmp_path: Path)
 
 
 def test_probe_nanolize_mcp_stdio_and_cleanup(tmp_path: Path) -> None:
-    run_state, env_meta, agenv_home = _make_run_and_env(tmp_path)
+    run_state, env_meta, agpkg_home = _make_run_and_env(tmp_path)
     run_dir = Path(run_state.audit_log_path).parent
     marker_file = tmp_path / "stop_env_capture.json"
 
@@ -325,7 +325,7 @@ def test_probe_nanolize_mcp_stdio_and_cleanup(tmp_path: Path) -> None:
 
     captured = json.loads(marker_file.read_text(encoding="utf-8"))
     assert captured["args"] == ["stop", "--all"]
-    assert captured["xdg"] == str((agenv_home / "cache").resolve())
+    assert captured["xdg"] == str((agpkg_home / "cache").resolve())
     assert captured["codex"] == str((run_dir / "codex-home").resolve())
 
 
@@ -343,7 +343,7 @@ def test_verify_nanolize_job_passing_and_failing_cases(tmp_path: Path) -> None:
     repo = _init_git_repo(tmp_path / "repo")
     state_root = tmp_path / "state"
     base_cmd = [
-        "/shim/agenv-nanolize-runner-env",
+        "/shim/agpkg-nanolize-runner-env",
         "--env-file",
         "/run/runner-env.json",
         "--",
@@ -450,14 +450,14 @@ def test_verify_nanolize_job_passing_and_failing_cases(tmp_path: Path) -> None:
 
     # Untracked .claude/ & managed AGENTS.md ok; user/symlinked AGENTS.md & stray files fail
     (repo / ".claude" / "agents").mkdir(parents=True)
-    (repo / ".claude" / "agents" / "agenv-runner.md").write_text("# runner\n", encoding="utf-8")
+    (repo / ".claude" / "agents" / "agpkg-runner.md").write_text("# runner\n", encoding="utf-8")
     assert (
         verify_nanolize_job(state_root, "job-pass", original_repo=repo)["original_repo_clean"]
         is True
     )
 
     agents_md = repo / "AGENTS.md"
-    agents_md.write_text("<!-- BEGIN agenv -->\nManaged\n<!-- END agenv -->\n", encoding="utf-8")
+    agents_md.write_text("<!-- BEGIN agpkg -->\nManaged\n<!-- END agpkg -->\n", encoding="utf-8")
     assert (
         verify_nanolize_job(state_root, "job-pass", original_repo=repo)["original_repo_clean"]
         is True
@@ -470,7 +470,7 @@ def test_verify_nanolize_job_passing_and_failing_cases(tmp_path: Path) -> None:
     )
 
     outside = tmp_path / "outside-agents.md"
-    outside.write_text("<!-- BEGIN agenv -->\n", encoding="utf-8")
+    outside.write_text("<!-- BEGIN agpkg -->\n", encoding="utf-8")
     agents_md.unlink()
     agents_md.symlink_to(outside)
     assert (
@@ -489,12 +489,12 @@ def test_verify_nanolize_job_passing_and_failing_cases(tmp_path: Path) -> None:
 def test_mount_nanolize_claude_agy_and_zero_residue_cleanup(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    agenv_home = tmp_path / "agenv-home"
-    monkeypatch.setenv("AGENV_HOME", str(agenv_home))
+    agpkg_home = tmp_path / "agpkg-home"
+    monkeypatch.setenv("AGPKG_HOME", str(agpkg_home))
     target_repo = _init_git_repo(tmp_path / "biz-repo")
 
-    env_dir = agenv_home / "envs" / "nanolize"
-    store_dir = agenv_home / "store" / "nanolize"
+    env_dir = agpkg_home / "envs" / "nanolize"
+    store_dir = agpkg_home / "store" / "nanolize"
     shims_dir = env_dir / "shims"
     store_dir.mkdir(parents=True)
     shims_dir.mkdir(parents=True)
@@ -517,7 +517,7 @@ def test_mount_nanolize_claude_agy_and_zero_residue_cleanup(
 
     # Pre-seed isolated test-env python so offline mount never runs `uv pip install pytest`
     run_id = "nanolize-mount-001"
-    test_py = agenv_home / "runs" / run_id / "nanolize-work" / "test-env" / "bin" / "python"
+    test_py = agpkg_home / "runs" / run_id / "nanolize-work" / "test-env" / "bin" / "python"
     test_py.parent.mkdir(parents=True, exist_ok=True)
     test_py.symlink_to(sys.executable)
 
@@ -540,18 +540,18 @@ def test_mount_nanolize_claude_agy_and_zero_residue_cleanup(
     assert mount_res.exit_code == 0, mount_res.output
     assert json.loads(mount_res.stdout)["run_id"] == run_id
 
-    claude_agent = target_repo / ".claude" / "agents" / "agenv-nanolize-orchestrator.md"
+    claude_agent = target_repo / ".claude" / "agents" / "agpkg-nanolize-orchestrator.md"
     claude_txt = claude_agent.read_text(encoding="utf-8")
     assert "model: deepseek-flash" in claude_txt and "mcp__nanolize__*" in claude_txt
 
-    srv = json.loads((agenv_home / "runs" / run_id / "mcp.json").read_text("utf-8"))["mcpServers"][
+    srv = json.loads((agpkg_home / "runs" / run_id / "mcp.json").read_text("utf-8"))["mcpServers"][
         "nanolize"
     ]
     assert srv["command"] == str(shim) and srv["args"] == ["serve"]
-    assert srv["env"]["XDG_CACHE_HOME"] == str((agenv_home / "cache").resolve())
-    assert srv["env"]["CODEX_HOME"] == str((agenv_home / "runs" / run_id / "codex-home").resolve())
+    assert srv["env"]["XDG_CACHE_HOME"] == str((agpkg_home / "cache").resolve())
+    assert srv["env"]["CODEX_HOME"] == str((agpkg_home / "runs" / run_id / "codex-home").resolve())
 
-    agy_agent = target_repo / ".agents" / "agents" / "agenv-nanolize-orchestrator" / "agent.md"
+    agy_agent = target_repo / ".agents" / "agents" / "agpkg-nanolize-orchestrator" / "agent.md"
     agy_mcp = target_repo / ".agents" / "mcp_config.json"
     assert agy_agent.is_file()
     assert json.loads(agy_mcp.read_text("utf-8"))["mcpServers"]["nanolize"]["command"] == str(shim)

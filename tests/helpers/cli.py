@@ -12,27 +12,27 @@ from typing import Any
 from tests.helpers.env import REPO_ROOT
 
 
-def agenv_cmd() -> list[str]:
-    """Return the `agenv` CLI invocation from the active venv (or fallback to `uv run`)."""
-    venv_agenv = Path(sys.executable).parent / "agenv"
-    if venv_agenv.is_file():
-        return [str(venv_agenv)]
-    found = shutil.which("agenv")
+def agpkg_cmd() -> list[str]:
+    """Return the `agpkg` CLI invocation from the active venv (or fallback to `uv run`)."""
+    venv_agpkg = Path(sys.executable).parent / "agpkg"
+    if venv_agpkg.is_file():
+        return [str(venv_agpkg)]
+    found = shutil.which("agpkg")
     if found:
         return [found]
-    return ["uv", "run", "agenv"]
+    return ["uv", "run", "agpkg"]
 
 
-def run_agenv(
+def run_agpkg(
     args: list[str],
     *,
     env: dict[str, str],
     cwd: Path | None = None,
     timeout: float = 120.0,
 ) -> subprocess.CompletedProcess[str]:
-    """Invoke `agenv <args>` non-interactively with captured stdout/stderr."""
+    """Invoke `agpkg <args>` non-interactively with captured stdout/stderr."""
     return subprocess.run(
-        [*agenv_cmd(), *args],
+        [*agpkg_cmd(), *args],
         cwd=cwd or REPO_ROOT,
         env=env,
         stdin=subprocess.DEVNULL,

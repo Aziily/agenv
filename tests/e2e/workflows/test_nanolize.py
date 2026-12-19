@@ -13,18 +13,18 @@ from typing import Any
 
 import pytest
 
-from agenv.env_manager import create_env
-from agenv.integrations.nanolize import (
+from agpkg.env_manager import create_env
+from agpkg.integrations.nanolize import (
     NANOLIZE_UPSTREAM_SHA,
     cleanup_nanolize_run,
     prepare_nanolize_run_assets,
     probe_nanolize_mcp_stdio,
     verify_nanolize_job,
 )
-from agenv.runner import load_run_state
+from agpkg.runner import load_run_state
 from tests.fixtures.nanolize_toy_repo import create_nanolize_toy_repo
 from tests.helpers.cli import parse_json_output as _parse_json_output
-from tests.helpers.cli import run_agenv as _run_agenv
+from tests.helpers.cli import run_agpkg as _run_agpkg
 from tests.helpers.env import ENV_LOCAL_FILE
 from tests.helpers.env import isolated_env as _isolated_env
 from tests.helpers.env import load_env_file_vars as _load_env_file_vars
@@ -135,13 +135,13 @@ def _resolve_claude_binary() -> Path | None:
     return None
 
 
-def _prepare_isolated_test_env(test_env_dir: Path, agenv_home: Path) -> Path:
+def _prepare_isolated_test_env(test_env_dir: Path, agpkg_home: Path) -> Path:
     """Create a fresh uv venv with pytest installed and WITHOUT ledgerkit installed."""
     uv_bin = shutil.which("uv")
     assert uv_bin is not None, "uv executable is required to prepare nanolize test-env"
 
     env = os.environ.copy()
-    cache_dir = agenv_home / "cache"
+    cache_dir = agpkg_home / "cache"
     env["UV_CACHE_DIR"] = str(cache_dir / "uv")
     env["XDG_CACHE_HOME"] = str(cache_dir)
 
@@ -245,11 +245,11 @@ def test_nanolize_env_mcp_and_mount_lifecycle(tmp_path: Path) -> None:
     """Offline lifecycle: create_env(nanolize) -> shim/MCP probe -> mount claude,agy -> finish."""
     host_before = _snapshot_host_paths()
     toy_repo = create_nanolize_toy_repo(tmp_path)
-    agenv_home = tmp_path / "agenv-home"
-    env = _isolated_env(agenv_home)
+    agpkg_home = tmp_path / "agpkg-home"
+    env = _isolated_env(agpkg_home)
 
-    # 1. Install real NVlabs/nanolize pinned to exact upstream SHA in tmp_path AGENV_HOME
-    env_meta = create_env("nanolize", agenv_home=agenv_home)
+    # 1. Install real NVlabs/nanolize pinned to exact upstream SHA in tmp_path AGPKG_HOME
+    env_meta = create_env("nanolize", agpkg_home=agpkg_home)
     assert env_meta.name == "nanolize"
     assert env_meta.upstream_ref == NANOLIZE_UPSTREAM_SHA
     assert env_meta.venv_dir is not None and Path(env_meta.venv_dir).is_dir()
@@ -269,7 +269,7 @@ def test_nanolize_env_mcp_and_mount_lifecycle(tmp_path: Path) -> None:
     assert int(tokens_data["total_tokens"]) > 0
 
     # 3. Mount nanolize for both claude and agy harnesses
-    mount_proc = _run_agenv(
+    mount_proc = _run_agpkg(
         [
             "mount",
             "nanolize",
@@ -289,8 +289,8 @@ def test_nanolize_env_mcp_and_mount_lifecycle(tmp_path: Path) -> None:
     assert run_id
     assert workspace_dir.is_dir()
 
-    claude_agent = toy_repo / ".claude" / "agents" / "agenv-nanolize-orchestrator.md"
-    agy_agent = toy_repo / ".agents" / "agents" / "agenv-nanolize-orchestrator" / "agent.md"
+    claude_agent = toy_repo / ".claude" / "agents" / "agpkg-nanolize-orchestrator.md"
+    agy_agent = toy_repo / ".agents" / "agents" / "agpkg-nanolize-orchestrator" / "agent.md"
     agy_mcp_cfg = toy_repo / ".agents" / "mcp_config.json"
 
     cleaned = False
@@ -302,11 +302,11 @@ def test_nanolize_env_mcp_and_mount_lifecycle(tmp_path: Path) -> None:
         mcp_doc = json.loads(agy_mcp_cfg.read_text(encoding="utf-8"))
         assert "mcpServers" in mcp_doc and "nanolize" in mcp_doc["mcpServers"]
         server_entry = mcp_doc["mcpServers"]["nanolize"]
-        assert server_entry["env"]["XDG_CACHE_HOME"].startswith(str(agenv_home))
-        assert server_entry["env"]["CODEX_HOME"].startswith(str(agenv_home))
+        assert server_entry["env"]["XDG_CACHE_HOME"].startswith(str(agpkg_home))
+        assert server_entry["env"]["CODEX_HOME"].startswith(str(agpkg_home))
 
         # 4. Probe real `nanolize serve` stdio MCP server & verify expected tool surface
-        run_state = load_run_state(run_id, agenv_home=agenv_home)
+        run_state = load_run_state(run_id, agpkg_home=agpkg_home)
         probe = probe_nanolize_mcp_stdio(env_meta, run_state, timeout_s=30.0)
         assert probe["ok"] is True
         tools = set(probe["tools"])
@@ -315,7 +315,7 @@ def test_nanolize_env_mcp_and_mount_lifecycle(tmp_path: Path) -> None:
         assert probe["tool_count"] >= len(REQUIRED_MCP_TOOLS)
 
         # 5. Finish with --cleanup and verify zero residue & zero lingering processes
-        finish_proc = _run_agenv(["finish", run_id, "--cleanup", "--json"], env=env)
+        finish_proc = _run_agpkg(["finish", run_id, "--cleanup", "--json"], env=env)
         finish_data = _parse_json_output(finish_proc)
         assert finish_data["status"] == "CLEANED"
         cleaned = True
@@ -329,7 +329,7 @@ def test_nanolize_env_mcp_and_mount_lifecycle(tmp_path: Path) -> None:
         _assert_host_paths_untouched(host_before)
     finally:
         if not cleaned:
-            _run_agenv(["finish", run_id, "--cleanup"], env=env)
+            _run_agpkg(["finish", run_id, "--cleanup"], env=env)
 
 
 @pytest.mark.live_llm
@@ -349,7 +349,7 @@ def test_nanolize_live_unattended_deepseek_e2e(tmp_path: Path) -> None:
     original_head = _git(toy_repo, "rev-parse", "HEAD").stdout.strip()
     original_branch = _git(toy_repo, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
 
-    agenv_home = tmp_path / "agenv-home"
+    agpkg_home = tmp_path / "agpkg-home"
     deepseek_env = {
         "DEEPSEEK_API_KEY": api_key,
         "ANTHROPIC_BASE_URL": "https://api.deepseek.com/anthropic",
@@ -362,15 +362,15 @@ def test_nanolize_live_unattended_deepseek_e2e(tmp_path: Path) -> None:
         "OPENAI_BASE_URL": "https://api.deepseek.com",
         "OPENAI_API_KEY": api_key,
     }
-    env = _isolated_env(agenv_home, extra=deepseek_env)
+    env = _isolated_env(agpkg_home, extra=deepseek_env)
 
-    # Install real NVlabs/nanolize into isolated AGENV_HOME
-    env_meta = create_env("nanolize", agenv_home=agenv_home)
+    # Install real NVlabs/nanolize into isolated AGPKG_HOME
+    env_meta = create_env("nanolize", agpkg_home=agpkg_home)
     nanolize_shim = Path(env_meta.shims_dir) / "nanolize"
     assert nanolize_shim.is_file()
 
-    # 1. Mount nanolize via agenv CLI
-    mount_proc = _run_agenv(
+    # 1. Mount nanolize via agpkg CLI
+    mount_proc = _run_agpkg(
         [
             "mount",
             "nanolize",
@@ -386,7 +386,7 @@ def test_nanolize_live_unattended_deepseek_e2e(tmp_path: Path) -> None:
     )
     mount_data = _parse_json_output(mount_proc)
     run_id = str(mount_data["run_id"])
-    run_state = load_run_state(run_id, agenv_home=agenv_home)
+    run_state = load_run_state(run_id, agpkg_home=agpkg_home)
     run_dir = Path(run_state.audit_log_path).resolve().parent
 
     state_root = (run_dir / "nanolize-state").resolve()
@@ -414,9 +414,9 @@ def test_nanolize_live_unattended_deepseek_e2e(tmp_path: Path) -> None:
         assert worktree_path.is_relative_to(state_root)
 
         # 3. Prepare isolated test-env with pytest and WITHOUT ledgerkit installed
-        test_python = _prepare_isolated_test_env(test_env_dir, agenv_home)
+        test_python = _prepare_isolated_test_env(test_env_dir, agpkg_home)
 
-        # 4. Prepare hidden 0600 runner-env.json & strict claude-runners.json via agenv helper
+        # 4. Prepare hidden 0600 runner-env.json & strict claude-runners.json via agpkg helper
         assets = prepare_nanolize_run_assets(
             run_state,
             env_meta,
@@ -648,10 +648,10 @@ def test_nanolize_live_unattended_deepseek_e2e(tmp_path: Path) -> None:
         assert _git(toy_repo, "rev-parse", "HEAD").stdout.strip() == original_head
         assert _git(toy_repo, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == original_branch
 
-        # 8. Cleanup nanolize run + agenv finish --cleanup (restores toy_repo cleanliness)
+        # 8. Cleanup nanolize run + agpkg finish --cleanup (restores toy_repo cleanliness)
         cleanup_res = cleanup_nanolize_run(env_meta, run_state)
         assert cleanup_res["ok"] is True, f"cleanup_nanolize_run failed: {cleanup_res}"
-        finish_proc = _run_agenv(["finish", run_id, "--cleanup", "--json"], env=env)
+        finish_proc = _run_agpkg(["finish", run_id, "--cleanup", "--json"], env=env)
         finish_data = _parse_json_output(finish_proc)
         assert finish_data["status"] == "CLEANED"
         cleaned = True
@@ -702,4 +702,4 @@ def test_nanolize_live_unattended_deepseek_e2e(tmp_path: Path) -> None:
             )
         if not cleaned:
             cleanup_nanolize_run(env_meta, run_state)
-            _run_agenv(["finish", run_id, "--cleanup"], env=env)
+            _run_agpkg(["finish", run_id, "--cleanup"], env=env)

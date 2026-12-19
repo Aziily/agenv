@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from agenv.schema import HarnessName, RunState
+from agpkg.schema import HarnessName, RunState
 
 
 def make_run_state(
@@ -18,8 +18,8 @@ def make_run_state(
     hidden_paths: list[str] | None = None,
 ) -> tuple[RunState, Path, Path, Path]:
     """Construct an isolated RunState and its directories under `tmp_path`."""
-    agenv_home = tmp_path / "agenv-home"
-    run_dir = agenv_home / "runs" / run_id
+    agpkg_home = tmp_path / "agpkg-home"
+    run_dir = agpkg_home / "runs" / run_id
     run_dir.mkdir(parents=True, exist_ok=True)
     target_repo = tmp_path / "target-repo"
     target_repo.mkdir(parents=True, exist_ok=True)
@@ -31,7 +31,7 @@ def make_run_state(
     state = RunState(
         run_id=run_id,
         agent_name=agent_name,
-        recipe_path=str(recipe_dir / "agenv.toml"),
+        recipe_path=str(recipe_dir / "agpkg.toml"),
         harness=harness if harness is not None else ["claude", "agy"],
         model_profile=model_profile,
         target_repo=str(target_repo),

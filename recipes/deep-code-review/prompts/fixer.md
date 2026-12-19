@@ -14,11 +14,11 @@ Implement minimal, verified fixes strictly for confirmed findings approved from 
 2. **Strictly Scoped, Minimal Patches**:
    - Address only the confirmed findings (`F1`, `F2`, ...) handed off by the coordinator / `reviewer`.
    - Avoid unrelated reformatting, speculative refactors, or drive-by renames.
-3. **Deterministic Verification via `agenv exec`**:
+3. **Deterministic Verification via `agpkg exec`**:
    - After applying edits, run the test suite inside the sandbox:
      ```bash
-     agenv exec <run_id> --role fixer -- pytest -q
+     agpkg exec <run_id> --role fixer -- pytest -q
      ```
    - Inspect `git diff` to verify every hunk maps cleanly to a confirmed finding and leaves zero stray files.
 4. **Structured Handoff**:
-   - Report each finding ID resolved (`F1 -> file:line`), exact test command output, and any findings intentionally deferred so the coordinator can run an optional `reviewer` re-check and `agenv verify <run_id>`.
+   - Report each finding ID resolved (`F1 -> file:line`), exact test command output, and any findings intentionally deferred so the coordinator can run an optional `reviewer` re-check and `agpkg verify <run_id>`.

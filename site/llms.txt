@@ -1,23 +1,23 @@
-# agenv — Isolated Agent Environments, 4-Harness Native Subagent Builder & Composable FLOW.md Engine
+# agpkg — Isolated Agent Environments, 4-Harness Native Subagent Builder & Composable FLOW.md Engine
 
-> Repository: https://github.com/Aziily/agenv
+> Repository: https://github.com/Aziily/agpkg
 > Version: 0.1.0
 > Platforms: Linux, macOS (Native Harness Sandbox + Ephemeral git-worktree + Host SHA-256 Gate)
 > Harnesses: Claude Code (claude), Antigravity (agy), OpenAI Codex CLI (codex), DeepSeek Harness (dsh)
 
-## What agenv Does
-- Acts as **Conda for AI Agents**: installs any specialist agent or env-scoped tool pack (`agenv install nanolize`, `agenv install serena`, `agenv install github:org/repo`) from a standardized self-contained package directory (`agenv.toml` + `upstream.lock` + `install.sh` + `workflow.md`) strictly into `$AGENV_HOME/envs/` with zero host dotfile pollution (`~/.claude`, `~/.codex`, `~/.dsh`, `~/.gemini` untouched).
-- Compiles specialist open-source agents into isolated, cross-harness native subagents (`agenv-runner` / `agenv-runner-ro`) for Claude Code, Antigravity, Codex CLI, and DeepSeek Harness with zero Main-Agent context bloat; `agenv`'s own control plane is 100% native subagents + CLI.
-- Delegates process sandboxing to each Harness's own native sandbox while enforcing ephemeral `git-worktree` / `ro-snapshot` isolation, physical `hidden_paths` stripping, deterministic host-side SHA-256 `freeze` / `verify` anti-tamper gates, and fail-closed patch landing (`agenv apply`).
+## What agpkg Does
+- Acts as **Conda for AI Agents**: installs any specialist agent or env-scoped tool pack (`agpkg install nanolize`, `agpkg install serena`, `agpkg install github:org/repo`) from a standardized self-contained package directory (`agpkg.toml` + `upstream.lock` + `install.sh` + `workflow.md`) strictly into `$AGPKG_HOME/envs/` with zero host dotfile pollution (`~/.claude`, `~/.codex`, `~/.dsh`, `~/.gemini` untouched).
+- Compiles specialist open-source agents into isolated, cross-harness native subagents (`agpkg-runner` / `agpkg-runner-ro`) for Claude Code, Antigravity, Codex CLI, and DeepSeek Harness with zero Main-Agent context bloat; `agpkg`'s own control plane is 100% native subagents + CLI.
+- Delegates process sandboxing to each Harness's own native sandbox while enforcing ephemeral `git-worktree` / `ro-snapshot` isolation, physical `hidden_paths` stripping, deterministic host-side SHA-256 `freeze` / `verify` anti-tamper gates, and fail-closed patch landing (`agpkg apply`).
 - Composes pure 3-pillar `FLOW.md` pipelines — `[agent]`, `[workflow]` (including recursive `.flow.md`), and `[tool]` (`loop`/`while`, `hook`, `gate::freeze|verify|checkpoint|rollback`) — on a single shared isolated worktree with lossless bidirectional draw.io HTML Studio compilation.
 
 ## Core CLI Verbs (all commands support --json)
-- `agenv install <pkg>` / `agenv uninstall <name>` — Conda-style one-command install/uninstall for recipes, env-scoped tool packs, or `github:org/repo`
-- `agenv quickstart --target . --harness claude,agy,codex,dsh` — Project-local 4-harness bootloader setup (zero global pollution)
-- `agenv env create|list|inspect|rm|activate` — Manage isolated per-agent `.venv`, shims, and env-scoped `[[mcp]]` servers
-- `agenv run <ref> --target . --task "..." [--engine playbook|native] [--auto-bridge]` — Multi-stage Playbook DAG or true upstream engine (`openevolve-run`)
-- `agenv flow validate|format|render|decompile|compile|run <file.flow.md>` — Pure 3-pillar composable workflow engine & bidirectional HTML Studio
-- `agenv apply <run_id> [--check] [--branch <name>]` — Fail-closed landing of verified `diff.patch` onto target git repo
+- `agpkg install <pkg>` / `agpkg uninstall <name>` — Conda-style one-command install/uninstall for recipes, env-scoped tool packs, or `github:org/repo`
+- `agpkg quickstart --target . --harness claude,agy,codex,dsh` — Project-local 4-harness bootloader setup (zero global pollution)
+- `agpkg env create|list|inspect|rm|activate` — Manage isolated per-agent `.venv`, shims, and env-scoped `[[mcp]]` servers
+- `agpkg run <ref> --target . --task "..." [--engine playbook|native] [--auto-bridge]` — Multi-stage Playbook DAG or true upstream engine (`openevolve-run`)
+- `agpkg flow validate|format|render|decompile|compile|run <file.flow.md>` — Pure 3-pillar composable workflow engine & bidirectional HTML Studio
+- `agpkg apply <run_id> [--check] [--branch <name>]` — Fail-closed landing of verified `diff.patch` onto target git repo
 
 ## Curated Catalog (11 verified_live Recipes + 1 Env Tool Pack)
 1. plan::local::brainstorm::main — Atomic read-only architectural planner

@@ -6,14 +6,14 @@ A zero-dependency, single-role implementation agent designed to apply clean, min
 
 | Phase | Role | Mode | Isolation Firewall | Primary Output |
 | --- | --- | --- | --- | --- |
-| 1 | `coder` | `readonly = false` | `tests/` read-only in `bwrap` + `tests/**` SHA-256 protected | Minimal production patch + `agenv exec` test output |
+| 1 | `coder` | `readonly = false` | `tests/` read-only in `bwrap` + `tests/**` SHA-256 protected | Minimal production patch + `agpkg exec` test output |
 
 ## Recommended Usage
 
 ```text
-agenv prepare -> agenv freeze -> coder -> agenv verify -> agenv finish --cleanup
+agpkg prepare -> agpkg freeze -> coder -> agpkg verify -> agpkg finish --cleanup
 ```
 
 1. **Freeze Tests**: Lock `tests/**` before `coder` makes any edits.
-2. **Implement**: Provide the approved plan or task spec to `coder`, which edits production files and runs `agenv exec <run_id> --role coder -- pytest -q`.
-3. **Verify or Debug**: On test failures, hand off to `build::local::debugger::main`; once passing, run `verify::local::verifier::main` and `agenv verify`.
+2. **Implement**: Provide the approved plan or task spec to `coder`, which edits production files and runs `agpkg exec <run_id> --role coder -- pytest -q`.
+3. **Verify or Debug**: On test failures, hand off to `build::local::debugger::main`; once passing, run `verify::local::verifier::main` and `agpkg verify`.

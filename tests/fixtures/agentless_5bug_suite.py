@@ -8,7 +8,7 @@ Modeled after real SWE-bench library defects across 5 distinct domains:
 5. `schema_merge`   — non-mutating deep merge & `list_mode="append"` semantics
 
 Each fixture creates a clean git repo whose `tests/` are initially failing (reproducing the
-bug) and frozen via SHA-256 during `agenv` repair runs.
+bug) and frozen via SHA-256 during `agpkg` repair runs.
 """
 
 from __future__ import annotations
