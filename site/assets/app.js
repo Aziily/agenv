@@ -1371,13 +1371,11 @@
       .map((a) => {
         const isSel = a.id === selectedAgentId;
         return `
-          <button class="agent-tile ${isSel ? "selected" : ""}" data-tile-agent="${a.id}">
-            <div class="agent-tile-head">
-              <span class="agent-tile-name">${a.name}</span>
+          <button class="agent-tile ${isSel ? "selected" : ""}" data-tile-agent="${a.id}" style="padding:8px 12px;">
+            <div class="agent-tile-head" style="margin:0;">
+              <span class="agent-tile-name">${a.shortName}</span>
               <span class="nav-badge ${a.kindGroup === "tool" ? "mcp" : "live"}">${a.category}</span>
             </div>
-            <div class="agent-tile-coord mono">${a.coord}</div>
-            <div class="agent-tile-metric">${a.headlineMetric}</div>
           </button>
         `;
       })
